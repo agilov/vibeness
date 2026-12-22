@@ -122,6 +122,9 @@ export class World {
     writeFileSync(marker, JSON.stringify({ scenario }, null, 2));
 
     for (const name of SHADOWED_COMMANDS) this.writeBinary(name);
+    // The app's terminal is a login shell. System profiles rebuild PATH there and would put the real
+    // curl, npm and agents before the fake ones.
+    this.writeHomeFile('.profile', `export PATH=${shellQuote(this.env.PATH!)}\n`);
     writeFileSync(
       path.join(this.dir, 'install.json'),
       JSON.stringify({

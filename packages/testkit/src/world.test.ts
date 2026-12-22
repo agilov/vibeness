@@ -37,6 +37,15 @@ describe('World', () => {
     expect(() => world!.run('npm', 'install', '-g', 'left-pad')).toThrow('network is disabled');
   });
 
+  test('keeps the fakes first in a login shell, as in the app terminal', () => {
+    world = createWorld({ scenario: 'ready' });
+    for (const command of ['curl', 'npm', 'claude']) {
+      expect(world.run('/bin/sh', '-lc', `command -v ${command}`).trim()).toBe(
+        path.join(world.dir, 'bin', command),
+      );
+    }
+  });
+
   test('refuses to wipe a directory it did not create', () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'not-a-world-'));
     const precious = path.join(dir, 'precious.txt');
