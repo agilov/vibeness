@@ -19,6 +19,7 @@ import type { VibenessProfile } from '../../server/profiles';
 import { localApiFetch } from '../api';
 import { Badge, Button, Card, Input } from '@vibeness/ui/primitives';
 import { hostTransport, type HostRuntimeStatus } from '../host-transport';
+import { WebsiteAccess } from './WebsiteAccess';
 
 interface HostsPageProps {
   profiles: VibenessProfile[];
@@ -414,6 +415,8 @@ export function HostsPage({
           );
         })}
       </div>
+
+      <WebsiteAccess />
 
       {/* Share This Machine over E2EE Relay (for future mobile app / second computer) */}
       <Card className="vn-hosts-share-card">

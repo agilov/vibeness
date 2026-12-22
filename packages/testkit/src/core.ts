@@ -153,7 +153,7 @@ function resolveCommand(command: string): string {
   return command;
 }
 
-async function stopProcessGroup(child: ChildProcess): Promise<void> {
+export async function stopProcessGroup(child: ChildProcess): Promise<void> {
   if (!child.pid) return;
   const signal = (name: NodeJS.Signals) => {
     try {

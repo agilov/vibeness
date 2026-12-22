@@ -13,6 +13,7 @@ import {
   ChevronDown,
   ChevronRight,
   GitBranch,
+  Globe,
   PanelLeft,
   PanelRight,
   Pencil,
@@ -1228,6 +1229,30 @@ export function VibenessApp() {
     }
   }, [activeProfile?.color]);
   const activeThread = threads.find((t) => t.id === activeThreadId) ?? null;
+  const selectThread = (t: Pick<ThreadSummary, 'id' | 'cwd'> & { hostId?: string }) => {
+    const targetHost = t.hostId || 'local';
+    setProfilePage(null);
+    setCustomizeOpen(false);
+    setToolsOpen(false);
+    setShowOnboarding(false);
+    setVisibleLimit(INITIAL_VISIBLE_MESSAGES);
+    if (targetHost !== activeHostIdRef.current) {
+      void switchActiveHost(targetHost, { selectThreadId: t.id });
+    } else {
+      setActiveThreadId(t.id);
+      const cachedSnap = snapshotCacheRef.current.get(`${targetHost}:${t.id}`);
+      if (cachedSnap) {
+        applySnapshot(cachedSnap);
+      }
+      if (t.cwd && t.cwd !== cwd) {
+        void handleSwitchWorkspace(t.cwd);
+      }
+      void syncCliSessions(t.id, false);
+    }
+  };
+  const waitingGuest = threads.find(
+    (t) => t.guestOrigin && t.pendingPermissionCount > 0 && t.id !== activeThreadId,
+  );
   const isEmptySession = messages.length === 0;
   const pageMode: PageMode =
     wizard === 'show' || profilePage || showOnboarding || customizeOpen || isEmptySession
@@ -1438,27 +1463,7 @@ export function VibenessApp() {
                 activeThreadId={activeThreadId}
                 activeHostId={activeHostId}
                 focusedPageActive={isFocusedPage}
-                onSelectThread={(t) => {
-                  const targetHost = t.hostId || 'local';
-                  setProfilePage(null);
-                  setCustomizeOpen(false);
-                  setToolsOpen(false);
-                  setShowOnboarding(false);
-                  setVisibleLimit(INITIAL_VISIBLE_MESSAGES);
-                  if (targetHost !== activeHostIdRef.current) {
-                    void switchActiveHost(targetHost, { selectThreadId: t.id });
-                  } else {
-                    setActiveThreadId(t.id);
-                    const cachedSnap = snapshotCacheRef.current.get(`${targetHost}:${t.id}`);
-                    if (cachedSnap) {
-                      applySnapshot(cachedSnap);
-                    }
-                    if (t.cwd && t.cwd !== cwd) {
-                      void handleSwitchWorkspace(t.cwd);
-                    }
-                    void syncCliSessions(t.id, false);
-                  }
-                }}
+                onSelectThread={selectThread}
                 onCreateThread={(targetCwd, targetHostId) =>
                   void handleCreateThread(targetCwd, targetHostId)
                 }
@@ -1505,6 +1510,18 @@ export function VibenessApp() {
               <span className="dt-error-msg">{error}</span>
               <button type="button" className="dt-icon-btn" onClick={() => setError(null)}>
                 <X size={13} />
+              </button>
+            </div>
+          )}
+
+          {waitingGuest && wizard !== 'show' && (
+            <div className="vn-guest-banner" role="status">
+              <Globe size={14} />
+              <span>
+                <strong>{waitingGuest.guestOrigin}</strong> is waiting for your approval.
+              </span>
+              <button type="button" onClick={() => selectThread({ ...waitingGuest, hostId: activeHostId })}>
+                Review
               </button>
             </div>
           )}
@@ -1769,6 +1786,14 @@ export function VibenessApp() {
                 >
                   <ArrowDown size={15} />
                 </ThreadPrimitive.ScrollToBottom>
+                {activeThread?.guestOrigin && (
+                  <div className="vn-guest-note" role="note">
+                    <Globe size={13} />
+                    <span>
+                      <strong>{activeThread.guestOrigin}</strong> uses this chat and sees its messages.
+                    </span>
+                  </div>
+                )}
                 {pendingPermissions.map((perm) => (
                   <PermissionCard
                     key={perm.requestId}

@@ -39,6 +39,8 @@ export interface PairingTokenPayload {
   secret: string;
   /** Optional platform hint */
   platform?: string;
+  /** Set in links for websites: they give a chat with the agent, not control of the host. */
+  access?: 'guest';
 }
 
 export interface SerializedKeyPair {
@@ -92,6 +94,8 @@ export type RelayWireMessage =
       clientId: string;
       /** Sender's P-256 SPKI public key (base64url), included on initial auth/reconnect */
       senderPubKey?: string;
+      /** Website of the client. Set by the relay from the browser's `Origin`, never by the client. */
+      origin?: string;
       /** Random 12-byte IV, base64url */
       iv: string;
       /** AES-256-GCM ciphertext, base64 */
@@ -119,6 +123,27 @@ export type RelayWireMessage =
 // Decrypted inner RPC frames (ONLY ever visible to Client and vibenessd)
 // ---------------------------------------------------------------------------
 
+/** Everything a website with a guest link can ask for. */
+export type GuestRequestOp = 'send' | 'stop' | 'reset';
+
+export interface GuestChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  status: 'running' | 'complete' | 'error';
+  parts: Array<
+    | { type: 'text'; text: string }
+    | { type: 'tool'; kind: string; status: 'running' | 'complete' | 'error' }
+  >;
+}
+
+export interface GuestChatState {
+  /** `messages` is the whole chat; otherwise only new and changed messages, matched by id. */
+  full: boolean;
+  /** `waiting_approval`: the user has to answer in Vibeness, the website cannot. */
+  status: 'idle' | 'running' | 'waiting_approval' | 'error';
+  messages: GuestChatMessage[];
+}
+
 export type TunnelInnerMessage =
   | {
       t: 'auth';
@@ -134,6 +159,25 @@ export type TunnelInnerMessage =
       version: string;
       platform: string;
       paired: boolean;
+      /** `guest` clients may only use the `guest_*` messages. */
+      access?: 'full' | 'guest';
+    }
+  | {
+      t: 'guest_req';
+      reqId: string;
+      op: GuestRequestOp;
+      /** The message, for `send` */
+      text?: string;
+    }
+  | {
+      t: 'guest_res';
+      reqId: string;
+      ok: boolean;
+      error?: string;
+    }
+  | {
+      t: 'guest_state';
+      state: GuestChatState;
     }
   | {
       t: 'auth_err';
@@ -267,6 +311,7 @@ export function decodePairingToken(token: string): PairingTokenPayload {
     hostPubKey: parsed.hostPubKey,
     secret: parsed.secret,
     platform: parsed.platform,
+    ...(parsed.access === 'guest' ? { access: 'guest' as const } : {}),
   };
 }
 

@@ -21,6 +21,8 @@ interface SocketAttachment {
   nodeId: string;
   clientId?: string;
   pubKey?: string;
+  /** `Origin` of the upgrade request. Browsers do not let a page change it. */
+  origin?: string;
   connectedAt: number;
 }
 
@@ -136,6 +138,7 @@ export class HostRoom implements DurableObject {
       role,
       nodeId,
       clientId,
+      origin: request.headers.get('Origin') ?? undefined,
       connectedAt: Date.now(),
     };
 
@@ -273,8 +276,8 @@ export class HostRoom implements DurableObject {
           safeSend(ws, { op: 'daemon_status', nodeId: att.nodeId, online: false });
           return;
         }
-        // Stamp authoritative clientId from socket attachment
-        const forwarded = { ...data, from: 'client', clientId: att.clientId };
+        // Stamp the authoritative clientId and website; an undefined origin drops a claimed one
+        const forwarded = { ...data, from: 'client', clientId: att.clientId, origin: att.origin };
         safeSend(daemon, forwarded);
         return;
       }

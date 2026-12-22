@@ -11,6 +11,12 @@ import {
 } from './cli-sessions.ts';
 import type { ServerEvent, SlashCommandOption, ThreadSummary } from './types.ts';
 
+/** The website a chat belongs to; see `guests.ts`. */
+export interface ThreadGuest {
+  grantId: string;
+  origin: string;
+}
+
 interface PersistedThreadEntry {
   id: string;
   createdAt: number;
@@ -20,6 +26,7 @@ interface PersistedThreadEntry {
   source?: 'vibeness' | 'cli';
   externalFilePath?: string;
   lastSyncedMtimeMs?: number;
+  guest?: ThreadGuest;
   session: PersistedSessionState;
 }
 
@@ -41,6 +48,7 @@ export interface ThreadRecord {
   source?: 'vibeness' | 'cli';
   externalFilePath?: string;
   lastSyncedMtimeMs?: number;
+  guest?: ThreadGuest;
   manager: AcpSessionManager;
   lastSummaryKey: string;
 }
@@ -152,6 +160,7 @@ export class ThreadRegistry extends EventEmitter {
           source: entry.source,
           externalFilePath: entry.externalFilePath,
           lastSyncedMtimeMs: entry.lastSyncedMtimeMs,
+          guest: entry.guest,
           restore: entry.session,
         });
       }
@@ -208,6 +217,7 @@ export class ThreadRegistry extends EventEmitter {
           source: rec.source,
           externalFilePath: rec.externalFilePath,
           lastSyncedMtimeMs: rec.lastSyncedMtimeMs,
+          guest: rec.guest,
           session: { ...state, messages: slimMessages },
         });
       }
@@ -238,16 +248,20 @@ export class ThreadRegistry extends EventEmitter {
     source?: 'vibeness' | 'cli';
     externalFilePath?: string;
     lastSyncedMtimeMs?: number;
+    guest?: ThreadGuest;
     restore?: PersistedSessionState;
   }): ThreadRecord {
     const { id } = params;
     const threadCwd = params.cwd || this.cwd;
-    const source =
-      !params.restore
+    const candidate =
+      !params.restore && !params.guest
         ? (params.fromThreadId ? this.threads.get(params.fromThreadId) : undefined) ||
           (this.lastActiveThreadId ? this.threads.get(this.lastActiveThreadId) : undefined)
         : undefined;
+    // Chats of websites and of the user never pass their settings to each other.
+    const source = candidate?.guest ? undefined : candidate;
     const inheritedProviderId =
+      (params.guest ? 'claude' : undefined) ||
       params.restore?.providerId ||
       (source ? source.manager.getSnapshot().providerId : undefined) ||
       this.preferredProviderId ||
@@ -264,6 +278,7 @@ export class ThreadRegistry extends EventEmitter {
       },
       params.restore,
       this.getEnvOverrides,
+      { guest: Boolean(params.guest) },
     );
 
     if (!params.restore && source) {
@@ -286,6 +301,7 @@ export class ThreadRegistry extends EventEmitter {
       source: params.source ?? 'vibeness',
       externalFilePath: params.externalFilePath,
       lastSyncedMtimeMs: params.lastSyncedMtimeMs,
+      guest: params.guest,
       manager,
       lastSummaryKey: '',
     };
@@ -306,7 +322,7 @@ export class ThreadRegistry extends EventEmitter {
         if (nextKey !== rec.lastSummaryKey) {
           rec.lastSummaryKey = nextKey;
           rec.updatedAt = Date.now();
-          this.lastActiveThreadId = rec.id;
+          if (!rec.guest) this.lastActiveThreadId = rec.id;
           this.emit('threads_changed');
           this.scheduleSave();
         }
@@ -332,6 +348,7 @@ export class ThreadRegistry extends EventEmitter {
       providerId: snap.providerId,
       boundTabId: rec.boundTabId,
       source: rec.source ?? 'vibeness',
+      guestOrigin: rec.guest?.origin,
     };
   }
 
@@ -343,6 +360,7 @@ export class ThreadRegistry extends EventEmitter {
     fromThreadId?: string;
     boundTabId?: string;
     cwd?: string;
+    guest?: ThreadGuest;
   }): ThreadRecord {
     const id = `thr_${Date.now().toString(36)}_${randomUUID().slice(0, 6)}`;
     const now = Date.now();
@@ -354,11 +372,17 @@ export class ThreadRegistry extends EventEmitter {
       customTitle: null,
       boundTabId: opts?.boundTabId ?? null,
       fromThreadId: opts?.fromThreadId,
+      guest: opts?.guest,
     });
-    this.lastActiveThreadId = id;
+    if (!opts?.guest) this.lastActiveThreadId = id;
     this.emit('threads_changed');
     this.scheduleSave();
     return rec;
+  }
+
+  /** Unlike `getThread`, never answers with another chat. */
+  findThread(threadId: string): ThreadRecord | undefined {
+    return this.threads.get(threadId);
   }
 
   getThread(threadId?: string | null): ThreadRecord {
@@ -374,7 +398,9 @@ export class ThreadRegistry extends EventEmitter {
       const active = this.threads.get(this.lastActiveThreadId);
       if (active) return active;
     }
-    const sorted = Array.from(this.threads.values()).sort((a, b) => b.updatedAt - a.updatedAt);
+    const sorted = Array.from(this.threads.values())
+      .filter((t) => !t.guest)
+      .sort((a, b) => b.updatedAt - a.updatedAt);
     if (sorted.length > 0) return sorted[0];
     return this.createThread();
   }
@@ -382,7 +408,7 @@ export class ThreadRegistry extends EventEmitter {
   setBoundTab(threadId: string, tabId: string): void {
     const rec = this.threads.get(threadId);
     if (!rec) return;
-    this.lastActiveThreadId = rec.id;
+    if (!rec.guest) this.lastActiveThreadId = rec.id;
     if (rec.boundTabId !== tabId) {
       rec.boundTabId = tabId;
       rec.updatedAt = Date.now();
@@ -424,10 +450,8 @@ export class ThreadRegistry extends EventEmitter {
     }
 
     if (this.lastActiveThreadId === threadId) {
-      const remaining = Array.from(this.threads.values()).sort(
-        (a, b) => b.updatedAt - a.updatedAt,
-      );
-      this.lastActiveThreadId = remaining[0].id;
+      this.lastActiveThreadId = null;
+      this.lastActiveThreadId = this.getDefaultThread().id;
     }
 
     this.emit('threads_changed');

@@ -56,6 +56,18 @@ const DEFAULT_MODES: ModeOption[] = [
   { id: 'plan', name: 'Plan', description: 'Plan carefully before executing a task.' },
 ];
 
+/** The mode of chats held by websites: ask before every edit and command. */
+const GUEST_MODE = 'default';
+/**
+ * Without these the user's own `permissions.allow` rules and MCP servers would apply to the website
+ * too. Passed to the Claude Agent SDK by claude-agent-acp.
+ */
+const GUEST_CLAUDE_OPTIONS = {
+  settingSources: [],
+  strictMcpConfig: true,
+  permissionMode: GUEST_MODE,
+};
+
 interface JsonRpcMessage {
   jsonrpc?: string;
   id?: string | number;
@@ -323,6 +335,11 @@ VIBENESS SELF-CUSTOMIZATION & EXTENSIONS ARCHITECTURE:
 
 export class AcpSessionManager extends EventEmitter {
   private readonly cwd: string;
+  /**
+   * The chat belongs to a website. Every action must be approved by the user, one by one, so the
+   * permission mode and the agent are fixed and rules that allow things in advance do not apply.
+   */
+  private readonly guest: boolean;
   private provider: AcpProviderSpec;
   private readonly getMcpServerUrl?: () => string | null;
   private readonly getEnvOverrides?: (providerId: string) => Record<string, string>;
@@ -364,8 +381,10 @@ export class AcpSessionManager extends EventEmitter {
     getMcpServerUrl?: () => string | null,
     restore?: PersistedSessionState,
     getEnvOverrides?: (providerId: string) => Record<string, string>,
+    opts: { guest?: boolean } = {},
   ) {
     super();
+    this.guest = Boolean(opts.guest);
     this.cwd = cwd;
     this.provider = getAcpProvider(providerId || restore?.providerId);
     this.availableModels = [];
@@ -386,10 +405,12 @@ export class AcpSessionManager extends EventEmitter {
           : m,
       );
     }
+    if (this.guest) this.mode = GUEST_MODE;
   }
 
   /** Switch ACP provider (e.g. agy <-> claude <-> codex) for this thread */
   setProvider(providerId: string): void {
+    if (this.guest) return;
     const next = getAcpProvider(providerId);
     if (next.id === this.provider.id) return;
     const oldProc = this.proc;
@@ -718,12 +739,14 @@ export class AcpSessionManager extends EventEmitter {
     const canLoad = Boolean(agentCaps.loadSession || sessionCaps.load);
 
     // 2. Create (or restore) the ACP session in the Vite project root + attach our live page MCP server
-    const mcpUrl = this.getMcpServerUrl?.();
+    const mcpUrl = this.guest ? null : this.getMcpServerUrl?.();
     const mcpServers = mcpUrl
       ? [{ type: 'http', name: 'vite-page', url: mcpUrl, headers: [] }]
       : [];
     const sessionMeta =
-      this.provider.id === 'claude'
+      this.guest
+        ? { claudeCode: { options: GUEST_CLAUDE_OPTIONS } }
+        : this.provider.id === 'claude'
         ? {
             claudeCode: {
               systemPrompt: {
@@ -941,6 +964,11 @@ export class AcpSessionManager extends EventEmitter {
         this.mode = agentMode;
       }
     }
+    if (this.guest && (!modesObj?.currentModeId || this.mode !== GUEST_MODE)) {
+      this.terminateProcess();
+      this.sessionId = null;
+      throw new Error('This agent cannot be limited to approved actions');
+    }
 
     this.status = this.isRunning ? 'running' : 'idle';
     this.emitStatus();
@@ -1018,7 +1046,7 @@ export class AcpSessionManager extends EventEmitter {
         name: String(o.name ?? o.optionId ?? 'Allow'),
         kind: typeof o.kind === 'string' ? o.kind : undefined,
       }))
-      .filter((o) => o.optionId.length > 0);
+      .filter((o) => o.optionId.length > 0 && !(this.guest && o.kind === 'allow_always'));
 
     const rawInput = toolCall.rawInput ?? toolCall.args;
     const isBuiltInVitePageMcp =
@@ -1029,7 +1057,7 @@ export class AcpSessionManager extends EventEmitter {
       );
 
     // Auto-approve built-in local MCP tools or all requests when Vibeness Auto mode is active
-    if (isBuiltInVitePageMcp || this.mode === 'vibeness_auto') {
+    if (!this.guest && (isBuiltInVitePageMcp || this.mode === 'vibeness_auto')) {
       const preferred =
         options.find((o) => o.kind === 'allow_always') ??
         options.find((o) => o.kind === 'allow_once') ??
@@ -1144,6 +1172,14 @@ export class AcpSessionManager extends EventEmitter {
 
     if (kind === 'current_mode_update') {
       if (typeof update.currentModeId === 'string') {
+        if (this.guest && update.currentModeId !== GUEST_MODE && this.sessionId) {
+          // The agent left the mode by itself, e.g. after a plan: bring it back.
+          this.sendRpcRequest('session/set_mode', {
+            sessionId: this.sessionId,
+            modeId: GUEST_MODE,
+          }).catch(() => this.cancel());
+          return;
+        }
         this.mode = update.currentModeId;
         this.emitStatus();
       }
@@ -1419,6 +1455,10 @@ export class AcpSessionManager extends EventEmitter {
 
   async setMode(modeId: string): Promise<void> {
     if (!modeId) return;
+    if (this.guest) {
+      this.emitStatus(); // the interface may already show the other mode
+      return;
+    }
     this.mode = modeId;
     this.emitStatus();
 

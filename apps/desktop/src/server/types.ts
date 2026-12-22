@@ -251,6 +251,8 @@ export interface ThreadSummary {
   providerId: string;
   boundTabId: string | null;
   source?: 'vibeness' | 'cli';
+  /** Set for chats held by a website, e.g. `https://example.com` */
+  guestOrigin?: string;
 }
 
 export interface CliSessionPreviewMessage {

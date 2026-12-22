@@ -43,7 +43,7 @@ export interface SseHandlers {
 }
 
 // Routes that always belong to the local Vibeness controller (profiles, host registry, self-update)
-const LOCAL_ONLY_ROUTE_PREFIXES = ['/profiles', '/hosts', '/self-update'];
+const LOCAL_ONLY_ROUTE_PREFIXES = ['/profiles', '/hosts', '/guests', '/self-update'];
 
 export function isLocalOnlyRoute(route: string): boolean {
   const clean = route.split('?')[0];

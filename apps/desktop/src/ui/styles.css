@@ -10636,3 +10636,60 @@ html[data-theme='light'] .vn-hm-harness-pill {
 .vn-tour-skip:hover {
   color: var(--text-primary);
 }
+
+/* ─── Websites with access to a chat ─── */
+.vn-guests {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.vn-guest-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vn-guest-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.vn-guest-list .vn-host-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.vn-guest-note,
+.vn-guest-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.vn-guest-note {
+  padding: 0 4px 8px;
+}
+
+.vn-guest-banner {
+  margin: 8px 16px 0;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  border-radius: var(--vn-radius-lg);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.vn-guest-banner button {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}

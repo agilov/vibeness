@@ -15,6 +15,9 @@ const HELP = {
   '[thinking]': 'stream reasoning before the answer',
   '[plan]': 'show a live plan and a tool call',
   '[permission]': 'ask for permission to run a command',
+  '[permission always]': 'the same, offering to allow it for good',
+  '[session]': 'report the permission mode and the options of the session',
+  '[leave-mode MODE]': 'switch the permission mode by itself, as after a plan',
   '[edit]': 'edit a file and show a diff',
   '[markdown]': 'answer with a table, code and lists',
   '[long N]': 'answer with N paragraphs (default 50)',
@@ -297,7 +300,22 @@ async function runPrompt(id, params) {
       return;
     }
 
-    if (text.includes('[permission]')) {
+    if (text.includes('[session]')) {
+      sendUpdate(sessionId, {
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: JSON.stringify({ mode: state.mode, options: state.options }) },
+      });
+      sendResult(id, { stopReason: 'end_turn' });
+      return;
+    }
+
+    const leaveMode = text.match(/\[leave-mode (\S+)\]/);
+    if (leaveMode) {
+      state.mode = leaveMode[1];
+      sendUpdate(sessionId, { sessionUpdate: 'current_mode_update', currentModeId: state.mode });
+    }
+
+    if (/\[permission( always)?\]/.test(text)) {
       sendUpdate(sessionId, {
         sessionUpdate: 'tool_call',
         toolCallId: 'tc_perm_1',
@@ -317,6 +335,9 @@ async function runPrompt(id, params) {
         },
         options: [
           { optionId: 'allow_once', name: 'Allow once', kind: 'allow_once' },
+          ...(text.includes('[permission always]')
+            ? [{ optionId: 'allow_always', name: 'Always allow', kind: 'allow_always' }]
+            : []),
           { optionId: 'reject_once', name: 'Deny', kind: 'reject_once' },
         ],
       });
@@ -451,6 +472,7 @@ function handleMessage(msg) {
       cancelled: false,
     };
     state.mcpUrl = mcpUrl || state.mcpUrl;
+    state.options = params._meta?.claudeCode?.options ?? null;
     sessions.set(sid, state);
 
     sendResult(id, {

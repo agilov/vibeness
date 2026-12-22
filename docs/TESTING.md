@@ -68,3 +68,9 @@ test('asks to sign in', async ({ app, world }) => {
   CLI pick it up.
 - New agent behaviour: add a marker to `packages/testkit/src/fake-agent.mjs`.
 - New selector: add it to `VibenessApp` in `apps/desktop/tests/e2e/fixtures.ts`.
+
+## Websites and the relay
+
+`startRelay()` runs the real relay from `apps/relay` on a free port. `GuestClient` is a website with a
+guest link that can also misbehave: claim another origin or send any tunnel message. When you add
+something a website may do, add an attempt to misuse it to `tests/e2e/app/websites.spec.ts`.

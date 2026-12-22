@@ -11,6 +11,9 @@
     "typecheck": "tsc --noEmit",
     "test": "bun test src"
   },
+  "dependencies": {
+    "@vibeness/protocol": "workspace:*"
+  },
   "devDependencies": {
     "@types/bun": "^1.2.13",
     "@types/node": "^22.15.0",

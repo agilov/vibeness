@@ -12,7 +12,9 @@ import {
   parseCliSessionTranscript,
   resolveCliSessionFile,
 } from './cli-sessions.ts';
+import { GuestChats, GuestStore } from './guests.ts';
 import {
+  createGuestLink,
   createPairingTokenForIdentity,
   loadOrCreateDaemonIdentity,
   RelayDaemonClient,
@@ -352,17 +354,19 @@ function getActiveCliSyncStore(): CliSyncStore {
 }
 
 function getActiveRegistry(): ThreadRegistry {
-  const profile = profileManager.getActiveProfile();
-  const key = profile.id;
+  return getProfileRegistry(profileManager.getActiveProfile().id);
+}
+
+function getProfileRegistry(key: string): ThreadRegistry {
   let reg = registriesByKey.get(key);
   if (!reg) {
-    const storePath = path.join(getVibenessHome(), 'threads', `${profile.id}.json`);
+    const storePath = path.join(getVibenessHome(), 'threads', `${key}.json`);
     reg = new ThreadRegistry(
       activeWorkspace,
       () => null,
       undefined,
       storePath,
-      (providerId) => profileManager.resolveHarnessEnv(profile.id, providerId),
+      (providerId) => profileManager.resolveHarnessEnv(key, providerId),
       ({ providerId, externalSessionId }) => {
         if (externalSessionId) {
           getActiveCliSyncStore().dismiss(providerId, externalSessionId);
@@ -372,6 +376,22 @@ function getActiveRegistry(): ThreadRegistry {
     registriesByKey.set(key, reg);
   }
   return reg;
+}
+
+const guestChats = new GuestChats(new GuestStore(getVibenessHome()), getProfileRegistry);
+
+/** Connects this machine to a relay, or moves it there from another one. */
+function connectRelay(relayUrl: string): void {
+  if (relayDaemonClient?.getRelayUrl() === relayUrl) return;
+  relayDaemonClient?.stop();
+  relayDaemonClient = new RelayDaemonClient({
+    identity: daemonIdentity,
+    localPort: PORT,
+    localToken: SESSION_TOKEN,
+    relayUrl,
+    guests: guestChats,
+  });
+  relayDaemonClient.start();
 }
 
 function runCliSyncAndDiscovery(opts?: { autoImport?: boolean }) {
@@ -607,6 +627,59 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    // ─── Websites with access to a chat (see guests.ts) ───
+    if (route === '/guests' && req.method === 'GET') {
+      sendJson(res, 200, {
+        ok: true,
+        relayUrl: daemonIdentity.relayUrl ?? null,
+        guests: guestChats.store.list().map((g) => ({
+          id: g.id,
+          origin: g.origin,
+          workspace: g.workspace,
+          connected: Boolean(g.client),
+          createdAt: g.createdAt,
+          expiresAt: g.expiresAt,
+          lastSeenAt: g.client?.lastSeenAt ?? null,
+        })),
+      });
+      return;
+    }
+
+    if (route === '/guests' && req.method === 'POST') {
+      const body = await readJsonBody<{ origin?: string; relayUrl?: string }>(req);
+      const relayUrl = body.relayUrl?.trim() || daemonIdentity.relayUrl;
+      try {
+        if (!relayUrl || !/^(wss?|https?):\/\//i.test(relayUrl)) {
+          throw new Error('Enter the address of a relay, for example wss://relay.example.com');
+        }
+        const { grant, secret } = guestChats.store.create({
+          origin: body.origin ?? '',
+          workspace: activeWorkspace,
+          profileId: profileManager.getActiveProfile().id,
+        });
+        if (daemonIdentity.relayUrl !== relayUrl) {
+          daemonIdentity.relayUrl = relayUrl;
+          saveDaemonIdentity(daemonIdentity);
+        }
+        connectRelay(relayUrl);
+        sendJson(res, 200, {
+          ok: true,
+          id: grant.id,
+          origin: grant.origin,
+          link: createGuestLink(daemonIdentity, relayUrl, secret),
+        });
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
+      return;
+    }
+
+    if (route === '/guests' && req.method === 'DELETE') {
+      const id = new URL(req.url || '/', 'http://localhost').searchParams.get('id') ?? '';
+      sendJson(res, 200, { ok: guestChats.revoke(id) });
+      return;
+    }
+
     if (req.method === 'POST' && route === '/host/pair-token') {
       const body = await readJsonBody<{
         mode?: 'relay' | 'direct';
@@ -634,15 +707,7 @@ const server = http.createServer(async (req, res) => {
       saveDaemonIdentity(daemonIdentity);
 
       // Start relay daemon client on-demand if a relayUrl was just configured
-      if (daemonIdentity.relayUrl && !relayDaemonClient) {
-        relayDaemonClient = new RelayDaemonClient({
-          identity: daemonIdentity,
-          localPort: PORT,
-          localToken: SESSION_TOKEN,
-          relayUrl: daemonIdentity.relayUrl,
-        });
-        relayDaemonClient.start();
-      }
+      if (daemonIdentity.relayUrl) connectRelay(daemonIdentity.relayUrl);
 
       try {
         const pairingToken = createPairingTokenForIdentity(daemonIdentity, {
@@ -1990,16 +2055,10 @@ server.listen(PORT, BIND_HOST, () => {
     }),
   );
 
-  const relayUrl = process.env.VIBENESS_RELAY_URL || (IS_DAEMON ? daemonIdentity.relayUrl : undefined);
-  if (relayUrl) {
-    relayDaemonClient = new RelayDaemonClient({
-      identity: daemonIdentity,
-      localPort: PORT,
-      localToken: SESSION_TOKEN,
-      relayUrl,
-    });
-    relayDaemonClient.start();
-  }
+  // Websites that were given access keep it after a restart.
+  const wanted = IS_DAEMON || guestChats.store.list().length > 0;
+  const relayUrl = process.env.VIBENESS_RELAY_URL || (wanted ? daemonIdentity.relayUrl : undefined);
+  if (relayUrl) connectRelay(relayUrl);
 });
 
 const shutdown = () => {

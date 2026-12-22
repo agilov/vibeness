@@ -64,6 +64,9 @@
     "packages/testkit": {
       "name": "@vibeness/testkit",
       "version": "0.1.0",
+      "dependencies": {
+        "@vibeness/protocol": "workspace:*",
+      },
       "devDependencies": {
         "@types/bun": "^1.2.13",
         "@types/node": "^22.15.0",

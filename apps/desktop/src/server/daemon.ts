@@ -23,6 +23,7 @@ import {
   type SerializedKeyPair,
   type TunnelInnerMessage,
 } from '@vibeness/protocol';
+import type { GuestChats, GuestConnection } from './guests.ts';
 import { getVibenessHome } from './profiles.ts';
 import { TOKEN_HEADER } from './security.ts';
 
@@ -159,6 +160,20 @@ export function createPairingTokenForIdentity(
   return encodePairingToken(payload);
 }
 
+/** A link for a website. It names neither this computer nor its platform. */
+export function createGuestLink(identity: DaemonIdentity, relayUrl: string, secret: string): string {
+  return encodePairingToken({
+    v: 1,
+    mode: 'relay',
+    access: 'guest',
+    nodeId: identity.nodeId,
+    name: 'Vibeness',
+    relayUrl,
+    hostPubKey: identity.keyPair.publicKeyB64,
+    secret,
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Outbound E2EE Relay Daemon Client
 // ---------------------------------------------------------------------------
@@ -168,6 +183,10 @@ interface ActiveClientSession {
   pubKey: string;
   aesKey: CryptoKey;
   authenticated: boolean;
+  /** Set instead of `authenticated` for websites. */
+  guest?: { grantId: string; connection: GuestConnection };
+  /** Website of the client as seen by the relay. */
+  origin?: string;
   reassembler: ChunkReassembler;
   sseStreams: Map<string, AbortController>;
 }
@@ -179,6 +198,8 @@ export class RelayDaemonClient {
   private readonly relayUrl: string;
   private readonly relayAccessToken?: string;
   private readonly homeDir: string;
+  private readonly guests?: GuestChats;
+  private offRevoke?: () => void;
 
   private ws: WebSocket | null = null;
   private connected = false;
@@ -195,6 +216,7 @@ export class RelayDaemonClient {
     relayUrl: string;
     relayAccessToken?: string;
     homeDir?: string;
+    guests?: GuestChats;
   }) {
     this.identity = opts.identity;
     this.localPort = opts.localPort;
@@ -202,6 +224,7 @@ export class RelayDaemonClient {
     this.relayUrl = opts.relayUrl;
     this.relayAccessToken = opts.relayAccessToken || process.env.VIBENESS_RELAY_TOKEN;
     this.homeDir = opts.homeDir || getVibenessHome();
+    this.guests = opts.guests;
   }
 
   isConnected(): boolean {
@@ -214,12 +237,14 @@ export class RelayDaemonClient {
 
   start(): void {
     this.stopped = false;
+    this.offRevoke = this.guests?.onRevoke((grantId) => this.dropGuest(grantId));
     this.connect();
   }
 
   stop(): void {
     this.stopped = true;
     this.connected = false;
+    this.offRevoke?.();
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     if (this.pingTimer) clearInterval(this.pingTimer);
     this.cleanupAllClients();
@@ -330,6 +355,14 @@ export class RelayDaemonClient {
     }
   }
 
+  private dropGuest(grantId: string): void {
+    for (const session of [...this.clients.values()]) {
+      if (session.guest?.grantId !== grantId) continue;
+      this.cleanupClient(session.clientId);
+      void this.sendEncrypted(session, { t: 'auth_err', message: 'Access was ended in Vibeness' });
+    }
+  }
+
   private cleanupClient(clientId: string): void {
     const session = this.clients.get(clientId);
     if (!session) return;
@@ -337,6 +370,7 @@ export class RelayDaemonClient {
       ac.abort();
     }
     session.sseStreams.clear();
+    session.guest?.connection.close();
     this.clients.delete(clientId);
   }
 
@@ -408,6 +442,10 @@ export class RelayDaemonClient {
       }
     }
 
+    // Once in, a website stays the same one for the whole connection.
+    if (session.guest && wire.origin !== session.origin) return;
+    session.origin = wire.origin;
+
     let inner: TunnelInnerMessage | null = null;
     try {
       inner = await session.reassembler.decryptFrame(session.aesKey, wire);
@@ -432,10 +470,7 @@ export class RelayDaemonClient {
       const validPairSecret = Boolean(msg.pairSecret && safeEqualStr(msg.pairSecret, this.identity.pairSecret));
 
       if (!knownKeyMatch && !validPairSecret) {
-        await this.sendEncrypted(session, {
-          t: 'auth_err',
-          message: 'Invalid pairing secret or unauthorized client key',
-        });
+        await this.authenticateGuest(session, msg.pairSecret);
         return;
       }
 
@@ -458,6 +493,17 @@ export class RelayDaemonClient {
         platform: `${process.platform}/${process.arch}`,
         paired: true,
       });
+      return;
+    }
+
+    if (session.guest) {
+      // Whatever else a website sends is answered with a refusal, never with the HTTP API.
+      const reply =
+        msg.t === 'guest_req'
+          ? session.guest.connection.handle(msg.op, msg.text)
+          : { ok: false, error: 'Not available to websites' };
+      const reqId = 'reqId' in msg ? String(msg.reqId) : '';
+      await this.sendEncrypted(session, { t: 'guest_res', reqId, ...reply });
       return;
     }
 
@@ -487,6 +533,36 @@ export class RelayDaemonClient {
       }
       return;
     }
+  }
+
+  private async authenticateGuest(session: ActiveClientSession, secret?: string): Promise<void> {
+    const grant = this.guests?.store.authenticate({
+      pubKey: session.pubKey,
+      origin: session.origin,
+      secret,
+    }) ?? { error: 'Invalid pairing secret or unauthorized client key' };
+    if ('error' in grant) {
+      await this.sendEncrypted(session, { t: 'auth_err', message: grant.error });
+      return;
+    }
+    session.guest?.connection.close();
+    await this.sendEncrypted(session, {
+      t: 'auth_ok',
+      nodeId: this.identity.nodeId,
+      hostName: 'Vibeness',
+      version: VIBENESS_VERSION,
+      platform: '',
+      paired: true,
+      access: 'guest',
+    });
+    // Pushes are encrypted one after another, so the site gets them in order.
+    let queue = Promise.resolve();
+    session.guest = {
+      grantId: grant.id,
+      connection: this.guests!.connect(grant.id, (state) => {
+        queue = queue.then(() => this.sendEncrypted(session, { t: 'guest_state', state })).catch(() => {});
+      }),
+    };
   }
 
   private async proxyHttpRequest(

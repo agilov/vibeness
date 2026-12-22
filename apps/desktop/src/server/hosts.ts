@@ -122,6 +122,9 @@ export class HostsStore {
   ): Promise<RemoteHostConfig> {
     const d = await this.ensureLoaded();
     const parsed = decodePairingToken(pairingToken);
+    if (parsed.access === 'guest') {
+      throw new Error('This link is for a website. Ask for a pairing token to add a host.');
+    }
 
     const existing = d.hosts.find((h) => h.nodeId === parsed.nodeId);
     if (existing) {
