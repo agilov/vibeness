@@ -71,7 +71,7 @@ export function TerminalDrawer({
   activeIdRef.current = activeId;
 
   const createSession = useCallback(
-    async (opts?: { initialCommand?: string }) => {
+    async () => {
       setCreating(true);
       try {
         const cols = termRef.current?.cols || 100;
@@ -87,15 +87,6 @@ export function TerminalDrawer({
         const created = data.session;
         setSessions((prev) => [...prev, created]);
         setActiveId(created.id);
-        if (opts?.initialCommand) {
-          setTimeout(() => {
-            void apiFetch('/terminal/input', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ id: created.id, data: `${opts.initialCommand}\n` }),
-            });
-          }, 250);
-        }
         return created;
       } finally {
         setCreating(false);
@@ -107,25 +98,27 @@ export function TerminalDrawer({
   const createSessionRef = useRef(createSession);
   createSessionRef.current = createSession;
 
+  // Resolves to the session shown after opening; commands wait for it instead of starting their own.
+  const readyRef = useRef<Promise<string | null>>(Promise.resolve(null));
+
   // Sync existing sessions on open or host switch; auto-create one if none exist
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    void (async () => {
+    readyRef.current = (async () => {
       try {
         const res = await apiFetch('/terminal');
-        if (!res.ok || cancelled) return;
+        if (!res.ok || cancelled) return null;
         const data = (await res.json()) as { ok: boolean; sessions: TerminalSessionInfo[] };
-        if (cancelled) return;
+        if (cancelled) return null;
         const list = data.sessions || [];
         setSessions(list);
-        if (list.length > 0) {
-          setActiveId((prev) => (prev && list.some((s) => s.id === prev) ? prev : list[list.length - 1].id));
-        } else {
-          await createSessionRef.current();
-        }
+        if (list.length === 0) return (await createSessionRef.current())?.id ?? null;
+        const shown = list.find((s) => s.id === activeIdRef.current) ?? list[list.length - 1];
+        setActiveId(shown.id);
+        return shown.id;
       } catch {
-        // ignore
+        return null;
       }
     })();
     return () => {
@@ -133,22 +126,31 @@ export function TerminalDrawer({
     };
   }, [open, hostId]);
 
-  // Execute pending command (e.g. from "Open terminal in profile")
+  // Execute a pending command (e.g. from "Open terminal in profile") exactly once
+  const lastCommandIdRef = useRef<number | null>(null);
   useEffect(() => {
-    if (!open || !pendingCommand) return;
+    if (!open || !pendingCommand || lastCommandIdRef.current === pendingCommand.id) return;
+    lastCommandIdRef.current = pendingCommand.id;
+    const send = async (id: string) => {
+      // Give a shell that has just started time to print its prompt.
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      const res = await apiFetch('/terminal/input', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, data: `${pendingCommand.command}\n` }),
+      });
+      return res.ok;
+    };
     void (async () => {
-      if (activeIdRef.current) {
-        await apiFetch('/terminal/input', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: activeIdRef.current, data: `${pendingCommand.command}\n` }),
-        });
-      } else {
-        await createSession({ initialCommand: pendingCommand.command });
+      const ready = await readyRef.current;
+      const id = activeIdRef.current ?? ready;
+      if (!id || !(await send(id))) {
+        const created = await createSessionRef.current();
+        if (created) await send(created.id);
       }
       onPendingCommandConsumed?.();
     })();
-  }, [open, pendingCommand, createSession, onPendingCommandConsumed]);
+  }, [open, pendingCommand, onPendingCommandConsumed]);
 
   // Initialize xterm instance once when drawer opens
   useEffect(() => {
