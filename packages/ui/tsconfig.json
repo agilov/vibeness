@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    // No ambient Node/Bun types: this package must run in any webview or browser.
+    "types": []
+  },
+  "include": ["src"]
+}

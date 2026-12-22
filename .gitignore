@@ -1,0 +1,12 @@
+node_modules/
+dist/
+dist-prod-test/
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/binaries/
+.wrangler/
+**/.vibeness/web-devtools/local/
+test-results/
+playwright-report/
+blob-report/
+.DS_Store
+*.log

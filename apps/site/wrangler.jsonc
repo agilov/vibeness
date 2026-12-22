@@ -1,0 +1,8 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "vibeness-site",
+  "account_id": "fd845de1050f9475b6eec3dd65d82423",
+  "compatibility_date": "2026-10-01",
+  "assets": { "directory": "./public" },
+  "routes": [{ "pattern": "vibeness.agilov.com", "custom_domain": true }]
+}

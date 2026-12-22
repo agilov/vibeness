@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>Vibeness — Not a harness. Freedom.</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <!-- Unkillable Safe Mode parachute: if a custom UI edit crashes before React mounts, offer 1-click rollback -->
+    <script>
+      window.__VIBENESS_MOUNTED__ = false;
+      setTimeout(() => {
+        if (window.__VIBENESS_MOUNTED__) return;
+        const box = document.createElement('div');
+        box.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#0e0e12;color:#f4f4f8;font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;';
+        box.innerHTML = '<h2 style="margin:0;font-size:18px;">Vibeness Safe Mode</h2><p style="margin:0;color:#a1a1aa;max-width:420px;font-size:13px;">Custom UI failed to mount. You can roll back to the last safe git checkpoint.</p><button id="vn-safe-rb" style="padding:8px 14px;border-radius:8px;border:1px solid #8b5cf6;background:#8b5cf6;color:#fff;cursor:pointer;font-weight:600;">Rollback &amp; Reload</button>';
+        document.body.appendChild(box);
+        document.getElementById('vn-safe-rb')?.addEventListener('click', async () => {
+          try {
+            if (window.__TAURI_INTERNALS__) {
+              await window.__TAURI_INTERNALS__.invoke('rollback_safe');
+            }
+          } catch {}
+          location.reload();
+        });
+      }, 5000);
+    </script>
+    <script type="module" src="/src/ui/main.tsx"></script>
+  </body>
+</html>

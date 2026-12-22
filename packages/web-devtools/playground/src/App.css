@@ -1,0 +1,126 @@
+:root {
+  color-scheme: light dark;
+  --page-bg: light-dark(#f8f9fb, #0d0d10);
+  --card-bg: light-dark(#ffffff, #16161b);
+  --card-border: light-dark(#e4e4ec, #272730);
+  --text: light-dark(#141418, #f3f3f7);
+  --muted: light-dark(#5c5c6b, #9c9cae);
+  --accent: light-dark(#6d28d9, #a78bfa);
+  --danger: light-dark(#dc2626, #f87171);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--page-bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif;
+  line-height: 1.5;
+}
+
+.demo-page {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 48px 24px 96px;
+}
+
+.demo-header {
+  margin-bottom: 32px;
+}
+
+.demo-badge {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  margin-bottom: 8px;
+}
+
+.demo-header h1 {
+  margin: 0 0 10px;
+  font-size: 32px;
+  letter-spacing: -0.02em;
+}
+
+.demo-lead {
+  margin: 0;
+  color: var(--muted);
+  max-width: 640px;
+}
+
+.demo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+}
+
+.demo-card {
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.demo-card h2,
+.demo-card h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.demo-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.demo-price {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.demo-counter-value {
+  margin: 4px 0;
+  font-size: 36px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.demo-muted {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.demo-row {
+  display: flex;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.demo-btn {
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--card-border);
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.demo-btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.demo-btn-danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}

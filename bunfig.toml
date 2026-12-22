@@ -1,0 +1,3 @@
+# One node_modules at the root: a single React copy for every workspace.
+[install]
+linker = "hoisted"

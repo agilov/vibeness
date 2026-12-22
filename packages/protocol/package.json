@@ -1,0 +1,19 @@
+{
+  "name": "@vibeness/protocol",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Isomorphic Vibeness wire protocol (pairing tokens, relay envelopes, WebCrypto E2EE).",
+  "exports": {
+    ".": "./src/index.ts",
+    "./relay-protocol": "./src/relay-protocol.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test src"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.2.13",
+    "typescript": "^5.8.3"
+  }
+}

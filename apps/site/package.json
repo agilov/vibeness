@@ -1,0 +1,13 @@
+{
+  "name": "@vibeness/site",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Landing page of Vibeness: static files on Cloudflare Workers.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.10.0"
+  }
+}

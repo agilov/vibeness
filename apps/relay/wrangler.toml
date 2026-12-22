@@ -1,0 +1,19 @@
+name = "vibeness-relay"
+main = "src/index.ts"
+compatibility_date = "2025-04-01"
+
+[durable_objects]
+bindings = [
+  { name = "HOST_ROOM", class_name = "HostRoom" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["HostRoom"]
+
+[vars]
+# Optional: set RELAY_AUTH_MODE = "token" and configure RELAY_ACCESS_TOKEN secret
+# via `wrangler secret put RELAY_ACCESS_TOKEN` for private self-hosted deployments.
+RELAY_AUTH_MODE = "open"
+MAX_CLIENTS_PER_HOST = "12"
+MAX_FRAME_BYTES = "524288"

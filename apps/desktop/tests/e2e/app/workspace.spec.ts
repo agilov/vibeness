@@ -1,0 +1,65 @@
+import { expect, test } from '../fixtures';
+import { existsSync } from 'node:fs';
+
+const TOOL = `import { defineTool, useState } from 'virtual:vibeness-sdk';
+export default defineTool({
+  id: 'greeter',
+  title: 'Greeter',
+  description: 'Says hello',
+  category: 'Demo',
+  render() {
+    const [name] = useState('a tool');
+    return <b>Hello from {name}</b>;
+  },
+});
+`;
+
+test('shows a tool as soon as it is written and deletes it', async ({ app, core, world }) => {
+  await core.api('/tools/trust', { body: {} });
+  await app.page.getByRole('button', { name: 'Tools', exact: true }).click();
+  const file = world.writeWorkspaceFile('.vibeness/tools/greeter.tool.tsx', TOOL);
+  await core.api('/tools/trust', { body: {} });
+  await expect(app.page.getByText('Hello from a tool')).toBeVisible();
+
+  await app.page.locator('.vc-compact-more').click();
+  await app.page.getByRole('button', { name: 'Delete tool' }).click();
+  await app.page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(app.page.getByText('Hello from a tool')).toBeHidden();
+  expect(existsSync(file)).toBe(false);
+});
+
+test('never lists Web DevTools tools', async ({ core, world }) => {
+  world.writeWorkspaceFile('.vibeness/web-devtools/shared/greeter.tool.tsx', TOOL);
+  const { tools } = await core.api<{ tools: unknown[] }>('/tools');
+  expect(tools).toEqual([]);
+});
+
+test('runs the terminal inside the sandbox', async ({ app, world }) => {
+  await app.page.getByRole('button', { name: 'Toggle terminal' }).click();
+  await expect(app.terminal).toBeVisible();
+  await app.terminal.locator('.xterm').click();
+  await app.page.keyboard.type('pwd > "$HOME/terminal.txt"\n');
+  await expect.poll(() => existsSync(`${world.home}/terminal.txt`)).toBe(true);
+});
+
+test.describe('with updates upstream', () => {
+  test.use({ scenario: 'updates' });
+
+  test('lists them', async ({ app }) => {
+    await app.customize('Git & Updates');
+    await expect(app.page.getByText('2 incoming')).toBeVisible();
+    await expect(app.page.getByText('undefined')).toHaveCount(0);
+  });
+});
+
+test.describe('with a remote host', () => {
+  test.use({ scenario: 'remote' });
+
+  test('chats on the other machine', async ({ app }) => {
+    await app.newChat();
+    await app.page.getByTitle(/^Target machine/).click();
+    await app.page.getByText('fake-server').first().click();
+    await app.send('Hello, server');
+    await expect(app.replies.last()).toContainText('Hello, server');
+  });
+});

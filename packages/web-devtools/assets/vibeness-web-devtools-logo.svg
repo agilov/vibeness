@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="2.5 0.6 19 22.8" fill="none">
+  <defs>
+    <linearGradient id="vc-outer" x1="4" y1="2" x2="20" y2="22" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#41d1ff"/>
+      <stop offset="50%" stop-color="#a78bfa"/>
+      <stop offset="100%" stop-color="#7c3aed"/>
+    </linearGradient>
+    <linearGradient id="vc-center" x1="12" y1="2.5" x2="12" y2="15.5" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f5f3ff"/>
+      <stop offset="45%" stop-color="#7dd3fc"/>
+      <stop offset="100%" stop-color="#a78bfa"/>
+    </linearGradient>
+    <linearGradient id="vc-left" x1="4.5" y1="8" x2="10" y2="16" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#bae6fd"/>
+      <stop offset="100%" stop-color="#60a5fa"/>
+    </linearGradient>
+    <linearGradient id="vc-right" x1="19.5" y1="8" x2="14" y2="16" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#c4b5fd"/>
+      <stop offset="100%" stop-color="#8b5cf6"/>
+    </linearGradient>
+    <linearGradient id="vc-bot-l" x1="6" y1="13" x2="12" y2="22" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#4f46e5"/>
+    </linearGradient>
+    <linearGradient id="vc-bot-r" x1="18" y1="13" x2="12" y2="22" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#a78bfa"/>
+      <stop offset="100%" stop-color="#5b21b6"/>
+    </linearGradient>
+  </defs>
+  <!-- Outer crystal silhouette -->
+  <polygon points="12,1.2 19.8,8.1 19.8,15.9 12,22.8 4.2,15.9 4.2,8.1" fill="url(#vc-outer)"/>
+  <!-- Inner facets -->
+  <polygon points="12,2.4 5.2,8.5 7.7,13.1" fill="url(#vc-left)" opacity="0.92"/>
+  <polygon points="12,2.4 16.3,13.1 18.8,8.5" fill="url(#vc-right)" opacity="0.95"/>
+  <polygon points="12,2.4 7.7,13.1 12,15.4 16.3,13.1" fill="url(#vc-center)"/>
+  <polygon points="5.2,8.5 5.2,15.4 7.7,13.1" fill="#38bdf8" opacity="0.72"/>
+  <polygon points="18.8,8.5 16.3,13.1 18.8,15.4" fill="#8b5cf6" opacity="0.78"/>
+  <polygon points="7.7,13.1 5.2,15.4 12,21.5 12,15.4" fill="url(#vc-bot-l)"/>
+  <polygon points="16.3,13.1 12,15.4 12,21.5 18.8,15.4" fill="url(#vc-bot-r)"/>
+  <!-- Crisp facet edge lines -->
+  <g stroke="#111118" stroke-opacity="0.42" stroke-width="0.65" stroke-linejoin="round" fill="none">
+    <polygon points="12,2.4 18.8,8.5 18.8,15.4 12,21.5 5.2,15.4 5.2,8.5"/>
+    <path d="M12 2.4L7.7 13.1L12 15.4L16.3 13.1L12 2.4Z"/>
+    <path d="M5.2 8.5L7.7 13.1L5.2 15.4M18.8 8.5L16.3 13.1L18.8 15.4M12 15.4V21.5"/>
+  </g>
+</svg>

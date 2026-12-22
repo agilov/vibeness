@@ -1,0 +1,19 @@
+{
+  "name": "@vibeness/testkit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Fake worlds for Vibeness: sandboxed HOME, scriptable agent CLIs and ready-made scenarios for tests and manual development.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test src"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.2.13",
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.3"
+  }
+}

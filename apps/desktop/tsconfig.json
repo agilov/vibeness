@@ -1,0 +1,24 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "types": [
+      "bun-types",
+      "node",
+      "vite/client"
+    ],
+    "paths": {
+      "@vibeness/web-devtools": [
+        "../../packages/web-devtools/src/index.ts"
+      ]
+    }
+  },
+  "include": [
+    "src",
+    "dev",
+    "scripts",
+    "tests",
+    "vite.config.ts",
+    "playwright.config.ts"
+  ]
+}

@@ -1,0 +1,86 @@
+{
+  "name": "@vibeness/web-devtools",
+  "version": "0.0.1",
+  "description": "Vibeness Web DevTools: self-crafted dev tools and in-page AI chat for any web project, powered by your local CLI harness over ACP.",
+  "license": "MIT",
+  "type": "module",
+  "homepage": "https://github.com/agilov/vibeness/tree/main/packages/web-devtools#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/agilov/vibeness.git",
+    "directory": "packages/web-devtools"
+  },
+  "bugs": {
+    "url": "https://github.com/agilov/vibeness/issues"
+  },
+  "keywords": [
+    "vite",
+    "vite-plugin",
+    "vite-devtools",
+    "devtools",
+    "ai",
+    "acp",
+    "mcp",
+    "vibecoding",
+    "dev-tools",
+    "agent"
+  ],
+  "bin": {
+    "vibeness-web-devtools": "dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./sdk": {
+      "types": "./dist/types/panel/web-sdk.d.ts",
+      "import": "./dist/sdk.js"
+    }
+  },
+  "files": [
+    "dist",
+    "assets/vibeness-web-devtools-logo.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "dev": "vite",
+    "build:panel": "vite build --config vite.config.panel.ts",
+    "build:lib": "vite build --config vite.config.lib.ts && bun run build:types",
+    "build": "bun run typecheck && bun run build:lib && bun run build:panel",
+    "typecheck": "tsc --noEmit",
+    "preview": "vite preview",
+    "test:e2e": "playwright test",
+    "test:e2e:chromium": "playwright test --project=chromium",
+    "test:e2e:firefox": "playwright test --project=firefox",
+    "test:e2e:webkit": "playwright test --project=webkit",
+    "test:e2e:ui": "playwright test --ui",
+    "build:types": "tsc -p tsconfig.build.json",
+    "prepublishOnly": "bun run build"
+  },
+  "dependencies": {
+    "@assistant-ui/react": "^0.15.44",
+    "@assistant-ui/react-markdown": "^0.14.29",
+    "lucide-react": "^0.511.0",
+    "modern-screenshot": "^4.7.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "remark-gfm": "^4.0.1"
+  },
+  "devDependencies": {
+    "@vibeness/testkit": "workspace:*",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/devtools": "^0.9.2",
+    "@vitejs/devtools-kit": "^0.9.2",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^5.8.3",
+    "vite": "^8.4.5"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
