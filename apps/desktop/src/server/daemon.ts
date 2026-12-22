@@ -279,11 +279,6 @@ export class RelayDaemonClient {
           nodeId: this.identity.nodeId,
           daemonSecret: this.identity.daemonSecret,
           hostPubKey: this.identity.keyPair.publicKeyB64,
-          meta: {
-            name: this.identity.name,
-            version: VIBENESS_VERSION,
-            platform: `${process.platform}/${process.arch}`,
-          },
         };
         this.sendRaw(reg);
         this.startHeartbeat();

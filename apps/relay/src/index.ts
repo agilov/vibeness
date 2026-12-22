@@ -30,11 +30,11 @@ interface StoredDaemonMeta {
   nodeId: string;
   daemonSecretHash: string;
   hostPubKey: string;
-  name?: string;
-  version?: string;
-  platform?: string;
   updatedAt: number;
 }
+
+/** How long a host that went away keeps its `nodeId`. */
+const FORGET_HOST_AFTER_MS = 30 * 24 * 60 * 60_000;
 
 async function sha256Hex(input: string): Promise<string> {
   const bytes = new TextEncoder().encode(input);
@@ -95,16 +95,9 @@ export class HostRoom implements DurableObject {
     if (url.pathname === '/status') {
       const daemon = this.getDaemonSocket();
       const clients = this.getSocketsByRole('client');
-      const meta = (await this.ctx.storage.get<StoredDaemonMeta>('daemon_meta')) || null;
+      // Public, and websites know the nodeId: nothing here may describe the computer.
       return Response.json(
-        {
-          ok: true,
-          daemonOnline: Boolean(daemon),
-          clientCount: clients.length,
-          hostName: meta?.name ?? null,
-          version: meta?.version ?? null,
-          platform: meta?.platform ?? null,
-        },
+        { ok: true, daemonOnline: Boolean(daemon), clientCount: clients.length },
         { headers: corsHeaders() },
       );
     }
@@ -203,20 +196,13 @@ export class HostRoom implements DurableObject {
         return;
       }
 
-      const meta = (data.meta && typeof data.meta === 'object' ? data.meta : {}) as {
-        name?: string;
-        version?: string;
-        platform?: string;
-      };
       await this.ctx.storage.put<StoredDaemonMeta>('daemon_meta', {
         nodeId,
         daemonSecretHash: secretHash,
         hostPubKey,
-        name: meta.name,
-        version: meta.version,
-        platform: meta.platform,
         updatedAt: Date.now(),
       });
+      await this.ctx.storage.deleteAlarm();
 
       // Kick any stale daemon sockets so only the newest daemon connection stays active
       for (const other of this.getSocketsByRole('daemon')) {
@@ -301,6 +287,7 @@ export class HostRoom implements DurableObject {
     if (att.role === 'daemon') {
       const remaining = this.getSocketsByRole('daemon').filter((s) => s !== ws);
       if (remaining.length === 0) {
+        await this.ctx.storage.setAlarm(Date.now() + FORGET_HOST_AFTER_MS);
         for (const clientWs of this.getSocketsByRole('client')) {
           safeSend(clientWs, { op: 'daemon_status', nodeId: att.nodeId, online: false });
         }
@@ -311,6 +298,11 @@ export class HostRoom implements DurableObject {
         safeSend(daemon, { op: 'client_disconnected', clientId: att.clientId });
       }
     }
+  }
+
+  /** `npx vibeness` uses a new nodeId every time; without this each run would leave a record behind. */
+  async alarm(): Promise<void> {
+    if (!this.getDaemonSocket()) await this.ctx.storage.deleteAll();
   }
 
   async webSocketError(ws: WebSocket): Promise<void> {

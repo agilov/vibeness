@@ -58,7 +58,6 @@ export type RelayWireMessage =
       nodeId: string;
       daemonSecret: string;
       hostPubKey: string;
-      meta?: { name?: string; version?: string; platform?: string };
     }
   | {
       op: 'daemon_registered';

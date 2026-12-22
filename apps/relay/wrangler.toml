@@ -2,6 +2,12 @@ name = "vibeness-relay"
 main = "src/index.ts"
 compatibility_date = "2025-04-01"
 
+# The public relay. To run your own, put your account and domain here.
+account_id = "fd845de1050f9475b6eec3dd65d82423"
+workers_dev = true
+preview_urls = false
+routes = [{ pattern = "relay.vibeness.agilov.com", custom_domain = true }]
+
 [durable_objects]
 bindings = [
   { name = "HOST_ROOM", class_name = "HostRoom" }
