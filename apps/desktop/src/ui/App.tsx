@@ -65,6 +65,8 @@ import { PermissionCard } from './components/PermissionCard';
 import { PlanCard } from './components/PlanCard';
 import { ProfileEditorPage } from './components/ProfileEditorPage';
 import { ProviderOnboarding } from './components/ProviderOnboarding';
+import { OnboardingWizard } from './components/OnboardingWizard';
+import { FeatureTour } from './components/FeatureTour';
 import {
   RichChipComposer,
   type RichChipComposerHandle,
@@ -423,6 +425,10 @@ export function VibenessApp() {
   const [providers, setProviders] = useState<ProviderStatus[]>([]);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [setupFocusHarnessId, setSetupFocusHarnessId] = useState<string | null>(null);
+  // First-run wizard: shown once, to people with no chats yet.
+  const [onboardingDone, setOnboardingDone] = useState<boolean | null>(null);
+  const [wizard, setWizard] = useState<'unknown' | 'show' | 'hidden'>('unknown');
+  const [tourOpen, setTourOpen] = useState(false);
 
   const [toolsOpen, setToolsOpen] = useState(false);
   const [allTools, setAllTools] = useState<LoadedVibecool[]>(() => getLatestVibecools());
@@ -475,6 +481,15 @@ export function VibenessApp() {
   useEffect(() => {
     void refreshProfiles();
     void refreshProviders(false);
+    // Someone who already has chats has used Vibeness before, even without the flag.
+    Promise.all([
+      apiFetch('/onboarding').then((r) => r.json() as Promise<{ done?: boolean }>),
+      apiFetch('/threads').then((r) => r.json() as Promise<{ threads?: ThreadSummary[] }>),
+    ]).then(
+      ([onb, list]) =>
+        setOnboardingDone(Boolean(onb.done) || Boolean(list.threads?.some((t) => t.messageCount > 0))),
+      () => setOnboardingDone(true),
+    );
     void refreshToolsMeta();
     void reloadVibecoolsRegistry();
     apiFetch('/workspace')
@@ -1142,6 +1157,12 @@ export function VibenessApp() {
     [refreshProviders],
   );
 
+  useEffect(() => {
+    if (wizard !== 'unknown' || onboardingDone === null) return;
+    if (onboardingDone) return setWizard('hidden');
+    if (providers.length > 0) setWizard('show');
+  }, [wizard, onboardingDone, providers.length]);
+
   const handleOpenProviderSetup = useCallback((pid: string) => {
     setSetupFocusHarnessId(pid);
     setShowOnboarding(true);
@@ -1209,7 +1230,7 @@ export function VibenessApp() {
   const activeThread = threads.find((t) => t.id === activeThreadId) ?? null;
   const isEmptySession = messages.length === 0;
   const pageMode: PageMode =
-    profilePage || showOnboarding || customizeOpen || isEmptySession
+    wizard === 'show' || profilePage || showOnboarding || customizeOpen || isEmptySession
       ? 'focused'
       : 'chat';
   const isFocusedPage = pageMode === 'focused';
@@ -1379,7 +1400,8 @@ export function VibenessApp() {
             )}
           </div>
 
-          {!isFocusedPage && (
+          {/* The tour starts on an empty chat and points at these controls. */}
+          {(!isFocusedPage || tourOpen) && (
             <div className="vn-topbar-right">
               <button
                 type="button"
@@ -1407,7 +1429,7 @@ export function VibenessApp() {
 
         <div className="vn-body">
           {/* Collapsible Left Sidebar */}
-          {leftSidebarOpen && (
+          {leftSidebarOpen && wizard !== 'show' && (
             <aside className="vn-sidebar">
               <ExtensionSlot slot="sidebar-top" />
 
@@ -1478,7 +1500,7 @@ export function VibenessApp() {
         {/* Main Chat + Tools Canvas */}
         <main className="dt-shell vn-main" data-stage={isEmptySession ? 'welcome' : 'chat'}>
           <ExtensionSlot slot="chat-header" />
-          {error && (
+          {error && wizard !== 'show' && (
             <div className="dt-error-banner" role="alert">
               <span className="dt-error-msg">{error}</span>
               <button type="button" className="dt-icon-btn" onClick={() => setError(null)}>
@@ -1487,7 +1509,41 @@ export function VibenessApp() {
             </div>
           )}
 
-          {customizeOpen ? (
+          {wizard === 'show' ? (
+            <OnboardingWizard
+              providers={providers}
+              threads={threads}
+              preferredProviderId={providerId}
+              onRefreshProviders={() => void refreshProviders(true)}
+              onRunInTerminal={(command) => {
+                setTerminalOpen(true);
+                setPendingTerminalCmd({ id: Date.now(), command });
+              }}
+              onImported={(nextThreads) => {
+                if (nextThreads.length === 0) return;
+                setThreads(nextThreads);
+                setRemoteThreadsByHost((prev) => ({ ...prev, __local__: nextThreads }));
+              }}
+              onFinish={(harnessId, tour) => {
+                void apiFetch('/onboarding', { method: 'POST' });
+                setWizard('hidden');
+                setShowOnboarding(false);
+                setTerminalOpen(false);
+                if (harnessId !== providerId) handleSelectProviderAndModel(harnessId, null);
+                else {
+                  // The session may have failed to start before any agent was set up: start it again.
+                  setError(null);
+                  void apiFetch('/provider', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ threadId: activeThreadIdRef.current || undefined, providerId: harnessId }),
+                  });
+                }
+                // Let the main screen render before the tour looks for its controls.
+                if (tour) setTimeout(() => setTourOpen(true), 450);
+              }}
+            />
+          ) : customizeOpen ? (
             <CustomizePage
               initialSection={customizeSection}
               profiles={profiles}
@@ -1808,6 +1864,7 @@ export function VibenessApp() {
             </SessionStatusContext.Provider>
           )}
 
+          {tourOpen && <FeatureTour onClose={() => setTourOpen(false)} />}
           <TerminalDrawer
             open={terminalOpen}
             hostId={activeHostId}

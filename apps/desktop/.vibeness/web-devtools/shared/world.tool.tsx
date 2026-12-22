@@ -25,7 +25,8 @@ export default defineTool({
   title: 'World',
   description: 'Switch Vibeness between real and fake data. This chat stays in the real world.',
   category: 'Vibeness',
-  slot: 'above-composer',
+  slot: 'dock',
+  slotLabel: 'World',
   expandable: true,
   render(ctx) {
     const { Button, Row, Badge } = ctx.ui;
@@ -73,7 +74,6 @@ export default defineTool({
     );
 
     return (
-      // Pinned tools sit in a row that scrolls sideways; the limit makes the buttons wrap instead.
       <div style={{ display: 'grid', gap: 8, maxWidth: 'calc(100vw - 88px)' }}>
         <Row gap={6}>
           {choice('Real', active === 'real', () => void post('use', { world: 'real' }))}

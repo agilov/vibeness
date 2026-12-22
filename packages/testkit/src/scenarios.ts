@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { utimesSync } from 'node:fs';
 import path from 'node:path';
 import type { World } from './world.ts';
 
@@ -35,6 +36,11 @@ function allReady(world: World): void {
   world.setHarness('claude', 'ready');
   world.setHarness('codex', 'ready');
   world.setHarness('agy', 'ready');
+}
+
+/** Marks the first-run wizard as finished, as for someone who has used Vibeness before. */
+function onboarded(world: World): void {
+  world.writeHomeFile('.vibeness/onboarding.json', JSON.stringify({ completedAt: Date.now() }));
 }
 
 /** Saves threads the way the app does after a normal shutdown. */
@@ -108,24 +114,30 @@ export function seedThreads(
 }
 
 /** Writes a Claude Code transcript, as if the user had worked in the terminal. */
-export function seedClaudeCliSession(world: World, prompt: string, reply: string): string {
+export function seedClaudeCliSession(
+  world: World,
+  prompt: string,
+  reply: string,
+  ageMinutes = 31,
+): string {
   const sessionId = randomUUID();
   const base = { sessionId, cwd: world.workspace };
   const at = (min: number) => new Date(Date.now() - min * MINUTE).toISOString();
   const lines = [
-    { ...base, type: 'user', uuid: randomUUID(), timestamp: at(32), message: { role: 'user', content: prompt } },
+    { ...base, type: 'user', uuid: randomUUID(), timestamp: at(ageMinutes + 1), message: { role: 'user', content: prompt } },
     {
       ...base,
       type: 'assistant',
       uuid: randomUUID(),
-      timestamp: at(31),
+      timestamp: at(ageMinutes),
       message: { role: 'assistant', model: 'claude-sonnet', content: [{ type: 'text', text: reply }] },
     },
   ];
-  world.writeHomeFile(
-    path.join('.claude/projects', world.workspace.replace(/[^a-zA-Z0-9]/g, '-'), `${sessionId}.jsonl`),
-    `${lines.map((l) => JSON.stringify(l)).join('\n')}\n`,
-  );
+  const file = path.join('.claude/projects', world.workspace.replace(/[^a-zA-Z0-9]/g, '-'), `${sessionId}.jsonl`);
+  world.writeHomeFile(file, `${lines.map((l) => JSON.stringify(l)).join('\n')}\n`);
+  // Vibeness sorts and dates sessions by the file's modification time, as the CLI leaves it.
+  const modified = new Date(Date.now() - ageMinutes * MINUTE);
+  utimesSync(path.join(world.home, file), modified, modified);
   return sessionId;
 }
 
@@ -146,6 +158,23 @@ const LONG_REPLY = [
   '2. Round the total to **two** digits',
 ].join('\n');
 
+const CLI_PROMPTS = [
+  'Add a discount code field',
+  'Why is the checkout total wrong?',
+  'Write tests for the cart',
+  'Round prices to two digits',
+  'Rename checkout to placeOrder',
+  'Explain how the cart sums items',
+  'Add an empty cart message',
+  'Set up node --test in CI',
+  'Make the README more helpful',
+  'Handle negative quantities',
+  'Add a currency formatter',
+  'Split checkout into smaller functions',
+  'Find unused exports',
+  'Bump the version to 1.1.0',
+];
+
 const defineScenarios = <T extends Record<string, Scenario>>(scenarios: T) => scenarios;
 
 export const SCENARIOS = defineScenarios({
@@ -155,6 +184,7 @@ export const SCENARIOS = defineScenarios({
     build(world) {
       seedWorkspace(world);
       allReady(world);
+      onboarded(world);
       seedThreads(world, [
         {
           title: 'Fix checkout total',
@@ -176,6 +206,18 @@ export const SCENARIOS = defineScenarios({
     description: 'A clean machine: no harness is installed and there are no chats.',
     build: seedWorkspace,
   },
+  returning: {
+    title: 'Coming from the CLI',
+    description: 'Claude Code and Codex are signed in, no chats yet; 14 Claude Code sessions to import.',
+    build(world) {
+      seedWorkspace(world);
+      world.setHarness('claude', 'ready');
+      world.setHarness('codex', 'ready');
+      CLI_PROMPTS.forEach((prompt, i) =>
+        seedClaudeCliSession(world, prompt, 'Done.', 20 + i * 7 * 60),
+      );
+    },
+  },
   'signed-out': {
     title: 'Signed out',
     description: 'Claude Code is installed but signed out; the others are missing.',
@@ -190,6 +232,7 @@ export const SCENARIOS = defineScenarios({
     build(world) {
       seedWorkspace(world);
       allReady(world);
+      onboarded(world);
       seedThreads(world, [
         {
           title: 'Very long refactoring',
@@ -212,6 +255,7 @@ export const SCENARIOS = defineScenarios({
     build(world) {
       seedWorkspace(world);
       allReady(world);
+      onboarded(world);
       world.publishUpstream(['feat: faster chat switching', 'fix: terminal colors in light mode']);
       world.git(world.source, 'checkout', '-q', '-b', 'custom');
     },
@@ -223,6 +267,7 @@ export const SCENARIOS = defineScenarios({
     build(world) {
       seedWorkspace(world);
       allReady(world);
+      onboarded(world);
     },
   },
 });

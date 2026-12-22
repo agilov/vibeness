@@ -62,6 +62,15 @@ async function openDevtools(page: Page, url: string) {
   await expect(devtools(page).locator('.dt-composer-editor')).toBeVisible({ timeout: 15_000 });
 }
 
+/** Clicks a button of the World tool, opening its popover from the chip when needed. */
+async function chooseWorld(page: Page, name: string) {
+  const button = devtools(page).getByRole('button', { name, exact: true });
+  if (!(await button.isVisible())) {
+    await devtools(page).getByRole('button', { name: 'World', exact: true }).click();
+  }
+  await button.click();
+}
+
 test('switches the app to fake data while the Web DevTools chat continues', async ({ page, devUrl }) => {
   test.setTimeout(60_000);
   await openDevtools(page, devUrl);
@@ -72,18 +81,18 @@ test('switches the app to fake data while the Web DevTools chat continues', asyn
   await expect(chat.locator('.dt-msg-assistant').last()).toContainText('I live in the real world');
 
   // Real -> fake, from the World tool inside Web DevTools.
-  await chat.getByRole('button', { name: 'Fake', exact: true }).click();
+  await chooseWorld(page, 'Fake');
   await expect(badge(page)).toHaveText('FAKE WORLD · ready');
   await expect(page.locator('.vn-thread-item', { hasText: 'Explain the cart' })).toBeVisible();
   await expect(chat.locator('.dt-msg-assistant').last()).toContainText('I live in the real world');
   expect(await page.evaluate(() => localStorage.getItem('vibeness:probe'))).toBeNull();
 
   // Another scenario, then back.
-  await chat.getByRole('button', { name: 'First run' }).click();
+  await chooseWorld(page, 'First run');
   await expect(badge(page)).toHaveText('FAKE WORLD · first-run');
-  await expect(page.getByRole('heading', { name: 'Set up a local CLI harness' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Pick an agent to work with' })).toBeVisible();
 
-  await chat.getByRole('button', { name: 'Real', exact: true }).click();
+  await chooseWorld(page, 'Real');
   await expect(badge(page)).toHaveText('REAL WORLD');
   await expect(chat.locator('.dt-msg-assistant').last()).toContainText('I live in the real world');
   expect(await page.evaluate(() => localStorage.getItem('vibeness:probe'))).toBe('real');

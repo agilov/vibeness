@@ -42,7 +42,7 @@ interface HarnessesPageProps {
 
 const BUILTIN_IDS = new Set(['claude', 'codex', 'agy']);
 
-function HarnessTileGlyph({ id, size = 16 }: { id: string; size?: number }) {
+export function HarnessTileGlyph({ id, size = 16 }: { id: string; size?: number }) {
   if (id === 'claude') {
     return (
       <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">

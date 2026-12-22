@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, statSync, watch } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, watch, writeFileSync } from 'node:fs';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -1145,6 +1145,17 @@ const server = http.createServer(async (req, res) => {
       }
       const ok = terminalManager.kill(body.id);
       sendJson(res, 200, { ok });
+      return;
+    }
+
+    // ─── Onboarding (first-run wizard) ───
+    if (route === '/onboarding' && (req.method === 'GET' || req.method === 'POST')) {
+      const file = path.join(getVibenessHome(), 'onboarding.json');
+      if (req.method === 'POST') {
+        mkdirSync(path.dirname(file), { recursive: true });
+        writeFileSync(file, JSON.stringify({ completedAt: Date.now() }, null, 2));
+      }
+      sendJson(res, 200, { ok: true, done: existsSync(file) });
       return;
     }
 

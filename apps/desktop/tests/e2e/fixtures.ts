@@ -14,6 +14,8 @@ export { expect };
 /** The app as a user sees it. Keep selectors here, not in the specs. */
 export class VibenessApp {
   readonly page: Page;
+  private readonly pageErrors: string[] = [];
+  private reloaded = false;
   readonly composer: Locator;
   readonly replies: Locator;
   readonly threads: Locator;
@@ -23,6 +25,7 @@ export class VibenessApp {
 
   constructor(page: Page) {
     this.page = page;
+    page.on('pageerror', (err) => this.pageErrors.push(err.stack || err.message));
     this.composer = page.getByRole('textbox', { name: 'Chat message input' });
     this.replies = page.locator('.dt-msg-assistant');
     this.threads = page.locator('.vn-thread-item');
@@ -34,6 +37,16 @@ export class VibenessApp {
   async open(url: string): Promise<void> {
     await this.page.goto(url);
     await expect(this.page.getByRole('button', { name: 'New chat' })).toBeVisible();
+  }
+
+  async reload(): Promise<void> {
+    this.reloaded = true;
+    await this.page.reload();
+  }
+
+  /** Uncaught errors, without the requests a reload cut off: WebKit reports those late, as errors. */
+  get crashes(): string[] {
+    return this.pageErrors.filter((err) => !(this.reloaded && err.includes('Load failed')));
   }
 
   async newChat(): Promise<void> {
@@ -106,11 +119,9 @@ export const test = base.extend<Options & Fixtures>({
   },
 
   app: async ({ page, core }, use) => {
-    const crashes: string[] = [];
-    page.on('pageerror', (err) => crashes.push(err.stack ?? err.message));
     const app = new VibenessApp(page);
     await app.open(core.url);
     await use(app);
-    expect(crashes, 'uncaught errors in the page').toEqual([]);
+    expect(app.crashes, 'uncaught errors in the page').toEqual([]);
   },
 });
