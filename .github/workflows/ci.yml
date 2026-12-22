@@ -75,13 +75,17 @@ jobs:
 
   tauri:
     name: Tauri shell
-    runs-on: macos-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: package.json
+      # What Tauri needs to compile on Linux.
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev libssl-dev
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop/src-tauri
