@@ -1,12 +1,14 @@
 import { Check, Copy, Globe, Link2, Loader2, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { Badge, Button, Card, Input } from '@vibeness/ui/primitives';
+import { Badge, Button, Card, Checkbox, Input, RadioGroup } from '@vibeness/ui/primitives';
 import { localApiFetch } from '../api';
 
 interface GuestInfo {
   id: string;
   origin: string;
   workspace: string;
+  tools: 'project' | 'mcp';
+  mcpServers: string[];
   connected: boolean;
   expiresAt: number;
 }
@@ -25,6 +27,9 @@ export function WebsiteAccess() {
   const [guests, setGuests] = useState<GuestInfo[]>([]);
   const [origin, setOrigin] = useState('');
   const [relayUrl, setRelayUrl] = useState('');
+  const [tools, setTools] = useState<GuestInfo['tools']>('project');
+  const [servers, setServers] = useState<Array<{ name: string; detail: string }>>([]);
+  const [chosen, setChosen] = useState<string[]>([]);
   const [link, setLink] = useState<{ id: string; origin: string; link: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -33,8 +38,13 @@ export function WebsiteAccess() {
   const refresh = useCallback(async () => {
     const res = await localApiFetch('/guests');
     if (!res.ok) return;
-    const data = (await res.json()) as { relayUrl: string | null; guests: GuestInfo[] };
+    const data = (await res.json()) as {
+      relayUrl: string | null;
+      mcpServers: Array<{ name: string; detail: string }>;
+      guests: GuestInfo[];
+    };
     setGuests(data.guests);
+    setServers(data.mcpServers);
     setRelayUrl((prev) => prev || data.relayUrl || '');
   }, []);
 
@@ -53,7 +63,7 @@ export function WebsiteAccess() {
       const res = await localApiFetch('/guests', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ origin, relayUrl }),
+        body: JSON.stringify({ origin, relayUrl, tools, mcpServers: tools === 'mcp' ? chosen : [] }),
       });
       const data = (await res.json()) as { ok: boolean; error?: string; id: string; origin: string; link: string };
       if (!data.ok) throw new Error(data.error || 'Could not create a link');
@@ -82,9 +92,8 @@ export function WebsiteAccess() {
             <span>Chat from a Website</span>
           </div>
           <p className="vn-hosts-subtitle">
-            A website gets one chat with Claude Code in the current project folder. It cannot open your
-            terminal or other chats, and every edit and command waits for your approval here. Claude can
-            read any file in that folder and quote it to the website, so choose the folder accordingly.
+            A website gets one chat with Claude Code. It cannot open your terminal or other chats, and
+            everything Claude wants to do for it waits for your approval here.
           </p>
         </div>
 
@@ -117,6 +126,45 @@ export function WebsiteAccess() {
               />
             </div>
           </div>
+          <fieldset className="vn-guest-tools">
+            <legend>What Claude can use</legend>
+            <RadioGroup
+              value={tools}
+              onValueChange={(v) => setTools(v as GuestInfo['tools'])}
+              options={[
+                {
+                  value: 'project',
+                  label: 'Project folder',
+                  description:
+                    'Files and commands in the current project. Claude reads files there without asking and can quote them to the website.',
+                },
+                {
+                  value: 'mcp',
+                  label: 'Only MCP servers',
+                  description: 'No files, commands or internet, except what the servers you choose can do.',
+                },
+              ]}
+            />
+            {tools === 'mcp' && (
+              <div className="vn-guest-servers" role="group" aria-label="MCP servers">
+                {servers.map((s) => (
+                  <Checkbox
+                    key={s.name}
+                    checked={chosen.includes(s.name)}
+                    onCheckedChange={(on) =>
+                      setChosen((prev) => (on ? [...prev, s.name] : prev.filter((n) => n !== s.name)))
+                    }
+                    label={
+                      <>
+                        {s.name} <small>{s.detail}</small>
+                      </>
+                    }
+                  />
+                ))}
+                {servers.length === 0 && 'Claude Code has no MCP servers here, so it will only talk.'}
+              </div>
+            )}
+          </fieldset>
           <div className="vn-hosts-form-actions">
             <Button
               type="submit"
@@ -169,7 +217,10 @@ export function WebsiteAccess() {
                     <Badge variant="outline">{g.connected ? 'Has access' : 'Link not used yet'}</Badge>
                   </div>
                   <div className="vn-host-sub" title={g.workspace}>
-                    {folderName(g.workspace)} · {g.connected ? 'access' : 'link'} ends in {until(g.expiresAt)}
+                    {g.tools === 'mcp'
+                      ? `MCP: ${g.mcpServers.join(', ') || 'none'}`
+                      : folderName(g.workspace)}{' '}
+                    · {g.connected ? 'access' : 'link'} ends in {until(g.expiresAt)}
                   </div>
                 </div>
                 <Button

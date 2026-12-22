@@ -6,6 +6,7 @@ import {
   getHarnessPlugin,
   normalizeProviderCapabilities,
 } from './harnesses/registry.ts';
+import { GUEST_MODE, guestClaudeOptions, type GuestLimits } from './guest-session.ts';
 import type { CapabilitiesSource, RawAcpConfigOption } from './harnesses/types.ts';
 import { findBinaryInPath, getAcpProvider, type AcpProviderSpec } from './providers.ts';
 import type {
@@ -55,18 +56,6 @@ const DEFAULT_MODES: ModeOption[] = [
   { id: 'auto', name: 'Auto', description: 'Approve edits and safe commands; ask before irreversible actions.' },
   { id: 'plan', name: 'Plan', description: 'Plan carefully before executing a task.' },
 ];
-
-/** The mode of chats held by websites: ask before every edit and command. */
-const GUEST_MODE = 'default';
-/**
- * Without these the user's own `permissions.allow` rules and MCP servers would apply to the website
- * too. Passed to the Claude Agent SDK by claude-agent-acp.
- */
-const GUEST_CLAUDE_OPTIONS = {
-  settingSources: [],
-  strictMcpConfig: true,
-  permissionMode: GUEST_MODE,
-};
 
 interface JsonRpcMessage {
   jsonrpc?: string;
@@ -339,7 +328,7 @@ export class AcpSessionManager extends EventEmitter {
    * The chat belongs to a website. Every action must be approved by the user, one by one, so the
    * permission mode and the agent are fixed and rules that allow things in advance do not apply.
    */
-  private readonly guest: boolean;
+  private readonly guest: GuestLimits | null;
   private provider: AcpProviderSpec;
   private readonly getMcpServerUrl?: () => string | null;
   private readonly getEnvOverrides?: (providerId: string) => Record<string, string>;
@@ -381,10 +370,10 @@ export class AcpSessionManager extends EventEmitter {
     getMcpServerUrl?: () => string | null,
     restore?: PersistedSessionState,
     getEnvOverrides?: (providerId: string) => Record<string, string>,
-    opts: { guest?: boolean } = {},
+    opts: { guest?: GuestLimits } = {},
   ) {
     super();
-    this.guest = Boolean(opts.guest);
+    this.guest = opts.guest ?? null;
     this.cwd = cwd;
     this.provider = getAcpProvider(providerId || restore?.providerId);
     this.availableModels = [];
@@ -745,7 +734,7 @@ export class AcpSessionManager extends EventEmitter {
       : [];
     const sessionMeta =
       this.guest
-        ? { claudeCode: { options: GUEST_CLAUDE_OPTIONS } }
+        ? { claudeCode: { options: guestClaudeOptions(this.guest, env) } }
         : this.provider.id === 'claude'
         ? {
             claudeCode: {
@@ -1055,6 +1044,19 @@ export class AcpSessionManager extends EventEmitter {
           typeof rawInput === 'object' &&
           (rawInput as Record<string, unknown>).ServerName === 'vite-page',
       );
+
+    if (this.guest?.tools === 'site') {
+      // Nobody is asked: what the site may use is allowed already, and this is something else.
+      const reject = options.find((o) => o.kind === 'reject_once');
+      this.sendRaw({
+        jsonrpc: '2.0',
+        id: rpcId,
+        result: {
+          outcome: reject ? { outcome: 'selected', optionId: reject.optionId } : { outcome: 'cancelled' },
+        },
+      });
+      return;
+    }
 
     // Auto-approve built-in local MCP tools or all requests when Vibeness Auto mode is active
     if (!this.guest && (isBuiltInVitePageMcp || this.mode === 'vibeness_auto')) {

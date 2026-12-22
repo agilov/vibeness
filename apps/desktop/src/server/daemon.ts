@@ -199,6 +199,7 @@ export class RelayDaemonClient {
   private readonly relayAccessToken?: string;
   private readonly homeDir: string;
   private readonly guests?: GuestChats;
+  private readonly log: (...args: unknown[]) => void;
   private offRevoke?: () => void;
 
   private ws: WebSocket | null = null;
@@ -217,6 +218,7 @@ export class RelayDaemonClient {
     relayAccessToken?: string;
     homeDir?: string;
     guests?: GuestChats;
+    log?: (...args: unknown[]) => void;
   }) {
     this.identity = opts.identity;
     this.localPort = opts.localPort;
@@ -225,6 +227,7 @@ export class RelayDaemonClient {
     this.relayAccessToken = opts.relayAccessToken || process.env.VIBENESS_RELAY_TOKEN;
     this.homeDir = opts.homeDir || getVibenessHome();
     this.guests = opts.guests;
+    this.log = opts.log ?? console.log;
   }
 
   isConnected(): boolean {
@@ -296,7 +299,7 @@ export class RelayDaemonClient {
         this.stopHeartbeat();
         this.cleanupAllClients();
         if (!this.stopped) {
-          console.log(`[vibenessd] relay disconnected (code=${ev.code}), reconnecting in ${this.reconnectDelayMs}ms`);
+          this.log(`[vibenessd] relay disconnected (code=${ev.code}), reconnecting in ${this.reconnectDelayMs}ms`);
           this.scheduleReconnect();
         }
       });
@@ -305,7 +308,7 @@ export class RelayDaemonClient {
         // close event will trigger reconnect
       });
     } catch (err) {
-      console.error('[vibenessd] relay connect error:', err);
+      this.log('[vibenessd] relay connect error:', err);
       this.scheduleReconnect();
     }
   }
@@ -391,7 +394,7 @@ export class RelayDaemonClient {
 
     if (wire.op === 'daemon_registered') {
       this.connected = true;
-      console.log(`[vibenessd] connected to E2EE relay (${this.relayUrl}) as ${this.identity.name} (${this.identity.nodeId})`);
+      this.log(`[vibenessd] connected to E2EE relay (${this.relayUrl}) as ${this.identity.name} (${this.identity.nodeId})`);
       return;
     }
 
@@ -403,7 +406,7 @@ export class RelayDaemonClient {
     }
 
     if (wire.op === 'error') {
-      console.error(`[vibenessd] relay error (${wire.code}): ${wire.message}`);
+      this.log(`[vibenessd] relay error (${wire.code}): ${wire.message}`);
       if (wire.code === 'NODE_SECRET_MISMATCH') {
         this.stopped = true;
       }
@@ -437,7 +440,7 @@ export class RelayDaemonClient {
         };
         this.clients.set(clientId, session);
       } catch (err) {
-        console.error('[vibenessd] failed to derive E2EE key:', err);
+        this.log('[vibenessd] failed to derive E2EE key:', err);
         return;
       }
     }
@@ -450,7 +453,7 @@ export class RelayDaemonClient {
     try {
       inner = await session.reassembler.decryptFrame(session.aesKey, wire);
     } catch (err) {
-      console.error('[vibenessd] failed to decrypt frame from client:', clientId, err);
+      this.log('[vibenessd] failed to decrypt frame from client:', clientId, err);
       return;
     }
     if (!inner) return; // waiting for more chunks

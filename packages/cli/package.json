@@ -1,0 +1,34 @@
+{
+  "name": "vibeness",
+  "version": "0.1.0",
+  "description": "Connect a website to Claude Code on your computer.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/agilov/vibeness.git",
+    "directory": "packages/cli"
+  },
+  "type": "module",
+  "bin": {
+    "vibeness": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "bun build src/cli.ts --target=node --outfile dist/cli.js",
+    "prepack": "bun run build",
+    "typecheck": "tsc --noEmit",
+    "test": "bun run build && bun test src"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.2.13",
+    "@types/node": "^22.15.0",
+    "@vibeness/desktop": "workspace:*",
+    "@vibeness/testkit": "workspace:*",
+    "typescript": "^5.8.3"
+  }
+}

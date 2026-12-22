@@ -1229,7 +1229,7 @@ export function VibenessApp() {
     }
   }, [activeProfile?.color]);
   const activeThread = threads.find((t) => t.id === activeThreadId) ?? null;
-  const selectThread = (t: Pick<ThreadSummary, 'id' | 'cwd'> & { hostId?: string }) => {
+  const selectThread = (t: Pick<ThreadSummary, 'id' | 'cwd' | 'guestOrigin'> & { hostId?: string }) => {
     const targetHost = t.hostId || 'local';
     setProfilePage(null);
     setCustomizeOpen(false);
@@ -1244,7 +1244,7 @@ export function VibenessApp() {
       if (cachedSnap) {
         applySnapshot(cachedSnap);
       }
-      if (t.cwd && t.cwd !== cwd) {
+      if (t.cwd && t.cwd !== cwd && !t.guestOrigin) {
         void handleSwitchWorkspace(t.cwd);
       }
       void syncCliSessions(t.id, false);

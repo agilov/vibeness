@@ -128,6 +128,20 @@ export class GuestClient {
     return { ok, error };
   }
 
+  /** Sends a message and returns the finished answer to it. */
+  async ask(text: string): Promise<string> {
+    const before = new Set(this.messages.keys());
+    const { ok, error } = await this.request('send', text);
+    if (!ok) throw new Error(error);
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline) {
+      const answer = [...this.messages.values()].find((m) => m.role === 'assistant' && !before.has(m.id));
+      if (answer && answer.status !== 'running' && this.status === 'idle') return this.lastReply;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    throw new Error(`No finished answer; the chat is ${this.status}`);
+  }
+
   /** Text of the last answer. */
   get lastReply(): string {
     const last = [...this.messages.values()].filter((m) => m.role === 'assistant').pop();

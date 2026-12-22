@@ -54,12 +54,12 @@ const guestThread = async (core: RunningCore) =>
 test('a website chats through a link made in Vibeness', async ({ app, relay, connect }) => {
   await app.customize('Hosts');
   const websites = app.page.getByRole('region', { name: 'Websites' });
-  await websites.getByLabel('Website').fill('http://editor.test');
+  await websites.getByLabel('Website', { exact: true }).fill('http://editor.test');
   await websites.getByLabel('Relay').fill(relay.url);
   await websites.getByRole('button', { name: 'Create link' }).click();
   await expect(websites.getByRole('alert')).toHaveText('The website must use https');
 
-  await websites.getByLabel('Website').fill('editor.test/some/page');
+  await websites.getByLabel('Website', { exact: true }).fill('editor.test/some/page');
   await websites.getByRole('button', { name: 'Create link' }).click();
   await expect(websites.getByText('Link not used yet')).toBeVisible();
   const link = await websites.getByTestId('guest-link').innerText();
@@ -95,12 +95,8 @@ test('only the user approves what a website asks for', async ({ app, connect }) 
 
 test('keeps asking whatever mode is chosen', async ({ core, connect }) => {
   const site = await connect();
-  const session = async () => {
-    await site.request('send', '[session]');
-    await expect.poll(() => site.status).toBe('idle');
-    await expect.poll(() => site.lastReply).toContain('mode');
-    return JSON.parse(site.lastReply) as { mode: string; options: Record<string, unknown> };
-  };
+  const session = async () =>
+    JSON.parse(await site.ask('[session]')) as { mode: string; options: Record<string, unknown> };
   // Rules like "always allow Bash" from the user's own settings must not reach the site.
   expect(await session()).toEqual({
     mode: 'default',
@@ -113,9 +109,41 @@ test('keeps asking whatever mode is chosen', async ({ core, connect }) => {
   await core.api('/provider', { body: { threadId, providerId: 'codex' } });
   expect((await session()).mode).toBe('default');
 
-  await site.request('send', '[leave-mode auto]');
-  await expect.poll(() => site.status).toBe('idle');
+  await site.ask('[leave-mode auto]');
   expect((await session()).mode).toBe('default');
+});
+
+test('a website can be limited to chosen MCP servers', async ({ app, core, relay, world, connect }) => {
+  await app.customize('Hosts');
+  const websites = app.page.getByRole('region', { name: 'Websites' });
+  await websites.getByLabel('Website', { exact: true }).fill(SITE);
+  await websites.getByLabel('Relay').fill(relay.url);
+  await websites.getByRole('radio', { name: /^Only MCP servers/ }).click();
+  await websites.getByRole('checkbox', { name: /^editor/ }).click();
+  await websites.getByRole('button', { name: 'Create link' }).click();
+  const link = await websites.getByTestId('guest-link').innerText();
+  await expect(websites.getByText('MCP: editor')).toBeVisible();
+  expect(JSON.stringify(await core.api('/guests'))).not.toContain('secret');
+
+  let site!: GuestClient;
+  await expect(async () => {
+    site = await connect({ link });
+  }).toPass();
+  const { mode, options } = JSON.parse(await site.ask('[session]'));
+  expect(mode).toBe('default');
+  expect(options).toMatchObject({ settingSources: [], strictMcpConfig: true, tools: [] });
+  expect(Object.keys(options.mcpServers)).toEqual(['editor']);
+  // Not even the path of the project is known to the agent.
+  const thread = (await core.api<{ threads: Array<{ guestOrigin?: string; cwd: string }> }>('/threads')).threads.find((t) => t.guestOrigin)!;
+  expect(thread.cwd.startsWith(world.vibenessHome)).toBe(true);
+  // Looking at the chat does not move the user into that empty folder.
+  await app.threads.first().click();
+  await expect(app.page.getByRole('note')).toBeVisible();
+  expect((await core.api<{ cwd: string }>('/workspace')).cwd).toBe(world.workspace);
+
+  await expect(
+    core.api('/guests', { body: { origin: SITE, relayUrl: relay.url, tools: 'mcp', mcpServers: ['nope'] } }),
+  ).rejects.toThrow('no MCP server');
 });
 
 test('a website cannot reach anything but its chat', async ({ core, connect }) => {

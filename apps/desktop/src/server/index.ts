@@ -12,6 +12,7 @@ import {
   parseCliSessionTranscript,
   resolveCliSessionFile,
 } from './cli-sessions.ts';
+import { describeMcpServer, readClaudeMcpServers } from './guest-session.ts';
 import { GuestChats, GuestStore } from './guests.ts';
 import {
   createGuestLink,
@@ -380,6 +381,11 @@ function getProfileRegistry(key: string): ThreadRegistry {
 
 const guestChats = new GuestChats(new GuestStore(getVibenessHome()), getProfileRegistry);
 
+function claudeMcpServers() {
+  const env = profileManager.resolveHarnessEnv(profileManager.getActiveProfile().id, 'claude');
+  return readClaudeMcpServers(activeWorkspace, { ...process.env, ...env });
+}
+
 /** Connects this machine to a relay, or moves it there from another one. */
 function connectRelay(relayUrl: string): void {
   if (relayDaemonClient?.getRelayUrl() === relayUrl) return;
@@ -632,10 +638,16 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 200, {
         ok: true,
         relayUrl: daemonIdentity.relayUrl ?? null,
+        mcpServers: Object.entries(claudeMcpServers()).map(([name, config]) => ({
+          name,
+          detail: describeMcpServer(config),
+        })),
         guests: guestChats.store.list().map((g) => ({
           id: g.id,
           origin: g.origin,
           workspace: g.workspace,
+          tools: g.tools,
+          mcpServers: g.mcpServers,
           connected: Boolean(g.client),
           createdAt: g.createdAt,
           expiresAt: g.expiresAt,
@@ -646,13 +658,26 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (route === '/guests' && req.method === 'POST') {
-      const body = await readJsonBody<{ origin?: string; relayUrl?: string }>(req);
+      const body = await readJsonBody<{
+        origin?: string;
+        relayUrl?: string;
+        tools?: string;
+        mcpServers?: string[];
+      }>(req);
       const relayUrl = body.relayUrl?.trim() || daemonIdentity.relayUrl;
       try {
         if (!relayUrl || !/^(wss?|https?):\/\//i.test(relayUrl)) {
           throw new Error('Enter the address of a relay, for example wss://relay.example.com');
         }
+        const tools = body.tools ?? 'project';
+        if (tools !== 'project' && tools !== 'mcp') throw new Error('Unknown kind of access');
+        const mcpServers = Array.isArray(body.mcpServers) ? body.mcpServers.map(String) : [];
+        const known = claudeMcpServers();
+        const missing = mcpServers.find((name) => !Object.hasOwn(known, name));
+        if (missing) throw new Error(`Claude Code has no MCP server "${missing}"`);
         const { grant, secret } = guestChats.store.create({
+          tools,
+          mcpServers,
           origin: body.origin ?? '',
           workspace: activeWorkspace,
           profileId: profileManager.getActiveProfile().id,

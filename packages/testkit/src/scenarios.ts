@@ -38,6 +38,19 @@ function allReady(world: World): void {
   world.setHarness('agy', 'ready');
 }
 
+/** MCP servers in the user's own Claude Code settings, one with a secret. */
+function mcpServers(world: World): void {
+  world.writeHomeFile(
+    '.claude.json',
+    JSON.stringify({
+      mcpServers: {
+        editor: { type: 'stdio', command: '/opt/bin/editor-mcp', args: ['--key', 'secret-arg'] },
+        mail: { type: 'http', url: 'https://mail.test/mcp', headers: { Authorization: 'secret-header' } },
+      },
+    }),
+  );
+}
+
 /** Marks the first-run wizard as finished, as for someone who has used Vibeness before. */
 function onboarded(world: World): void {
   world.writeHomeFile('.vibeness/onboarding.json', JSON.stringify({ completedAt: Date.now() }));
@@ -185,6 +198,7 @@ export const SCENARIOS = defineScenarios({
       seedWorkspace(world);
       allReady(world);
       onboarded(world);
+      mcpServers(world);
       seedThreads(world, [
         {
           title: 'Fix checkout total',

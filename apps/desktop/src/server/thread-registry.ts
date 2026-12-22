@@ -9,12 +9,14 @@ import {
   parseCliSessionTranscript,
   resolveCliSessionFile,
 } from './cli-sessions.ts';
+import type { GuestLimits } from './guest-session.ts';
 import type { ServerEvent, SlashCommandOption, ThreadSummary } from './types.ts';
 
 /** The website a chat belongs to; see `guests.ts`. */
 export interface ThreadGuest {
   grantId: string;
   origin: string;
+  limits: GuestLimits;
 }
 
 interface PersistedThreadEntry {
@@ -278,7 +280,7 @@ export class ThreadRegistry extends EventEmitter {
       },
       params.restore,
       this.getEnvOverrides,
-      { guest: Boolean(params.guest) },
+      { guest: params.guest?.limits },
     );
 
     if (!params.restore && source) {

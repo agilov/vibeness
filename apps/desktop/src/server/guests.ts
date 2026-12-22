@@ -11,6 +11,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { GuestChatMessage, GuestChatState, GuestRequestOp } from '@vibeness/protocol';
+import type { GuestTools, SiteMcp } from './guest-session.ts';
 import type { ThreadRecord, ThreadRegistry } from './thread-registry.ts';
 import type { ChatMessage, ServerEvent } from './types.ts';
 
@@ -26,8 +27,13 @@ export interface GuestGrant {
   id: string;
   /** The only website that may use this access, e.g. `https://example.com`. */
   origin: string;
-  /** Folder the agent works in. */
+  /** Project the link was made in. */
   workspace: string;
+  tools: GuestTools;
+  /** MCP servers allowed with `tools: 'mcp'` */
+  mcpServers: string[];
+  /** MCP server of the website, with `tools: 'site'` */
+  siteMcp?: SiteMcp;
   profileId: string;
   secretHash: string;
   createdAt: number;
@@ -62,7 +68,7 @@ export class GuestStore {
   private readonly filePath: string;
   private grants: GuestGrant[] = [];
 
-  constructor(homeDir: string) {
+  constructor(readonly homeDir: string) {
     this.filePath = path.join(homeDir, 'daemon', 'guests.json');
     if (!existsSync(this.filePath)) return;
     try {
@@ -91,7 +97,7 @@ export class GuestStore {
     return this.list().find((g) => g.id === id);
   }
 
-  create(input: { origin: string; workspace: string; profileId: string }): {
+  create(input: Pick<GuestGrant, 'origin' | 'workspace' | 'profileId' | 'tools' | 'mcpServers' | 'siteMcp'>): {
     grant: GuestGrant;
     secret: string;
   } {
@@ -102,6 +108,9 @@ export class GuestStore {
       origin: normalizeGuestOrigin(input.origin),
       workspace: input.workspace,
       profileId: input.profileId,
+      tools: input.tools,
+      mcpServers: input.tools === 'mcp' ? input.mcpServers : [],
+      siteMcp: input.siteMcp,
       secretHash: hash(secret),
       createdAt: now,
       expiresAt: now + LINK_TTL_MS,
@@ -201,9 +210,13 @@ export class GuestChats {
   }
 
   private createThread(grant: GuestGrant): ThreadRecord {
+    const { tools, mcpServers, siteMcp, workspace } = grant;
+    // Without files the project is none of the site's business either: an empty folder stands in.
+    const cwd = tools === 'project' ? workspace : path.join(this.store.homeDir, 'guests', grant.id);
+    if (tools !== 'project') mkdirSync(cwd, { recursive: true, mode: 0o700 });
     const thread = this.getRegistry(grant.profileId).createThread({
-      cwd: grant.workspace,
-      guest: { grantId: grant.id, origin: grant.origin },
+      cwd,
+      guest: { grantId: grant.id, origin: grant.origin, limits: { tools, mcpServers, siteMcp, workspace } },
     });
     grant.threadId = thread.id;
     this.store.save();

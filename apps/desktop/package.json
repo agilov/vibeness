@@ -4,6 +4,13 @@
   "private": true,
   "type": "module",
   "description": "Not a harness. Freedom. Lightweight Tauri + Bun AI workspace with multi-profiles, live self-crafted tools, and agent-merged self-updates.",
+  "exports": {
+    "./daemon": "./src/server/daemon.ts",
+    "./guest-session": "./src/server/guest-session.ts",
+    "./guests": "./src/server/guests.ts",
+    "./providers": "./src/server/providers.ts",
+    "./thread-registry": "./src/server/thread-registry.ts"
+  },
   "scripts": {
     "dev": "bun run scripts/dev.ts",
     "dev:fake": "bun run scripts/dev.ts --fake",
