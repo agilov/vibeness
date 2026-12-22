@@ -73,6 +73,8 @@ switch (command) {
     } else if (line === 'login') {
       login('codex', {});
       console.log('Logged in');
+    } else if (line === 'mcp list --json') {
+      console.log(JSON.stringify([{ name: 'mail', enabled: true }]));
     } else if (line === 'logout') {
       rmSync(authFiles.codex, { force: true });
     } else {

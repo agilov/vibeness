@@ -34,12 +34,12 @@ Every web project accumulates bespoke debugging chores: switching themes, mockin
 
 **Vibeness Web DevTools** turns your Vite dev server into a **programmable control deck** powered by your local AI coding agent:
 
-- **Agent-crafted `.vibeness/web-devtools/` tools** — Ask in chat (*"make a tool to switch user plans"* or `/vibeness-create`) and the agent writes a typed `.tool.tsx` (+ optional `.server.ts` Node action) that hot-reloads straight into your Tools deck with zero page reload.
-- **Local vs. Shared by design** — `.vibeness/web-devtools/local/` is gitignored for personal hacks; `.vibeness/web-devtools/shared/` is committed for the whole team. Flip any tool between `local` and `shared` in one click.
+- **Agent-crafted `.vibeness/devtools/` tools** — Ask in chat (*"make a tool to switch user plans"* or `/vibeness-create`) and the agent writes a typed `.tool.tsx` (+ optional `.server.ts` Node action) that hot-reloads straight into your Tools deck with zero page reload.
+- **Local vs. Shared by design** — `.vibeness/devtools/local/` is gitignored for personal hacks; `.vibeness/devtools/shared/` is committed for the whole team. Flip any tool between `local` and `shared` in one click.
 - **Built-in Live Page MCP (`vite-page`)** — Your agent sees the exact tab you're looking at, reads DOM/console errors, captures clean screenshots (excluding DevTools overlays), and drives a visible animated cursor across your app — no external headless browser needed.
 - **Isolated, Dockable & Crash-Proof** — Runs inside an isolated `iframe` outside your app's `#root`, surviving React crashes and `⌘R` reloads. Dock it left/right (squeezing page content cleanly) or float it; fold into a compact crystal (`⌘.` / `Ctrl+.` / `Esc` / double-click header). Zero React peer dependency — works in React, Vue, Svelte, Solid, and Vanilla projects via the pre-built standalone panel.
 - **Full ACP Chat Experience** — Powered by the [Agent Client Protocol](https://agentclientprotocol.com/) with **Claude Code**, **Codex**, and **Antigravity** out of the box (including guided onboarding, model & reasoning effort controls, and smart rate/context-limit recovery), multi-thread conversations persisted across restarts, inline DOM element chips (`⌘+Click` multi-select), one-click **page & area screenshots**, `@file` mentions, `/` slash-command autocomplete, voice notes, queued messages, and live plan checklists.
-- **Works With or Without Vite (Node.js & Bun)** — Drop into `vite.config.ts`, or run the standalone CLI proxy (`npx @vibeness/web-devtools --proxy http://localhost:3000` / `bunx @vibeness/web-devtools --proxy http://localhost:3000`) in front of Next.js, Webpack, Rails, Go, or any local dev server.
+- **Works With or Without Vite (Node.js & Bun)** — Drop into `vite.config.ts`, or run the standalone CLI proxy (`npx @vibeness/devtools --proxy http://localhost:3000` / `bunx @vibeness/devtools --proxy http://localhost:3000`) in front of Next.js, Webpack, Rails, Go, or any local dev server.
 
 ---
 
@@ -48,15 +48,15 @@ Every web project accumulates bespoke debugging chores: switching themes, mockin
 ### Vite Plugin (React, Vue, Svelte, Solid, Vanilla — Node.js or Bun)
 
 ```bash
-bun add -d @vibeness/web-devtools
-# or: npm install -D @vibeness/web-devtools
+bun add -d @vibeness/devtools
+# or: npm install -D @vibeness/devtools
 ```
 
 Add `vibenessWebDevtools()` to your `vite.config.ts`:
 
 ```ts
 import { defineConfig } from 'vite';
-import { vibenessWebDevtools } from '@vibeness/web-devtools';
+import { vibenessWebDevtools } from '@vibeness/devtools';
 
 export default defineConfig({
   devtools: { apply: 'serve' },
@@ -69,12 +69,12 @@ Start your dev server (`bun run dev` or `npm run dev`), click the **Vibeness Web
 ### Standalone CLI Proxy (Next.js, Webpack, Rails, Go, etc.)
 
 ```bash
-npx @vibeness/web-devtools --proxy http://localhost:3000
+npx @vibeness/devtools --proxy http://localhost:3000
 # or with Bun:
-bunx @vibeness/web-devtools --proxy http://localhost:3000 --port 4173
+bunx @vibeness/devtools --proxy http://localhost:3000 --port 4173
 ```
 
-Open `http://localhost:4173` — Vibeness Web DevTools injects its isolated shell, live page MCP, and `.vibeness/web-devtools/` tools deck right on top of any local server.
+Open `http://localhost:4173` — Vibeness Web DevTools injects its isolated shell, live page MCP, and `.vibeness/devtools/` tools deck right on top of any local server.
 
 > **Production safe:** The Vite plugin uses `apply: 'serve'` — zero bytes are shipped in `vite build`.
 
@@ -82,10 +82,10 @@ Open `http://localhost:4173` — Vibeness Web DevTools injects its isolated shel
 
 ## Writing Tools
 
-Tools live in `.vibeness/web-devtools/local/` (gitignored) or `.vibeness/web-devtools/shared/` (committed):
+Tools live in `.vibeness/devtools/local/` (gitignored) or `.vibeness/devtools/shared/` (committed):
 
 ```tsx
-// .vibeness/web-devtools/shared/page-theme.tool.tsx
+// .vibeness/devtools/shared/page-theme.tool.tsx
 import { defineTool, useState } from 'virtual:vibeness-web-sdk';
 
 export default defineTool({
@@ -129,7 +129,7 @@ src/
 ├── core/      # Pure Node.js/Bun: ACP sessions, ThreadRegistry, Live Page MCP, WebToolsManager, HTTP handler, security
 ├── vite/      # Thin Vite plugin adapter + host floating/dockable shell & DOM picker
 ├── panel/     # Isolated React 19 Chat + Tools UI (pre-built into dist/panel/) & virtual:vibeness-web-sdk
-├── cli.ts     # Standalone CLI proxy (`npx @vibeness/web-devtools --proxy <url>`)
+├── cli.ts     # Standalone CLI proxy (`npx @vibeness/devtools --proxy <url>`)
 └── index.ts   # Public library entrypoint
 ```
 
@@ -140,11 +140,11 @@ src/
 - [x] Isolated floating & left/right dockable shell, DOM element chips, page & area screenshots, `@file` mentions, `/` slash autocomplete, voice notes
 - [x] Built-in `vite-page` MCP with animated cursor & clean screenshots
 - [x] Multi-thread conversations persisted across dev-server restarts (`session/resume` + `session/load`)
-- [x] `.vibeness/web-devtools/{local,shared}` live tool deck with drag-and-drop ordering, reload-free watcher, new-tool notifications & `*.server.ts` RPC
+- [x] `.vibeness/devtools/{local,shared}` live tool deck with drag-and-drop ordering, reload-free watcher, new-tool notifications & `*.server.ts` RPC
 - [x] Per-server ephemeral auth token + Origin/CSRF + path-traversal hardening
 - [x] Pre-built standalone panel bundle (zero React requirement for Vue / Svelte / Solid / Vanilla projects)
 - [x] Additional ACP providers (`claude-agent-acp`, `codex-acp`, `agy acp`) & universal `config_option` model/effort controls
-- [x] Standalone CLI proxy (`npx @vibeness/web-devtools --proxy http://localhost:3000`) & full Bun runtime support
+- [x] Standalone CLI proxy (`npx @vibeness/devtools --proxy http://localhost:3000`) & full Bun runtime support
 
 ---
 

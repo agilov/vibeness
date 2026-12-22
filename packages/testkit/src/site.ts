@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import path from 'node:path';
+import { REPO_ROOT } from './core.ts';
 
 export interface FakeSite {
   origin: string;
@@ -38,6 +41,16 @@ export async function startSite(relayUrl: string): Promise<FakeSite> {
       res.writeHead(status, { 'Content-Type': 'application/json' });
       res.end(data === undefined ? undefined : JSON.stringify(data));
     };
+    if (req.url === '/') {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end('<!doctype html><title>Editor</title>');
+      return;
+    }
+    if (req.url === '/client.js') {
+      res.writeHead(200, { 'Content-Type': 'text/javascript' });
+      res.end(readFileSync(path.join(REPO_ROOT, 'packages/cli/dist/client.js')));
+      return;
+    }
     if (req.url === '/connect/CODE') {
       if (req.method === 'GET') return send(200, site.offer);
       gotLink((JSON.parse(body) as { link: string }).link);

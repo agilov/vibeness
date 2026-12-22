@@ -484,7 +484,7 @@ export function DevToolsChatApp() {
     [scheduleHideNewToolToast],
   );
 
-  // Load persisted slot pins from .vibeness/web-devtools/local/settings.json
+  // Load persisted slot pins from .vibeness/devtools/local/settings.json
   useEffect(() => {
     apiFetch('/tools')
       .then((r) => (r.ok ? r.json() : null))

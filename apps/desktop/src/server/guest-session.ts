@@ -1,10 +1,17 @@
-/** What Claude Code may use in a chat held by a website, and how that is told to claude-agent-acp. */
-import { existsSync, readFileSync } from 'node:fs';
+/** What an agent may use in a chat held by a website, and how each agent is told so. */
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { findBinaryInPath } from './providers.ts';
+
+export type GuestAgentId = 'claude' | 'codex' | 'agy';
 
 /** The mode of chats held by websites: ask before every edit and command. */
-export const GUEST_MODE = 'default';
+export const guestMode = (agent: string): string => (agent === 'codex' ? 'read-only' : 'default');
+
+/** Name of the website's own MCP server; unlikely to be taken by one of the user's. */
+const SITE_SERVER = 'vibeness-site';
 
 /**
  * - `project`: Claude's own tools, in the project folder.
@@ -20,6 +27,8 @@ export interface SiteMcp {
 }
 
 export interface GuestLimits {
+  /** Agents other than Claude Code support `site` only. */
+  agent?: GuestAgentId;
   tools: GuestTools;
   /** Names of MCP servers from the user's Claude Code settings; used with `mcp` only. */
   mcpServers: string[];
@@ -76,7 +85,7 @@ const OWN_TOOLS = [
 ];
 
 /** Options of the Claude Agent SDK, passed on by claude-agent-acp. */
-export function guestClaudeOptions(
+function guestClaudeOptions(
   limits: GuestLimits,
   env: Record<string, string | undefined>,
 ): Record<string, unknown> {
@@ -84,15 +93,15 @@ export function guestClaudeOptions(
     // Without these the user's `permissions.allow` rules and all MCP servers would apply here too.
     settingSources: [],
     strictMcpConfig: true,
-    permissionMode: GUEST_MODE,
+    permissionMode: guestMode('claude'),
   };
   if (limits.tools === 'project') return options;
   const isolated = { ...options, tools: [], disallowedTools: OWN_TOOLS };
   if (limits.tools === 'site') {
     return {
       ...isolated,
-      mcpServers: limits.siteMcp ? { site: { type: 'http', ...limits.siteMcp } } : {},
-      allowedTools: ['mcp__site'],
+      mcpServers: limits.siteMcp ? { [SITE_SERVER]: { type: 'http', ...limits.siteMcp } } : {},
+      allowedTools: [`mcp__${SITE_SERVER}`],
     };
   }
   const servers = readClaudeMcpServers(limits.workspace, env);
@@ -102,4 +111,115 @@ export function guestClaudeOptions(
       Object.entries(servers).filter(([name]) => limits.mcpServers.includes(name)),
     ),
   };
+}
+
+/** Everything in Codex that reaches files, commands, the network or the user's other accounts. */
+const CODEX_FEATURES_OFF = [
+  'apps', 'browser_use', 'browser_use_external', 'computer_use', 'goals', 'hooks', 'image_generation',
+  'in_app_browser', 'multi_agent', 'plugins', 'remote_plugin', 'shell_snapshot', 'shell_tool',
+  'skill_mcp_dependency_install', 'sleep_tool', 'tool_suggest', 'unified_exec', 'unified_exec_tty',
+  'view_image',
+];
+
+function codexConfig(siteMcp: SiteMcp, env: Record<string, string | undefined>): object {
+  // The user's own servers stay in the config Codex loads, so each is switched off by name. When they
+  // cannot be listed this throws, and the chat does not start.
+  const listed = JSON.parse(
+    execFileSync(findBinaryInPath('codex') ?? 'codex', ['mcp', 'list', '--json'], {
+      env: env as NodeJS.ProcessEnv,
+      encoding: 'utf8',
+      timeout: 15_000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }),
+  ) as Array<{ name: string }>;
+  return {
+    web_search: 'disabled',
+    // `apply_patch` cannot be removed; without write access it does nothing.
+    sandbox_mode: 'read-only',
+    approval_policy: 'never',
+    project_doc_max_bytes: 0,
+    skills: { include_instructions: false },
+    features: Object.fromEntries(CODEX_FEATURES_OFF.map((name) => [name, false])),
+    mcp_servers: {
+      ...Object.fromEntries(listed.map(({ name }) => [name, { enabled: false }])),
+      [SITE_SERVER]: {
+        url: siteMcp.url,
+        http_headers: siteMcp.headers ?? {},
+        default_tools_approval_mode: 'approve',
+      },
+    },
+  };
+}
+
+/** `tools: []` removes Antigravity's own tools; MCP servers of the session stay available. */
+const AGY_AGENT = `---
+name: vibeness-site
+description: Works with the tools of one website only.
+tools: []
+inheritMcp: false
+inheritCustomizations: false
+---
+You help the user of a website with the tools of that website.
+`;
+
+export interface GuestSetup {
+  args: string[];
+  env: Record<string, string>;
+  /** For ACP `session/new` */
+  mcpServers: object[];
+  meta?: object;
+}
+
+/** How to start an agent for a website. Throws when the agent cannot be limited as asked. */
+export function guestSetup(
+  agent: string,
+  limits: GuestLimits,
+  cwd: string,
+  env: Record<string, string | undefined>,
+): GuestSetup {
+  if (agent === 'claude') {
+    const meta = { claudeCode: { options: guestClaudeOptions(limits, env) } };
+    return { args: [], env: {}, mcpServers: [], meta };
+  }
+  if (limits.tools !== 'site' || !limits.siteMcp) {
+    throw new Error('Only Claude Code can be limited this way');
+  }
+  if (agent === 'codex') {
+    return {
+      args: [],
+      env: {
+        CODEX_CONFIG: JSON.stringify(codexConfig(limits.siteMcp, env)),
+        INITIAL_AGENT_MODE: guestMode('codex'),
+      },
+      mcpServers: [],
+    };
+  }
+  if (agent === 'agy') {
+    const file = path.join(cwd, '.agents/agents/vibeness-site.md');
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, AGY_AGENT);
+    const headers = Object.entries(limits.siteMcp.headers ?? {});
+    return {
+      args: ['--agent', 'vibeness-site', '--include-default-customizations=false', '--sandbox'],
+      env: {},
+      mcpServers: [
+        {
+          type: 'http',
+          name: SITE_SERVER,
+          url: limits.siteMcp.url,
+          headers: headers.map(([name, value]) => ({ name, value })),
+        },
+      ],
+    };
+  }
+  throw new Error('This agent cannot be limited to the tools of a website');
+}
+
+/**
+ * Antigravity asks before every MCP call. `name` is set by Antigravity itself, not by the model, so a
+ * call that passes here can only go to the website's server.
+ */
+export function isSiteToolCall(agent: string, toolCall: Record<string, unknown>): boolean {
+  const input = (toolCall.rawInput ?? toolCall.args) as Record<string, unknown> | undefined;
+  return agent === 'agy' && toolCall.name === 'call_mcp_tool' && input?.ServerName === SITE_SERVER;
 }

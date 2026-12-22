@@ -196,7 +196,7 @@ const MCP_TOOLS = [
   {
     name: 'web_devtools_list',
     description:
-      'List all Vibeness Web DevTools dev tools currently defined in .vibeness/web-devtools/local and .vibeness/web-devtools/shared (id, scope, clientPath, serverPath). Check this before creating a new tool to avoid duplicates.',
+      'List all Vibeness Web DevTools dev tools currently defined in .vibeness/devtools/local and .vibeness/devtools/shared (id, scope, clientPath, serverPath). Check this before creating a new tool to avoid duplicates.',
     inputSchema: {
       type: 'object',
       properties: {},

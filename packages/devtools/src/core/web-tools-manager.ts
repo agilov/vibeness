@@ -33,7 +33,7 @@ export class WebToolsManager {
 
   constructor(rootDir: string) {
     this.rootDir = rootDir;
-    this.baseDir = path.join(rootDir, '.vibeness/web-devtools');
+    this.baseDir = path.join(rootDir, '.vibeness/devtools');
     this.settingsPath = path.join(this.baseDir, 'local', 'settings.json');
   }
 
@@ -107,7 +107,7 @@ export class WebToolsManager {
       resolvedTarget !== resolvedBase &&
       !resolvedTarget.startsWith(`${resolvedBase}${path.sep}`)
     ) {
-      throw new Error('Blocked path traversal outside .vibeness/web-devtools/');
+      throw new Error('Blocked path traversal outside .vibeness/devtools/');
     }
     return resolvedTarget;
   }
@@ -143,7 +143,7 @@ export class WebToolsManager {
         for (const ext of SERVER_EXTS) {
           const candidate = path.join(dir, `${slug}${ext}`);
           if (existsSync(candidate)) {
-            serverPath = `.vibeness/web-devtools/${scope}/${slug}${ext}`;
+            serverPath = `.vibeness/devtools/${scope}/${slug}${ext}`;
             try {
               updatedAt = Math.max(updatedAt, statSync(candidate).mtimeMs);
             } catch {
@@ -157,7 +157,7 @@ export class WebToolsManager {
           id: `${scope}:${slug}`,
           fileName,
           scope,
-          clientPath: `.vibeness/web-devtools/${scope}/${fileName}`,
+          clientPath: `.vibeness/devtools/${scope}/${fileName}`,
           serverPath,
           hasServer: Boolean(serverPath),
           updatedAt,

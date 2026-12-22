@@ -149,7 +149,7 @@ export interface WebDevtoolsHttpHandlerOptions {
 export interface WebDevtoolsHttpController {
   /** Returns true if the request was handled, false if caller should fall through */
   handle: (req: IncomingMessage, res: ServerResponse) => Promise<boolean>;
-  /** Notify all connected SSE tool-event listeners that `.vibeness/web-devtools/` changed */
+  /** Notify all connected SSE tool-event listeners that `.vibeness/devtools/` changed */
   broadcastToolsUpdated: () => void;
   dispose: () => void;
 }

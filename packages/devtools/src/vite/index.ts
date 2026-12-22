@@ -140,7 +140,7 @@ export function vibenessWebDevtools(_options: VibenessWebDevtoolsOptions = {}): 
       return {
         server: {
           watch: {
-            ignored: ['**/.vibeness/web-devtools/**'],
+            ignored: ['**/.vibeness/devtools/**'],
           },
         },
       };
@@ -158,13 +158,13 @@ export function vibenessWebDevtools(_options: VibenessWebDevtoolsOptions = {}): 
       if (id === VIRTUAL_REGISTRY_ID || id.startsWith(VIRTUAL_REGISTRY_ID + '?')) {
         return `\0${id}`;
       }
-      // Route React imports inside `.vibeness/web-devtools/` tools to the panel's bundled React 19
+      // Route React imports inside `.vibeness/devtools/` tools to the panel's bundled React 19
       // so Vue / Svelte / Solid / Vanilla / React 18 projects need zero React peer deps.
       if (
         shouldUsePrebuiltPanel() &&
         importer &&
-        (importer.includes(`${path.sep}.vibeness${path.sep}web-devtools${path.sep}`) ||
-          importer.includes('/.vibeness/web-devtools/'))
+        (importer.includes(`${path.sep}.vibeness${path.sep}devtools${path.sep}`) ||
+          importer.includes('/.vibeness/devtools/'))
       ) {
         if (id === 'react') return RUNTIME_REACT_ID;
         if (id === 'react/jsx-runtime' || id === 'react/jsx-dev-runtime') {

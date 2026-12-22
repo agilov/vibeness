@@ -38,9 +38,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { package: web-devtools, dir: packages/web-devtools, project: chromium, browser: chromium }
-          - { package: web-devtools, dir: packages/web-devtools, project: firefox, browser: firefox }
-          - { package: web-devtools, dir: packages/web-devtools, project: webkit, browser: webkit }
+          - { package: devtools, dir: packages/devtools, project: chromium, browser: chromium }
+          - { package: devtools, dir: packages/devtools, project: firefox, browser: firefox }
+          - { package: devtools, dir: packages/devtools, project: webkit, browser: webkit }
           - { package: desktop, dir: apps/desktop, project: chromium, browser: chromium }
           - { package: desktop, dir: apps/desktop, project: webkit, browser: webkit }
           # Switching worlds under Web DevTools in `bun run dev`.

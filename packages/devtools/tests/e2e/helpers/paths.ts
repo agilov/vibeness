@@ -5,4 +5,4 @@ import { fileURLToPath } from 'node:url';
 export const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 
 /** User-authored browser tools of the playground project. */
-export const WEB_TOOLS_DIR = path.join(PACKAGE_ROOT, '.vibeness', 'web-devtools');
+export const WEB_TOOLS_DIR = path.join(PACKAGE_ROOT, '.vibeness', 'devtools');

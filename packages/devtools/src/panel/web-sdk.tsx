@@ -109,7 +109,7 @@ export interface WebToolDefinition {
 
 /**
  * Define a Web DevTools tool. Export as `export default defineTool({ ... })`
- * from `.vibeness/web-devtools/local/<name>.tool.tsx` or `.vibeness/web-devtools/shared/<name>.tool.tsx`.
+ * from `.vibeness/devtools/local/<name>.tool.tsx` or `.vibeness/devtools/shared/<name>.tool.tsx`.
  */
 export function defineTool(def: WebToolDefinition): WebToolDefinition {
   return def;

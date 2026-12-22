@@ -263,7 +263,7 @@ export class ThreadRegistry extends EventEmitter {
     // Chats of websites and of the user never pass their settings to each other.
     const source = candidate?.guest ? undefined : candidate;
     const inheritedProviderId =
-      (params.guest ? 'claude' : undefined) ||
+      (params.guest ? (params.guest.limits.agent ?? 'claude') : undefined) ||
       params.restore?.providerId ||
       (source ? source.manager.getSnapshot().providerId : undefined) ||
       this.preferredProviderId ||

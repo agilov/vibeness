@@ -16,7 +16,7 @@ const manager = () =>
 test('lists project and global tools, but not Web DevTools ones', () => {
   world.writeWorkspaceFile('.vibeness/tools/a.tool.tsx', '');
   world.writeHomeFile('.vibeness/tools/b.tool.tsx', '');
-  world.writeWorkspaceFile('.vibeness/web-devtools/shared/c.tool.tsx', '');
+  world.writeWorkspaceFile('.vibeness/devtools/shared/c.tool.tsx', '');
   expect(manager().listTools().map((t) => t.id).sort()).toEqual(['global:b', 'project:a']);
 });
 

@@ -29,7 +29,7 @@ test('shows a tool as soon as it is written and deletes it', async ({ app, core,
 });
 
 test('never lists Web DevTools tools', async ({ core, world }) => {
-  world.writeWorkspaceFile('.vibeness/web-devtools/shared/greeter.tool.tsx', TOOL);
+  world.writeWorkspaceFile('.vibeness/devtools/shared/greeter.tool.tsx', TOOL);
   const { tools } = await core.api<{ tools: unknown[] }>('/tools');
   expect(tools).toEqual([]);
 });
@@ -37,6 +37,7 @@ test('never lists Web DevTools tools', async ({ core, world }) => {
 test('runs the terminal inside the sandbox', async ({ app, world }) => {
   await app.page.getByRole('button', { name: 'Toggle terminal' }).click();
   await expect(app.terminal).toBeVisible();
+  await expect(app.terminal.locator('.xterm-rows')).toContainText('$'); // the prompt
   await app.terminal.locator('.xterm').click();
   await app.page.keyboard.type('pwd > "$HOME/terminal.txt"\n');
   await expect.poll(() => existsSync(`${world.home}/terminal.txt`)).toBe(true);

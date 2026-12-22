@@ -11,7 +11,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { GuestChatMessage, GuestChatState, GuestRequestOp } from '@vibeness/protocol';
-import type { GuestTools, SiteMcp } from './guest-session.ts';
+import type { GuestAgentId, GuestTools, SiteMcp } from './guest-session.ts';
 import type { ThreadRecord, ThreadRegistry } from './thread-registry.ts';
 import type { ChatMessage, ServerEvent } from './types.ts';
 
@@ -32,6 +32,7 @@ export interface GuestGrant {
   tools: GuestTools;
   /** MCP servers allowed with `tools: 'mcp'` */
   mcpServers: string[];
+  agent?: GuestAgentId;
   /** MCP server of the website, with `tools: 'site'` */
   siteMcp?: SiteMcp;
   profileId: string;
@@ -97,7 +98,7 @@ export class GuestStore {
     return this.list().find((g) => g.id === id);
   }
 
-  create(input: Pick<GuestGrant, 'origin' | 'workspace' | 'profileId' | 'tools' | 'mcpServers' | 'siteMcp'>): {
+  create(input: Pick<GuestGrant, 'origin' | 'workspace' | 'profileId' | 'tools' | 'mcpServers' | 'agent' | 'siteMcp'>): {
     grant: GuestGrant;
     secret: string;
   } {
@@ -110,6 +111,7 @@ export class GuestStore {
       profileId: input.profileId,
       tools: input.tools,
       mcpServers: input.tools === 'mcp' ? input.mcpServers : [],
+      agent: input.agent,
       siteMcp: input.siteMcp,
       secretHash: hash(secret),
       createdAt: now,
@@ -210,13 +212,13 @@ export class GuestChats {
   }
 
   private createThread(grant: GuestGrant): ThreadRecord {
-    const { tools, mcpServers, siteMcp, workspace } = grant;
+    const { agent, tools, mcpServers, siteMcp, workspace } = grant;
     // Without files the project is none of the site's business either: an empty folder stands in.
     const cwd = tools === 'project' ? workspace : path.join(this.store.homeDir, 'guests', grant.id);
     if (tools !== 'project') mkdirSync(cwd, { recursive: true, mode: 0o700 });
     const thread = this.getRegistry(grant.profileId).createThread({
       cwd,
-      guest: { grantId: grant.id, origin: grant.origin, limits: { tools, mcpServers, siteMcp, workspace } },
+      guest: { grantId: grant.id, origin: grant.origin, limits: { agent, tools, mcpServers, siteMcp, workspace } },
     });
     grant.threadId = thread.id;
     this.store.save();

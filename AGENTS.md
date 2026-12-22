@@ -1,7 +1,7 @@
 # Vibeness
 
 Bun workspaces monorepo: `apps/desktop` (Tauri + Bun core + React UI), `apps/relay`,
-`packages/{protocol,ui,web-devtools,testkit}`.
+`packages/{protocol,ui,devtools,cli,testkit}`.
 
 - Check a change: `bun run typecheck`, `bun run test`, `bun run build && bun run test:e2e:chromium`.
 - To try the app without touching the user's data, switch it to the fake world: `bun run world fake`

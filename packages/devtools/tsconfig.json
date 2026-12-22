@@ -11,7 +11,7 @@
     "src",
     "playground",
     "tests",
-    ".vibeness/web-devtools/shared",
+    ".vibeness/devtools/shared",
     "vite.config.ts",
     "vite.config.lib.ts",
     "vite.config.panel.ts",

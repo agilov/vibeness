@@ -1,14 +1,14 @@
 {
-  "name": "@vibeness/web-devtools",
-  "version": "0.0.1",
+  "name": "@vibeness/devtools",
+  "version": "0.1.1",
   "description": "Vibeness Web DevTools: self-crafted dev tools and in-page AI chat for any web project, powered by your local CLI harness over ACP.",
   "license": "MIT",
   "type": "module",
-  "homepage": "https://github.com/agilov/vibeness/tree/main/packages/web-devtools#readme",
+  "homepage": "https://github.com/agilov/vibeness/tree/main/packages/devtools#readme",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/agilov/vibeness.git",
-    "directory": "packages/web-devtools"
+    "directory": "packages/devtools"
   },
   "bugs": {
     "url": "https://github.com/agilov/vibeness/issues"
@@ -26,7 +26,7 @@
     "agent"
   ],
   "bin": {
-    "vibeness-web-devtools": "dist/cli.js"
+    "vibeness-devtools": "dist/cli.js"
   },
   "exports": {
     ".": {

@@ -4,7 +4,7 @@ dist-prod-test/
 apps/desktop/src-tauri/target/
 apps/desktop/src-tauri/binaries/
 .wrangler/
-**/.vibeness/web-devtools/local/
+**/.vibeness/devtools/local/
 test-results/
 playwright-report/
 blob-report/

@@ -16,7 +16,8 @@ const HELP = {
   '[plan]': 'show a live plan and a tool call',
   '[permission]': 'ask for permission to run a command',
   '[permission always]': 'the same, offering to allow it for good',
-  '[session]': 'report the permission mode and the options of the session',
+  '[session]': 'report the permission mode and what the session was started with',
+  '[site-tool SERVER]': 'ask to call a tool of an MCP server, as Antigravity does',
   '[leave-mode MODE]': 'switch the permission mode by itself, as after a plan',
   '[edit]': 'edit a file and show a diff',
   '[markdown]': 'answer with a table, code and lists',
@@ -52,6 +53,10 @@ const MODES = [
   { id: 'auto', name: 'Auto', description: 'Approve safe actions automatically.' },
   { id: 'plan', name: 'Plan', description: 'Plan carefully before executing.' },
 ];
+// Codex names its modes differently; the app sets this one for websites.
+if (process.env.INITIAL_AGENT_MODE) {
+  MODES.push({ id: process.env.INITIAL_AGENT_MODE, name: 'Initial', description: '' });
+}
 
 const SLASH_COMMANDS = [
   { name: 'plan', description: 'Create a step-by-step execution plan before editing.', input: { hint: '<goal>' } },
@@ -303,7 +308,37 @@ async function runPrompt(id, params) {
     if (text.includes('[session]')) {
       sendUpdate(sessionId, {
         sessionUpdate: 'agent_message_chunk',
-        content: { type: 'text', text: JSON.stringify({ mode: state.mode, options: state.options }) },
+        content: { type: 'text', text: JSON.stringify({
+            mode: state.mode,
+            options: state.options,
+            args: process.argv.slice(3),
+            mcpServers: state.mcpServers,
+            codexConfig: JSON.parse(process.env.CODEX_CONFIG ?? 'null'),
+          }) },
+      });
+      sendResult(id, { stopReason: 'end_turn' });
+      return;
+    }
+
+    const siteTool = text.match(/\[site-tool (\S+)\]/);
+    if (siteTool) {
+      const resp = await requestClient('session/request_permission', {
+        sessionId,
+        toolCall: {
+          toolCallId: 'tc_site_1',
+          name: 'call_mcp_tool',
+          title: 'MCP Tool set_tempo',
+          kind: 'execute',
+          rawInput: { ServerName: siteTool[1], ToolName: 'set_tempo', Arguments: { bpm: 128 } },
+        },
+        options: [
+          { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+          { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+        ],
+      });
+      sendUpdate(sessionId, {
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: `Tool: ${resp?.outcome?.optionId}` },
       });
       sendResult(id, { stopReason: 'end_turn' });
       return;
@@ -467,11 +502,12 @@ function handleMessage(msg) {
     const state = prev || {
       sessionId: sid,
       model: MODELS[0].modelId,
-      mode: 'default',
+      mode: process.env.INITIAL_AGENT_MODE ?? 'default',
       mcpUrl,
       cancelled: false,
     };
     state.mcpUrl = mcpUrl || state.mcpUrl;
+    state.mcpServers = mcpServers;
     state.options = params._meta?.claudeCode?.options ?? null;
     sessions.set(sid, state);
 

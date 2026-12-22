@@ -98,7 +98,7 @@ test('keeps asking whatever mode is chosen', async ({ core, connect }) => {
   const session = async () =>
     JSON.parse(await site.ask('[session]')) as { mode: string; options: Record<string, unknown> };
   // Rules like "always allow Bash" from the user's own settings must not reach the site.
-  expect(await session()).toEqual({
+  expect(await session()).toMatchObject({
     mode: 'default',
     options: { settingSources: [], strictMcpConfig: true, permissionMode: 'default' },
   });

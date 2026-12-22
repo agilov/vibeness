@@ -8,8 +8,8 @@
       "vite/client"
     ],
     "paths": {
-      "@vibeness/web-devtools": [
-        "../../packages/web-devtools/src/index.ts"
+      "@vibeness/devtools": [
+        "../../packages/devtools/src/index.ts"
       ]
     }
   },

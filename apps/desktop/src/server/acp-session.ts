@@ -6,7 +6,7 @@ import {
   getHarnessPlugin,
   normalizeProviderCapabilities,
 } from './harnesses/registry.ts';
-import { GUEST_MODE, guestClaudeOptions, type GuestLimits } from './guest-session.ts';
+import { guestMode, guestSetup, isSiteToolCall, type GuestLimits } from './guest-session.ts';
 import type { CapabilitiesSource, RawAcpConfigOption } from './harnesses/types.ts';
 import { findBinaryInPath, getAcpProvider, type AcpProviderSpec } from './providers.ts';
 import type {
@@ -319,7 +319,7 @@ VIBENESS SELF-CUSTOMIZATION & EXTENSIONS ARCHITECTURE:
    - UI extensions: \`apps/desktop/src/custom/ui/<name>.tsx\` (transpiled on the fly by embedded Bun.Transpiler, hot-reloaded via SSE, zero build needed). Export \`export default { id, slot: 'sidebar-top' | 'sidebar-bottom' | 'chat-header', css?, render(ctx) { ... } }\`. Use \`react\`, \`lucide-react\`, or \`virtual:vibeness-sdk\` without installing new npm packages so it works without Node/Bun installed.
    - Server extensions: \`apps/desktop/src/custom/server/<name>.ts\` (executed directly by the compiled Bun binary at \`/__vibeness/ext/<name>/<route>\`). Export \`export const routes = { '/route': (req, res, ctx) => ... }\`.
    - NEVER hardcode API keys in code — always use \`ctx.secrets.get(key) / set(key, val)\` (stored outside git with 0600 permissions).
-2. Project-specific tools go in \`.vibeness/tools/<slug>.tool.tsx\` (never in \`.vibeness/web-devtools/\`, which belongs to the in-browser Web DevTools) using \`defineTool({ id, title, description, category, slot?, slotLabel?, onMenuAction?, render(ctx) })\`.
+2. Project-specific tools go in \`.vibeness/tools/<slug>.tool.tsx\` (never in \`.vibeness/devtools/\`, which belongs to the in-browser Web DevTools) using \`defineTool({ id, title, description, category, slot?, slotLabel?, onMenuAction?, render(ctx) })\`.
 3. When editing Vibeness core (\`apps/desktop/src/ui/\`, \`apps/desktop/src/server/\` or \`packages/*\`), always work on the user's \`custom\` git branch (never dirty \`main\`), run \`bun run typecheck\` to verify zero errors, and make small atomic commits (\`custom: ...\`) so upstream GitHub updates can be reviewed and merged cleanly.`;
 
 export class AcpSessionManager extends EventEmitter {
@@ -394,7 +394,7 @@ export class AcpSessionManager extends EventEmitter {
           : m,
       );
     }
-    if (this.guest) this.mode = GUEST_MODE;
+    if (this.guest) this.mode = guestMode(this.provider.id);
   }
 
   /** Switch ACP provider (e.g. agy <-> claude <-> codex) for this thread */
@@ -626,7 +626,9 @@ export class AcpSessionManager extends EventEmitter {
       }
     }
 
-    const child = spawn(this.provider.command, this.provider.args, {
+    const guest = this.guest ? guestSetup(this.provider.id, this.guest, this.cwd, env) : null;
+    Object.assign(env, guest?.env);
+    const child = spawn(this.provider.command, [...this.provider.args, ...(guest?.args ?? [])], {
       cwd: this.cwd,
       stdio: ['pipe', 'pipe', 'pipe'],
       env,
@@ -728,13 +730,15 @@ export class AcpSessionManager extends EventEmitter {
     const canLoad = Boolean(agentCaps.loadSession || sessionCaps.load);
 
     // 2. Create (or restore) the ACP session in the Vite project root + attach our live page MCP server
-    const mcpUrl = this.guest ? null : this.getMcpServerUrl?.();
-    const mcpServers = mcpUrl
-      ? [{ type: 'http', name: 'vite-page', url: mcpUrl, headers: [] }]
-      : [];
+    const mcpUrl = guest ? null : this.getMcpServerUrl?.();
+    const mcpServers = guest
+      ? guest.mcpServers
+      : mcpUrl
+        ? [{ type: 'http', name: 'vite-page', url: mcpUrl, headers: [] }]
+        : [];
     const sessionMeta =
-      this.guest
-        ? { claudeCode: { options: guestClaudeOptions(this.guest, env) } }
+      guest
+        ? guest.meta
         : this.provider.id === 'claude'
         ? {
             claudeCode: {
@@ -953,7 +957,7 @@ export class AcpSessionManager extends EventEmitter {
         this.mode = agentMode;
       }
     }
-    if (this.guest && (!modesObj?.currentModeId || this.mode !== GUEST_MODE)) {
+    if (this.guest && (!modesObj?.currentModeId || this.mode !== guestMode(this.provider.id))) {
       this.terminateProcess();
       this.sessionId = null;
       throw new Error('This agent cannot be limited to approved actions');
@@ -1046,13 +1050,14 @@ export class AcpSessionManager extends EventEmitter {
       );
 
     if (this.guest?.tools === 'site') {
-      // Nobody is asked: what the site may use is allowed already, and this is something else.
-      const reject = options.find((o) => o.kind === 'reject_once');
+      // Nobody is asked: the site's own tools may run, and anything else may not.
+      const answer = isSiteToolCall(this.provider.id, toolCall) ? 'allow_once' : 'reject_once';
+      const option = options.find((o) => o.kind === answer);
       this.sendRaw({
         jsonrpc: '2.0',
         id: rpcId,
         result: {
-          outcome: reject ? { outcome: 'selected', optionId: reject.optionId } : { outcome: 'cancelled' },
+          outcome: option ? { outcome: 'selected', optionId: option.optionId } : { outcome: 'cancelled' },
         },
       });
       return;
@@ -1174,11 +1179,11 @@ export class AcpSessionManager extends EventEmitter {
 
     if (kind === 'current_mode_update') {
       if (typeof update.currentModeId === 'string') {
-        if (this.guest && update.currentModeId !== GUEST_MODE && this.sessionId) {
+        if (this.guest && update.currentModeId !== guestMode(this.provider.id) && this.sessionId) {
           // The agent left the mode by itself, e.g. after a plan: bring it back.
           this.sendRpcRequest('session/set_mode', {
             sessionId: this.sessionId,
-            modeId: GUEST_MODE,
+            modeId: guestMode(this.provider.id),
           }).catch(() => this.cancel());
           return;
         }

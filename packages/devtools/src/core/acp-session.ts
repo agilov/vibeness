@@ -307,13 +307,13 @@ A built-in local MCP server named "vite-page" is already connected to this exact
 
 Available "vite-page" MCP tools:
 - page_list_tabs / page_get_state / page_hover / page_click / page_type / page_scroll / page_screenshot / page_get_dom / page_get_console_logs
-- web_devtools_list: list all Vibeness Web DevTools dev tools in .vibeness/web-devtools/local and .vibeness/web-devtools/shared.
+- web_devtools_list: list all Vibeness Web DevTools dev tools in .vibeness/devtools/local and .vibeness/devtools/shared.
 - web_devtools_get_history: inspect recent Vibeness Web DevTools tool invocations (client & server actions) in this session.
 
 WEB DEVTOOLS TOOLS AUTHORING:
 When the user uses /vibeness-create or asks to create a dev tool/panel widget (e.g. theme switcher, user/subscription switcher, mock data seeder, state inspector) — unless it is ambiguous whether they mean a business-logic entity in their app, in which case ask briefly to clarify — create a tool tool:
-1. Default location: \`.vibeness/web-devtools/local/<slug>.tool.tsx\` (gitignored). Only put in \`.vibeness/web-devtools/shared/\` if the user asks to share/commit it.
-2. If server/Node logic is needed (files, DB, API, env), ALSO create \`.vibeness/web-devtools/<scope>/<slug>.server.ts\` exporting named async functions: \`export async function myAction(payload, { root, env }) { ... }\`.
+1. Default location: \`.vibeness/devtools/local/<slug>.tool.tsx\` (gitignored). Only put in \`.vibeness/devtools/shared/\` if the user asks to share/commit it.
+2. If server/Node logic is needed (files, DB, API, env), ALSO create \`.vibeness/devtools/<scope>/<slug>.server.ts\` exporting named async functions: \`export async function myAction(payload, { root, env }) { ... }\`.
 3. Client file format:
 \`\`\`tsx
 import { useState } from 'react';
@@ -1078,7 +1078,7 @@ export class AcpSessionManager extends EventEmitter {
         .filter((c) => c.name.length > 0);
       const builtinWebToolCmd: SlashCommandOption = {
         name: 'vibeness-create',
-        description: 'Create a custom Vibeness Web DevTools dev tool in .vibeness/web-devtools/local/ for this project.',
+        description: 'Create a custom Vibeness Web DevTools dev tool in .vibeness/devtools/local/ for this project.',
         inputHint: '<describe what the tool should do>',
       };
       this.availableCommands = [
@@ -1239,7 +1239,7 @@ export class AcpSessionManager extends EventEmitter {
     ) as { type: 'text'; text: string } | undefined;
     if (firstTextBlock && /^\s*\/vibeness-create\b/i.test(firstTextBlock.text)) {
       const rest = firstTextBlock.text.replace(/^\s*\/vibeness-create\b\s*/i, '').trim();
-      firstTextBlock.text = `Create a new Web DevTools tool in .vibeness/web-devtools/local/ (with an optional .server.ts sibling if server-side logic is needed) following the Vibeness Web DevTools SDK rules in your system prompt. First check web_devtools_list to avoid duplicates.\n\nTool request: ${rest || 'Ask the user what tool they want to create.'}`;
+      firstTextBlock.text = `Create a new Web DevTools tool in .vibeness/devtools/local/ (with an optional .server.ts sibling if server-side logic is needed) following the Vibeness Web DevTools SDK rules in your system prompt. First check web_devtools_list to avoid duplicates.\n\nTool request: ${rest || 'Ask the user what tool they want to create.'}`;
     }
 
     const userMsg: ChatMessage = {

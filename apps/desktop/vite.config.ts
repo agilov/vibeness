@@ -6,9 +6,9 @@ const GATEWAY_PORT = process.env.VIBENESS_PORT || '1421';
 
 // Vite resolves literal imports of the config even for production builds, which must work
 // before Web DevTools is built.
-const WEB_DEVTOOLS: string = '@vibeness/web-devtools';
+const WEB_DEVTOOLS: string = '@vibeness/devtools';
 const loadWebDevtools = () =>
-  import(WEB_DEVTOOLS) as Promise<typeof import('@vibeness/web-devtools')>;
+  import(WEB_DEVTOOLS) as Promise<typeof import('@vibeness/devtools')>;
 
 export default defineConfig(async ({ command }) => ({
   plugins: [

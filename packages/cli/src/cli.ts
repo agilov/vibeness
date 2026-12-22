@@ -2,42 +2,48 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { parseArgs } from 'node:util';
 import { createGuestLink, loadOrCreateDaemonIdentity, RelayDaemonClient } from '@vibeness/desktop/daemon';
+import type { GuestAgentId } from '@vibeness/desktop/guest-session';
 import { GuestChats, GuestStore } from '@vibeness/desktop/guests';
 import { detectProvidersStatus } from '@vibeness/desktop/providers';
 import { ThreadRegistry } from '@vibeness/desktop/thread-registry';
 import { fetchOffer, sendLink } from './offer.ts';
 
-const USAGE = `Connects a website to Claude Code on this computer.
+const AGENTS: Record<string, GuestAgentId> = { claude: 'claude', codex: 'codex', antigravity: 'agy' };
 
-  npx vibeness <address>
+const USAGE = `Connects a website to an AI agent on this computer.
 
-The website shows the address to use. It gets one chat with Claude, and Claude gets
-the website's own tools: no files, no commands, no internet. Ctrl+C ends the access.`;
+  npx vibeness <address> [--agent claude|codex|antigravity]
+
+The website shows the address to use. It gets one chat with the agent (Claude Code
+unless you choose another), and the agent gets the website's own tools: no files, no commands, no internet. Ctrl+C ends the access.`;
 
 /** Stops the program with a message for the user instead of a stack trace. */
 class Problem extends Error {}
 
-async function requireClaude(): Promise<void> {
-  const claude = (await detectProvidersStatus(true)).find((p) => p.id === 'claude');
-  if (!claude?.installed) {
-    throw new Problem(`Claude Code is not installed. Install it and run this again:\n\n  ${claude?.installCommand}`);
+/** Returns the name of the agent once it is ready to work. */
+async function requireAgent(id: GuestAgentId): Promise<string> {
+  const agent = (await detectProvidersStatus(true)).find((p) => p.id === id);
+  if (!agent?.installed) {
+    throw new Problem(`${agent?.name ?? id} is not installed. Install it and run this again:\n\n  ${agent?.installCommand}`);
   }
-  if (!claude.loggedIn) {
-    throw new Problem(`Claude Code is not signed in. Sign in and run this again:\n\n  ${claude.loginCommand}`);
+  if (!agent.loggedIn) {
+    throw new Problem(`${agent.name} is not signed in. Sign in and run this again:\n\n  ${agent.loginCommand}`);
   }
+  return agent.name;
 }
 
-async function connect(address: string): Promise<void> {
-  // Settings of the `npx` that runs this would confuse the `npx` that starts Claude's adapter.
+async function connect(address: string, agent: GuestAgentId): Promise<void> {
+  // Settings of the `npx` that runs this would confuse the `npx` that starts the agent's adapter.
   for (const name of Object.keys(process.env)) {
     if (/^npm_/i.test(name)) delete process.env[name];
   }
 
   const offer = await fetchOffer(address);
-  await requireClaude();
+  const agentName = await requireAgent(agent);
 
-  // Nothing but the chat in Claude Code's own history outlives the command. A home of its own also keeps it apart from a running Vibeness app.
+  // Nothing but the chat in the agent's own history outlives the command. A home of its own also keeps it apart from a running Vibeness app.
   const home = mkdtempSync(path.join(os.tmpdir(), 'vibeness-'));
   process.env.VIBENESS_HOME = home;
   const threads = new ThreadRegistry(home, () => null, undefined, path.join(home, 'threads.json'));
@@ -84,6 +90,7 @@ async function connect(address: string): Promise<void> {
       origin: offer.origin,
       workspace: home,
       profileId: 'default',
+      agent,
       tools: 'site',
       mcpServers: [],
       siteMcp: offer.mcp,
@@ -96,10 +103,10 @@ async function connect(address: string): Promise<void> {
     return;
   }
 
-  console.log(`${offer.origin} can now chat with Claude Code on this computer.
+  console.log(`${offer.origin} can now chat with ${agentName} on this computer.
 
-  Claude can use   the tools of ${offer.origin}
-  Claude cannot    open files, run commands or use the internet
+  It can use   the tools of ${offer.origin}
+  It cannot    open files, run commands or use the internet
 
 Go back to the website. Keep this window open; Ctrl+C ends the access.`);
 
@@ -108,7 +115,7 @@ Go back to the website. Keep this window open; Ctrl+C ends the access.`);
   setInterval(() => {
     const id = guests.store.get(grantId)?.threadId;
     const error = (id && threads.findThread(id)?.manager.getSnapshot().error) || null;
-    if (error && error !== lastError) console.error(`\nClaude Code: ${error}`);
+    if (error && error !== lastError) console.error(`\n${agentName}: ${error}`);
     lastError = error;
   }, 500);
 
@@ -124,12 +131,26 @@ Go back to the website. Keep this window open; Ctrl+C ends the access.`);
   }, 500);
 }
 
-const [address, ...rest] = process.argv.slice(2);
-if (!address || rest.length > 0 || address.startsWith('-')) {
-  console.log(USAGE);
-  process.exit(address === '--help' || address === '-h' ? 0 : 1);
+function parseArguments(args: string[]): { address: string; agent: GuestAgentId } | null {
+  try {
+    const { values, positionals } = parseArgs({
+      args,
+      allowPositionals: true,
+      options: { agent: { type: 'string', default: 'claude' } },
+    });
+    const agent = Object.hasOwn(AGENTS, values.agent) ? AGENTS[values.agent] : undefined;
+    return agent && positionals.length === 1 ? { address: positionals[0], agent } : null;
+  } catch {
+    return null;
+  }
 }
-connect(address).catch((err: unknown) => {
+
+const input = parseArguments(process.argv.slice(2));
+if (!input) {
+  console.log(USAGE);
+  process.exit(process.argv.includes('--help') || process.argv.includes('-h') ? 0 : 1);
+}
+connect(input.address, input.agent).catch((err: unknown) => {
   console.error(err instanceof Error ? err.message : String(err));
   process.exit(1);
 });

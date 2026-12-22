@@ -22,7 +22,7 @@ if (requested !== undefined && !isScenarioName(requested)) {
 }
 
 // The app uses Web DevTools the way any other project does: as a built package.
-const webDevtools = path.join(REPO_ROOT, 'packages/web-devtools');
+const webDevtools = path.join(REPO_ROOT, 'packages/devtools');
 if (!existsSync(path.join(webDevtools, 'dist/panel/devtools-panel.html'))) {
   console.log('Building Web DevTools (first run only)…');
   const built = spawnSync('bun', ['run', 'build'], { cwd: webDevtools, stdio: 'inherit' });

@@ -5,7 +5,7 @@ import { startStandaloneProxy } from '../../src/cli';
 import { PACKAGE_ROOT } from './helpers/paths';
 
 test.describe('Standalone CLI Proxy & Pre-built Panel', () => {
-  test('proxies any non-Vite HTML server, injects shell, opens pre-built panel and loads .vibeness/web-devtools tools', async ({
+  test('proxies any non-Vite HTML server, injects shell, opens pre-built panel and loads .vibeness/devtools tools', async ({
     page,
   }) => {
     const upstream = http.createServer((req, res) => {
@@ -57,7 +57,7 @@ test.describe('Standalone CLI Proxy & Pre-built Panel', () => {
       const frame = page.frameLocator('iframe[data-vite-claude-picker="iframe"]');
       await expect(frame.locator('.dt-shell')).toBeVisible({ timeout: 15_000 });
 
-      // Open Tools popover and verify dynamically transpiled .vibeness/web-devtools tools render inside the pre-built panel
+      // Open Tools popover and verify dynamically transpiled .vibeness/devtools tools render inside the pre-built panel
       await frame.getByTestId('tools-btn').click();
       await expect(frame.locator('.vc-panel')).toBeVisible({ timeout: 10_000 });
       await expect(frame.locator('.vc-compact-tile, .vc-card').first()).toBeVisible({ timeout: 10_000 });

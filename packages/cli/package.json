@@ -1,7 +1,7 @@
 {
   "name": "vibeness",
   "version": "0.1.0",
-  "description": "Connect a website to Claude Code on your computer.",
+  "description": "Connect a website to Claude Code, Codex or Antigravity on your computer.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -12,14 +12,23 @@
   "bin": {
     "vibeness": "dist/cli.js"
   },
+  "exports": {
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "import": "./dist/client.js"
+    }
+  },
   "files": [
     "dist"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "engines": {
     "node": ">=22"
   },
   "scripts": {
-    "build": "bun build src/cli.ts --target=node --outfile dist/cli.js",
+    "build": "bun scripts/build.ts",
     "prepack": "bun run build",
     "typecheck": "tsc --noEmit",
     "test": "bun run build && bun test src"
@@ -30,5 +39,15 @@
     "@vibeness/desktop": "workspace:*",
     "@vibeness/testkit": "workspace:*",
     "typescript": "^5.8.3"
-  }
+  },
+  "keywords": [
+    "claude-code",
+    "codex",
+    "antigravity",
+    "agent",
+    "mcp",
+    "chat",
+    "relay"
+  ],
+  "homepage": "https://github.com/agilov/vibeness/tree/main/packages/cli#readme"
 }

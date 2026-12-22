@@ -92,7 +92,7 @@ async function transpileTsxToEsm(source: string, filePath: string): Promise<stri
     return rewriteToolImports(out.outputText);
   } catch {
     throw new Error(
-      'Unable to transpile .vibeness/web-devtools TSX tool in standalone proxy mode. Run with Bun (`bunx @vibeness/web-devtools`) or install `typescript` in your project.',
+      'Unable to transpile .vibeness/devtools TSX tool in standalone proxy mode. Run with Bun (`bunx @vibeness/devtools`) or install `typescript` in your project.',
     );
   }
 }
@@ -102,18 +102,18 @@ function printHelp(): void {
 Vibeness Web DevTools — Standalone Dev Proxy & Live AI Tools
 
 Usage:
-  vibeness-web-devtools --proxy <target-url> [options]
+  vibeness-devtools --proxy <target-url> [options]
 
 Options:
   --proxy, -p <url>   Target dev server URL to proxy (e.g. http://localhost:3000)
   --port <number>     Local port for the Vibeness Web DevTools proxy (default: 4173)
-  --cwd <path>        Project root directory for .vibeness/web-devtools/ and agent (default: process.cwd())
+  --cwd <path>        Project root directory for .vibeness/devtools/ and agent (default: process.cwd())
   --help, -h          Show this help message
   --version, -v       Show version
 
 Examples:
-  npx @vibeness/web-devtools --proxy http://localhost:3000
-  bunx @vibeness/web-devtools --proxy http://localhost:3000 --port 4173
+  npx @vibeness/devtools --proxy http://localhost:3000
+  bunx @vibeness/devtools --proxy http://localhost:3000 --port 4173
 `);
 }
 
@@ -229,7 +229,7 @@ export async function startStandaloneProxy(opts: {
     registryUrl: '/__vibeness-web/registry.js',
   });
 
-  // Watch .vibeness/web-devtools/ and push SSE updates to panel
+  // Watch .vibeness/devtools/ and push SSE updates to panel
   let notifyTimer: ReturnType<typeof setTimeout> | null = null;
   let fsWatcher: ReturnType<typeof watch> | null = null;
   try {
@@ -249,7 +249,7 @@ export async function startStandaloneProxy(opts: {
   const server = http.createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const pathname = (req.url || '/').split('?')[0];
 
-    // 1. Runtime shims for .vibeness/web-devtools/*.tool.tsx in proxy mode
+    // 1. Runtime shims for .vibeness/devtools/*.tool.tsx in proxy mode
     if (req.method === 'GET' && RUNTIME_MODULES[pathname]) {
       res.statusCode = 200;
       res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
@@ -258,7 +258,7 @@ export async function startStandaloneProxy(opts: {
       return;
     }
 
-    // 2. Dynamic .vibeness/web-devtools/ registry module for standalone proxy mode
+    // 2. Dynamic .vibeness/devtools/ registry module for standalone proxy mode
     if (req.method === 'GET' && pathname === '/__vibeness-web/registry.js') {
       const tools = toolsMgr.listTools();
       const imports: string[] = [];
@@ -278,7 +278,7 @@ export async function startStandaloneProxy(opts: {
       return;
     }
 
-    // 3. On-the-fly TSX transform for individual .vibeness/web-devtools tool files
+    // 3. On-the-fly TSX transform for individual .vibeness/devtools tool files
     if (req.method === 'GET' && pathname === '/__vibeness-web/tool-module') {
       try {
         const parsed = new URL(req.url || '/', 'http://localhost');

@@ -6,7 +6,7 @@ import { DevToolsChatApp } from './App';
 import * as WebSdk from './web-sdk';
 import './styles.css';
 
-// Expose the panel's bundled React 19 + SDK so `.vibeness/web-devtools/*.tool.tsx` files
+// Expose the panel's bundled React 19 + SDK so `.vibeness/devtools/*.tool.tsx` files
 // work in ANY host project (Vue, Svelte, Solid, Vanilla, React 18/19) with zero peer deps.
 (window as unknown as Record<string, unknown>).__VIBENESS_WEB_RUNTIME__ = {
   React,

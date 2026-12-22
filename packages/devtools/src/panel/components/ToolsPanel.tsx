@@ -902,8 +902,8 @@ export function ToolsPanel({
                         data-scope={meta.scope}
                         title={
                           meta.scope === 'shared'
-                            ? 'Shared (tracked in git) — click to move to .vibeness/web-devtools/local/'
-                            : 'Local (gitignored) — click to move to .vibeness/web-devtools/shared/'
+                            ? 'Shared (tracked in git) — click to move to .vibeness/devtools/local/'
+                            : 'Local (gitignored) — click to move to .vibeness/devtools/shared/'
                         }
                         onClick={() => void handleToggleScope(meta)}
                       >
