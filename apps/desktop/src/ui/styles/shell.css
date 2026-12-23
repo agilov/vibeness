@@ -300,11 +300,14 @@
   background: var(--bg-sidebar);
 }
 
-/* Centred by the box, the controls read a pixel high: the line under the bar weighs the bottom. */
+/* Centred by the box, the controls read a pixel high: the line under the bar weighs the bottom.
+   Moved by relative offset, not translate: a translate would make each control its own stacking
+   context and trap the profile menu beneath the sidebar. */
 .vn-topbar-left > *,
 .vn-topbar-main > *,
 .vn-topbar-right > * {
-  translate: 0 1px;
+  position: relative;
+  top: 1px;
 }
 
 /* Buttons keep their size; only the profile's name gives way. */
