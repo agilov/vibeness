@@ -24,6 +24,12 @@ textarea {
   letter-spacing: inherit;
 }
 
+/* A desktop app: the page and its lists do not stretch past their edge
+   on a touchpad, as a web page in a browser would. */
+* {
+  overscroll-behavior: none;
+}
+
 [hidden] {
   display: none !important;
 }
