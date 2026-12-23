@@ -912,53 +912,11 @@ export function getHostPickerScript(sessionToken: string): string {
       leftWrap.className = 'vv-hdr-left';
       leftWrap.setAttribute('data-vite-claude-picker', 'header-left');
 
-      // Vibeness Web DevTools faceted crystal logo icon lives outside the title button
+      // The Vibeness logo, the Phrygian cap, lives outside the title button
       const starWrap = document.createElement('span');
       starWrapEl = starWrap;
       starWrap.className = 'vv-hdr-star-wrap';
-      starWrap.innerHTML = \`<svg width="19" height="19" viewBox="2.5 0.6 19 22.8" fill="none" aria-hidden="true">
-        <defs>
-          <linearGradient id="vc-outer" x1="4" y1="2" x2="20" y2="22" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stop-color="#41d1ff"/>
-            <stop offset="50%" stop-color="#9fc9b8"/>
-            <stop offset="100%" stop-color="#4d8c78"/>
-          </linearGradient>
-          <linearGradient id="vc-center" x1="12" y1="2.5" x2="12" y2="15.5" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stop-color="#f0f8f5"/>
-            <stop offset="45%" stop-color="#7dd3fc"/>
-            <stop offset="100%" stop-color="#9fc9b8"/>
-          </linearGradient>
-          <linearGradient id="vc-left" x1="4.5" y1="8" x2="10" y2="16" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stop-color="#bae6fd"/>
-            <stop offset="100%" stop-color="#60a5fa"/>
-          </linearGradient>
-          <linearGradient id="vc-right" x1="19.5" y1="8" x2="14" y2="16" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stop-color="#bfdcd0"/>
-            <stop offset="100%" stop-color="#5fa38e"/>
-          </linearGradient>
-          <linearGradient id="vc-bot-l" x1="6" y1="13" x2="12" y2="22" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stop-color="#38bdf8"/>
-            <stop offset="100%" stop-color="#2f6b5e"/>
-          </linearGradient>
-          <linearGradient id="vc-bot-r" x1="18" y1="13" x2="12" y2="22" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stop-color="#9fc9b8"/>
-            <stop offset="100%" stop-color="#2f6b5e"/>
-          </linearGradient>
-        </defs>
-        <polygon points="12,1.2 19.8,8.1 19.8,15.9 12,22.8 4.2,15.9 4.2,8.1" fill="url(#vc-outer)"/>
-        <polygon points="12,2.4 5.2,8.5 7.7,13.1" fill="url(#vc-left)" opacity="0.92"/>
-        <polygon points="12,2.4 16.3,13.1 18.8,8.5" fill="url(#vc-right)" opacity="0.95"/>
-        <polygon points="12,2.4 7.7,13.1 12,15.4 16.3,13.1" fill="url(#vc-center)"/>
-        <polygon points="5.2,8.5 5.2,15.4 7.7,13.1" fill="#38bdf8" opacity="0.72"/>
-        <polygon points="18.8,8.5 16.3,13.1 18.8,15.4" fill="#5fa38e" opacity="0.78"/>
-        <polygon points="7.7,13.1 5.2,15.4 12,21.5 12,15.4" fill="url(#vc-bot-l)"/>
-        <polygon points="16.3,13.1 12,15.4 12,21.5 18.8,15.4" fill="url(#vc-bot-r)"/>
-        <g stroke="#111118" stroke-opacity="0.42" stroke-width="0.65" stroke-linejoin="round" fill="none">
-          <polygon points="12,2.4 18.8,8.5 18.8,15.4 12,21.5 5.2,15.4 5.2,8.5"/>
-          <path d="M12 2.4L7.7 13.1L12 15.4L16.3 13.1L12 2.4Z"/>
-          <path d="M5.2 8.5L7.7 13.1L5.2 15.4M18.8 8.5L16.3 13.1L18.8 15.4M12 15.4V21.5"/>
-        </g>
-      </svg>\`;
+      starWrap.innerHTML = \`<svg xmlns="http://www.w3.org/2000/svg" viewBox="140 116 554 580" width="19" height="19" aria-hidden="true"><defs><linearGradient id="vv-cap-band" x1="163" y1="600" x2="671" y2="450" gradientUnits="userSpaceOnUse"><stop stop-color="#67788d"/><stop offset=".55" stop-color="#93a5b7"/><stop offset="1" stop-color="#d9eaf4"/></linearGradient><linearGradient id="vv-cap-tail" x1="365" y1="0" x2="600" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#d6ecf7" stop-opacity="0"/><stop offset="1" stop-color="#d6ecf7"/></linearGradient></defs><polygon points="222,184 364,139 532,232 314,282" fill="#c3d3e0" fill-opacity="0.62"/><polygon points="222,184 364,139 314,282" fill="#8c9db0" fill-opacity="0.38"/><polygon points="364,139 532,232 314,282" fill="#e8f3fa" fill-opacity="0.22"/><polygon points="222,184 160,283 210,314 314,282" fill="#6f8096" fill-opacity="0.62"/><polygon points="222,184 160,283 314,282" fill="#a9bacb" fill-opacity="0.3"/><polygon points="314,282 532,232 606,392 470,443 390,362" fill="#8496a9" fill-opacity="0.5"/><polygon points="314,282 390,362 200,536" fill="#46566a" fill-opacity="0.78"/><polygon points="200,536 390,362 470,443 163,550" fill="#33425a" fill-opacity="0.7"/><polygon points="390,362 532,232 545,410 470,443" fill="#9fb0c1" fill-opacity="0.35"/><polygon points="671,504 598,612 365,648 313,628" fill="#52637a" fill-opacity="0.62"/><polygon points="163,550 183,672 671,504 629,391" fill="url(#vv-cap-band)" fill-opacity="1"/><polygon points="470,443 629,391 550,525" fill="#eaf6fd" fill-opacity="0.55"/><g stroke="#d6ecf7" stroke-opacity=".6" stroke-width="4.2"><path d="M532 232 200 536M532 232 545 410M364 139 314 282M629 391V518M163 550 313 628"/></g><g fill="none" stroke="#d6ecf7" stroke-width="11" stroke-linejoin="miter"><polyline points="222,184 364,139 532,232 314,282"/><polyline points="314,282 222,184"/><polyline points="222,184 160,283 210,314 314,282"/><polyline points="314,282 200,536"/><polyline points="222,184 550,525"/><polyline points="532,232 606,392"/><polyline points="550,525 629,391"/><polyline points="163,550 629,391 671,504 183,672 163,550"/><polyline points="671,504 598,612"/><path d="M598 612 365 648" stroke="url(#vv-cap-tail)" stroke-width="7.7"/></g></svg>\`;
 
       const threadsBadgeDot = document.createElement('span');
       threadsBadgeDot.className = 'vv-hdr-dot';
