@@ -13,6 +13,7 @@ interface WorldState {
   active: 'real' | 'fake';
   scenario: string;
   scenarios: Scenario[];
+  core?: { code: 'current' | 'waiting' | 'broken'; detail: string | null };
   fake: {
     harnesses: Record<string, HarnessState>;
     settings: { agentDelayMs: number; agentStartError: string | null };
@@ -20,6 +21,11 @@ interface WorldState {
 }
 
 const HARNESS_LABELS: Record<string, string> = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity' };
+const CODE = {
+  current: { tone: 'success', label: 'runs your code' },
+  waiting: { tone: 'warn', label: 'new code waits' },
+  broken: { tone: 'danger', label: 'new code is broken' },
+} as const;
 const NEXT_STATE: Record<HarnessState, HarnessState> = {
   ready: 'signed-out',
   'signed-out': 'missing',
@@ -149,6 +155,7 @@ export default defineTool({
     const [pickerOpen, setPickerOpen] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [confirmUi, setConfirmUi] = useState(false);
 
     useEffect(() => {
       fetch('/__world/state')
@@ -200,6 +207,24 @@ export default defineTool({
           {choice('Real', active === 'real', () => void post('use', { world: 'real' }))}
           {choice('Fake', active === 'fake', () => void post('use', { world: 'fake' }))}
         </Row>
+
+        {state.core && (
+          <div style={{ display: 'grid', gap: 6 }}>
+            <Row gap={6}>
+              <span style={text.title}>Core</span>
+              <Badge tone={CODE[state.core.code].tone}>{CODE[state.core.code].label}</Badge>
+            </Row>
+            {state.core.detail && <span style={{ ...text.hint, overflowWrap: 'anywhere' }}>{state.core.detail}</span>}
+            <Row gap={6}>
+              {choice('Reload window', false, () => ctx.page.reload())}
+              {choice(state.core.code === 'waiting' ? 'Restart core now' : 'Restart core', false, () => void post('restart', { part: 'core' }))}
+              {choice(confirmUi ? 'Ends this answer. Sure?' : 'Restart DevTools', false, () => {
+                if (confirmUi) void post('restart', { part: 'ui' });
+                setConfirmUi(!confirmUi);
+              }, 'ui')}
+            </Row>
+          </div>
+        )}
 
         <div style={{ display: 'grid', gap: 6 }}>
           <span style={{ ...text.hint, textTransform: 'uppercase', letterSpacing: '0.04em' }}>Fake data</span>

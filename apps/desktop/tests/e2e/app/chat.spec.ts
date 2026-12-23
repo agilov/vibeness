@@ -121,3 +121,32 @@ test('restores chats after the core restarts', async ({ app, core, launch }) => 
   await app.thread('Remember me').click();
   await expect(app.replies.last()).toContainText('Remember me');
 });
+
+test('keeps the text when the field grows and shrinks', async ({ app }) => {
+  await app.thread('Explain the cart').click();
+  const card = app.page.locator('.dt-composer-docked');
+  await app.composer.click();
+  const text = 'a long question about the cart '.repeat(6).trim();
+  await app.page.keyboard.type(text);
+  await expect(card).toHaveAttribute('data-multiline', 'true');
+  await expect(app.composer).toHaveText(text);
+  await app.page.keyboard.type(' and more');
+  await expect(app.composer).toHaveText(`${text} and more`);
+  for (let i = 0; i < 150; i++) await app.page.keyboard.press('Backspace');
+  await expect(card).toHaveAttribute('data-multiline', 'false');
+  await expect(app.composer).toHaveText(`${text} and more`.slice(0, -150).trim());
+  await app.page.keyboard.press('Shift+Enter');
+  await app.page.keyboard.type('second line');
+  await expect(app.composer).toContainText('second line');
+});
+
+test('shows colours next to their code, and leaves typed text alone', async ({ app }) => {
+  await app.thread('Explain the cart').click();
+  await expect(app.composer).toHaveAttribute('autocorrect', 'off');
+  await expect(app.composer).toHaveAttribute('spellcheck', 'false');
+  await app.send('[colors]');
+  const swatches = app.replies.last().locator('.color-swatch');
+  await expect(swatches).toHaveCount(9);
+  await expect(swatches.first()).toHaveCSS('background-image', /^linear-gradient\(rgb\(159, 29, 53\)/);
+  await expect(app.replies.last().locator('.color-note', { hasText: '#123' })).toHaveCount(0);
+});

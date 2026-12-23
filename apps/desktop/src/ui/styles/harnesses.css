@@ -425,3 +425,31 @@
   border-radius: var(--radius-xs);
   background: var(--accent);
 }
+
+/* ─── Chats that are open in Claude Code, too ─── */
+.vn-live-switch {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.vn-live-switch p {
+  margin: 2px 0 0;
+  color: var(--text-secondary);
+}
+
+.vn-live-switch p[role='alert'] {
+  color: var(--danger);
+}
+
+.vn-live-switch-title {
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.vn-live-switch,
+.vn-live-switch-title {
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+}

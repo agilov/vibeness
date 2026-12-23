@@ -38,6 +38,13 @@ export class TerminalManager {
     return Array.from(this.sessions.values()).map((s) => s.info);
   }
 
+  /** Terminals in which a command is running right now. */
+  running(): number {
+    return [...this.sessions.values()].filter(
+      (s) => s.info.alive && Bun.spawnSync(['pgrep', '-P', String(s.proc.pid)]).exitCode === 0,
+    ).length;
+  }
+
   get(id: string): TerminalSessionInfo | null {
     return this.sessions.get(id)?.info ?? null;
   }

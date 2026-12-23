@@ -11,6 +11,8 @@ const test = base.extend<object, { devUrl: string }>({
   devUrl: [
     async ({}, use) => {
       const real = createWorld({ scenario: 'ready' });
+      real.writeWorkspaceFile('src/cart.ts', 'export const total = 1;\n');
+      real.commitWorkspace();
       const [uiPort, gatewayPort] = [await findFreePort(), await findFreePort()];
       const url = `http://localhost:${uiPort}`;
       let log = '';
@@ -18,12 +20,16 @@ const test = base.extend<object, { devUrl: string }>({
         cwd: DESKTOP_ROOT,
         env: {
           ...process.env,
+          // Also the harnesses: nothing here may reach the developer's own Claude.
+          ...real.env,
+          PATH: `${real.env.PATH}${path.delimiter}${process.env.PATH}`,
           VIBENESS_PORT: String(gatewayPort),
           VIBENESS_UI_PORT: String(uiPort),
           VIBENESS_VITE_CACHE_DIR: path.join(real.dir, 'tmp', 'vite'),
           VIBENESS_HOME: real.vibenessHome,
           VIBENESS_WORKSPACE: real.workspace,
           VIBENESS_FAKE_WORLD_DIR: path.join(real.dir, 'tmp', 'fake-world'),
+          VIBENESS_WEB_STORE_DIR: path.join(real.dir, 'tmp', 'devtools'),
           // The agent behind Web DevTools.
           VIBENESS_TEST_AGENT: FAKE_AGENT_PATH,
         },
@@ -110,6 +116,85 @@ test('switches the app to fake data while the Web DevTools chat continues', asyn
   await expect(badge(page)).toHaveText('REAL WORLD');
   await expect(chat.locator('.dt-msg-assistant').last()).toContainText('I live in the real world');
   expect(await page.evaluate(() => localStorage.getItem('vibeness:probe'))).toBe('real');
+});
+
+test('restarts under an open page, which goes on without a reload', async ({ page, devUrl }) => {
+  test.setTimeout(60_000);
+  const restart = (part: string) => page.request.post(`${devUrl}/__world/restart`, { data: { part } });
+  await openDevtools(page, devUrl);
+  const chat = devtools(page);
+  await chat.locator('.dt-composer-editor').fill('Remember the core');
+  await chat.locator('.dt-composer-editor').press('Enter');
+  await expect(chat.locator('.dt-msg-assistant').last()).toContainText('Remember the core');
+  await page.request.post(`${devUrl}/__world/use`, { data: { world: 'fake', scenario: 'ready' } });
+  await expect(badge(page)).toHaveText('FAKE WORLD · ready');
+  await page.evaluate(() => Object.assign(window, { sameLoad: true }));
+
+  expect((await restart('core')).ok()).toBe(true);
+  await page.locator('.vn-thread-item', { hasText: 'Explain the cart' }).click();
+  const composer = page.getByRole('textbox', { name: 'Chat message input' });
+  await composer.fill('Still there?');
+  await composer.press('Enter');
+  await expect(page.locator('.dt-msg-assistant').last()).toContainText('Still there?');
+  expect(await page.evaluate(() => 'sameLoad' in window)).toBe(true);
+  await expect(chat.locator('.dt-msg-assistant').last()).toContainText('Remember the core');
+
+  // Vite and Web DevTools: the page loads again by itself, and the chat is still there.
+  expect((await restart('ui')).ok()).toBe(true);
+  await expect.poll(() => page.evaluate(() => 'sameLoad' in window).catch(() => true), { timeout: 20_000 }).toBe(false);
+  await expect(badge(page)).toHaveText('FAKE WORLD · ready');
+  if (!(await chat.locator('.dt-composer-editor').isVisible())) await badge(page).click();
+  await expect(chat.locator('.dt-msg-assistant').last()).toContainText('Remember the core', { timeout: 15_000 });
+});
+
+test('a link continues a chat of the app in Web DevTools', async ({ page, devUrl }) => {
+  test.setTimeout(60_000);
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: devUrl });
+  await page.request.post(`${devUrl}/__world/use`, { data: { world: 'real' } });
+  await openDevtools(page, devUrl);
+  await page.getByRole('button', { name: 'Customize' }).click();
+  await page.getByRole('button', { name: 'Import chats' }).click();
+  // Its middle is under the panel.
+  await page.locator('.vn-import-title', { hasText: 'Add a discount code field' }).click({ position: { x: 5, y: 5 } });
+  const thread = page.locator('.vn-thread-item', { hasText: 'Add a discount code field' });
+  await thread.hover();
+  await thread.locator('.vn-thread-more-btn').click();
+  await page.getByRole('button', { name: 'Copy link' }).click();
+
+  const chat = devtools(page);
+  const composer = chat.locator('.dt-composer-editor');
+  await composer.click();
+  await composer.press('ControlOrMeta+v');
+  await expect(chat.locator('.dt-msg-user').last()).toContainText('Add a discount code field');
+  await expect(composer).toHaveText('');
+  await composer.fill('Go on here');
+  await composer.press('Enter');
+  await expect(chat.locator('.dt-msg-assistant').last()).toContainText('Go on here');
+
+  // What an answer changed can be taken back.
+  await composer.fill('[write src/hello.ts hello]');
+  await composer.press('Enter');
+  const changes = chat.locator('.dt-changes');
+  await expect(changes).toContainText('hello.ts changed');
+  await changes.getByRole('button', { name: /hello\.ts/ }).click();
+  await changes.locator('.dt-changes-file').click();
+  await expect(changes.locator('.dt-changes-diff')).toContainText('+hello');
+  await changes.getByRole('button', { name: 'Undo' }).click();
+  await expect(changes).toContainText('hello.ts undone');
+  await changes.getByRole('button', { name: 'Redo' }).click();
+  await expect(changes).toContainText('hello.ts changed');
+
+  // The agent can wait for its own changes, the core included.
+  await composer.fill('[vibeness page_wait_for_update]');
+  await composer.press('Enter');
+  await expect(chat.locator('.dt-msg-assistant').last()).toContainText('"ok": true');
+  expect(await (await page.request.get(`${devUrl}/__world/settled`)).json()).toEqual({ code: 'current', detail: null });
+
+  // Nothing is lost when a link leads nowhere.
+  await page.evaluate(() => navigator.clipboard.writeText('vibeness://chat/claude/00000000-0000-0000-0000-000000000000'));
+  await composer.click();
+  await composer.press('ControlOrMeta+v');
+  await expect(chat.getByText('This chat is not on this computer.')).toBeVisible();
 });
 
 test('rejects world changes from other websites', async ({ request, devUrl }) => {

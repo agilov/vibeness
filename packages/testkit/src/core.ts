@@ -14,8 +14,8 @@ export interface CoreOptions {
   /** Complete environment of the process; the caller decides what is inherited. */
   env: Record<string, string | undefined>;
   cwd: string;
-  /** Restart on source changes. */
-  watch?: boolean;
+  /** Another program to run with Bun, such as a bundle of the core. */
+  entry?: string;
   /** Path to a compiled `vibeness-server`; runs the sources with Bun when omitted. */
   binary?: string;
   onOutput?: (text: string) => void;
@@ -49,7 +49,7 @@ export async function startCore(opts: CoreOptions): Promise<RunningCore> {
     ? [opts.binary, []]
     : [
         process.versions.bun ? process.execPath : 'bun',
-        [...(opts.watch ? ['--watch', '--no-clear-screen'] : []), SERVER_ENTRY],
+        [opts.entry ?? SERVER_ENTRY],
       ];
 
   let output = '';
@@ -88,7 +88,6 @@ export async function startCore(opts: CoreOptions): Promise<RunningCore> {
     route: string,
     init: { method?: string; body?: unknown } = {},
   ) => {
-    // Read the token every time: a core in watch mode gets a new one after each restart.
     const { token } = (await (await fetch(`${url}/__vibeness/dev-bootstrap`)).json()) as { token: string };
     const res = await fetch(`${url}/__vibeness/api${route}`, {
       method: init.method ?? (init.body === undefined ? 'GET' : 'POST'),

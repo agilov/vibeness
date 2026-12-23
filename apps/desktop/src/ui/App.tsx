@@ -890,6 +890,8 @@ export function VibenessApp() {
       if (!res.ok) {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
         setError(data.error || `Request failed (${res.status})`);
+        // It was not sent, so it must not be lost.
+        composerRef.current?.loadSegments(segments);
       }
     },
     [],
@@ -923,13 +925,13 @@ export function VibenessApp() {
   }, []);
 
   const syncCliSessions = useCallback(
-    async (threadId?: string | null, fullScan = true) => {
+    async (threadId?: string | null, withList = true) => {
       try {
         const hid = activeHostIdRef.current || 'local';
         const res = await hostApiFetch(hid, '/cli-sessions/sync', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ threadId: threadId || undefined, fullScan }),
+          body: JSON.stringify({ threadId: threadId || undefined, fullScan: withList }),
         });
         if (res.ok) {
           const data = (await res.json()) as {
@@ -1734,32 +1736,11 @@ export function VibenessApp() {
               allHosts={allHosts}
               hostStatuses={hostStatuses}
               onHostsChanged={() => refreshHosts(activeProfileId)}
-              onImportedSessions={({
-                hostId: importedHostId,
-                threads: nextThreads,
-                activeThreadId: nextId,
-                closePage,
-              }) => {
-                const hostKey = importedHostId === 'local' ? '__local__' : importedHostId;
-                setRemoteThreadsByHost((prev) => ({ ...prev, [hostKey]: nextThreads }));
-                if (importedHostId === activeHostIdRef.current) {
-                  setThreads(nextThreads);
-                }
-                if (nextId) {
-                  if (importedHostId !== activeHostIdRef.current) {
-                    void switchActiveHost(importedHostId, { selectThreadId: nextId });
-                  } else {
-                    setActiveThreadId(nextId);
-                    const target = nextThreads.find((t) => t.id === nextId);
-                    if (target?.cwd && target.cwd !== cwd) {
-                      void handleSwitchWorkspace(target.cwd);
-                    }
-                  }
-                }
-                if (closePage) {
-                  setCustomizeOpen(false);
-                  setTasksPage(null);
-                }
+              onOpenImported={(hostId, threadId, nextThreads) => {
+                setRemoteThreadsByHost((prev) => ({ ...prev, [hostId === 'local' ? '__local__' : hostId]: nextThreads }));
+                if (hostId === activeHostIdRef.current) setThreads(nextThreads);
+                const thread = nextThreads.find((t) => t.id === threadId);
+                if (thread) selectThread({ ...thread, hostId });
               }}
               onBack={() => setCustomizeOpen(false)}
               onCustomizeApp={(repoRoot, prompt) => {

@@ -24,6 +24,7 @@ export interface ChatSource {
 export interface ChatInfo {
   /** Short, for agents: `c12`. */
   id: string;
+  key: string;
   harness: string;
   title: string;
   cwd: string;
@@ -177,8 +178,8 @@ export class ChatIndex {
   }
 
   private info(id: number): ChatInfo {
-    const { harness, title, cwd, updatedAt, running, threadId, messages } = this.sources.get(id)!;
-    return { id: `c${id}`, harness, title, cwd, updatedAt, running, threadId, messages };
+    const { key, harness, title, cwd, updatedAt, running, threadId, messages } = this.sources.get(id)!;
+    return { id: `c${id}`, key, harness, title, cwd, updatedAt, running, threadId, messages };
   }
 
   private passes(id: number, filter: ChatFilter): boolean {

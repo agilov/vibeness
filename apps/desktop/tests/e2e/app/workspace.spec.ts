@@ -1,4 +1,4 @@
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { expect, test, VibenessApp } from '../fixtures';
 
 const TOOL = `import { defineTool, useState } from 'virtual:vibeness-sdk';
@@ -39,8 +39,10 @@ test('runs the terminal inside the sandbox', async ({ app, world }) => {
   await expect(app.terminal).toBeVisible();
   await expect(app.terminal.locator('.xterm-rows')).toContainText('$'); // the prompt
   await app.terminal.locator('.xterm').click();
-  await app.page.keyboard.type('pwd > "$HOME/terminal.txt"\n');
+  await app.page.keyboard.type('env > "$HOME/env.txt"; pwd > "$HOME/terminal.txt"\n');
   await expect.poll(() => existsSync(`${world.home}/terminal.txt`)).toBe(true);
+  // Neither terminals nor agents may get the key of the core.
+  expect(readFileSync(`${world.home}/env.txt`, 'utf8')).not.toMatch(/VIBENESS_(TOKEN|PORT)=/);
 });
 
 test.describe('with updates upstream', () => {

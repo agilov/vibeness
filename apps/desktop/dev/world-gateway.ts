@@ -13,9 +13,11 @@ import {
   type ScenarioName,
   type WorldSettings,
 } from '@vibeness/testkit';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { buildCore, CoreRunner, watchFolders, type CoreState } from './core-runner.ts';
 
 export type WorldName = 'real' | 'fake';
 
@@ -26,6 +28,8 @@ export interface WorldState {
   active: WorldName;
   scenario: ScenarioName;
   scenarios: Array<{ name: string; title: string; description: string }>;
+  /** Whether the app runs the code that is on disk. */
+  core: CoreState;
   /** Only known while the fake world exists. */
   fake: {
     dir: string;
@@ -41,7 +45,7 @@ export interface WorldState {
 /**
  * Development gateway: the UI always talks to one port, and the gateway forwards it to the core
  * of the active world. Cores start on first use, so a session that stays in the fake world never
- * touches real data.
+ * touches real data. After a change of the code they restart when nobody is working in them.
  *
  * Web DevTools is served by Vite and does not go through here. It keeps its real agent session
  * while the app underneath is switched.
@@ -50,13 +54,20 @@ export class WorldGateway {
   private active: WorldName;
   private readonly world: World;
   private built = false;
-  private cores = new Map<WorldName, Promise<RunningCore>>();
+  private cores = new Map<WorldName, CoreRunner>();
+  /** The same for all restarts, so open pages stay signed in. */
+  private readonly token = randomBytes(24).toString('hex');
+  private readonly bundles = mkdtempSync(path.join(os.tmpdir(), 'vibeness-core-'));
+  private stopWatching = () => {};
+  /** A file has changed, and nothing has been done about it yet. */
+  private touched = false;
+  private arriving: Promise<unknown> = Promise.resolve();
   private listeners = new Set<ReadableStreamDefaultController<Uint8Array>>();
   /** World changes run one at a time. */
   private queue: Promise<unknown> = Promise.resolve();
   private server: ReturnType<typeof Bun.serve> | null = null;
 
-  constructor(opts: { active?: WorldName; scenario?: ScenarioName } = {}) {
+  constructor(private readonly opts: { active?: WorldName; scenario?: ScenarioName; restartUi?: () => void } = {}) {
     this.active = opts.active ?? 'real';
     const id = createHash('sha256').update(REPO_ROOT).digest('hex').slice(0, 8);
     const dir = process.env.VIBENESS_FAKE_WORLD_DIR || path.join(os.tmpdir(), 'vibeness-worlds', `dev-${id}`);
@@ -64,6 +75,14 @@ export class WorldGateway {
   }
 
   listen(port: number): number {
+    this.stopWatching = watchFolders(
+      [path.join(DESKTOP_ROOT, 'src/server'), path.join(REPO_ROOT, 'packages/protocol/src')],
+      () => {
+        this.arriving = Promise.all([...this.cores.values()].map((core) => core.changed()));
+        this.touched = false;
+      },
+      () => (this.touched = true),
+    );
     this.server = Bun.serve({
       port,
       hostname: '127.0.0.1',
@@ -75,8 +94,9 @@ export class WorldGateway {
 
   async stop(): Promise<void> {
     void this.server?.stop(true);
-    const cores = await Promise.allSettled(this.cores.values());
-    await Promise.all(cores.map((c) => (c.status === 'fulfilled' ? c.value.stop() : undefined)));
+    this.stopWatching();
+    await Promise.all([...this.cores.values()].map((core) => core.stop()));
+    rmSync(this.bundles, { recursive: true, force: true });
   }
 
   private ensureWorld(): World {
@@ -87,24 +107,42 @@ export class WorldGateway {
     return this.world;
   }
 
-  private core(name: WorldName): Promise<RunningCore> {
-    const running = this.cores.get(name);
-    if (running) return running;
+  private runner(name: WorldName): CoreRunner {
+    const known = this.cores.get(name);
+    if (known) return known;
     const onOutput = (text: string) => process.stdout.write(`[${name}] ${text}`);
-    const starting =
-      name === 'fake'
-        ? startWorldCore(this.ensureWorld(), { watch: true, onOutput })
-        : startCore({ env: process.env, cwd: DESKTOP_ROOT, watch: true, onOutput });
-    this.cores.set(name, starting);
-    // A failed start must not stick; the next request tries again.
-    starting.catch(() => this.cores.delete(name));
-    return starting;
+    const runner = new CoreRunner({
+      dir: path.join(this.bundles, name),
+      build: () => buildCore(path.join(DESKTOP_ROOT, 'src/server/index.ts')),
+      start: (entry) =>
+        name === 'fake'
+          ? startWorldCore(this.ensureWorld(), { entry, onOutput, env: { VIBENESS_TOKEN: this.token } })
+          : startCore({ entry, onOutput, cwd: DESKTOP_ROOT, env: { ...process.env, VIBENESS_TOKEN: this.token } }),
+      // Nothing in the fake world is worth waiting for.
+      busy: async (core) => (name === 'fake' ? null : describeActivity(await core.api<Activity>('/activity'))),
+      onState: () => this.notify(false),
+      log: onOutput,
+    });
+    this.cores.set(name, runner);
+    return runner;
+  }
+
+  private core(name: WorldName): Promise<RunningCore> {
+    return this.runner(name).get();
   }
 
   private async stopFake(): Promise<void> {
     const running = this.cores.get('fake');
     this.cores.delete('fake');
-    await running?.then((core) => core.stop(), () => {});
+    await running?.stop();
+  }
+
+  /** Resolves when the cores have dealt with the last change of the code. */
+  private async settled(): Promise<CoreState> {
+    await Bun.sleep(150); // The file system reports a change a little late.
+    for (const end = Date.now() + 15_000; this.touched && Date.now() < end; ) await Bun.sleep(50);
+    await this.arriving;
+    return this.state().core;
   }
 
   state(): WorldState {
@@ -116,6 +154,7 @@ export class WorldGateway {
         title,
         description,
       })),
+      core: this.cores.get(this.active)?.state ?? { code: 'current', detail: null },
       fake: this.built
         ? {
             dir: this.world.dir,
@@ -194,6 +233,7 @@ export class WorldGateway {
 
   private async control(req: Request, action: string): Promise<Response> {
     if (req.method === 'GET' && action === 'state') return Response.json(this.state());
+    if (req.method === 'GET' && action === 'settled') return Response.json(await this.settled());
     if (req.method === 'GET' && action === 'events') return this.events();
     if (req.method !== 'POST') return new Response('Not found', { status: 404 });
 
@@ -215,6 +255,10 @@ export class WorldGateway {
           this.notify(true);
           break;
         }
+        case 'restart':
+          if (body.part === 'ui') this.opts.restartUi?.();
+          else await this.runner(this.active).restart();
+          break;
         case 'reset':
           await this.rebuild(this.world.scenario);
           if (this.active === 'fake') await this.core('fake');
@@ -265,6 +309,20 @@ export class WorldGateway {
       headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' },
     });
   }
+}
+
+interface Activity {
+  /** Titles of the chats with an agent at work. */
+  chats: string[];
+  commands: number;
+}
+
+function describeActivity({ chats, commands }: Activity): string | null {
+  const parts = [
+    chats.length === 1 ? `the agent in “${chats[0]}” is working` : chats.length > 1 ? `${chats.length} agents are working` : null,
+    commands > 0 ? 'a command is running in the terminal' : null,
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(', ') : null;
 }
 
 class BadRequest extends Error {}

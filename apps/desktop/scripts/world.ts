@@ -9,6 +9,8 @@ const HELP = `Usage: bun run world <command>
   list                               list scenarios
   real                               switch the app to the real world
   fake [scenario]                    switch the app to the fake world
+  restart                            move the core to the newest code now, even if an agent is working
+  restart ui                         start Vite and Web DevTools again; ends the turn of its agent
   reset                              rebuild the fake world from its scenario
   harness <claude|codex|agy> <ready|signed-out|missing>
   delay <ms>                         slow the fake agent down
@@ -33,6 +35,7 @@ const run: Record<string, () => Promise<WorldState>> = {
   status: () => call('state'),
   real: () => call('use', { world: 'real' }),
   fake: () => call('use', { world: 'fake', scenario: args[0] }),
+  restart: () => call('restart', { part: args[0] === 'ui' ? 'ui' : 'core' }),
   reset: () => call('reset', {}),
   harness: () => call('harness', { id: args[0], state: args[1] }),
   delay: () => call('settings', { agentDelayMs: Number(args[0]) }),
@@ -46,8 +49,8 @@ if (command === 'list') {
   process.exit(command ? 1 : 0);
 } else {
   try {
-    const { active, scenario, fake } = await run[command]();
-    console.log(JSON.stringify({ active, scenario, fake }, null, 2));
+    const { active, scenario, core, fake } = await run[command]();
+    console.log(JSON.stringify({ active, scenario, core, fake }, null, 2));
   } catch (err) {
     console.error(err instanceof Error ? err.message : err);
     process.exit(1);

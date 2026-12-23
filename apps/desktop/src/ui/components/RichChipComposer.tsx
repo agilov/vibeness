@@ -487,6 +487,8 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
 
     const [hasContent, setHasContent] = useState(false);
     const [isMultiline, setIsMultiline] = useState(false);
+    /** Length of the text when it first did not fit into one line. */
+    const wrappedAtRef = useRef<number | null>(null);
     const [showSideLines, setShowSideLines] = useState(false);
     const [isDraggingFile, setIsDraggingFile] = useState(false);
     const [slashMatch, setSlashMatch] = useState<{
@@ -666,10 +668,11 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
       const hasAny = hasChip || rawText.length > 0;
       setHasContent(hasAny);
       const newlineCount = (rawText.match(/\n/g) || []).length;
-      const multi =
-        newlineCount >= 1 ||
-        Boolean(el.querySelector('br, div, p')) ||
-        el.scrollHeight > 34;
+      // With two lines the field is wider, and the same text may fit into one again. So it goes back only
+      // when the text gets shorter than it was then, not with every letter.
+      const wraps = wrappedAtRef.current !== null ? rawText.length >= wrappedAtRef.current : el.scrollHeight > 34;
+      wrappedAtRef.current = hasAny && wraps ? (wrappedAtRef.current ?? rawText.length) : null;
+      const multi = newlineCount >= 1 || Boolean(el.querySelector('br, div, p')) || wraps;
       setIsMultiline(hasAny && multi);
       const threePlus = newlineCount >= 2 || el.scrollHeight >= 64;
       setShowSideLines(hasAny && threePlus);
@@ -1096,6 +1099,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
       mentionsMapRef.current.clear();
       savedRangeRef.current = null;
       setHasContent(false);
+      wrappedAtRef.current = null;
       setIsMultiline(false);
       setShowSideLines(false);
       setActiveCommandHint(null);
@@ -2047,6 +2051,10 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
         ref={editorRef}
         className="dt-composer-editor"
         contentEditable
+        // What the user types stays as it is.
+        spellCheck={false}
+        autoCorrect="off"
+        autoCapitalize="off"
         role="textbox"
         aria-multiline="true"
         aria-label="Chat message input"
@@ -2396,21 +2404,12 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
           <span className="dt-xhair dt-xhair-bottom" aria-hidden="true" />
           <span className="dt-xhair dt-xhair-left" aria-hidden="true" />
           <span className="dt-xhair dt-xhair-right" aria-hidden="true" />
-          {isWelcome || isMultiline ? (
-            <>
-              {editorSurface}
-              <div className="dt-composer-row">
-                {leftControls}
-                {rightActionControl}
-              </div>
-            </>
-          ) : (
-            <div className="vn-composer-single-row">
-              {leftControls}
-              {editorSurface}
-              {rightActionControl}
-            </div>
-          )}
+          {/* The same elements for one line and for several: what is typed lives in the DOM of the editor. */}
+          <div className="vn-composer-fields">
+            {leftControls}
+            {editorSurface}
+            {rightActionControl}
+          </div>
         </div>
 
         {/* Footer metadata bar */}

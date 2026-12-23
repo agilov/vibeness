@@ -14,7 +14,7 @@ const test = base.extend<{ claude: ClaudeCodeSession }>({
 });
 
 async function connect(app: VibenessApp) {
-  await app.customize('Import Sessions');
+  await app.openHarnesses();
   const toggle = app.page.getByRole('switch', { name: 'Chat with open Claude Code sessions' });
   await expect(toggle).not.toBeChecked();
   await toggle.click();

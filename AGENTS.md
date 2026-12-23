@@ -6,6 +6,11 @@ Bun workspaces monorepo: `apps/desktop` (Tauri + Bun core + React UI), `apps/rel
 - Check a change: `bun run typecheck`, `bun run test`, `bun run build && bun run test:e2e:chromium`.
 - To try the app without touching the user's data, switch it to the fake world: `bun run world fake`
   (needs a running `bun run dev`). Go back with `bun run world real`. Scenarios: `bun run world list`.
+- To see a screen, use `bun run shot --screen <name>` or `--scenario <name> --click "<text>"`: it builds the
+  code on disk and prints the paths of the pictures. Do not write a temporary test for that.
+- The user may work in a running `bun run dev`: never stop it or start a second one on its ports. The core
+  takes your server changes by itself when nobody is working in it. Check with `bun run world status`
+  (`core.code` must be `current`) before you try them. See [docs/TESTING.md](docs/TESTING.md).
 - Do not add test branches to the product. Fake the surroundings in `packages/testkit` instead.
   See [docs/TESTING.md](docs/TESTING.md).
 - Styles: read [docs/THEMES.md](docs/THEMES.md) before changing CSS. Colours, sizes and radii come from

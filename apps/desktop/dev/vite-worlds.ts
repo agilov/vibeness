@@ -1,4 +1,4 @@
-import type { Plugin } from 'vite';
+import { normalizePath, type Plugin } from 'vite';
 import type { WorldState } from './world-gateway.ts';
 
 /**
@@ -64,8 +64,22 @@ function pageScript(
       channel.postMessage({ type: 'shell:toggle' });
       setTimeout(() => channel.close(), 50);
     };
+    const style = document.createElement('style');
+    style.textContent =
+      '[data-testid=world-badge][data-code=waiting]::after{content:" · new code waits"}' +
+      '[data-testid=world-badge][data-code=broken]::after{content:" · new code is broken"}';
+    document.head.append(style);
     document.body.append(badge);
   });
+}
+
+/** For Web DevTools: after a change of the code, waits for the core. Says why it does not run the new code. */
+export async function waitForCore(gatewayPort: string): Promise<string | null> {
+  const res = await fetch(`http://localhost:${gatewayPort}/__world/settled`);
+  if (!res.ok) return null;
+  const { code, detail } = (await res.json()) as WorldState['core'];
+  if (code === 'waiting') return `The core still runs the old code: ${detail}. It moves on by itself; \`bun run world restart\` does not wait.`;
+  return code === 'broken' ? `The core still runs the old code, the new one does not work: ${detail}` : null;
 }
 
 const RELOAD_MODULE = 'virtual:vibeness-world-reload';
@@ -80,11 +94,25 @@ export function vibenessWorlds(gatewayPort: string): Plugin {
     resolveId: (id) => (id === RELOAD_MODULE ? `\0${RELOAD_MODULE}` : null),
     load: (id) =>
       id === `\0${RELOAD_MODULE}`
-        ? "import.meta.hot.on('vibeness:world', ({ reload }) => reload && location.reload());"
+        ? `const show = ({ core }) => {
+  const badge = document.querySelector('[data-testid=world-badge]');
+  if (!badge) return;
+  badge.dataset.code = core.code;
+  badge.title = core.code === 'waiting' ? 'New code waits: ' + core.detail
+    : core.code === 'broken' ? 'New code does not run: ' + core.detail
+    : 'Open Web DevTools (⌘. / Ctrl+.)';
+};
+fetch('/__world/state').then((res) => res.json()).then(show, () => {});
+import.meta.hot.on('vibeness:world', ({ reload, state }) => reload ? location.reload() : show(state));`
         : null,
 
     // World changes reach the page and the World tool through Vite's WebSocket.
     configureServer(server) {
+      // Vite would restart itself after a change of these, and end the agent of Web DevTools that made it.
+      // `bun run world restart ui` does it when it suits.
+      const { configFile, configFileDependencies } = server.config;
+      server.watcher.unwatch([configFile, ...configFileDependencies].flatMap((f) => (f ? [normalizePath(f)] : [])));
+
       const abort = new AbortController();
       server.httpServer?.once('close', () => abort.abort());
       void forwardWorldEvents(apiOrigin, abort.signal, (data) =>

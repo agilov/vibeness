@@ -29,7 +29,7 @@ import type { ThreadSummary } from '../../server/types';
 import { apiFetch } from '../api';
 import type { HostRuntimeStatus } from '../host-transport';
 import { HostsPage } from './HostsPage';
-import { ImportCliPage } from './ImportCliPage';
+import { ImportPage, type ImportPageProps } from './ImportPage';
 import {
   Accordion,
   Alert,
@@ -74,12 +74,7 @@ interface CustomizePageProps {
   allHosts?: RemoteHostConfig[];
   hostStatuses?: Record<string, HostRuntimeStatus>;
   onHostsChanged?: () => Promise<void> | void;
-  onImportedSessions?: (opts: {
-    hostId: string;
-    threads: ThreadSummary[];
-    activeThreadId?: string | null;
-    closePage?: boolean;
-  }) => void;
+  onOpenImported?: ImportPageProps['onOpen'];
   onBack: () => void;
   onCustomizeApp: (repoRoot: string, prompt?: string) => void;
   onAgentMerge: (repoRoot: string, prompt: string) => void;
@@ -95,7 +90,7 @@ export function CustomizePage({
   allHosts = [],
   hostStatuses = {},
   onHostsChanged = () => {},
-  onImportedSessions = () => {},
+  onOpenImported = () => {},
   onBack,
   onCustomizeApp,
   onAgentMerge,
@@ -215,7 +210,7 @@ export function CustomizePage({
             onClick={() => setSection('import-sessions')}
           >
             <Import size={14} />
-            <span>Import Sessions</span>
+            <span>Import chats</span>
           </button>
           <button
             type="button"
@@ -241,17 +236,12 @@ export function CustomizePage({
             onHostsChanged={onHostsChanged}
           />
         ) : section === 'import-sessions' ? (
-          <ImportCliPage
-            profileName={profiles.find((p) => p.id === activeProfileId)?.name || 'Personal'}
+          <ImportPage
             hosts={[
-              { id: 'local', name: 'Local', online: true },
-              ...remoteHosts.map((h) => ({
-                id: h.id,
-                name: h.name,
-                online: hostStatuses[h.id]?.state === 'online',
-              })),
+              { id: 'local', name: 'This machine' },
+              ...remoteHosts.filter((h) => hostStatuses[h.id]?.state === 'online').map(({ id, name }) => ({ id, name })),
             ]}
-            onImported={onImportedSessions}
+            onOpen={onOpenImported}
           />
         ) : section === 'design-system' ? (
           <div className="vn-ds-flow" data-theme="vibeness">

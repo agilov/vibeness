@@ -309,6 +309,8 @@ export interface ThreadSummary {
   source?: 'vibeness' | 'cli';
   /** Set for chats held by a website, e.g. `https://example.com` */
   guestOrigin?: string;
+  /** Opens the same session in Web DevTools; see its `chat-link.ts`. */
+  link?: string;
   /** The chat is open in Claude Code right now, which runs it. */
   live?: LiveLink | null;
 }
@@ -329,11 +331,6 @@ export interface OpenSession {
   app: 'terminal' | 'desktop';
 }
 
-export interface CliSessionPreviewMessage {
-  role: 'user' | 'assistant';
-  text: string;
-}
-
 export interface CliSessionSummary {
   externalSessionId: string;
   providerId: string;
@@ -344,18 +341,23 @@ export interface CliSessionSummary {
   messageCount: number;
   filePath: string;
   origin?: 'cli' | 'gui';
-  previewMessages?: CliSessionPreviewMessage[];
   alreadyImported: boolean;
   importedThreadId?: string;
   hasNewCliActivity?: boolean;
 }
 
-export interface CliSyncSettings {
-  autoImportNew: boolean;
-  /** Whether the user has ever set `autoImportNew`. */
-  autoImportChosen?: boolean;
-  autoImportSince: number;
-  dismissedSessionIds: string[];
+/** A chat of a harness, for the import page. */
+export interface ImportableChat {
+  sessionId: string;
+  providerId: string;
+  title: string;
+  cwd: string;
+  updatedAt: number;
+  filePath: string;
+  /** The chat in Vibeness, if it is there already. */
+  threadId: string | null;
+  /** Where a search found something. */
+  excerpt?: string;
 }
 
 export type ServerEvent =

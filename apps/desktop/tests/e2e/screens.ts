@@ -129,8 +129,8 @@ export const WALKS: Record<string, Walk> = {
       await at('design system');
       await page.getByRole('button', { name: 'Remote Hosts' }).click();
       await at('remote hosts');
-      await page.getByRole('button', { name: 'Import Sessions' }).click();
-      await expect(page.locator('.vn-import-card').first()).toBeVisible();
+      await page.getByRole('button', { name: 'Import chats' }).click();
+      await expect(page.locator('.vn-import-row').first()).toBeVisible();
       await at('import sessions');
       await app.newChat();
       await page.getByTitle(/^Harness: /).click();

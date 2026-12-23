@@ -64,6 +64,12 @@ export class VibenessApp {
     return this.threads.filter({ hasText: title });
   }
 
+  async openHarnesses(): Promise<void> {
+    await this.newChat();
+    await this.page.getByTitle(/^Harness: /).click();
+    await this.page.getByRole('menu', { name: 'Select harness' }).getByRole('button').last().click();
+  }
+
   async customize(section: string): Promise<void> {
     await this.page.getByRole('button', { name: 'Customize' }).click();
     await this.page.getByRole('button', { name: section }).click();

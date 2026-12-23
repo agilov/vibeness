@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { CatalogHarnessSpec, CustomHarnessEntry } from '../../server/harnesses/store';
 import type { ProviderStatus } from '../../server/types';
 import { apiFetch } from '../api';
+import { LiveClaudeSwitch } from './LiveClaudeSwitch';
 import { HarnessThemePicker } from './HarnessThemePicker';
 import { Badge, Button, Card, Input, Switch } from '@vibeness/ui/primitives';
 
@@ -509,6 +510,7 @@ export function HarnessesPage({
           </div>
         )}
 
+        {h.id === 'claude' && h.health === 'ready' && <LiveClaudeSwitch />}
         <HarnessThemePicker harnessId={h.id} name={h.name} />
       </Card>
     );

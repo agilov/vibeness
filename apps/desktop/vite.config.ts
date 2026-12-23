@@ -1,6 +1,6 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
-import { vibenessWorlds } from './dev/vite-worlds.ts';
+import { vibenessWorlds, waitForCore } from './dev/vite-worlds.ts';
 
 const GATEWAY_PORT = process.env.VIBENESS_PORT || '1421';
 
@@ -16,7 +16,7 @@ export default defineConfig(async ({ command }) => ({
     ...(command === 'serve'
       ? [
           vibenessWorlds(GATEWAY_PORT),
-          (await loadWebDevtools()).vibenessWebDevtools(),
+          (await loadWebDevtools()).vibenessWebDevtools({ afterChange: () => waitForCore(GATEWAY_PORT) }),
         ]
       : []),
   ],

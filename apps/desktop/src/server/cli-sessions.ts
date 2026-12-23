@@ -14,9 +14,7 @@ import { readVibenessMessages } from './live-claude.ts';
 import type {
   ChatMessage,
   ChatPart,
-  CliSessionPreviewMessage,
   CliSessionSummary,
-  CliSyncSettings,
 } from './types.ts';
 
 export interface ParsedCliTranscript {
@@ -798,22 +796,6 @@ function loadClaudeDesktopMetaIndex(): Map<string, ClaudeDesktopMeta> {
   return map;
 }
 
-function buildPreviewMessages(messages: ChatMessage[], limit = 4): CliSessionPreviewMessage[] {
-  const out: CliSessionPreviewMessage[] = [];
-  for (let i = messages.length - 1; i >= 0 && out.length < limit; i--) {
-    const m = messages[i];
-    const textParts = m.parts
-      .filter((p): p is Extract<ChatPart, { type: 'text' }> => p.type === 'text' && Boolean(p.text.trim()))
-      .map((p) => (m.role === 'user' ? cleanUserText(p.text) : p.text.trim()))
-      .filter(Boolean);
-    let snippet = textParts.join('\n\n').trim();
-    if (!snippet) continue;
-    if (snippet.length > 360) snippet = `${snippet.slice(0, 359)}…`;
-    out.unshift({ role: m.role, text: snippet });
-  }
-  return out;
-}
-
 export function deleteCliSessionFile(
   providerId: string,
   filePath: string,
@@ -964,7 +946,6 @@ export function discoverCliSessions(
         messageCount: parsed.messages.length,
         filePath: f.filePath,
         origin,
-        previewMessages: buildPreviewMessages(parsed.messages, 4),
         alreadyImported: Boolean(imported),
         importedThreadId: imported?.threadId,
         hasNewCliActivity: Boolean(imported && f.mtimeMs > imported.lastSyncedMtimeMs + 500),
@@ -988,101 +969,45 @@ export function discoverCliSessions(
   return results;
 }
 
-// ─── Per-Profile CLI Sync Settings Store ─────────────────────────────────────
-
+/** Sessions that the user has deleted in Vibeness: they must not come back by themselves. */
 export class CliSyncStore {
   private readonly filePath: string;
-  private settings: CliSyncSettings;
+  private dismissed: string[] = [];
 
   constructor(storeDir: string) {
     this.filePath = path.join(storeDir, 'cli-sync.json');
-    this.settings = this.load();
-  }
-
-  private load(): CliSyncSettings {
     try {
-      if (existsSync(this.filePath)) {
-        const raw = JSON.parse(readFileSync(this.filePath, 'utf8')) as Partial<CliSyncSettings>;
-        return {
-          // Older versions saved `true` without asking, so only the user's own choice counts.
-          autoImportNew: raw.autoImportNew === true && raw.autoImportChosen === true,
-          autoImportChosen: raw.autoImportChosen === true,
-          autoImportSince:
-            typeof raw.autoImportSince === 'number' && Number.isFinite(raw.autoImportSince)
-              ? raw.autoImportSince
-              : Date.now(),
-          dismissedSessionIds: Array.isArray(raw.dismissedSessionIds)
-            ? raw.dismissedSessionIds.filter((s): s is string => typeof s === 'string')
-            : [],
-        };
-      }
+      const { dismissedSessionIds } = JSON.parse(readFileSync(this.filePath, 'utf8')) as { dismissedSessionIds?: unknown };
+      if (Array.isArray(dismissedSessionIds)) this.dismissed = dismissedSessionIds.filter((s) => typeof s === 'string');
     } catch {
-      // fall through to defaults
+      // Nothing deleted yet.
     }
-    const defaults: CliSyncSettings = {
-      autoImportNew: false,
-      autoImportSince: Date.now(),
-      dismissedSessionIds: [],
-    };
-    this.settings = defaults;
-    this.save();
-    return defaults;
   }
 
   private save(): void {
     try {
       mkdirSync(path.dirname(this.filePath), { recursive: true });
       const tmp = `${this.filePath}.tmp`;
-      writeFileSync(tmp, JSON.stringify(this.settings, null, 2), 'utf8');
+      writeFileSync(tmp, JSON.stringify({ dismissedSessionIds: this.dismissed }, null, 2), 'utf8');
       renameSync(tmp, this.filePath);
     } catch {
       // ignore disk errors
     }
   }
 
-  getSettings(): CliSyncSettings {
-    return {
-      ...this.settings,
-      dismissedSessionIds: [...this.settings.dismissedSessionIds],
-    };
-  }
-
-  update(patch: { autoImportNew?: boolean }): CliSyncSettings {
-    if (typeof patch.autoImportNew === 'boolean') {
-      const wasOff = !this.settings.autoImportNew;
-      this.settings.autoImportNew = patch.autoImportNew;
-      this.settings.autoImportChosen = true;
-      if (wasOff && patch.autoImportNew) {
-        // Reset baseline to now when re-enabling so old historical sessions aren't flooded
-        this.settings.autoImportSince = Date.now();
-      }
-    }
-    this.save();
-    return this.getSettings();
-  }
-
   dismiss(providerId: string, externalSessionId: string): void {
-    const key = `${providerId}:${externalSessionId}`;
-    if (!this.settings.dismissedSessionIds.includes(key)) {
-      this.settings.dismissedSessionIds.push(key);
-      // Keep bounded
-      if (this.settings.dismissedSessionIds.length > 500) {
-        this.settings.dismissedSessionIds = this.settings.dismissedSessionIds.slice(-500);
-      }
-      this.save();
-    }
+    if (this.isDismissed(providerId, externalSessionId)) return;
+    this.dismissed = [...this.dismissed, `${providerId}:${externalSessionId}`].slice(-500);
+    this.save();
   }
 
   undismiss(providerId: string, externalSessionId: string): void {
-    const key = `${providerId}:${externalSessionId}`;
-    const idx = this.settings.dismissedSessionIds.indexOf(key);
-    if (idx !== -1) {
-      this.settings.dismissedSessionIds.splice(idx, 1);
-      this.save();
-    }
+    if (!this.isDismissed(providerId, externalSessionId)) return;
+    this.dismissed = this.dismissed.filter((key) => key !== `${providerId}:${externalSessionId}`);
+    this.save();
   }
 
   isDismissed(providerId: string, externalSessionId: string): boolean {
-    return this.settings.dismissedSessionIds.includes(`${providerId}:${externalSessionId}`);
+    return this.dismissed.includes(`${providerId}:${externalSessionId}`);
   }
 }

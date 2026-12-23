@@ -53,6 +53,8 @@ export interface ThreadRecord {
   guest?: ThreadGuest;
   manager: AcpSessionManager;
   lastSummaryKey: string;
+  /** Until when the agent running here knows what was said in the session. */
+  agentKnowsUntil?: number;
   wasRunning: boolean;
   wasPending: number;
 }
@@ -76,6 +78,11 @@ function deriveThreadTitle(manager: AcpSessionManager, customTitle: string | nul
   return 'New chat';
 }
 
+function linkTo(manager: AcpSessionManager): string | undefined {
+  const { providerId, sessionId } = manager.exportState();
+  return sessionId && (providerId === 'claude' || providerId === 'codex') ? `vibeness://chat/${providerId}/${sessionId}` : undefined;
+}
+
 export class ThreadRegistry extends EventEmitter {
   private readonly cwd: string;
   private readonly storePath: string;
@@ -91,6 +98,7 @@ export class ThreadRegistry extends EventEmitter {
   private lastActiveThreadId: string | null = null;
   private preferredProviderId: string | null = null;
   private readonly info?: HarnessInfoAccess;
+  private disposed = false;
   private saveTimer: NodeJS.Timeout | null = null;
 
   constructor(
@@ -304,6 +312,7 @@ export class ThreadRegistry extends EventEmitter {
     rec.wasPending = summary.pendingPermissionCount;
 
     manager.on('event', (ev: ServerEvent) => {
+      if (ev.type === 'session_bound') rec.agentKnowsUntil = Date.now();
       if (ev.type === 'session_bound' || ev.type === 'message_upsert') {
         this.scheduleSave();
       }
@@ -317,6 +326,7 @@ export class ThreadRegistry extends EventEmitter {
           const finished = rec.wasRunning && !nextSummary.isRunning;
           const asks = nextSummary.pendingPermissionCount > rec.wasPending;
           if (finished || asks) rec.updatedAt = Date.now();
+          if (finished) rec.agentKnowsUntil = Date.now();
           rec.wasRunning = nextSummary.isRunning;
           rec.wasPending = nextSummary.pendingPermissionCount;
           if (!rec.guest) this.lastActiveThreadId = rec.id;
@@ -347,11 +357,12 @@ export class ThreadRegistry extends EventEmitter {
       source: rec.source ?? 'vibeness',
       guestOrigin: rec.guest?.origin,
       live: rec.manager.liveLink,
+      link: rec.guest ? undefined : linkTo(rec.manager),
     };
   }
 
   private summaryKey(s: ThreadSummary): string {
-    return `${s.title}|${s.status}|${s.isRunning}|${s.messageCount}|${s.pendingPermissionCount}|${s.cwd}|${s.providerId}|${s.boundTabId ?? ''}|${s.live ? `${s.live.app}${s.live.listening}` : ''}`;
+    return `${s.title}|${s.status}|${s.isRunning}|${s.messageCount}|${s.pendingPermissionCount}|${s.cwd}|${s.providerId}|${s.boundTabId ?? ''}|${s.live ? `${s.live.app}${s.live.listening}` : ''}|${s.link ?? ''}`;
   }
 
   createThread(opts?: {
@@ -573,6 +584,31 @@ export class ThreadRegistry extends EventEmitter {
   }
 
   /**
+   * Call before a message. If somebody has gone on with the session elsewhere, such as in Web DevTools, the
+   * agent here has an old memory of it: it starts again and reads all of it. Throws while that agent works.
+   */
+  catchUp(threadId: string): void {
+    const rec = this.threads.get(threadId);
+    if (!rec?.agentKnowsUntil || rec.guest || rec.manager.liveLink || rec.manager.getSnapshot().isRunning) return;
+    const { providerId, sessionId } = rec.manager.exportState();
+    const file = providerId && sessionId && resolveCliSessionFile(providerId, sessionId, this.getEnvOverrides);
+    // Our own questions are older than the end of our last answer.
+    const known = rec.agentKnowsUntil;
+    if (!providerId || !file) return;
+    const modified = statSync(file).mtimeMs;
+    if (modified <= known) return;
+    const parsed = parseCliSessionTranscript(providerId, file);
+    if (!parsed?.messages.some((m) => m.role === 'user' && m.createdAt > known)) return;
+    const last = parsed.messages.at(-1)!;
+    const unfinished = last.role === 'user' || last.parts.at(-1)?.type === 'tool-call';
+    if (unfinished && Date.now() - modified < 10 * 60_000) {
+      throw new Error('The agent is still answering in this chat elsewhere, such as in Web DevTools. Wait until it is done.');
+    }
+    rec.manager.stopAgent();
+    this.syncThreadFromCli(threadId);
+  }
+
+  /**
    * Follows the sessions that are open in Claude Code now. Reads the transcript of a chat only while
    * somebody looks at it, and once more when its agent has finished.
    */
@@ -614,6 +650,9 @@ export class ThreadRegistry extends EventEmitter {
   }
 
   dispose(): void {
+    // A second save would write the emptied list.
+    if (this.disposed) return;
+    this.disposed = true;
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;

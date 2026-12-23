@@ -111,7 +111,7 @@ const HOOK_FILE = 'claude-hook.sh';
  */
 const HOOK = `#!/bin/bash
 # Lets Vibeness add messages to a session that is open in Claude Code. Installed by Vibeness;
-# turn it off there, in Customize > Import Sessions.
+# turn it off there, on the page of the harness Claude Code.
 root="$(cd "$(dirname "$0")" && pwd)"
 export LC_ALL=C
 input="$(cat)"

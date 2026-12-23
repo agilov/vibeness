@@ -1014,6 +1014,23 @@
   padding: 8px 10px;
 }
 
+.vn-composer-fields {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: inherit;
+}
+
+.dt-composer[data-multiline='true'] .dt-composer-editor {
+  grid-row: 1;
+  grid-column: 1 / -1;
+}
+
+.dt-composer[data-multiline='true'] .dt-composer-actions {
+  grid-column: 3;
+}
+
 .vn-composer-single-row {
   display: flex;
   align-items: center;

@@ -12,6 +12,7 @@
     "dev": "bun run --cwd apps/desktop dev",
     "dev:fake": "bun run --cwd apps/desktop dev:fake",
     "world": "bun run --cwd apps/desktop world",
+    "shot": "bun run --cwd apps/desktop shot",
     "dev:devtools": "bun run --cwd packages/devtools dev",
     "dev:relay": "bun run --cwd apps/relay dev",
     "tauri:dev": "bun run --cwd apps/desktop tauri:dev",

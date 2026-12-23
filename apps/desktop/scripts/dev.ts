@@ -29,16 +29,23 @@ if (!existsSync(path.join(webDevtools, 'dist/panel/devtools-panel.html'))) {
   if (built.status !== 0) process.exit(built.status ?? 1);
 }
 
-const gateway = new WorldGateway({ active: fakeFlag === -1 ? 'real' : 'fake', scenario: requested });
+const gateway = new WorldGateway({
+  active: fakeFlag === -1 ? 'real' : 'fake',
+  scenario: requested,
+  // The answer to this request may still have to go through Vite.
+  restartUi: () => void setTimeout(() => ui.kill('SIGTERM'), 200),
+});
 gateway.listen(Number(GATEWAY_PORT));
 
 // Vite allows one dev server per project. A second instance needs its own ports and cache.
 const secondInstance = process.env.VIBENESS_VITE_CACHE_DIR ? ['--bypass-lock'] : [];
-const ui = spawn('bun', ['x', 'vite', '--port', UI_PORT, '--strictPort', ...secondInstance], {
+const startUi = () => spawn('bun', ['x', 'vite', '--port', UI_PORT, '--strictPort', ...secondInstance], {
   cwd: DESKTOP_ROOT,
   stdio: 'inherit',
   env: { ...process.env, VIBENESS_PORT: GATEWAY_PORT },
 });
+
+let ui = startUi();
 
 let stopping = false;
 const shutdown = async (code: number) => {
@@ -48,6 +55,18 @@ const shutdown = async (code: number) => {
   await gateway.stop();
   process.exit(code);
 };
-ui.once('exit', (code) => void shutdown(code ?? 0));
+/** Vite ends when it crashes or is restarted. The cores and their agents go on meanwhile. */
+const keepUi = () => {
+  const started = Date.now();
+  ui.once('exit', (code) => {
+    if (stopping) return;
+    // It cannot start at all, for example because the port is taken.
+    if (Date.now() - started < 3_000) return void shutdown(code || 1);
+    console.log('Starting Vite again…');
+    ui = startUi();
+    keepUi();
+  });
+};
+keepUi();
 process.once('SIGINT', () => void shutdown(0));
 process.once('SIGTERM', () => void shutdown(0));

@@ -16,6 +16,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { OpenSession, ThreadSummary } from '../../server/types';
+import { localApiFetch } from '../api';
 
 export interface MultiHostThreadSummary extends ThreadSummary {
   hostId?: string;
@@ -766,6 +767,25 @@ export function SidebarThreads({
             >
               <Pencil size={12} />
               <span>Rename</span>
+            </button>
+          )}
+          {threadMenu.thread.link && (threadMenu.thread.hostId ?? 'local') === 'local' && (
+            <button
+              type="button"
+              className="vn-thread-menu-item"
+              title="Paste it into Web DevTools to continue this chat there"
+              onClick={() => {
+                void navigator.clipboard.writeText(threadMenu.thread.link!);
+                void localApiFetch('/threads/release', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ threadId: threadMenu.thread.id }),
+                });
+                setThreadMenu(null);
+              }}
+            >
+              <Link2 size={12} />
+              <span>Copy link</span>
             </button>
           )}
           <button

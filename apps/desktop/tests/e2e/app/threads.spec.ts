@@ -60,39 +60,47 @@ test('deletes a chat after confirmation', async ({ app }) => {
   await expect(app.thread('Fix checkout total')).toBeVisible();
 });
 
-test('imports a session from the terminal', async ({ app }) => {
-  await app.customize('Import Sessions');
-  const session = app.page.locator('.vn-import-card', { hasText: 'Add a discount code field' });
-  await session.locator('.vn-import-row').click();
-  await app.page.locator('.vn-import-bar-btn-primary').click();
+test('imports a chat from the terminal', async ({ app, world }) => {
+  for (let i = 1; i <= 12; i++) seedClaudeCliSession(world, `Older work ${i}`, `Finished part ${i}.`, i + 24);
+  await app.customize('Import chats');
+  const rows = app.page.locator('.vn-import-row');
+  await expect(rows).toHaveCount(10);
+
+  // By what was said in it, not only by its title.
+  const search = app.page.getByRole('searchbox', { name: 'Search chats' });
+  await search.fill('finished part 12');
+  await expect(rows.first()).toContainText('Older work 12');
+  await expect(rows.first()).toContainText('Finished part 12.');
+  await search.fill('zebra');
+  await expect(app.page.getByText('Nothing found for “zebra”.')).toBeVisible();
+  await search.fill('');
+  await expect(rows).toHaveCount(10);
+
+  await search.fill('discount code');
+  await rows.filter({ hasText: 'Add a discount code field' }).click();
   await expect(app.thread('Add a discount code field')).toBeVisible();
+  await expect(app.replies.last()).toBeVisible();
+
+  // Here already: found, but not offered again.
+  await app.customize('Import chats');
+  await expect(rows).toHaveCount(10);
+  await expect(rows.filter({ hasText: 'Add a discount code field' })).toHaveCount(0);
+  await search.fill('discount code');
+  await expect(rows.filter({ hasText: 'Add a discount code field' })).toContainText('In sidebar');
 });
 
 test.describe('with the settings of an older version', () => {
-  test('takes new terminal sessions only after the user turns that on', async ({ world, launch, page }) => {
-    // Older versions saved this without asking.
+  test('never takes sessions from the terminal by itself', async ({ world, launch, page }) => {
     world.writeHomeFile(
       '.vibeness/profiles/default/cli-sync.json',
-      JSON.stringify({ autoImportNew: true, autoImportSince: Date.now() - 3_600_000, dismissedSessionIds: [] }),
+      JSON.stringify({ autoImportNew: true, autoImportChosen: true, autoImportSince: Date.now() - 3_600_000, dismissedSessionIds: [] }),
     );
-    seedClaudeCliSession(world, 'Started in the terminal', 'Done.', 1);
+    seedClaudeCliSession(world, 'Started in the terminal', 'Done.', 0);
     const core = await launch();
     const app = new VibenessApp(page);
     await app.open(core.url);
-    const discover = () => core.api('/cli-sessions');
-    await discover();
+    await core.api('/cli-sessions/sync', { body: {} });
     await expect(app.thread('Fix checkout total')).toBeVisible();
-    await expect(app.thread('Started in the terminal')).toHaveCount(0);
-
-    await app.customize('Import Sessions');
-    const autoSync = page.getByRole('switch', { name: 'Auto-sync new CLI and Desktop sessions' });
-    await expect(autoSync).not.toBeChecked();
-    await autoSync.click();
-    await expect(autoSync).toBeChecked();
-    await expect.poll(async () => (await core.api<{ settings: { autoImportNew: boolean } }>('/cli-sessions')).settings.autoImportNew).toBe(true);
-    seedClaudeCliSession(world, 'Another one from the terminal', 'Done.', 0);
-    await discover();
-    await expect(app.thread('Another one from the terminal')).toBeVisible();
     await expect(app.thread('Started in the terminal')).toHaveCount(0);
   });
 });

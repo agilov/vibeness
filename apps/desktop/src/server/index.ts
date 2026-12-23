@@ -19,6 +19,7 @@ import { MessageStream } from './message-stream.ts';
 import { Tasks } from './tasks.ts';
 import { VibenessMcp } from './vibeness-mcp.ts';
 import { LiveClaude, openClaudeSessions } from './live-claude.ts';
+import { importableChats } from './import-list.ts';
 import { overlaps } from './scope.ts';
 import type { OpenSession, Task } from './types.ts';
 import { describeMcpServer, readClaudeMcpServers } from './guest-session.ts';
@@ -127,6 +128,10 @@ const BIND_HOST = process.env.VIBENESS_HOST || '127.0.0.1';
 const PORT = Number(process.env.VIBENESS_PORT || 1421);
 const SESSION_TOKEN =
   process.env.VIBENESS_TOKEN || (IS_DAEMON ? daemonIdentity.directToken : createSessionToken());
+const DEV_BOOTSTRAP = process.env.VIBENESS_DEV_BOOTSTRAP === '1';
+// Agents and terminals inherit the environment. The key of the core is not for them, and with its port
+// `bun run dev` and `bun run world` would take this core for their own.
+for (const name of ['VIBENESS_TOKEN', 'VIBENESS_PORT', 'VIBENESS_DEV_BOOTSTRAP']) delete process.env[name];
 const { repoRoot: APP_REPO_ROOT, desktopRoot: DESKTOP_ROOT, hasSource: HAS_SOURCE } = resolveSourceLayout(
   process.env.VIBENESS_SOURCE_ROOT || process.cwd(),
 );
@@ -405,18 +410,21 @@ function getProfileRegistry(key: string): ThreadRegistry {
 const mayReadChats = (profileId: string) => profileManager.getProfile(profileId)?.agentAccess?.chats === true;
 const chatIndexes = new Map<string, ChatIndex>();
 
+/** The search over all chats of a profile, up to date. */
+function chatIndexOf(profileId: string): ChatIndex {
+  let index = chatIndexes.get(profileId);
+  if (!index) {
+    index = new ChatIndex(path.join(getVibenessHome(), 'index', `${profileId}.db`));
+    chatIndexes.set(profileId, index);
+  }
+  index.update(chatSources(profileId));
+  return index;
+}
+
 const vibenessMcp = new VibenessMcp({
   secret: SESSION_TOKEN,
   isAllowed: ({ profileId }) => mayReadChats(profileId),
-  index({ profileId }) {
-    let index = chatIndexes.get(profileId);
-    if (!index) {
-      index = new ChatIndex(path.join(getVibenessHome(), 'index', `${profileId}.db`));
-      chatIndexes.set(profileId, index);
-    }
-    index.update(chatSources(profileId));
-    return index;
-  },
+  index: ({ profileId }) => chatIndexOf(profileId),
   hasTask: ({ profileId, threadId }) => Boolean(getTasks(profileId).byThread(threadId)),
   async proposeTask({ profileId, threadId }, draft) {
     const thread = getProfileRegistry(profileId).findThread(threadId);
@@ -545,34 +553,12 @@ function connectRelay(relayUrl: string): void {
   relayDaemonClient.start();
 }
 
-function runCliSyncAndDiscovery(opts?: { autoImport?: boolean }) {
-  const profile = profileManager.getActiveProfile();
-  const reg = getActiveRegistry();
-  const syncStore = getActiveCliSyncStore();
-  const settings = syncStore.getSettings();
-  const getEnv = (providerId: string) => profileManager.resolveHarnessEnv(profile.id, providerId);
-
-  let sessions = discoverCliSessions(getEnv, reg.getImportedSessionIndex());
-  let importedCount = 0;
-
-  if (opts?.autoImport && settings.autoImportNew) {
-    for (const s of sessions) {
-      if (s.alreadyImported) continue;
-      if (s.updatedAt <= settings.autoImportSince) continue;
-      if (syncStore.isDismissed(s.providerId, s.externalSessionId)) continue;
-      const parsed = parseCliSessionTranscript(s.providerId, s.filePath);
-      if (parsed) {
-        reg.importCliThread(parsed, s.filePath);
-        importedCount++;
-      }
-    }
-    if (importedCount > 0) {
-      sessions = discoverCliSessions(getEnv, reg.getImportedSessionIndex());
-    }
-  }
-
-  const importableCount = sessions.filter((s) => !s.alreadyImported).length;
-  return { sessions, importableCount, importedCount, settings };
+function discoverSessions() {
+  const { id } = profileManager.getActiveProfile();
+  return discoverCliSessions(
+    (providerId) => profileManager.resolveHarnessEnv(id, providerId),
+    getActiveRegistry().getImportedSessionIndex(),
+  );
 }
 
 // ─── What the harnesses offer ───
@@ -678,17 +664,6 @@ setInterval(() => {
   }
 }, 700);
 
-// Lightweight background poll to auto-import new CLI sessions (only when enabled)
-setInterval(() => {
-  try {
-    const syncStore = getActiveCliSyncStore();
-    if (!syncStore.getSettings().autoImportNew) return;
-    runCliSyncAndDiscovery({ autoImport: true });
-  } catch {
-    // ignore background scan errors
-  }
-}, 12_000);
-
 function setCorsHeaders(req: IncomingMessage, res: ServerResponse) {
   const origin = req.headers.origin;
   if (origin) {
@@ -721,7 +696,7 @@ const server = http.createServer(async (req, res) => {
   if (
     req.method === 'GET' &&
     pathname === '/__vibeness/dev-bootstrap' &&
-    process.env.VIBENESS_DEV_BOOTSTRAP === '1'
+    DEV_BOOTSTRAP
   ) {
     sendJson(res, 200, { token: SESSION_TOKEN, port: PORT });
     return;
@@ -1416,6 +1391,13 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ─── Integrated Terminal (Bun native PTY) API ───
+    // What a restart of the core would cut off.
+    if (req.method === 'GET' && route === '/activity') {
+      const chats = [...registriesByKey.values()].flatMap((reg) => reg.listThreads()).filter((t) => t.isRunning && !t.live);
+      sendJson(res, 200, { ok: true, chats: chats.map((t) => t.title), commands: terminalManager.running() });
+      return;
+    }
+
     if (req.method === 'GET' && route === '/terminal') {
       sendJson(res, 200, { ok: true, sessions: terminalManager.list() });
       return;
@@ -1842,6 +1824,15 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    // The user copied the link of the chat to go on elsewhere. Codex lets only one program have a session open.
+    if (req.method === 'POST' && route === '/threads/release') {
+      const { threadId } = await readJsonBody<{ threadId?: string }>(req);
+      const manager = threadId ? threadRegistry.findThread(threadId)?.manager : undefined;
+      if (manager?.getSnapshot().providerId === 'codex') manager.stopAgent();
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
     if (req.method === 'POST' && route === '/threads/delete') {
       const body = await readJsonBody<{ threadId?: string; deleteFromHarness?: boolean }>(req);
       if (!body.threadId) {
@@ -1872,20 +1863,26 @@ const server = http.createServer(async (req, res) => {
 
     // ─── CLI Sessions Import & Sync API ───
     if (req.method === 'GET' && route === '/cli-sessions') {
-      const result = runCliSyncAndDiscovery({ autoImport: true });
-      sendJson(res, 200, {
-        ok: true,
-        sessions: result.sessions,
-        importableCount: result.importableCount,
-        settings: result.settings,
-      });
+      sendJson(res, 200, { ok: true, sessions: discoverSessions() });
+      return;
+    }
+
+    if (req.method === 'GET' && route === '/cli-sessions/find') {
+      const query = new URL(req.url || '/', 'http://localhost').searchParams.get('q') ?? '';
+      const store = getActiveCliSyncStore();
+      const chats = importableChats(
+        discoverSessions(),
+        query,
+        (text) => chatIndexOf(profileManager.getActiveProfile().id).search(text, {}, { limit: 40 }),
+        (s) => store.isDismissed(s.providerId, s.externalSessionId),
+      );
+      sendJson(res, 200, { ok: true, chats });
       return;
     }
 
     if (req.method === 'POST' && route === '/cli-sessions/import') {
       const body = await readJsonBody<{
-        items?: Array<{ providerId: string; filePath: string; externalSessionId?: string }>;
-        activateFirst?: boolean;
+        items?: Array<{ providerId: string; filePath: string }>;
       }>(req);
       const items = Array.isArray(body.items) ? body.items : [];
       const syncStore = getActiveCliSyncStore();
@@ -1902,15 +1899,7 @@ const server = http.createServer(async (req, res) => {
         importedThreadIds.push(rec.id);
       }
 
-      const after = runCliSyncAndDiscovery({ autoImport: false });
-      sendJson(res, 200, {
-        ok: true,
-        importedThreadIds,
-        activeThreadId: body.activateFirst ? importedThreadIds[0] ?? null : null,
-        threads: threadRegistry.listThreads(),
-        importableCount: after.importableCount,
-        sessions: after.sessions,
-      });
+      sendJson(res, 200, { ok: true, importedThreadIds, threads: threadRegistry.listThreads() });
       return;
     }
 
@@ -1924,14 +1913,7 @@ const server = http.createServer(async (req, res) => {
         sendJson(res, 200, { ok: true, synced });
         return;
       }
-      const result = runCliSyncAndDiscovery({ autoImport: true });
-      sendJson(res, 200, {
-        ok: true,
-        synced,
-        importedCount: result.importedCount,
-        importableCount: result.importableCount,
-        threads: threadRegistry.listThreads(),
-      });
+      sendJson(res, 200, { ok: true, synced, threads: threadRegistry.listThreads() });
       return;
     }
 
@@ -1970,44 +1952,6 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    if (req.method === 'POST' && route === '/cli-sessions/settings') {
-      const body = await readJsonBody<{ autoImportNew?: boolean }>(req);
-      const syncStore = getActiveCliSyncStore();
-      const settings = syncStore.update({ autoImportNew: body.autoImportNew });
-      sendJson(res, 200, { ok: true, settings });
-      return;
-    }
-
-    if (req.method === 'POST' && route === '/cli-sessions/delete') {
-      const body = await readJsonBody<{
-        items?: Array<{ providerId: string; externalSessionId: string; filePath: string; importedThreadId?: string }>;
-      }>(req);
-      const items = Array.isArray(body.items) ? body.items : [];
-      const activeProfile = profileManager.getActiveProfile();
-      const getEnv = (pid: string) => profileManager.resolveHarnessEnv(activeProfile.id, pid);
-      let deletedCount = 0;
-
-      for (const item of items) {
-        if (!item || typeof item.providerId !== 'string' || typeof item.filePath !== 'string') continue;
-        if (item.importedThreadId) {
-          threadRegistry.deleteThread(item.importedThreadId);
-        }
-        if (deleteCliSessionFile(item.providerId, item.filePath, getEnv, item.externalSessionId)) {
-          deletedCount++;
-        }
-      }
-
-      const after = runCliSyncAndDiscovery({ autoImport: false });
-      sendJson(res, 200, {
-        ok: true,
-        deletedCount,
-        threads: threadRegistry.listThreads(),
-        importableCount: after.importableCount,
-        sessions: after.sessions,
-      });
-      return;
-    }
-
     if (req.method === 'POST' && route === '/send') {
       const body = await readJsonBody<{
         threadId?: string;
@@ -2035,6 +1979,12 @@ const server = http.createServer(async (req, res) => {
         } catch (err) {
           sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
         }
+        return;
+      }
+      try {
+        threadRegistry.catchUp(thread.id);
+      } catch (err) {
+        sendJson(res, 409, { ok: false, error: err instanceof Error ? err.message : String(err) });
         return;
       }
       thread.manager.submit(
