@@ -153,7 +153,7 @@ export const useAppearance = (): Appearance => useSyncExternalStore(subscribe, (
 /** The theme on screen. Only for what CSS cannot reach, such as a canvas. */
 export const useTheme = (): ThemeId => useSyncExternalStore(subscribe, () => appearance.theme);
 
-/** The Vibeness theme takes its accent from the active profile. */
+/** The colour of the active profile. The Vibeness accent no longer follows it: it is the patina. */
 export function setProfileColor(color: string): void {
   document.documentElement.style.setProperty('--profile-color', color);
 }

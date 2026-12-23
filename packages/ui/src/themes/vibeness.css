@@ -1,5 +1,6 @@
 /*
- * Vibeness. The accent is the colour of the active profile; the surface, the radius and the lines
+ * Vibeness. The accent is the patina of the Statue of Liberty, the other colour of freedom beside the
+ * red of the Phrygian cap; the surface, the radius and the lines
  * are the user's settings (see ../theme.ts).
  */
 [data-theme='vibeness'] {
@@ -16,7 +17,7 @@
   --bg-popover: var(--bg-surface);
   --bg-user: color-mix(in srgb, var(--bg-surface) 82%, var(--bg-elevated));
 
-  --accent: var(--profile-color, light-dark(#6d28d9, #a78bfa));
+  --accent: #2f6b5e;
   --on-accent: #ffffff;
   --success: light-dark(#15803d, #34d399);
   --warning: light-dark(#b45309, #f59e0b);
@@ -44,8 +45,8 @@
 
   --term-bg: #0b0b10;
   --term-fg: #e4e4ee;
-  --term-cursor: #a78bfa;
-  --term-selection: rgb(139 92 246 / 32%);
+  --term-cursor: #9fc9b8;
+  --term-selection: rgb(95 163 142 / 32%);
   --term-black: #181822;
   --term-red: #f87171;
   --term-green: #4ade80;
