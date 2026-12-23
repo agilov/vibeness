@@ -516,14 +516,15 @@
   color: var(--text-primary);
 }
 
-/* ─── Centered Chat Column (Claude Desktop & Antigravity style) ─── */
+/* ─── Centered Chat Column (Claude Desktop & Antigravity style) ───
+   The chat reads at 728px, as Claude's does; the composer under it is 760px, a little wider. */
 .vn-main .dt-viewport {
   padding: 22px 28px 24px;
 }
 
 .vn-main .dt-viewport > * {
   width: 100%;
-  max-width: 760px;
+  max-width: 728px;
   margin-inline: auto;
   box-sizing: border-box;
 }
