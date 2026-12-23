@@ -88,9 +88,23 @@ test('switches the app to fake data while the Web DevTools chat continues', asyn
   expect(await page.evaluate(() => localStorage.getItem('vibeness:probe'))).toBeNull();
 
   // Another scenario, then back.
-  await chooseWorld(page, 'First run');
+  await chat.getByRole('button', { name: 'World', exact: true }).click();
+  await chat.getByRole('button', { name: /^Everyday work/ }).click();
+  await chat.getByRole('option', { name: /^First run/ }).click();
+  await chat.getByRole('button', { name: 'Run', exact: true }).click();
   await expect(badge(page)).toHaveText('FAKE WORLD · first-run');
   await expect(page.getByRole('heading', { name: 'Pick an agent to work with' })).toBeVisible();
+
+  // A scenario can bring settings of the page: here, every harness in its own theme.
+  await chat.getByRole('button', { name: 'World', exact: true }).click();
+  await chat.getByRole('button', { name: /^First run/ }).click();
+  await chat.getByRole('option', { name: /^Themes showcase/ }).click();
+  await chat.getByRole('button', { name: 'Run', exact: true }).click();
+  await expect(badge(page)).toHaveText('FAKE WORLD · showcase');
+  await page.locator('.vn-thread-item', { hasText: 'discount codes' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'codex');
+  await page.locator('.vn-thread-item', { hasText: 'totals and rounding' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'claude');
 
   await chooseWorld(page, 'Real');
   await expect(badge(page)).toHaveText('REAL WORLD');

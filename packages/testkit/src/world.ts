@@ -72,6 +72,8 @@ export class World {
   readonly source: string;
   readonly vibenessHome: string;
   scenario: ScenarioName;
+  /** When the sandbox was last built; tells the page that settings of a new build are due. */
+  builtAt = 0;
 
   constructor(dir: string, scenario: ScenarioName) {
     mkdirSync(dir, { recursive: true });
@@ -120,6 +122,7 @@ export class World {
     mkdirSync(this.workspace, { recursive: true });
     mkdirSync(path.join(this.vibenessHome, 'threads'), { recursive: true });
     writeFileSync(marker, JSON.stringify({ scenario }, null, 2));
+    this.builtAt = Date.now();
 
     for (const name of SHADOWED_COMMANDS) this.writeBinary(name);
     // The app's terminal is a login shell. System profiles rebuild PATH there and would put the real

@@ -4,7 +4,12 @@ import type { WorldState } from './world-gateway.ts';
 /**
  * Runs in the page before the app. Keeps one localStorage per world and shows which one is open. The badge also opens Web DevTools.
  */
-function pageScript(world: 'real' | 'fake', scenario: string, apiOrigin: string): void {
+function pageScript(
+  world: 'real' | 'fake',
+  scenario: string,
+  apiOrigin: string,
+  seed: { builtAt: number; appearance: { ownStyle: string[] } | null } | null,
+): void {
   // The app and Web DevTools each hold several event streams open. Browsers allow six connections
   // per origin, so the app talks to the gateway directly instead of through Vite.
   window.__VIBENESS_DEV_API__ = apiOrigin;
@@ -25,6 +30,23 @@ function pageScript(world: 'real' | 'fake', scenario: string, apiOrigin: string)
     const next = JSON.parse(localStorage.getItem(saved(world)) ?? '{}') as Record<string, string>;
     for (const [key, value] of Object.entries(next)) localStorage.setItem(key, value);
     localStorage.setItem(OWNER, world);
+  }
+
+  // A freshly built fake world brings the settings of its scenario, such as the themes of harnesses.
+  // Once per build, so what the developer changes afterwards stays.
+  const SEEDED = '__world_seeded';
+  if (world === 'fake' && seed && localStorage.getItem(SEEDED) !== String(seed.builtAt)) {
+    if (seed.appearance) {
+      const KEY = 'vibeness:appearance:v3';
+      let appearance: Record<string, unknown> = {};
+      try {
+        appearance = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, unknown>;
+      } catch {
+        // start from the defaults
+      }
+      localStorage.setItem(KEY, JSON.stringify({ ...appearance, ownStyle: seed.appearance.ownStyle }));
+    }
+    localStorage.setItem(SEEDED, String(seed.builtAt));
   }
 
   document.documentElement.dataset.world = world;
@@ -65,7 +87,7 @@ export function vibenessWorlds(gatewayPort: string): Plugin {
     configureServer(server) {
       const abort = new AbortController();
       server.httpServer?.once('close', () => abort.abort());
-      void forwardEvents(`${apiOrigin}/__world/events`, abort.signal, (data) =>
+      void forwardWorldEvents(apiOrigin, abort.signal, (data) =>
         server.ws.send({ type: 'custom', event: 'vibeness:world', data }),
       );
     },
@@ -79,7 +101,8 @@ export function vibenessWorlds(gatewayPort: string): Plugin {
           () => null,
         );
         if (!state) return [];
-        const args = [state.active, state.scenario, apiOrigin].map((a) => JSON.stringify(a)).join(', ');
+        const seed = state.fake ? { builtAt: state.fake.builtAt, appearance: state.fake.appearance } : null;
+        const args = [state.active, state.scenario, apiOrigin, seed].map((a) => JSON.stringify(a)).join(', ');
         return [
           { tag: 'script', injectTo: 'head-prepend', children: `(${pageScript.toString()})(${args});` },
           {
@@ -93,25 +116,50 @@ export function vibenessWorlds(gatewayPort: string): Plugin {
   };
 }
 
-async function forwardEvents(
-  url: string,
+interface WorldEvent {
+  state: WorldState;
+  reload: boolean;
+}
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Follows the gateway until `signal` aborts. Connections do drop, for example Node ends a stream
+ * that has been silent for five minutes, so this reconnects and catches up on what it missed.
+ */
+export async function forwardWorldEvents(
+  apiOrigin: string,
   signal: AbortSignal,
-  send: (data: unknown) => void,
+  send: (event: WorldEvent) => void,
+  retryMs = 1000,
 ): Promise<void> {
-  try {
-    const res = await fetch(url, { signal });
-    const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
-    let buffer = '';
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) return;
-      const frames = (buffer + value).split('\n\n');
-      buffer = frames.pop()!;
-      for (const frame of frames) {
-        if (frame.startsWith('data: ')) send(JSON.parse(frame.slice('data: '.length)));
+  const worldOf = (state: WorldState) => `${state.active}:${state.scenario}`;
+  let known: string | null = null;
+  while (!signal.aborted) {
+    try {
+      const res = await fetch(`${apiOrigin}/__world/events`, { signal });
+      // Asked for after subscribing, so no change can fall in between.
+      const state = (await (await fetch(`${apiOrigin}/__world/state`, { signal })).json()) as WorldState;
+      if (known !== null && known !== worldOf(state)) send({ state, reload: true });
+      known = worldOf(state);
+
+      const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+      let buffer = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const frames = (buffer + value).split('\n\n');
+        buffer = frames.pop()!;
+        for (const frame of frames) {
+          if (!frame.startsWith('data: ')) continue;
+          const event = JSON.parse(frame.slice('data: '.length)) as WorldEvent;
+          known = worldOf(event.state);
+          send(event);
+        }
       }
+    } catch {
+      // The gateway is not up yet, the connection dropped, or Vite is shutting down.
     }
-  } catch {
-    // No gateway, or Vite is shutting down.
+    if (!signal.aborted) await wait(retryMs);
   }
 }

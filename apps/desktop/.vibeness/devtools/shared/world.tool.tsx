@@ -3,10 +3,16 @@ import { defineTool } from 'virtual:vibeness-web-sdk';
 
 type HarnessState = 'ready' | 'signed-out' | 'missing';
 
+interface Scenario {
+  name: string;
+  title: string;
+  description: string;
+}
+
 interface WorldState {
   active: 'real' | 'fake';
   scenario: string;
-  scenarios: Array<{ name: string; title: string; description: string }>;
+  scenarios: Scenario[];
   fake: {
     harnesses: Record<string, HarnessState>;
     settings: { agentDelayMs: number; agentStartError: string | null };
@@ -20,6 +26,114 @@ const NEXT_STATE: Record<HarnessState, HarnessState> = {
   missing: 'ready',
 };
 
+const text = {
+  title: { fontSize: 12.5, fontWeight: 500, color: 'var(--text-primary)' },
+  hint: { fontSize: 11, lineHeight: 1.35, color: 'var(--text-muted)' },
+  // Descriptions are kept to two lines, so the list fits the small popover of the chip.
+  clamp: { display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' },
+} as const;
+
+/**
+ * A select whose options have a description under the title. A plain function, not a component:
+ * a component at the top of a tool file makes Vite add Fast Refresh code, which tools cannot run.
+ */
+function scenarioPicker({
+  scenarios,
+  value,
+  current,
+  disabled,
+  open,
+  setOpen,
+  onChange,
+}: {
+  scenarios: Scenario[];
+  value: string;
+  current: string | null;
+  disabled: boolean;
+  open: boolean;
+  setOpen: (open: boolean) => void;
+  onChange: (name: string) => void;
+}) {
+  const selected = scenarios.find((s) => s.name === value) ?? scenarios[0];
+  const box = {
+    width: '100%',
+    boxSizing: 'border-box',
+    border: '1px solid var(--border-strong)',
+    borderRadius: 8,
+    background: 'var(--bg-canvas)',
+  } as const;
+
+  if (open) {
+    return (
+      <div role="listbox" aria-label="Fake data" style={{ ...box, padding: 3, maxHeight: 'min(236px, 30vh)', overflowY: 'auto' }}>
+        {scenarios.map((s) => {
+          const isSelected = s.name === value;
+          return (
+            <button
+              key={s.name}
+              type="button"
+              role="option"
+              aria-selected={isSelected}
+              onClick={() => {
+                onChange(s.name);
+                setOpen(false);
+              }}
+              style={{
+                display: 'grid',
+                gap: 1,
+                width: '100%',
+                padding: '6px 8px',
+                border: 'none',
+                borderRadius: 6,
+                textAlign: 'left',
+                font: 'inherit',
+                cursor: 'pointer',
+                background: isSelected ? 'var(--bg-elevated)' : 'transparent',
+              }}
+            >
+              <span style={{ ...text.title, display: 'flex', gap: 6, alignItems: 'baseline' }}>
+                {s.title}
+                {s.name === current && <span style={{ ...text.hint, color: 'var(--accent)' }}>open</span>}
+              </span>
+              <span style={{ ...text.hint, ...text.clamp }}>{s.description}</span>
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ display: 'grid', gap: 4 }}>
+      <button
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        disabled={disabled}
+        onClick={() => setOpen(!open)}
+        style={{
+          ...box,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          padding: '6px 10px',
+          textAlign: 'left',
+          font: 'inherit',
+          cursor: 'pointer',
+        }}
+      >
+        <span style={{ flex: 1, minWidth: 0, display: 'grid', gap: 1 }}>
+          <span style={text.title}>{selected?.title}</span>
+          <span style={{ ...text.hint, ...text.clamp }}>{selected?.description}</span>
+        </span>
+        <span aria-hidden="true" style={{ color: 'var(--text-muted)', fontSize: 10 }}>
+          ▼
+        </span>
+      </button>
+    </div>
+  );
+}
+
 export default defineTool({
   id: 'world',
   title: 'World',
@@ -31,15 +145,15 @@ export default defineTool({
   render(ctx) {
     const { Button, Row, Badge } = ctx.ui;
     const [state, setState] = useState<WorldState | null>(null);
+    const [picked, setPicked] = useState<string | null>(null);
+    const [pickerOpen, setPickerOpen] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
     useEffect(() => {
-      const load = () =>
-        fetch('/__world/state')
-          .then((r) => r.json())
-          .then(setState, () => setError('The world gateway is not running'));
-      void load();
+      fetch('/__world/state')
+        .then((r) => r.json())
+        .then(setState, () => setError('The world gateway is not running'));
       const onWorld = (data: { state: WorldState }) => setState(data.state);
       import.meta.hot?.on('vibeness:world', onWorld);
       return () => import.meta.hot?.off('vibeness:world', onWorld);
@@ -73,20 +187,38 @@ export default defineTool({
       </Button>
     );
 
+    const target = picked ?? scenario;
+    const isOpen = active === 'fake' && target === scenario;
+    const run = () => {
+      // Running the open scenario again builds it from scratch.
+      void (isOpen ? post('reset', {}) : post('use', { world: 'fake', scenario: target }));
+    };
+
     return (
-      <div style={{ display: 'grid', gap: 8, maxWidth: 'calc(100vw - 88px)' }}>
+      <div style={{ display: 'grid', gap: 10, maxWidth: 'calc(100vw - 88px)' }}>
         <Row gap={6}>
           {choice('Real', active === 'real', () => void post('use', { world: 'real' }))}
           {choice('Fake', active === 'fake', () => void post('use', { world: 'fake' }))}
-          {active === 'fake' && choice('Reset', false, () => void post('reset', {}))}
         </Row>
-        {active === 'fake' && (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            {scenarios.map((s) =>
-              choice(s.title, s.name === scenario, () => void post('use', { world: 'fake', scenario: s.name }), s.name),
-            )}
-          </div>
-        )}
+
+        <div style={{ display: 'grid', gap: 6 }}>
+          <span style={{ ...text.hint, textTransform: 'uppercase', letterSpacing: '0.04em' }}>Fake data</span>
+          {scenarioPicker({
+            scenarios,
+            value: target,
+            current: active === 'fake' ? scenario : null,
+            disabled: busy,
+            open: pickerOpen,
+            setOpen: setPickerOpen,
+            onChange: setPicked,
+          })}
+          {!pickerOpen && (
+            <Button variant="primary" disabled={busy} onClick={run}>
+              {busy ? 'Running…' : isOpen ? 'Run again' : 'Run'}
+            </Button>
+          )}
+        </div>
+
         {active === 'fake' && ctx.expanded && fake && (
           <>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
