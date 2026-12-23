@@ -172,7 +172,7 @@ function buildStandaloneHostSnippet(sessionToken: string): string {
     width: '34px',
     height: '34px',
     borderRadius: '9px',
-    border: '1px solid rgba(139, 92, 246, 0.45)',
+    border: '1px solid rgba(95, 163, 142, 0.45)',
     background: '#131318',
     boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
     display: 'inline-flex',

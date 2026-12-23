@@ -216,7 +216,7 @@ export function getHostPickerScript(sessionToken: string): string {
           shellEl.style.width = SIDE_TAB_W + 'px';
           shellEl.style.height = SIDE_TAB_H + 'px';
           shellEl.style.borderRadius = dock === 'left' ? '0 10px 10px 0' : '10px 0 0 10px';
-          shellEl.style.border = '1px solid rgba(139, 92, 246, 0.45)';
+          shellEl.style.border = '1px solid rgba(95, 163, 142, 0.45)';
           if (dock === 'left') shellEl.style.borderLeft = 'none';
           else shellEl.style.borderRight = 'none';
           shellEl.style.boxShadow = '0 8px 24px rgba(0, 0, 0, 0.4)';
@@ -230,9 +230,9 @@ export function getHostPickerScript(sessionToken: string): string {
           shellEl.style.borderRadius = '0px';
           shellEl.style.border = 'none';
           if (dock === 'left') {
-            shellEl.style.borderRight = '1px solid rgba(139, 92, 246, 0.35)';
+            shellEl.style.borderRight = '1px solid rgba(95, 163, 142, 0.35)';
           } else {
-            shellEl.style.borderLeft = '1px solid rgba(139, 92, 246, 0.35)';
+            shellEl.style.borderLeft = '1px solid rgba(95, 163, 142, 0.35)';
           }
           shellEl.style.boxShadow = dock === 'left'
             ? '6px 0 28px rgba(0, 0, 0, 0.32)'
@@ -246,7 +246,7 @@ export function getHostPickerScript(sessionToken: string): string {
         shellEl.style.width = (isFolded ? FOLDED_SIZE : shellState.w) + 'px';
         shellEl.style.height = (isFolded ? FOLDED_SIZE : shellState.h) + 'px';
         shellEl.style.borderRadius = isFolded ? '8px' : '12px';
-        shellEl.style.border = '1px solid rgba(139, 92, 246, 0.4)';
+        shellEl.style.border = '1px solid rgba(95, 163, 142, 0.4)';
         shellEl.style.boxShadow = '0 18px 48px rgba(0, 0, 0, 0.38)';
       }
 
@@ -334,13 +334,13 @@ export function getHostPickerScript(sessionToken: string): string {
       if (!shellEl) return;
       if (foldGlowTimer) clearTimeout(foldGlowTimer);
       shellEl.style.transition = 'box-shadow 220ms ease, border-color 220ms ease';
-      shellEl.style.borderColor = 'rgba(167, 139, 250, 0.95)';
+      shellEl.style.borderColor = 'rgba(159, 201, 184, 0.95)';
       shellEl.style.boxShadow =
-        '0 0 0 3px rgba(139, 92, 246, 0.28), 0 0 24px rgba(65, 209, 255, 0.42), 0 12px 32px rgba(0, 0, 0, 0.45)';
+        '0 0 0 3px rgba(95, 163, 142, 0.28), 0 0 24px rgba(65, 209, 255, 0.42), 0 12px 32px rgba(0, 0, 0, 0.45)';
       foldGlowTimer = setTimeout(() => {
         foldGlowTimer = null;
         if (!shellEl) return;
-        shellEl.style.borderColor = 'rgba(139, 92, 246, 0.4)';
+        shellEl.style.borderColor = 'rgba(95, 163, 142, 0.4)';
         shellEl.style.boxShadow = '0 18px 48px rgba(0, 0, 0, 0.38)';
       }, 950);
     }
@@ -442,9 +442,9 @@ export function getHostPickerScript(sessionToken: string): string {
             width: fromRect.width + 'px',
             height: fromRect.height + 'px',
             borderRadius: '12px',
-            border: '1.5px solid rgba(139, 92, 246, 0.7)',
-            background: 'rgba(139, 92, 246, 0.14)',
-            boxShadow: '0 12px 32px rgba(139, 92, 246, 0.25)',
+            border: '1.5px solid rgba(95, 163, 142, 0.7)',
+            background: 'rgba(95, 163, 142, 0.14)',
+            boxShadow: '0 12px 32px rgba(95, 163, 142, 0.25)',
             transformOrigin: 'center center',
             transform: 'translate(0px, 0px) scale(1)',
             opacity: '0.9',
@@ -483,7 +483,7 @@ export function getHostPickerScript(sessionToken: string): string {
             const prevFilter = el.style.filter;
             const prevTransition = el.style.transition;
             el.style.transition = (prevTransition ? prevTransition + ', ' : '') + 'filter 220ms ease';
-            el.style.filter = 'drop-shadow(0 0 10px rgba(167, 139, 250, 0.85)) drop-shadow(0 0 18px rgba(65, 209, 255, 0.5))';
+            el.style.filter = 'drop-shadow(0 0 10px rgba(159, 201, 184, 0.85)) drop-shadow(0 0 18px rgba(65, 209, 255, 0.5))';
 
             setTimeout(() => {
               try {
@@ -524,7 +524,7 @@ export function getHostPickerScript(sessionToken: string): string {
         flexDirection: 'column',
         borderRadius: '12px',
         overflow: 'hidden',
-        border: '1px solid rgba(139, 92, 246, 0.4)',
+        border: '1px solid rgba(95, 163, 142, 0.4)',
         boxShadow: '0 18px 48px rgba(0, 0, 0, 0.38)',
         background: '#111114',
         fontFamily: '-apple-system, BlinkMacSystemFont, Inter, Segoe UI, sans-serif',
@@ -630,7 +630,7 @@ export function getHostPickerScript(sessionToken: string): string {
             background: rgba(255, 255, 255, 0.09);
           }
           .vv-hdr-title-btn:focus-visible {
-            box-shadow: 0 0 0 1.5px rgba(139, 92, 246, 0.8);
+            box-shadow: 0 0 0 1.5px rgba(95, 163, 142, 0.8);
           }
           .vv-hdr-title-text {
             overflow: hidden;
@@ -702,7 +702,7 @@ export function getHostPickerScript(sessionToken: string): string {
             height: 24px;
             padding: 0 7px;
             border-radius: 6px;
-            border: 1px solid rgba(139, 92, 246, 0.85);
+            border: 1px solid rgba(95, 163, 142, 0.85);
             background: #18181f;
             color: #f4f4f8;
             font-family: -apple-system, BlinkMacSystemFont, Inter, Segoe UI, sans-serif;
@@ -741,19 +741,19 @@ export function getHostPickerScript(sessionToken: string): string {
             color: #f4f4f8;
           }
           .vv-hdr-btn[data-active='true'] {
-            color: #a78bfa;
+            color: #9fc9b8;
           }
           .vv-hdr-btn[data-new-tool-pulse='true'] {
-            color: #ddd6fe;
-            background: rgba(139, 92, 246, 0.22);
+            color: #d6ebe3;
+            background: rgba(95, 163, 142, 0.22);
             animation: vv-tools-glow 1.35s ease-in-out infinite;
           }
           @keyframes vv-tools-glow {
             0%, 100% {
-              box-shadow: 0 0 0 1px rgba(167, 139, 250, 0.45), 0 0 8px rgba(139, 92, 246, 0.35);
+              box-shadow: 0 0 0 1px rgba(159, 201, 184, 0.45), 0 0 8px rgba(95, 163, 142, 0.35);
             }
             50% {
-              box-shadow: 0 0 0 1px rgba(196, 181, 253, 0.9), 0 0 16px rgba(139, 92, 246, 0.72);
+              box-shadow: 0 0 0 1px rgba(191, 220, 208, 0.9), 0 0 16px rgba(95, 163, 142, 0.72);
             }
           }
           .vv-new-tool-toast {
@@ -764,9 +764,9 @@ export function getHostPickerScript(sessionToken: string): string {
             max-width: 268px;
             padding: 9px 11px;
             border-radius: 9px;
-            border: 1px solid rgba(167, 139, 250, 0.5);
+            border: 1px solid rgba(159, 201, 184, 0.5);
             background: rgba(20, 20, 26, 0.96);
-            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.48), 0 0 16px rgba(139, 92, 246, 0.24);
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.48), 0 0 16px rgba(95, 163, 142, 0.24);
             color: #f4f4f5;
             text-align: left;
             cursor: pointer;
@@ -777,8 +777,8 @@ export function getHostPickerScript(sessionToken: string): string {
             transition: border-color 140ms ease, background 140ms ease, transform 140ms ease;
           }
           .vv-new-tool-toast:hover {
-            border-color: rgba(196, 181, 253, 0.8);
-            background: rgba(28, 26, 38, 0.98);
+            border-color: rgba(191, 220, 208, 0.8);
+            background: rgba(22, 30, 28, 0.98);
             transform: translateY(-1px);
           }
           .vv-new-tool-toast-head {
@@ -793,7 +793,7 @@ export function getHostPickerScript(sessionToken: string): string {
           .vv-new-tool-toast-tag {
             font-size: 10px;
             font-weight: 600;
-            color: #c4b5fd;
+            color: #bfdcd0;
             text-transform: uppercase;
             letter-spacing: 0.04em;
             flex-shrink: 0;
@@ -843,13 +843,13 @@ export function getHostPickerScript(sessionToken: string): string {
             color: #fff;
           }
           .vv-dock-opt[data-selected='true'] {
-            background: rgba(139, 92, 246, 0.18);
-            color: #e9d5ff;
+            background: rgba(95, 163, 142, 0.18);
+            color: #dcefe8;
           }
           .vv-dock-opt-check {
             margin-left: auto;
             opacity: 0;
-            color: #a78bfa;
+            color: #9fc9b8;
           }
           .vv-dock-opt[data-selected='true'] .vv-dock-opt-check {
             opacity: 1;
@@ -859,7 +859,7 @@ export function getHostPickerScript(sessionToken: string): string {
             to { opacity: 1; transform: translateY(0) scale(1); }
           }
           .vv-hdr-btn:focus-visible {
-            box-shadow: 0 0 0 1.5px rgba(139, 92, 246, 0.8);
+            box-shadow: 0 0 0 1.5px rgba(95, 163, 142, 0.8);
           }
           .vv-hdr-btn-icon {
             position: relative;
@@ -897,7 +897,7 @@ export function getHostPickerScript(sessionToken: string): string {
             width: 6px;
             height: 6px;
             border-radius: 50%;
-            background: #8b5cf6;
+            background: #5fa38e;
             display: none;
             pointer-events: none;
           }
@@ -920,29 +920,29 @@ export function getHostPickerScript(sessionToken: string): string {
         <defs>
           <linearGradient id="vc-outer" x1="4" y1="2" x2="20" y2="22" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stop-color="#41d1ff"/>
-            <stop offset="50%" stop-color="#a78bfa"/>
-            <stop offset="100%" stop-color="#7c3aed"/>
+            <stop offset="50%" stop-color="#9fc9b8"/>
+            <stop offset="100%" stop-color="#4d8c78"/>
           </linearGradient>
           <linearGradient id="vc-center" x1="12" y1="2.5" x2="12" y2="15.5" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stop-color="#f5f3ff"/>
+            <stop offset="0%" stop-color="#f0f8f5"/>
             <stop offset="45%" stop-color="#7dd3fc"/>
-            <stop offset="100%" stop-color="#a78bfa"/>
+            <stop offset="100%" stop-color="#9fc9b8"/>
           </linearGradient>
           <linearGradient id="vc-left" x1="4.5" y1="8" x2="10" y2="16" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stop-color="#bae6fd"/>
             <stop offset="100%" stop-color="#60a5fa"/>
           </linearGradient>
           <linearGradient id="vc-right" x1="19.5" y1="8" x2="14" y2="16" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stop-color="#c4b5fd"/>
-            <stop offset="100%" stop-color="#8b5cf6"/>
+            <stop offset="0%" stop-color="#bfdcd0"/>
+            <stop offset="100%" stop-color="#5fa38e"/>
           </linearGradient>
           <linearGradient id="vc-bot-l" x1="6" y1="13" x2="12" y2="22" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stop-color="#38bdf8"/>
-            <stop offset="100%" stop-color="#4f46e5"/>
+            <stop offset="100%" stop-color="#2f6b5e"/>
           </linearGradient>
           <linearGradient id="vc-bot-r" x1="18" y1="13" x2="12" y2="22" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stop-color="#a78bfa"/>
-            <stop offset="100%" stop-color="#5b21b6"/>
+            <stop offset="0%" stop-color="#9fc9b8"/>
+            <stop offset="100%" stop-color="#2f6b5e"/>
           </linearGradient>
         </defs>
         <polygon points="12,1.2 19.8,8.1 19.8,15.9 12,22.8 4.2,15.9 4.2,8.1" fill="url(#vc-outer)"/>
@@ -950,7 +950,7 @@ export function getHostPickerScript(sessionToken: string): string {
         <polygon points="12,2.4 16.3,13.1 18.8,8.5" fill="url(#vc-right)" opacity="0.95"/>
         <polygon points="12,2.4 7.7,13.1 12,15.4 16.3,13.1" fill="url(#vc-center)"/>
         <polygon points="5.2,8.5 5.2,15.4 7.7,13.1" fill="#38bdf8" opacity="0.72"/>
-        <polygon points="18.8,8.5 16.3,13.1 18.8,15.4" fill="#8b5cf6" opacity="0.78"/>
+        <polygon points="18.8,8.5 16.3,13.1 18.8,15.4" fill="#5fa38e" opacity="0.78"/>
         <polygon points="7.7,13.1 5.2,15.4 12,21.5 12,15.4" fill="url(#vc-bot-l)"/>
         <polygon points="16.3,13.1 12,15.4 12,21.5 18.8,15.4" fill="url(#vc-bot-r)"/>
         <g stroke="#111118" stroke-opacity="0.42" stroke-width="0.65" stroke-linejoin="round" fill="none">
@@ -1219,7 +1219,7 @@ export function getHostPickerScript(sessionToken: string): string {
             threadsBadgeDot.style.background = '#f59e0b';
           } else if (e.data.runningCount > 0) {
             threadsBadgeDot.style.display = 'block';
-            threadsBadgeDot.style.background = '#8b5cf6';
+            threadsBadgeDot.style.background = '#5fa38e';
           } else {
             threadsBadgeDot.style.display = 'none';
           }
@@ -1450,8 +1450,8 @@ export function getHostPickerScript(sessionToken: string): string {
           position: 'fixed',
           zIndex: '2147483645',
           pointerEvents: 'none',
-          border: '2px solid #8b5cf6',
-          background: 'rgba(139, 92, 246, 0.14)',
+          border: '2px solid #5fa38e',
+          background: 'rgba(95, 163, 142, 0.14)',
           borderRadius: '4px',
           boxSizing: 'border-box',
           transition: 'all 40ms ease-out',
@@ -1469,7 +1469,7 @@ export function getHostPickerScript(sessionToken: string): string {
           pointerEvents: 'none',
           background: '#18181b',
           color: '#f4f4f5',
-          border: '1px solid #8b5cf6',
+          border: '1px solid #5fa38e',
           borderRadius: '4px',
           padding: '2px 6px',
           fontSize: '11px',
@@ -1497,7 +1497,7 @@ export function getHostPickerScript(sessionToken: string): string {
           borderRadius: '999px',
           background: '#18181d',
           color: '#f4f4f5',
-          border: '1px solid #8b5cf6',
+          border: '1px solid #5fa38e',
           fontSize: '12px',
           fontFamily: '-apple-system, BlinkMacSystemFont, Inter, Segoe UI, sans-serif',
           boxShadow: '0 10px 30px rgba(0, 0, 0, 0.45)',
@@ -1529,7 +1529,7 @@ export function getHostPickerScript(sessionToken: string): string {
           border: 'none',
           borderRadius: '999px',
           padding: '3px 10px',
-          background: '#8b5cf6',
+          background: '#5fa38e',
           color: '#ffffff',
           fontSize: '11px',
           fontWeight: '600',
@@ -1995,7 +1995,7 @@ export function getHostPickerScript(sessionToken: string): string {
             inset: 0;
             z-index: 2147483644;
             pointer-events: none;
-            box-shadow: inset 0 0 0 2.5px rgba(65, 209, 255, 0.72), inset 0 0 22px rgba(189, 52, 254, 0.28);
+            box-shadow: inset 0 0 0 2.5px rgba(65, 209, 255, 0.72), inset 0 0 22px rgba(95, 163, 142, 0.28);
             opacity: 0;
             transition: opacity 0.3s ease;
           }
@@ -2024,7 +2024,7 @@ export function getHostPickerScript(sessionToken: string): string {
             white-space: nowrap;
             font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
             color: #ffffff;
-            background: linear-gradient(120deg, #3b82f6, #8b5cf6);
+            background: linear-gradient(120deg, #3b82f6, #5fa38e);
             box-shadow: 0 3px 12px rgba(59, 130, 246, 0.5);
           }
           [data-vite-claude-picker="agent-hover-ring"] {
@@ -2034,7 +2034,7 @@ export function getHostPickerScript(sessionToken: string): string {
             border-radius: 8px;
             border: 2px solid #41d1ff;
             background: rgba(65, 209, 255, 0.12);
-            box-shadow: 0 0 0 4px rgba(139, 92, 246, 0.2);
+            box-shadow: 0 0 0 4px rgba(95, 163, 142, 0.2);
             opacity: 0;
             transition: all 0.14s cubic-bezier(0.22, 1, 0.36, 1);
             box-sizing: border-box;
@@ -2045,7 +2045,7 @@ export function getHostPickerScript(sessionToken: string): string {
             height: 28px;
             border-radius: 999px;
             border: 2.5px solid #41d1ff;
-            background: rgba(139, 92, 246, 0.28);
+            background: rgba(95, 163, 142, 0.28);
             z-index: 2147483647;
             pointer-events: none;
             animation: vv-click-ripple 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
@@ -2074,7 +2074,7 @@ export function getHostPickerScript(sessionToken: string): string {
             <defs>
               <linearGradient id="vv-cursor-grad" x1="0%" y1="0%" x2="100%" y2="100%">
                 <stop offset="0%" stop-color="#41d1ff"/>
-                <stop offset="100%" stop-color="#8b5cf6"/>
+                <stop offset="100%" stop-color="#5fa38e"/>
               </linearGradient>
             </defs>
             <path d="M4 2L20 11.5L12.6 13.4L9.2 21L4 2Z" fill="url(#vv-cursor-grad)" stroke="#ffffff" stroke-width="1.6" stroke-linejoin="round"/>
@@ -2532,7 +2532,7 @@ export function getHostPickerScript(sessionToken: string): string {
         borderRadius: '999px',
         background: '#18181d',
         color: '#f4f4f5',
-        border: '1px solid #8b5cf6',
+        border: '1px solid #5fa38e',
         fontSize: '12px',
         fontFamily: '-apple-system, BlinkMacSystemFont, Inter, Segoe UI, sans-serif',
         boxShadow: '0 10px 30px rgba(0, 0, 0, 0.45)',
@@ -2565,7 +2565,7 @@ export function getHostPickerScript(sessionToken: string): string {
         zIndex: '2147483646',
         pointerEvents: 'none',
         display: 'none',
-        border: '2px solid #8b5cf6',
+        border: '2px solid #5fa38e',
         borderRadius: '3px',
         boxShadow: '0 0 0 9999px rgba(9, 9, 13, 0.42)',
         boxSizing: 'border-box',
@@ -2581,7 +2581,7 @@ export function getHostPickerScript(sessionToken: string): string {
         borderRadius: '4px',
         background: '#18181b',
         color: '#e4e4e7',
-        border: '1px solid rgba(139, 92, 246, 0.7)',
+        border: '1px solid rgba(95, 163, 142, 0.7)',
         fontSize: '11px',
         fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
         whiteSpace: 'nowrap',

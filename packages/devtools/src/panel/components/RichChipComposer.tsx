@@ -313,8 +313,8 @@ function ModelFamilyIcon({ family }: { family: ModelGroup['family'] }) {
         <defs>
           <linearGradient id="vv-gem-ico" x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stopColor="#41d1ff" />
-            <stop offset="50%" stopColor="#8b5cf6" />
-            <stop offset="100%" stopColor="#ec4899" />
+            <stop offset="50%" stopColor="#5fa38e" />
+            <stop offset="100%" stopColor="#2f6b5e" />
           </linearGradient>
         </defs>
         <path d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2L12 2Z" fill="url(#vv-gem-ico)" />

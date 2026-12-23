@@ -3701,7 +3701,7 @@ body,
 
 .dt-onb-install-pill[data-active='true'] {
   background: rgba(95, 163, 142, 0.22);
-  color: #e9d5ff;
+  color: #dcefe8;
 }
 
 /* ── First-Run Large Harness Picker ──────────────────────────────────────── */
@@ -3958,7 +3958,7 @@ body,
 .dt-error-banner[data-kind='context'] {
   background: rgba(95, 163, 142, 0.15);
   border-bottom-color: rgba(95, 163, 142, 0.35);
-  color: #e9d5ff;
+  color: #dcefe8;
 }
 
 .dt-picker-request {
@@ -4210,7 +4210,7 @@ body,
 }
 
 .dt-tools-btn[data-new-tool-pulse='true'] {
-  color: #e9d5ff;
+  color: #dcefe8;
   background: rgba(95, 163, 142, 0.2);
   border-color: rgba(159, 201, 184, 0.55);
   animation: dt-tools-pulse 1.35s ease-in-out infinite;
