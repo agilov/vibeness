@@ -16,11 +16,7 @@ export default defineConfig(async ({ command }) => ({
     ...(command === 'serve'
       ? [
           vibenessWorlds(GATEWAY_PORT),
-          // The panel from its sources, with HMR: an agent in it can change it and see the change.
-          (await loadWebDevtools()).vibenessWebDevtools({
-            afterChange: () => waitForCore(GATEWAY_PORT),
-            panelFromSource: true,
-          }),
+          (await loadWebDevtools()).vibenessWebDevtools({ afterChange: () => waitForCore(GATEWAY_PORT) }),
         ]
       : []),
   ],

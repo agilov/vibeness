@@ -1,5 +1,5 @@
 /// <reference types="@vitejs/devtools-kit" />
-import { existsSync, readFileSync, watch } from 'node:fs';
+import { existsSync, watch } from 'node:fs';
 import path from 'node:path';
 import type { Plugin, ViteDevServer } from 'vite';
 import {
@@ -23,12 +23,6 @@ export interface VibenessWebDevtoolsOptions {
    * Resolves with what is wrong, or null.
    */
   afterChange?: () => Promise<string | null>;
-  /**
-   * Serve the panel from this package's sources through the project's Vite, with HMR, instead of
-   * dist/panel. For a project that lives next to these sources, such as the Vibeness app, so an agent
-   * in the panel can change the panel and see it at once. VIBENESS_WEB_PREBUILT_PANEL=1 still wins.
-   */
-  panelFromSource?: boolean;
 }
 
 const VIRTUAL_SDK_ID = 'virtual:vibeness-web-sdk';
@@ -110,23 +104,14 @@ export function vibenessWebDevtools(options: VibenessWebDevtoolsOptions = {}): P
   const packageRoot = resolvePackageRoot();
   const sessionToken = createSessionToken();
 
-  const panelSource = path.join(packageRoot, 'src', 'panel', 'main.tsx');
-  const panelHtml = path.join(packageRoot, 'devtools-panel.html');
-  const hasPanelSource = () => existsSync(panelSource) && existsSync(panelHtml);
-  const isSelfDev = () => path.resolve(pluginRootDir) === path.resolve(packageRoot);
-  /** The project's Vite builds the panel from the sources next to it. */
-  const servesPanelFromSource = () =>
-    options.panelFromSource === true &&
-    process.env.VIBENESS_WEB_PREBUILT_PANEL !== '1' &&
-    !isSelfDev() &&
-    hasPanelSource();
-
   const shouldUsePrebuiltPanel = () => {
-    if (servesPanelFromSource()) return false;
     if (!getPrebuiltPanelDir(packageRoot)) return false;
     if (process.env.VIBENESS_WEB_PREBUILT_PANEL === '1') return true;
-    // Inside this package itself, Vite serves the panel's own page from source.
-    return !(isSelfDev() && hasPanelSource());
+    // Use source panel with HMR only when developing inside this package itself
+    const isSelfDev =
+      path.resolve(pluginRootDir) === path.resolve(packageRoot) &&
+      existsSync(path.join(pluginRootDir, 'src', 'panel', 'main.tsx'));
+    return !isSelfDev;
   };
 
   const ensureRegistry = (
@@ -353,29 +338,6 @@ export function vibenessWebDevtools(options: VibenessWebDevtoolsOptions = {}): P
         registry = null;
         pageMcp = null;
       });
-
-      if (servesPanelFromSource()) {
-        // The page lives in this package, not in the project: point its entry at the sources and
-        // let the project's Vite transform it, so the panel gets the token and HMR like any page.
-        const entry = `/@fs${panelSource.split(path.sep).join('/')}`;
-        server.middlewares.use(async (req, res, next) => {
-          const pathname = (req.url ?? '').split('?')[0];
-          if (req.method !== 'GET' || (pathname !== '/devtools-panel.html' && pathname !== '/__vibeness-web/panel' && pathname !== '/__vibeness-web/panel/')) {
-            next();
-            return;
-          }
-          try {
-            const source = readFileSync(panelHtml, 'utf8').replace('/src/panel/main.tsx', entry);
-            const html = await server.transformIndexHtml('/devtools-panel.html', source, req.originalUrl);
-            res.statusCode = 200;
-            res.setHeader('Content-Type', 'text/html; charset=utf-8');
-            res.setHeader('Cache-Control', 'no-store');
-            res.end(html);
-          } catch (error) {
-            next(error);
-          }
-        });
-      }
 
       server.middlewares.use(async (req, res, next) => {
         const handled = await httpController.handle(req, res);
