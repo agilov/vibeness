@@ -20,6 +20,10 @@
         "resizable": true,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
+        "trafficLightPosition": {
+          "x": 16,
+          "y": 12
+        },
         "backgroundColor": "#111114"
       }
     ],

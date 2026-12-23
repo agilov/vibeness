@@ -226,13 +226,19 @@
   background: linear-gradient(180deg, var(--accent) 0%, var(--accent) 88%, transparent 100%);
 }
 
-/* The bar's part: fading in from where the bar's line starts. */
+/* The bar's part: rising out of nothing over the whole height of the bar, so the light has a soft
+   head, not a cut. */
 .vn-topbar-left[data-left-open='true']::before {
-  top: 6px;
+  top: 0;
   bottom: 0;
   right: -1px;
   z-index: 1;
-  background: linear-gradient(180deg, transparent 0%, var(--accent) 32%, var(--accent) 100%);
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    color-mix(in srgb, var(--accent) 35%, transparent) 45%,
+    var(--accent) 100%
+  );
 }
 
 .vn-sidebar-resize-handle:hover::after,
