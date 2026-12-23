@@ -17,6 +17,7 @@ import {
   GitBranch,
   Globe,
   Link2,
+  ListTodo,
   PanelLeft,
   PanelRight,
   Pencil,
@@ -54,6 +55,7 @@ import type {
   SessionSnapshot,
   SessionStatus,
   SlashCommandOption,
+  TaskView,
   ThreadSummary,
   UsageInfo,
   UserMessageSegment,
@@ -79,6 +81,7 @@ import {
 import { CustomizePage, type CustomizeSection } from './components/CustomizePage';
 import { HarnessesPage } from './components/HarnessesPage';
 import { SidebarThreads, type MultiHostThreadSummary } from './components/SidebarThreads';
+import { TasksPage } from './components/TasksPage';
 import { TerminalDrawer } from './components/TerminalDrawer';
 import { ToolCallCard } from './components/ToolCallCard';
 import {
@@ -364,6 +367,11 @@ export function VibenessApp() {
   const [live, setLive] = useState<LiveLink | null>(null);
   const [queued, setQueued] = useState<QueuedMessage[]>([]);
   const [openSessions, setOpenSessions] = useState<OpenSession[]>([]);
+  const [tasks, setTasks] = useState<TaskView[]>([]);
+  /** The page with the tasks, with this one opened. */
+  const [tasksPage, setTasksPage] = useState<{ focusId: string | null } | null>(null);
+  const tasksRef = useRef(tasks);
+  tasksRef.current = tasks;
   const [customizeSection, setCustomizeSection] = useState<CustomizeSection>('design-system');
 
   // Multi-Host state (per-profile isolation)
@@ -665,6 +673,7 @@ export function VibenessApp() {
       hostId: activeHostId,
       hostName: activeHostId === 'local' ? undefined : hostMap.get(activeHostId)?.name,
       hostColor: activeHostId === 'local' ? undefined : hostMap.get(activeHostId)?.color,
+      project: tasks.find((task) => task.worktree?.dir === t.cwd)?.folder,
     }));
 
     const others: MultiHostThreadSummary[] = [];
@@ -681,7 +690,7 @@ export function VibenessApp() {
       }
     }
     return [...activeTagged, ...others];
-  }, [threads, activeHostId, remoteHosts, remoteThreadsByHost]);
+  }, [threads, tasks, activeHostId, remoteHosts, remoteThreadsByHost]);
 
   const switchActiveHost = useCallback(
     async (nextHostId: string, opts?: { selectThreadId?: string | null }) => {
@@ -814,6 +823,8 @@ export function VibenessApp() {
             }
           } else if (parsed.type === 'open_sessions') {
             setOpenSessions(parsed.data.sessions);
+          } else if (parsed.type === 'tasks') {
+            setTasks(parsed.data.tasks);
           } else if (parsed.type === 'message_upsert' || parsed.type === 'message_patch') {
             const messages = messagesRef.current;
             const id = parsed.type === 'message_patch' ? parsed.data.head.id : parsed.data.id;
@@ -963,10 +974,22 @@ export function VibenessApp() {
     selectThreadRef.current(thread);
   }, []);
 
+  /** A chat that the core has just made: our list may not have it yet. */
+  const openNewThread = useCallback(async (threadId: string) => {
+    const res = await apiFetch('/threads');
+    const data = (await res.json()) as { threads?: ThreadSummary[] };
+    const thread = data.threads?.find((t) => t.id === threadId);
+    if (!data.threads || !thread) return;
+    setThreads(data.threads);
+    const onHost: MultiHostThreadSummary = { ...thread, hostId: activeHostIdRef.current };
+    selectThreadRef.current(onHost);
+  }, []);
+
   const handleCreateThread = useCallback(
     async (targetCwd?: string, targetHostId?: string) => {
       setProfilePage(null);
       setCustomizeOpen(false);
+      setTasksPage(null);
       setToolsOpen(false);
       setShowOnboarding(false);
       const hid = targetHostId || activeHostIdRef.current || 'local';
@@ -1053,7 +1076,10 @@ export function VibenessApp() {
       if (res.ok) {
         const data = (await res.json()) as { cwd: string };
         setCwd(data.cwd);
-        recordRecentDir(activeHostIdRef.current || 'local', data.cwd);
+        // A working copy lives only as long as its task.
+        if (!tasksRef.current.some((t) => t.worktree?.dir === data.cwd)) {
+          recordRecentDir(activeHostIdRef.current || 'local', data.cwd);
+        }
         void refreshToolsMeta();
         void reloadVibecoolsRegistry();
       } else {
@@ -1310,6 +1336,7 @@ export function VibenessApp() {
     const targetHost = t.hostId || 'local';
     setProfilePage(null);
     setCustomizeOpen(false);
+    setTasksPage(null);
     setToolsOpen(false);
     setShowOnboarding(false);
     setVisibleLimit(INITIAL_VISIBLE_MESSAGES);
@@ -1322,8 +1349,10 @@ export function VibenessApp() {
       if (cachedSnap) {
         applySnapshot(cachedSnap);
       }
-      if (t.cwd && t.cwd !== cwd && !t.guestOrigin) {
-        void handleSwitchWorkspace(t.cwd);
+      const task = tasks.find((x) => x.threadId === t.id);
+      const folder = task && task.state !== 'started' ? task.folder : t.cwd;
+      if (folder && folder !== cwd && !t.guestOrigin) {
+        void handleSwitchWorkspace(folder);
       }
       void syncCliSessions(t.id, false);
     }
@@ -1332,9 +1361,11 @@ export function VibenessApp() {
   const waitingGuest = threads.find(
     (t) => t.guestOrigin && t.pendingPermissionCount > 0 && t.id !== activeThreadId,
   );
+  const activeTask = tasks.find((t) => t.threadId === activeThreadId && t.state === 'started') ?? null;
+  const waitingTasks = tasks.filter((t) => t.waitsForUser).length;
   const isEmptySession = messages.length === 0;
   const pageMode: PageMode =
-    wizard === 'show' || profilePage || showOnboarding || customizeOpen || isEmptySession
+    wizard === 'show' || profilePage || showOnboarding || customizeOpen || tasksPage || isEmptySession
       ? 'focused'
       : 'chat';
   const isFocusedPage = pageMode === 'focused';
@@ -1434,6 +1465,7 @@ export function VibenessApp() {
                           setProfileMenuOpen(false);
                           setProfilePage(null);
                           setCustomizeOpen(false);
+                          setTasksPage(null);
                           void handleSelectProfile(p.id);
                         }}
                       >
@@ -1455,6 +1487,7 @@ export function VibenessApp() {
                               e.stopPropagation();
                               setProfileMenuOpen(false);
                               setCustomizeOpen(false);
+                              setTasksPage(null);
                               setProfilePage({ mode: 'edit', profile: p });
                             }}
                           >
@@ -1472,6 +1505,7 @@ export function VibenessApp() {
                     onClick={() => {
                       setProfileMenuOpen(false);
                       setCustomizeOpen(false);
+                      setTasksPage(null);
                       setProfilePage({ mode: 'create' });
                     }}
                   >
@@ -1558,6 +1592,26 @@ export function VibenessApp() {
                 <button
                   type="button"
                   className="vn-update-btn"
+                  data-active={tasksPage !== null}
+                  onClick={() => {
+                    const next = tasksPage ? null : { focusId: null };
+                    setProfilePage(null);
+                    setShowOnboarding(false);
+                    setCustomizeOpen(false);
+                    setTasksPage(next);
+                  }}
+                >
+                  <ListTodo size={13} />
+                  <span>Tasks</span>
+                  {waitingTasks > 0 && (
+                    <span className="vn-tasks-count" title="Waiting for you">
+                      {waitingTasks}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className="vn-update-btn"
                   data-active={rightSidebarOpen}
                   onClick={() => setRightSidebarOpen((v) => !v)}
                 >
@@ -1573,6 +1627,7 @@ export function VibenessApp() {
                     setProfilePage(null);
                     setShowOnboarding(false);
                     setCustomizeSection('design-system');
+                    setTasksPage(null);
                     setCustomizeOpen((v) => !v);
                   }}
                 >
@@ -1603,6 +1658,16 @@ export function VibenessApp() {
               </span>
               <button type="button" onClick={() => selectThread({ ...waitingGuest, hostId: activeHostId })}>
                 Review
+              </button>
+            </div>
+          )}
+
+          {activeTask?.waitsForUser && !activeTask.asks && !isFocusedPage && (
+            <div className="vn-guest-banner" role="status">
+              <ListTodo size={14} />
+              <span>This chat works on the task “{activeTask.title}”.</span>
+              <button type="button" onClick={() => setTasksPage({ focusId: activeTask.id })}>
+                Review changes
               </button>
             </div>
           )}
@@ -1641,6 +1706,25 @@ export function VibenessApp() {
                 if (tour) setTimeout(() => setTourOpen(true), 450);
               }}
             />
+          ) : tasksPage ? (
+            <TasksPage
+              key={tasksPage.focusId ?? ''}
+              tasks={tasks}
+              providers={providers}
+              folder={tasks.find((t) => t.worktree && cwd.startsWith(t.worktree.dir))?.folder ?? cwd}
+              focusId={tasksPage.focusId}
+              onTasks={setTasks}
+              onClosed={(task) => {
+                if (task.worktree && cwd.startsWith(task.worktree.dir)) void handleSwitchWorkspace(task.folder);
+              }}
+              hasChat={(id) => threads.some((t) => t.id === id)}
+              onOpenChat={(id) => {
+                const thread = threads.find((t) => t.id === id);
+                if (thread) selectThread({ ...thread, hostId: activeHostId });
+                else void openNewThread(id);
+              }}
+              onBack={() => setTasksPage(null)}
+            />
           ) : customizeOpen ? (
             <CustomizePage
               initialSection={customizeSection}
@@ -1674,11 +1758,13 @@ export function VibenessApp() {
                 }
                 if (closePage) {
                   setCustomizeOpen(false);
+                  setTasksPage(null);
                 }
               }}
               onBack={() => setCustomizeOpen(false)}
               onCustomizeApp={(repoRoot, prompt) => {
                 setCustomizeOpen(false);
+                setTasksPage(null);
                 void handleSwitchWorkspace(repoRoot).then(() => {
                   requestAnimationFrame(() =>
                     composerRef.current?.loadSegments([
@@ -1694,6 +1780,7 @@ export function VibenessApp() {
               }}
               onAgentMerge={(repoRoot, prompt) => {
                 setCustomizeOpen(false);
+                setTasksPage(null);
                 void handleSwitchWorkspace(repoRoot).then(() => {
                   requestAnimationFrame(() =>
                     composerRef.current?.loadSegments([{ type: 'text', text: prompt }]),

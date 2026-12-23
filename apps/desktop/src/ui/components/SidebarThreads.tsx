@@ -21,6 +21,8 @@ export interface MultiHostThreadSummary extends ThreadSummary {
   hostId?: string;
   hostName?: string;
   hostColor?: string;
+  /** For a chat in the working copy of a task: the folder of its project. */
+  project?: string;
 }
 
 export type GroupByOption = 'folder' | 'host' | 'date' | 'status' | 'harness' | 'none';
@@ -306,13 +308,13 @@ export function SidebarThreads({
       let order = 0;
 
       if (prefs.groupBy === 'folder') {
-        const dir = t.cwd || 'workspace';
+        const dir = t.project || t.cwd || 'workspace';
         key = `folder:${t.hostId || 'local'}:${dir}`;
         label =
           t.hostId && t.hostId !== 'local' && t.hostName
             ? `${folderBasename(dir)} · ${t.hostName}`
             : folderBasename(dir);
-        cwd = t.cwd;
+        cwd = t.project || t.cwd;
         hostId = t.hostId;
       } else if (prefs.groupBy === 'host') {
         const hid = t.hostId || 'local';

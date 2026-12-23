@@ -1,0 +1,291 @@
+/* The page with the tasks, and its counter in the sidebar. The frame of the page is in harnesses.css. */
+.vn-tasks-section ul,
+.vn-task-files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vn-tasks-section h2 {
+  margin: 0 0 6px;
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.vn-tasks-section h2 span,
+.vn-tasks-empty {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.vn-tasks-empty {
+  margin: 0;
+  font-size: var(--font-size-md);
+  line-height: var(--leading-md);
+}
+
+.vn-tasks-closed {
+  align-self: flex-start;
+}
+
+.vn-task {
+  border-bottom: 1px solid var(--border);
+}
+
+.vn-task:first-child {
+  border-top: 1px solid var(--border);
+}
+
+.vn-task-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--font-size-md);
+  line-height: var(--leading-md);
+  text-align: left;
+  cursor: pointer;
+}
+
+.vn-task-row svg {
+  flex-shrink: 0;
+}
+
+.vn-task-row:hover,
+.vn-task-file:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.vn-task-title {
+  flex-shrink: 0;
+  max-width: 60%;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vn-task-meta {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vn-task-meta,
+.vn-task-status {
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  color: var(--text-muted);
+}
+
+.vn-task-status {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+
+.vn-task-body,
+.vn-task-new {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.vn-task-body {
+  padding: 4px 8px 16px 30px;
+}
+
+.vn-task-new {
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+
+.vn-task-field {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.vn-task-field > span {
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  color: var(--text-secondary);
+}
+
+.vn-task-field-row {
+  display: flex;
+  gap: 12px;
+}
+
+.vn-task-field-row > :last-child {
+  flex: 0 0 180px;
+}
+
+.vn-task-summary {
+  max-width: 68ch;
+  margin: 0;
+  font-size: var(--font-size-md);
+  line-height: var(--leading-md);
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.vn-task-summary[data-muted='true'] {
+  color: var(--text-secondary);
+}
+
+.vn-task-files {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.vn-task-files li + li {
+  border-top: 1px solid var(--border);
+}
+
+.vn-task-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.vn-task-file:disabled {
+  cursor: default;
+}
+
+.vn-task-file-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vn-task-file-count {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.vn-task-file-count ins,
+.vn-task-file-count del {
+  text-decoration: none;
+}
+
+.vn-task-file-count ins {
+  color: var(--success);
+}
+
+.vn-task-file-count del {
+  color: var(--danger);
+}
+
+.vn-task-diff {
+  max-height: 420px;
+  margin: 0;
+  padding: 6px 0;
+  overflow: auto;
+  border-top: 1px solid var(--border);
+  background: var(--bg-code);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+}
+
+.vn-task-diff span {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  padding: 0 10px;
+}
+
+.vn-task-diff [data-kind='add'] {
+  background: var(--success-bg);
+}
+
+.vn-task-diff [data-kind='remove'] {
+  background: var(--danger-bg);
+}
+
+.vn-task-diff [data-kind='place'] {
+  color: var(--text-secondary);
+}
+
+.vn-task-note {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.vn-task-note[data-tone='plain'] {
+  padding: 0;
+  border-color: transparent;
+  color: var(--text-secondary);
+}
+
+.vn-task-note[data-tone='warning'] {
+  border-color: var(--warning-border);
+  background: var(--warning-bg);
+}
+
+.vn-task-note[data-tone='danger'] {
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+}
+
+.vn-task-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vn-task-question,
+.vn-task-commit {
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  color: var(--text-secondary);
+}
+
+.vn-task-commit {
+  font-family: var(--font-mono);
+}
+
+.vn-tasks-count {
+  min-width: 18px;
+  margin-left: auto;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}

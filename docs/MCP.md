@@ -1,8 +1,14 @@
 # The Vibeness MCP
 
-Agents that run in Vibeness can get an MCP server named `vibeness`. For now it reads the user's other
-chats: `list_chats`, `search_chats`, `read_chat`. The user turns it on per profile, on the page of the
-profile; it is off by default, because what an agent reads goes to its provider.
+Agents that run in Vibeness get an MCP server named `vibeness`; chats of websites do not.
+
+- `propose_task`, or `report_result` in the chat of a task: see [TASKS.md](TASKS.md). Always there. They
+  start nothing and change no files.
+- `list_chats`, `search_chats`, `read_chat`: the user's other chats. The user turns them on per profile, on
+  the page of the profile; they are off by default, because what an agent reads goes to its provider.
+
+Say in the instructions of the server when to use a tool: without that, Claude Code took the user's own
+skill to start another agent, instead of proposing a task.
 
 ```text
 src/server/vibeness-mcp.ts   protocol, tools, what an agent sees, the journal

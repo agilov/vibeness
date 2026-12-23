@@ -139,6 +139,35 @@ export const WALKS: Record<string, Walk> = {
     },
   },
 
+  tasks: {
+    scenario: 'ready',
+    async walk({ app, world }, at) {
+      const { page } = app;
+      world.writeWorkspaceFile('src/cart.ts', 'export const total = 1;');
+      world.commitWorkspace();
+      await page.getByRole('button', { name: /^Tasks/ }).click();
+      await at('no tasks');
+      await page.getByRole('button', { name: 'New task' }).click();
+      await page.getByLabel(/^Title/).fill('Round the total');
+      await page.getByLabel('What to do').fill(
+        '[write src/cart.ts export const total = 2;] [write docs/cart.md # Cart] [vibeness report_result {"summary":"The total is rounded."}]',
+      );
+      await page.getByLabel('May change').fill('src');
+      await at('new task');
+      await page.getByRole('button', { name: 'Add task' }).click();
+      await at('task not started');
+      await page.getByRole('button', { name: 'Start' }).click();
+      await expect(page.getByText('This chat works on the task')).toBeVisible();
+      await at('chat of a task');
+      await page.getByRole('button', { name: 'Review changes' }).click();
+      await page.getByRole('button', { name: /src\/cart\.ts/ }).click();
+      await expect(page.locator('.vn-task-diff')).toContainText('+export const total = 2;');
+      await at('review of a task');
+      await page.getByRole('button', { name: 'Drop' }).click();
+      await at('drop a task');
+    },
+  },
+
   'all harnesses': {
     scenario: 'mixed',
     async walk({ app }, at) {

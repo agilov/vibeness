@@ -51,6 +51,7 @@
 - Hosts: measured hardware plus notes from the person ("the GPU box").
 
 **Task tracker**
+- Done, on one host: task = order + scope + chat + result, each in its own working copy, merged by the user. See `docs/TASKS.md`. Use it on Vibeness itself for a week before adding epics, checklists or anything below.
 - Epic (optional) → task → checklist (optional, plain items). No other nesting.
 - Available to agents of all harnesses on all hosts of the profile. A task may belong to an agent, a harness on a host, or a person.
 - Giving a task to an agent opens a visible chat linked to the task; the result and files come back to the task. The person can stop it. Agents may create tasks, but starting other agents has a depth and budget limit.

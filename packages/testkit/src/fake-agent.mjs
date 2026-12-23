@@ -6,7 +6,7 @@
  * send `[help]` to list them. In a fake world it also follows `settings.json`, which can be
  * changed while the agent is running.
  */
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 
@@ -25,6 +25,7 @@ const HELP = {
   '[work N M]': 'make N tool calls with long output, then stream M words, one by one',
   '[error]': 'fail the turn with a protocol error',
   '[crash]': 'exit in the middle of the answer',
+  '[write FILE TEXT]': 'write a file in the folder of the chat',
   '[vibeness TOOL {"json":1}]': 'call a tool of the Vibeness MCP and repeat its answer',
   '[mcp:snapshot] [mcp:tabs] [mcp:history] [mcp:click SELECTOR]': 'call the live page MCP',
 };
@@ -325,6 +326,12 @@ async function runPrompt(id, params) {
       return;
     }
 
+    for (const [, file, content] of text.matchAll(/\[write (\S+) ([^\]]*)\]/g)) {
+      const target = path.resolve(state.cwd, file);
+      mkdirSync(path.dirname(target), { recursive: true });
+      writeFileSync(target, `${content}\n`);
+    }
+
     const own = text.match(/\[vibeness (\w+)(?: (\{.*\}))?\]/s);
     if (own) {
       const answer = mcpUrl
@@ -536,6 +543,7 @@ function handleMessage(msg) {
       mcpUrl,
       cancelled: false,
     };
+    state.cwd = typeof params.cwd === 'string' ? params.cwd : process.cwd();
     state.mcpUrl = mcpUrl || state.mcpUrl;
     state.mcpServers = mcpServers;
     state.options = params._meta?.claudeCode?.options ?? null;

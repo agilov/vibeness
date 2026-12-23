@@ -12,6 +12,7 @@
 @import './profiles.css' layer(app);
 @import './harness-setup.css' layer(app);
 @import './harnesses.css' layer(app);
+@import './tasks.css' layer(app);
 @import './hosts.css' layer(app);
 @import './websites.css' layer(app);
 @import './import.css' layer(app);

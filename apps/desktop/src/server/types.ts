@@ -1,4 +1,5 @@
 import type { MessagePatch } from './message-patch.ts';
+import type { ChangedFile, Worktree } from './worktrees.ts';
 
 export interface ElementContext {
   id: string;
@@ -191,6 +192,47 @@ export interface ProviderStatus {
   detail?: string;
 }
 
+// ─── Tasks ───
+export type TaskState = 'proposed' | 'todo' | 'started' | 'done' | 'dropped';
+
+export interface Task {
+  /** Short, for people: `t12`. */
+  id: string;
+  title: string;
+  /** What the agent is told. */
+  brief: string;
+  /** Folders, files and patterns it may change; empty for all. See `scope.ts`. */
+  scope: string[];
+  /** Root of the repository. */
+  folder: string;
+  harness: string;
+  state: TaskState;
+  /** The chat whose agent came up with it. */
+  proposedBy?: string;
+  threadId?: string;
+  worktree?: Worktree;
+  result?: { summary: string; at: number };
+  /** On the target branch, once accepted. */
+  commit?: string;
+  createdAt: number;
+  startedAt?: number;
+  finishedAt?: number;
+}
+
+export interface TaskView extends Task {
+  working: boolean;
+  /** The agent waits for a permission. */
+  asks: boolean;
+  waitsForUser: boolean;
+  /** Tasks in progress that may change the same files. */
+  overlapsWith: string[];
+}
+
+export interface TaskReview {
+  files: Array<ChangedFile & { outside: boolean }>;
+  merge: { state: 'clean' | 'empty' } | { state: 'conflict' | 'dirty'; files: string[] };
+}
+
 /** Written while the agent was working. Waits for its turn. */
 export interface QueuedMessage {
   id: string;
@@ -348,7 +390,8 @@ export type ServerEvent =
         queued?: QueuedMessage[];
       };
     }
-  | { type: 'open_sessions'; data: { sessions: OpenSession[] } };
+  | { type: 'open_sessions'; data: { sessions: OpenSession[] } }
+  | { type: 'tasks'; data: { tasks: TaskView[] } };
 
 export type PickerMessage =
   | { type: 'picker:start'; requesterId: string; tabId?: string }

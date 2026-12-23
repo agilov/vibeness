@@ -16,9 +16,11 @@ import {
 } from './cli-sessions.ts';
 import { ChatIndex, type ChatSource } from './chat-index.ts';
 import { MessageStream } from './message-stream.ts';
+import { Tasks } from './tasks.ts';
 import { VibenessMcp } from './vibeness-mcp.ts';
 import { LiveClaude, openClaudeSessions } from './live-claude.ts';
-import type { OpenSession } from './types.ts';
+import { overlaps } from './scope.ts';
+import type { OpenSession, Task } from './types.ts';
 import { describeMcpServer, readClaudeMcpServers } from './guest-session.ts';
 import { GuestChats, GuestStore } from './guests.ts';
 import {
@@ -380,8 +382,7 @@ function getProfileRegistry(key: string): ThreadRegistry {
     const storePath = path.join(getVibenessHome(), 'threads', `${key}.json`);
     reg = new ThreadRegistry(
       activeWorkspace,
-      (threadId) =>
-        mayReadChats(key) ? `http://127.0.0.1:${PORT}${vibenessMcp.pathFor({ profileId: key, threadId })}` : null,
+      (threadId) => `http://127.0.0.1:${PORT}${vibenessMcp.pathFor({ profileId: key, threadId })}`,
       undefined,
       storePath,
       (providerId) => profileManager.resolveHarnessEnv(key, providerId),
@@ -416,9 +417,63 @@ const vibenessMcp = new VibenessMcp({
     index.update(chatSources(profileId));
     return index;
   },
+  hasTask: ({ profileId, threadId }) => Boolean(getTasks(profileId).byThread(threadId)),
+  async proposeTask({ profileId, threadId }, draft) {
+    const thread = getProfileRegistry(profileId).findThread(threadId);
+    if (!thread) throw new Error('This chat is gone');
+    const tasks = getTasks(profileId);
+    const { id, folder, scope } = await tasks.create({
+      ...draft,
+      folder: thread.cwd,
+      harness: draft.harness ?? thread.manager.getSnapshot().providerId,
+      proposedBy: threadId,
+    });
+    const open = tasks.list().filter((t) => t.id !== id && t.folder === folder && ['proposed', 'todo', 'started'].includes(t.state));
+    return { id, meets: open.filter((t) => overlaps(t.scope, scope)).map((t) => t.id) };
+  },
+  reportResult: ({ profileId, threadId }, summary) => void getTasks(profileId).report(threadId, summary),
   folderOf: ({ profileId, threadId }) => getProfileRegistry(profileId).findThread(threadId)?.cwd,
   journalDir: path.join(getVibenessHome(), 'journal'),
 });
+
+// ─── Tasks ───
+const tasksByProfile = new Map<string, Tasks>();
+const taskListeners = new Set<() => void>();
+
+function getTasks(profileId = profileManager.getActiveProfile().id): Tasks {
+  let tasks = tasksByProfile.get(profileId);
+  if (!tasks) {
+    const registry = getProfileRegistry(profileId);
+    tasks = new Tasks(
+      getVibenessHome(),
+      profileId,
+      {
+        start({ folder, harness, title, message, like }) {
+          const thread = registry.createThread({ cwd: folder, fromThreadId: like });
+          thread.manager.setProvider(harness);
+          registry.renameThread(thread.id, title);
+          thread.manager.submit({ text: message, contexts: [], attachments: [] });
+          return thread.id;
+        },
+        send(threadId, message) {
+          const thread = registry.findThread(threadId);
+          thread?.manager.submit({ text: message, contexts: [], attachments: [] });
+          return Boolean(thread);
+        },
+        stop: (threadId) => registry.findThread(threadId)?.manager.stopAgent(),
+        state(threadId) {
+          const thread = registry.findThread(threadId);
+          if (!thread) return null;
+          const { isRunning, pendingPermissions } = thread.manager.getSnapshot();
+          return { running: isRunning, asks: pendingPermissions.length > 0 };
+        },
+      },
+      () => taskListeners.forEach((notify) => notify()),
+    );
+    tasksByProfile.set(profileId, tasks);
+  }
+  return tasks;
+}
 
 /** Chats of Vibeness, and sessions of the harnesses that are only on disk. Each conversation once. */
 function chatSources(profileId: string): ChatSource[] {
@@ -1491,6 +1546,51 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    // ─── Tasks ───
+    if (route === '/tasks' || route.startsWith('/tasks/')) {
+      const tasks = getTasks();
+      try {
+        if (req.method === 'GET') {
+          const query = new URL(req.url || '/', 'http://localhost').searchParams;
+          const id = query.get('id') ?? '';
+          if (route === '/tasks') return sendJson(res, 200, { ok: true, tasks: tasks.list() });
+          if (route === '/tasks/review') return sendJson(res, 200, { ok: true, review: await tasks.review(id) });
+          if (route === '/tasks/diff') return sendJson(res, 200, { ok: true, diff: await tasks.diff(id, query.get('file') ?? '') });
+        } else if (req.method === 'POST') {
+          const body = await readJsonBody<{ id?: string; title?: string; brief?: string; scope?: unknown; harness?: string; folder?: string }>(req);
+          const id = body.id ?? '';
+          const steps: Record<string, () => Promise<Task> | Task> = {
+            '/tasks': () =>
+              tasks.create({
+                title: body.title ?? '',
+                brief: body.brief ?? '',
+                scope: body.scope,
+                harness: body.harness,
+                folder: body.folder || activeWorkspace,
+              }),
+            '/tasks/update': () => tasks.update(id, body),
+            '/tasks/start': () => tasks.start(id),
+            '/tasks/accept': () => tasks.accept(id),
+            '/tasks/drop': () => tasks.drop(id),
+            '/tasks/solve': () => tasks.solveConflicts(id),
+          };
+          const step = steps[route];
+          if (step) {
+            const task = await step();
+            if (!existsSync(activeWorkspace)) {
+              activeWorkspace = tasks.projectOf(activeWorkspace);
+              setupToolsWatcher();
+            }
+            return sendJson(res, 200, { ok: true, task, tasks: tasks.list() });
+          }
+        }
+        sendJson(res, 404, { ok: false, error: `Unknown API route: ${route}` });
+      } catch (err) {
+        sendJson(res, 409, { ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
+      return;
+    }
+
     // ─── Self-Update & Safe-Mode Checkpoint API ───
     if (route.startsWith('/self-update/') && !HAS_SOURCE) {
       sendJson(res, 200, { ok: false, noSource: true, error: 'This copy of Vibeness has no source code to change.' });
@@ -1666,6 +1766,18 @@ const server = http.createServer(async (req, res) => {
       const onOpenSessions = () => writeEvent({ type: 'open_sessions', data: { sessions: openSessions } });
       onOpenSessions();
       openSessionListeners.add(onOpenSessions);
+      let lastTasks = '';
+      const onTasks = () => {
+        const list = getTasks().list();
+        // Every step of every chat ends up here; most change nothing about the tasks.
+        const next = JSON.stringify(list);
+        if (next === lastTasks) return;
+        lastTasks = next;
+        writeEvent({ type: 'tasks', data: { tasks: list } });
+      };
+      onTasks();
+      taskListeners.add(onTasks);
+      threadRegistry.on('threads_changed', onTasks);
       thread.manager.on('event', onEvent);
       threadRegistry.on('threads_changed', onThreadsChanged);
       const hb = setInterval(() => {
@@ -1675,6 +1787,8 @@ const server = http.createServer(async (req, res) => {
       req.on('close', () => {
         clearInterval(hb);
         openSessionListeners.delete(onOpenSessions);
+        taskListeners.delete(onTasks);
+        threadRegistry.off('threads_changed', onTasks);
         stream?.close();
         thread.manager.off('event', onEvent);
         threadRegistry.off('threads_changed', onThreadsChanged);
@@ -1708,7 +1822,7 @@ const server = http.createServer(async (req, res) => {
       const threadCwd =
         body.cwd && existsSync(body.cwd) && statSync(body.cwd).isDirectory()
           ? body.cwd
-          : activeWorkspace;
+          : getTasks().projectOf(activeWorkspace);
       const created = threadRegistry.createThread({
         fromThreadId: body.fromThreadId,
         cwd: threadCwd,

@@ -3,6 +3,7 @@ import type { HarnessInfo, HarnessOffer } from './harness-info.ts';
 import { isVibenessToolCall, VIBENESS_MCP } from './vibeness-tools.ts';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import { existsSync } from 'node:fs';
 import {
   defaultParseEffortConfig,
   getHarnessPlugin,
@@ -660,7 +661,8 @@ export class AcpSessionManager extends EventEmitter {
   }
 
   warmUp(): void {
-    if (this.live) return;
+    // Without its folder a chat can still be read.
+    if (this.live || !existsSync(this.cwd)) return;
     if (!this.sessionId && !this.initPromise && !this.shuttingDown) {
       void this.ensureSession().catch((err) => {
         this.status = 'error';
@@ -671,6 +673,9 @@ export class AcpSessionManager extends EventEmitter {
   }
 
   private ensureSession(): Promise<string> {
+    if (!existsSync(this.cwd)) {
+      return Promise.reject(new Error(`The folder of this chat is gone, so it can only be read: ${this.cwd}`));
+    }
     if (this.sessionId && this.proc && !this.proc.killed && this.proc.exitCode === null) {
       return Promise.resolve(this.sessionId);
     }
@@ -1738,6 +1743,15 @@ export class AcpSessionManager extends EventEmitter {
     }
     this.emitStatus();
     return true;
+  }
+
+  /** Ends the process of the agent. The chat goes on with the next message. */
+  stopAgent(): void {
+    if (this.live || this.isRunning) return;
+    this.resumeSessionId = this.sessionId ?? this.resumeSessionId;
+    this.sessionId = null;
+    this.terminateProcess();
+    this.emitStatus();
   }
 
   /** Sends a message through `deliver`, which returns its id, and shows it at once. */

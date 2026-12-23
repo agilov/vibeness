@@ -3,7 +3,7 @@
  * shares the agent session with the app but runs on Node, which has no `bun:sqlite`.
  */
 export const VIBENESS_MCP = 'vibeness';
-export const VIBENESS_TOOLS = ['list_chats', 'search_chats', 'read_chat'] as const;
+export const VIBENESS_TOOLS = ['list_chats', 'search_chats', 'read_chat', 'propose_task', 'report_result'] as const;
 
 export const isVibenessTool = (name: unknown) => VIBENESS_TOOLS.some((t) => t === name);
 

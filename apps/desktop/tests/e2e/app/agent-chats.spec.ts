@@ -25,7 +25,7 @@ test('an agent finds what the user discussed with another one', async ({ app }) 
   // Not before the user allows it.
   await chatWithCodex(app);
   await app.send('[vibeness list_chats]');
-  await expect(app.replies.last()).toContainText('There is no Vibeness MCP here.');
+  await expect(app.replies.last()).toContainText('turned off');
 
   await setAccess(app, true);
   await chatWithCodex(app);

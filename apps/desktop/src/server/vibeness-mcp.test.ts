@@ -22,6 +22,8 @@ working.parts = [
 ];
 
 let allowed = true;
+let task = false;
+const done: unknown[] = [];
 let dir: string;
 let server: http.Server;
 let mcp: VibenessMcp;
@@ -36,7 +38,7 @@ beforeAll(async () => {
     chat('claude:tests', 'Tests', [say('user', 'run the suite'), working]),
     chat('codex:me', 'This very chat', [say('user', 'оплату')]),
   ]);
-  mcp = new VibenessMcp({ secret: 's', isAllowed: () => allowed, index: () => index, folderOf: () => '/work/shop', journalDir: dir });
+  mcp = new VibenessMcp({ secret: 's', isAllowed: () => allowed, hasTask: () => task, proposeTask: async (_, draft) => (done.push(draft), { id: 't7', meets: ['t3'] }), reportResult: (_, summary) => void done.push(summary), index: () => index, folderOf: () => '/work/shop', journalDir: dir });
   server = http.createServer((req, res) => void mcp.handle(req, res, req.url!));
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
 });
@@ -59,7 +61,7 @@ test('speaks the protocol', async () => {
   expect(start.result).toMatchObject({ protocolVersion: '2025-03-26', serverInfo: { name: 'vibeness' } });
   expect((await post({ jsonrpc: '2.0', method: 'notifications/initialized' })).status).toBe(202);
   const list = (await (await post({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).json()) as { result: { tools: Array<{ name: string }> } };
-  expect(list.result.tools.map((t) => t.name)).toEqual([...VIBENESS_TOOLS]);
+  expect(list.result.tools.map((t) => t.name)).toEqual(VIBENESS_TOOLS.filter((t) => t !== 'report_result'));
 });
 
 test('finds chats, but not the one that asks', async () => {
@@ -128,4 +130,16 @@ test('stops at once when the user turns it off, and keeps a journal', async () =
   allowed = true;
   const journal = readFileSync(path.join(dir, 'p.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   expect(journal).toContainEqual(expect.objectContaining({ chat: 'codex:me', tool: 'search_chats', args: { query: 'оплата' } }));
+});
+
+test('a chat may propose tasks, and a task may report its result', async () => {
+  const draft = { title: 'Docs', brief: 'Write them', scope: ['docs'], harness: 'codex' };
+  expect((await call('propose_task', draft)).text).toContain('t7');
+  expect((await call('propose_task', draft)).text).toContain('overlaps with t3');
+  expect(done[0]).toEqual(draft);
+  task = true;
+  expect((await call('propose_task', draft)).failed).toBe(true);
+  expect((await call('report_result', { summary: 'All done' })).failed).toBe(false);
+  expect(done.at(-1)).toBe('All done');
+  task = false;
 });

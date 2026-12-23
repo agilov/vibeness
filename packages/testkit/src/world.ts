@@ -203,6 +203,13 @@ export class World {
     renameSync(`${file}.tmp`, file);
   }
 
+  /** Makes the workspace a git repository with one commit. */
+  commitWorkspace(message = 'first'): void {
+    if (!existsSync(path.join(this.workspace, '.git'))) this.git(this.workspace, 'init', '-q', '-b', 'main');
+    this.git(this.workspace, 'add', '-A');
+    this.git(this.workspace, 'commit', '-q', '-m', message);
+  }
+
   /** Writes a file relative to the workspace. */
   writeWorkspaceFile(relPath: string, content: string): string {
     return writeFile(path.join(this.workspace, relPath), content);
