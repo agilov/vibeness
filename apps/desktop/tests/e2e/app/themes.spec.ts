@@ -1,9 +1,9 @@
 import type { Page } from '@playwright/test';
-import { HARNESS_THEMES } from '@vibeness/ui/theme';
+import { THEMES as CHOICES } from '@vibeness/ui/theme';
 import { expect, test, type VibenessApp } from '../fixtures';
 import { WALKS } from '../screens';
 
-const THEMES = ['vibeness', ...Object.values(HARNESS_THEMES).filter((id) => id !== undefined)];
+const THEMES = CHOICES.map((t) => t.id);
 
 /**
  * Every element whose box differs from the first theme. All themes are measured in one task of the
@@ -64,90 +64,71 @@ test.describe('no pixel moves when the theme changes', () => {
 
 const theme = (app: VibenessApp) => app.page.locator('html').getAttribute('data-theme');
 
-async function chooseClaudeStyle(app: VibenessApp) {
-  const { page } = app;
-  await app.newChat();
-  await page.getByTitle(/^Harness: /).click();
-  await page.getByRole('button', { name: 'Add or configure harness' }).click();
-  await page.getByText('Claude Code style').click();
-  await expect(page.getByRole('radio', { name: 'Claude Code style' })).toBeChecked();
+async function chooseTheme(app: VibenessApp, name: string) {
+  await app.customize('Design System');
+  await app.page.locator('.vn-theme-option', { hasText: name }).click();
+  await expect(app.page.getByRole('radio', { name })).toBeChecked();
 }
 
-async function pickHarness(app: VibenessApp, name: RegExp) {
-  const option = app.page.getByRole('menu', { name: 'Select harness' }).getByRole('button', { name });
-  // A new chat closes the menu when it finishes loading.
-  await expect(async () => {
-    if (!(await option.isVisible())) await app.page.getByTitle(/^Harness: /).click();
-    await option.click({ timeout: 1_000 });
-  }).toPass();
-}
-
-test('the window follows the harness of the chat', async ({ app }) => {
+test('one theme for the whole app', async ({ app }) => {
   const { page } = app;
   expect(await theme(app)).toBe('vibeness');
-  await chooseClaudeStyle(app);
-  expect(await theme(app)).toBe('claude');
-
-  // At the start of a chat, with the harness.
-  await app.newChat();
-  await pickHarness(app, /^Codex/);
+  await app.customize('Design System');
+  await expect(page.getByText('Crosshair lines')).toBeVisible();
+  for (const { id, label } of CHOICES.slice(1)) {
+    await page.locator('.vn-theme-option', { hasText: label }).click();
+    expect(await theme(app)).toBe(id);
+    // These settings are of the Vibeness theme only.
+    await expect(page.getByText('Crosshair lines')).toBeHidden();
+  }
+  await page.getByRole('button', { name: 'Reset' }).click();
   expect(await theme(app)).toBe('vibeness');
-  await app.send('Hello, Codex');
-  await expect(app.replies.last()).toContainText('Hello, Codex');
+});
 
-  // Between chats, in the frame of the click.
-  const themeAfterClick = (title: string) =>
-    app.thread(title).evaluate(
-      (el) =>
-        new Promise((resolve) => {
-          (el as HTMLElement).click();
-          requestAnimationFrame(() => resolve(document.documentElement.dataset.theme));
-        }),
-    );
-  await expect(app.thread('Hello, Codex')).toBeVisible();
-  expect(await themeAfterClick('Explain the cart')).toBe('claude');
-  await expect(app.replies.last()).toContainText('It sums');
-  expect(await themeAfterClick('Hello, Codex')).toBe('vibeness');
-  await expect(app.replies.last()).toContainText('Hello, Codex');
-  expect(await themeAfterClick('Explain the cart')).toBe('claude');
+test.describe('with chats of every harness', () => {
+  test.use({ scenario: 'mixed' });
 
-  // Kept after a restart, and settings pages stay in the theme of the last chat.
-  await app.reload();
-  await app.thread('Explain the cart').click();
-  await expect.poll(() => theme(app)).toBe('claude');
-  await page.getByRole('button', { name: 'Customize' }).click();
-  expect(await theme(app)).toBe('claude');
+  test('the theme does not follow the harness', async ({ app }) => {
+    await chooseTheme(app, 'Codex');
+    for (const [title, answer] of [
+      ['Round the checkout total', 'needs tests'],
+      ['Discount code field', '12 tests'],
+      ['Why is search slow?', 'Wait 150 ms'],
+    ]) {
+      await app.thread(title).click();
+      await expect(app.replies.last()).toContainText(answer);
+      expect(await theme(app)).toBe('codex');
+    }
+    await app.reload();
+    await expect(app.threads.first()).toBeVisible();
+    expect(await theme(app)).toBe('codex');
+  });
 });
 
 test('colours do not fade when the theme changes', async ({ app }) => {
-  await chooseClaudeStyle(app);
-  await app.newChat();
-  await pickHarness(app, /^Codex/);
-  await expect(app.page.locator('html')).not.toHaveAttribute('data-switching');
+  await app.customize('Design System');
   const running = await app.page.evaluate(() => {
-    document.querySelector<HTMLElement>('.vn-thread-item')!.click();
+    document.querySelectorAll<HTMLElement>('.vn-theme-option')[1].click();
     return new Promise<number>((resolve) =>
       requestAnimationFrame(() =>
         resolve(document.getAnimations().filter((a) => a instanceof CSSTransition && /color|shadow/.test(a.transitionProperty)).length),
       ),
     );
   });
+  expect(await theme(app)).toBe('claude');
   expect(running).toBe(0);
   await expect(app.page.locator('html')).not.toHaveAttribute('data-switching');
 });
 
 test('the open terminal takes the colours of the theme', async ({ app }) => {
   const { page } = app;
-  await chooseClaudeStyle(app);
-  await app.thread('Explain the cart').click();
   await page.getByRole('button', { name: 'Toggle terminal' }).click();
   await expect(app.terminal.locator('.xterm-rows')).toContainText('$');
   const background = () =>
     app.terminal.locator('.xterm-scrollable-element').evaluate((el) => getComputedStyle(el).backgroundColor);
-  expect(await background()).toBe('rgb(15, 15, 15)');
-  await app.newChat();
-  await pickHarness(app, /^Codex/);
   await expect.poll(background).toBe('rgb(11, 11, 16)');
+  await chooseTheme(app, 'Claude');
+  await expect.poll(background).toBe('rgb(15, 15, 15)');
 });
 
 test('light and dark keep their own surface', async ({ app }) => {

@@ -64,7 +64,7 @@ import type {
 } from '../server/types';
 import { apiFetch, hostApiFetch, hostSubscribeSse, localApiFetch } from './api';
 import { hostTransport, type HostRuntimeStatus } from './host-transport';
-import { setProfileColor, setThemeHarness } from '@vibeness/ui/theme';
+import { setProfileColor } from '@vibeness/ui/theme';
 import { ExtensionSlot } from './extensions';
 import { ActivityGroup } from './components/ActivityGroup';
 import { MarkdownText } from './components/MarkdownText';
@@ -1329,8 +1329,6 @@ export function VibenessApp() {
   useLayoutEffect(() => {
     if (activeProfile?.color) setProfileColor(activeProfile.color);
   }, [activeProfile?.color]);
-  // Before the browser paints, so a chat never shows up in the theme of the previous one.
-  useLayoutEffect(() => setThemeHarness(providerId), [providerId]);
   const activeThread = threads.find((t) => t.id === activeThreadId) ?? null;
   const selectThread = (
     t: Pick<ThreadSummary, 'id' | 'cwd' | 'guestOrigin' | 'providerId'> & { hostId?: string },

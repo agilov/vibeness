@@ -9,7 +9,6 @@ import {
   type HarnessId,
   type HarnessState,
   type RunningCore,
-  type Scenario,
   type ScenarioName,
   type WorldSettings,
 } from '@vibeness/testkit';
@@ -34,9 +33,6 @@ export interface WorldState {
   fake: {
     dir: string;
     workspace: string;
-    /** Changes with every build, so the page applies the scenario's settings once per build. */
-    builtAt: number;
-    appearance: { ownStyle: string[] } | null;
     harnesses: Record<HarnessId, HarnessState>;
     settings: WorldSettings;
   } | null;
@@ -159,8 +155,6 @@ export class WorldGateway {
         ? {
             dir: this.world.dir,
             workspace: this.world.workspace,
-            builtAt: this.world.builtAt,
-            appearance: (SCENARIOS[this.world.scenario] as Scenario).appearance ?? null,
             harnesses: Object.fromEntries(
               HARNESSES.map((id) => [id, this.world.getHarness(id)]),
             ) as Record<HarnessId, HarnessState>,

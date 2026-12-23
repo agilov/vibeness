@@ -12,12 +12,12 @@ export type Density = 'compact' | 'default' | 'comfortable';
 export type LineStrength = 'subtle' | 'medium' | 'crisp';
 export type ThemeId = 'vibeness' | 'claude' | 'codex' | 'antigravity';
 
-/** Themes in the style of a harness, by harness id. */
-export const HARNESS_THEMES: Readonly<Record<string, ThemeId | undefined>> = {
-  claude: 'claude',
-  codex: 'codex',
-  agy: 'antigravity',
-};
+export const THEMES: ReadonlyArray<{ id: ThemeId; label: string }> = [
+  { id: 'vibeness', label: 'Vibeness' },
+  { id: 'claude', label: 'Claude' },
+  { id: 'codex', label: 'Codex' },
+  { id: 'antigravity', label: 'Antigravity' },
+];
 
 export const SURFACES: Readonly<{
   dark: ReadonlyArray<{ id: DarkSurface; label: string }>;
@@ -38,11 +38,11 @@ export const SURFACES: Readonly<{
 };
 
 export interface Appearance {
+  /** Of the whole app, whatever harness the chat on screen has. */
+  theme: ThemeId;
   mode: ThemeMode;
   /** Applies to every theme: geometry is shared. */
   density: Density;
-  /** Harnesses whose chats use the theme in their own style instead of Vibeness. */
-  ownStyle: string[];
   /** The Vibeness theme only. */
   surface: { dark: DarkSurface; light: LightSurface };
   radius: number;
@@ -50,9 +50,9 @@ export interface Appearance {
 }
 
 export const DEFAULT_APPEARANCE: Appearance = {
+  theme: 'vibeness',
   mode: 'dark',
   density: 'default',
-  ownStyle: [],
   surface: { dark: 'obsidian', light: 'paper' },
   radius: 10,
   lines: 'medium',
@@ -76,11 +76,9 @@ export function parseAppearance(value: unknown): Appearance {
   ) as Record<string, unknown>;
   const d = DEFAULT_APPEARANCE;
   return {
+    theme: oneOf(raw.theme, THEMES.map((t) => t.id), d.theme),
     mode: oneOf(raw.mode, ['dark', 'light'], d.mode),
     density: oneOf(raw.density, ['compact', 'default', 'comfortable'], d.density),
-    ownStyle: Array.isArray(raw.ownStyle)
-      ? raw.ownStyle.filter((id): id is string => typeof id === 'string')
-      : [],
     surface: {
       dark: oneOf(surface.dark, SURFACES.dark.map((s) => s.id), d.surface.dark),
       light: oneOf(surface.light, SURFACES.light.map((s) => s.id), d.surface.light),
@@ -102,20 +100,14 @@ function load(): Appearance {
   }
 }
 
-export function themeOf(appearance: Appearance, harnessId: string | null): ThemeId {
-  const own = harnessId ? HARNESS_THEMES[harnessId] : undefined;
-  return own && appearance.ownStyle.includes(harnessId!) ? own : 'vibeness';
-}
-
 let appearance: Appearance = DEFAULT_APPEARANCE;
-let harness: string | null = null;
 let stopSuspending = 0;
 const listeners = new Set<() => void>();
 
 function render(): void {
   const root = document.documentElement;
   const next: Record<string, string> = {
-    theme: themeOf(appearance, harness),
+    theme: appearance.theme,
     mode: appearance.mode,
     density: appearance.density,
     surfaceDark: appearance.surface.dark,
@@ -159,16 +151,7 @@ function subscribe(listener: () => void): () => void {
 export const useAppearance = (): Appearance => useSyncExternalStore(subscribe, () => appearance);
 
 /** The theme on screen. Only for what CSS cannot reach, such as a canvas. */
-export const useTheme = (): ThemeId =>
-  useSyncExternalStore(subscribe, () => themeOf(appearance, harness));
-
-/** The harness of the chat on screen. Its theme applies to the whole window. */
-export function setThemeHarness(harnessId: string | null): void {
-  if (harness === harnessId) return;
-  harness = harnessId;
-  render();
-  for (const listener of listeners) listener();
-}
+export const useTheme = (): ThemeId => useSyncExternalStore(subscribe, () => appearance.theme);
 
 /** The Vibeness theme takes its accent from the active profile. */
 export function setProfileColor(color: string): void {

@@ -8,7 +8,6 @@ function pageScript(
   world: 'real' | 'fake',
   scenario: string,
   apiOrigin: string,
-  seed: { builtAt: number; appearance: { ownStyle: string[] } | null } | null,
 ): void {
   // The app and Web DevTools each hold several event streams open. Browsers allow six connections
   // per origin, so the app talks to the gateway directly instead of through Vite.
@@ -30,23 +29,6 @@ function pageScript(
     const next = JSON.parse(localStorage.getItem(saved(world)) ?? '{}') as Record<string, string>;
     for (const [key, value] of Object.entries(next)) localStorage.setItem(key, value);
     localStorage.setItem(OWNER, world);
-  }
-
-  // A freshly built fake world brings the settings of its scenario, such as the themes of harnesses.
-  // Once per build, so what the developer changes afterwards stays.
-  const SEEDED = '__world_seeded';
-  if (world === 'fake' && seed && localStorage.getItem(SEEDED) !== String(seed.builtAt)) {
-    if (seed.appearance) {
-      const KEY = 'vibeness:appearance:v3';
-      let appearance: Record<string, unknown> = {};
-      try {
-        appearance = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, unknown>;
-      } catch {
-        // start from the defaults
-      }
-      localStorage.setItem(KEY, JSON.stringify({ ...appearance, ownStyle: seed.appearance.ownStyle }));
-    }
-    localStorage.setItem(SEEDED, String(seed.builtAt));
   }
 
   document.documentElement.dataset.world = world;
@@ -129,8 +111,7 @@ import.meta.hot.on('vibeness:world', ({ reload, state }) => reload ? location.re
           () => null,
         );
         if (!state) return [];
-        const seed = state.fake ? { builtAt: state.fake.builtAt, appearance: state.fake.appearance } : null;
-        const args = [state.active, state.scenario, apiOrigin, seed].map((a) => JSON.stringify(a)).join(', ');
+        const args = [state.active, state.scenario, apiOrigin].map((a) => JSON.stringify(a)).join(', ');
         return [
           { tag: 'script', injectTo: 'head-prepend', children: `(${pageScript.toString()})(${args});` },
           {

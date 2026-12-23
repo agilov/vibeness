@@ -9,6 +9,7 @@
  */
 import { chromium } from '@playwright/test';
 import { createWorld, DESKTOP_ROOT, isScenarioName, SCENARIOS, startWorldCore, type ScenarioName } from '@vibeness/testkit';
+import { THEMES } from '@vibeness/ui/theme';
 import { $ } from 'bun';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -36,6 +37,11 @@ if (!scenario || !isScenarioName(scenario)) {
   process.exit(values.screen || values.scenario ? 1 : 0);
 }
 
+if (values.theme && !THEMES.some((t) => t.id === values.theme)) {
+  console.error(`Themes: ${THEMES.map((t) => t.id).join(', ')}`);
+  process.exit(1);
+}
+
 const [width, height] = values.size.split('x').map(Number);
 const out = path.resolve(values.out ?? mkdtempSync(path.join(tmpdir(), 'vibeness-shots-')));
 mkdirSync(out, { recursive: true });
@@ -49,11 +55,11 @@ const core = await $`bun x vite build --outDir ${ui} --emptyOutDir --logLevel er
   .then(() => startWorldCore(world, { env: { VIBENESS_UI_DIR: ui } }));
 try {
   const page = await browser.newPage({ viewport: { width, height }, colorScheme: values.light ? 'light' : 'dark' });
-  if (values.light) await page.addInitScript(() => localStorage.setItem('vibeness:appearance:v3', JSON.stringify({ mode: 'light' })));
+  const look = JSON.stringify({ mode: values.light ? 'light' : 'dark', theme: values.theme });
+  await page.addInitScript((saved) => localStorage.setItem('vibeness:appearance:v3', saved), look);
   const app = new VibenessApp(page);
   let count = 0;
   const shoot = async (name: string) => {
-    if (values.theme) await page.evaluate((theme) => (document.documentElement.dataset.theme = theme), values.theme);
     await page.waitForTimeout(250); // Fades and fonts.
     const file = path.join(out, `${String(++count).padStart(2, '0')}-${name.replace(/[^\p{L}\p{N}]+/gu, '-')}.png`);
     await page.screenshot({ path: file });

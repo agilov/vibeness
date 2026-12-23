@@ -29,6 +29,7 @@ import type { ThreadSummary } from '../../server/types';
 import { apiFetch } from '../api';
 import type { HostRuntimeStatus } from '../host-transport';
 import { HostsPage } from './HostsPage';
+import { ThemePicker } from './ThemePicker';
 import { ImportPage, type ImportPageProps } from './ImportPage';
 import {
   Accordion,
@@ -244,13 +245,13 @@ export function CustomizePage({
             onOpen={onOpenImported}
           />
         ) : section === 'design-system' ? (
-          <div className="vn-ds-flow" data-theme="vibeness">
+          <div className="vn-ds-flow">
             <div className="vn-hosts-header">
               <div>
                 <h2 className="vn-hosts-title">Design System</h2>
                 <p className="vn-hosts-subtitle">
-                  The look of the Vibeness theme. Its accent color follows your active profile.
-                  Appearance and density apply to every theme.
+                  The look of the whole app. The Vibeness theme has more settings, and takes its accent
+                  color from your active profile.
                 </p>
               </div>
               <div className="vn-ds-head-actions">
@@ -276,8 +277,9 @@ export function CustomizePage({
               </div>
             </div>
 
-            {/* ─── Top Settings Block: Appearance, Surface, Radius, Density, Lines ─── */}
+            {/* ─── Top Settings Block: Theme, Appearance, Surface, Radius, Density, Lines ─── */}
             <Card fadingLines className="vn-ds-controls-card">
+              <ThemePicker />
               <div className="vn-ds-controls-grid">
                 {/* Appearance (Dark / Light) */}
                 <div className="vn-ds-control">
@@ -304,62 +306,6 @@ export function CustomizePage({
                   </div>
                 </div>
 
-                {/* Surface tone */}
-                <div className="vn-ds-control">
-                  <span className="vn-ds-label">Surface</span>
-                  <div className="vn-ds-pill-row">
-                    {SURFACES[look.mode].map((s) => (
-                      <button
-                        key={s.id}
-                        type="button"
-                        className="vn-ds-surface-chip"
-                        data-active={look.surface[look.mode] === s.id}
-                        onClick={() =>
-                          setAppearance({ surface: { ...look.surface, [look.mode]: s.id } })
-                        }
-                      >
-                        <span
-                          className="vn-ds-surface-swatch"
-                          data-theme="vibeness"
-                          {...{ [`data-surface-${look.mode}`]: s.id }}
-                        />
-                        <span>{s.label}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Border radius */}
-                <div className="vn-ds-control">
-                  <div className="vn-ds-label-row">
-                    <span className="vn-ds-label">Radius</span>
-                    <span className="vn-ds-value">{look.radius}px</span>
-                  </div>
-                  <div className="vn-ds-radius-row">
-                    <Slider
-                      value={look.radius}
-                      onValueChange={(v) => setAppearance({ radius: v })}
-                      min={0}
-                      max={18}
-                      step={1}
-                      aria-label="Border radius"
-                    />
-                    <div className="vn-ds-quick-radii">
-                      {[0, 6, 10, 14].map((r) => (
-                        <button
-                          key={r}
-                          type="button"
-                          className="vn-ds-mini-chip"
-                          data-active={look.radius === r}
-                          onClick={() => setAppearance({ radius: r })}
-                        >
-                          {r}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
                 {/* Density */}
                 <div className="vn-ds-control">
                   <span className="vn-ds-label">Density</span>
@@ -378,23 +324,83 @@ export function CustomizePage({
                   </div>
                 </div>
 
-                {/* Crosshair fade */}
-                <div className="vn-ds-control">
-                  <span className="vn-ds-label">Crosshair lines</span>
-                  <div className="vn-ds-seg">
-                    {(['subtle', 'medium', 'crisp'] as LineStrength[]).map((f) => (
-                      <button
-                        key={f}
-                        type="button"
-                        className="vn-ds-seg-btn"
-                        data-active={look.lines === f}
-                        onClick={() => setAppearance({ lines: f })}
-                      >
-                        {f.charAt(0).toUpperCase() + f.slice(1)}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                {look.theme === 'vibeness' && (
+                  <>
+                    {/* Surface tone */}
+                    <div className="vn-ds-control">
+                      <span className="vn-ds-label">Surface</span>
+                      <div className="vn-ds-pill-row">
+                        {SURFACES[look.mode].map((s) => (
+                          <button
+                            key={s.id}
+                            type="button"
+                            className="vn-ds-surface-chip"
+                            data-active={look.surface[look.mode] === s.id}
+                            onClick={() =>
+                              setAppearance({ surface: { ...look.surface, [look.mode]: s.id } })
+                            }
+                          >
+                            <span
+                              className="vn-ds-surface-swatch"
+                              data-theme="vibeness"
+                              {...{ [`data-surface-${look.mode}`]: s.id }}
+                            />
+                            <span>{s.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Border radius */}
+                    <div className="vn-ds-control">
+                      <div className="vn-ds-label-row">
+                        <span className="vn-ds-label">Radius</span>
+                        <span className="vn-ds-value">{look.radius}px</span>
+                      </div>
+                      <div className="vn-ds-radius-row">
+                        <Slider
+                          value={look.radius}
+                          onValueChange={(v) => setAppearance({ radius: v })}
+                          min={0}
+                          max={18}
+                          step={1}
+                          aria-label="Border radius"
+                        />
+                        <div className="vn-ds-quick-radii">
+                          {[0, 6, 10, 14].map((r) => (
+                            <button
+                              key={r}
+                              type="button"
+                              className="vn-ds-mini-chip"
+                              data-active={look.radius === r}
+                              onClick={() => setAppearance({ radius: r })}
+                            >
+                              {r}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Crosshair fade */}
+                    <div className="vn-ds-control">
+                      <span className="vn-ds-label">Crosshair lines</span>
+                      <div className="vn-ds-seg">
+                        {(['subtle', 'medium', 'crisp'] as LineStrength[]).map((f) => (
+                          <button
+                            key={f}
+                            type="button"
+                            className="vn-ds-seg-btn"
+                            data-active={look.lines === f}
+                            onClick={() => setAppearance({ lines: f })}
+                          >
+                            {f.charAt(0).toUpperCase() + f.slice(1)}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
             </Card>
 

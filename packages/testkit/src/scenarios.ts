@@ -8,11 +8,6 @@ export interface Scenario {
   description: string;
   /** Pair the app with a second fake machine running its own core. */
   remoteHost?: boolean;
-  /**
-   * Settings of the app that live in the page, not in HOME: they are written to the page's storage
-   * when the world is built. `ownStyle` lists the harnesses whose chats use their own theme.
-   */
-  appearance?: { ownStyle: string[] };
   build(world: World): void;
 }
 
@@ -491,8 +486,7 @@ export const SCENARIOS = defineScenarios({
   },
   mixed: {
     title: 'All harnesses',
-    description: 'Chats with Claude Code, Codex and Antigravity side by side, each in its own theme.',
-    appearance: { ownStyle: ['claude', 'codex', 'agy'] },
+    description: 'Chats with Claude Code, Codex and Antigravity side by side.',
     build(world) {
       seedWorkspace(world);
       allReady(world);
@@ -540,9 +534,8 @@ export const SCENARIOS = defineScenarios({
     },
   },
   showcase: {
-    title: 'Themes showcase',
-    description: 'A chat per harness in its own theme, ten messages each with every piece of Markdown.',
-    appearance: { ownStyle: ['claude', 'codex', 'agy'] },
+    title: 'Markdown showcase',
+    description: 'A chat per harness, ten messages each with every piece of Markdown.',
     build(world) {
       seedWorkspace(world);
       allReady(world);

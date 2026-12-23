@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import postcss, { type Declaration, type Rule } from 'postcss';
-import { HARNESS_THEMES, SURFACES, type ThemeId } from '../src/theme';
+import { SURFACES, THEMES as CHOICES } from '../src/theme';
 
 /** The rules of docs/THEMES.md. They keep a new theme from needing a change in any component. */
 
@@ -50,8 +50,8 @@ function declarations(file: string, check: (d: Declaration, selector: string) =>
 
 describe('themes', () => {
   test('there is one file per theme', () => {
-    const ids: ThemeId[] = ['vibeness', ...Object.values(HARNESS_THEMES).filter((t) => t !== undefined)];
-    expect(THEMES.map((f) => path.basename(f, '.css')).sort()).toEqual([...new Set(ids)].sort());
+    const ids = CHOICES.map((t) => t.id);
+    expect(THEMES.map((f) => path.basename(f, '.css')).sort()).toEqual([...ids].sort());
     const index = readFileSync(path.join(UI, 'styles.css'), 'utf8');
     for (const id of ids) expect(index).toContain(`./themes/${id}.css`);
   });

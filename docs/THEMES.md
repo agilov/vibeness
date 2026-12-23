@@ -1,8 +1,11 @@
 # Themes
 
-A chat can use the look of Vibeness or a look in the style of its harness. The whole window follows
-the chat on screen, at once, and **nothing moves**: themes change colours, shapes and the font of
-answers, never sizes or spacing.
+The whole app has one theme: Vibeness, Claude, Codex or Antigravity. The user chooses it in Customize →
+Design System. It does not depend on the harness of the chat on screen. A switch takes effect at once, and
+**nothing moves**: themes change colours, shapes and the font of answers, never sizes or spacing.
+
+Light or dark and the density apply to every theme. Surface, radius and crosshair lines are settings of the
+Vibeness theme, so the page shows them only there.
 
 ## How the CSS is built
 
@@ -40,16 +43,15 @@ the terminal, which is a canvas and reads the `--term-*` tokens.
 fails if any element moves or changes its size. The screens are listed in `tests/e2e/screens.ts`; add
 new ones there.
 
-## Add a theme for a harness
+## Add a theme
 
 1. Copy `themes/claude.css` to `themes/<id>.css` and change the values.
 2. Import it in `styles.css`.
-3. In `theme.ts`, add the id to `ThemeId` and the harness to `HARNESS_THEMES`. The choice appears on the
-   page of the harness by itself.
+3. In `theme.ts`, add it to `ThemeId` and `THEMES`. The choice appears in Design System by itself.
 4. Run `bun run --cwd packages/ui test`: it lists missing tokens and weak contrast.
 5. Run `bun run build` and `bun run --cwd apps/desktop test:e2e themes`.
 
-Take the values, not the code, from the harness's own app. Do not ship its fonts or logos: use a
+For a theme in the style of another app, take the values, not the code. Do not ship its fonts or logos: use a
 system or openly licensed font of the same character.
 
 ## What makes a theme recognisable
@@ -68,5 +70,9 @@ system or openly licensed font of the same character.
 `--harness-claude`, `--harness-codex` and `--harness-agy` are the same in every theme: they mark the
 chats in the sidebar.
 
-To compare the themes, switch the app to the fake world **All harnesses**: in the World tool, or with
-`bun run world fake mixed`. It has chats with each of the three.
+To compare the themes, take pictures of the same screen in each:
+
+```bash
+bun run shot --scenario showcase --click "discount codes" --theme claude
+bun run shot --scenario showcase --click "discount codes" --theme codex --light
+```
