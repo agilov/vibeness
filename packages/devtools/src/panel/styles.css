@@ -22,6 +22,8 @@ devframes-dock-embedded {
 
   --accent: #2f6b5e;
   --accent-bg: light-dark(rgba(47, 107, 94, 0.1), rgba(159, 201, 184, 0.14));
+  /* The accent where it is a small mark on the surface: the patina, lighter in the dark. */
+  --accent-ink: light-dark(#2f6b5e, #9fc9b8);
   --success: light-dark(#15803d, #4ade80);
   --danger: light-dark(#b91c1c, #f87171);
   --danger-bg: light-dark(rgba(185, 28, 28, 0.08), rgba(248, 113, 113, 0.12));
@@ -1024,6 +1026,46 @@ body,
 
 .dt-inline-chip-remove:hover {
   color: var(--text-primary);
+}
+
+/* A picked element: one line, never broken across lines; the component, and quieter where it is. */
+.dt-msg-inline-chip.dt-element-chip,
+.dt-inline-chip.dt-element-chip {
+  gap: 5px;
+  padding: 1px 7px 1px 6px;
+  border-radius: 6px;
+  white-space: nowrap;
+  vertical-align: 1px;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+  max-width: min(100%, 280px);
+  overflow: hidden;
+}
+
+.dt-element-chip-icon {
+  flex-shrink: 0;
+  color: var(--accent-ink);
+}
+
+.dt-element-chip-name {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 500;
+  flex-shrink: 0;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dt-element-chip-where {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Antigravity-style Collapsible Queued Messages Card */

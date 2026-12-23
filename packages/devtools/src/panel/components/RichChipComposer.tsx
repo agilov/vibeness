@@ -41,6 +41,7 @@ import type {
   UserMessageSegment,
 } from '../../core/types';
 import { apiFetch } from '../api';
+import { elementChipParts } from '../element-chip';
 import {
   WebToolRenderer,
   createToolContext,
@@ -337,10 +338,8 @@ function ModelFamilyIcon({ family }: { family: ModelGroup['family'] }) {
 }
 
 function getElementChipLabel(ctx: ElementContext): string {
-  if (ctx.reactComponent) {
-    return `<${ctx.reactComponent}> ${ctx.selector}`;
-  }
-  return ctx.selector || `<${ctx.tagName.toLowerCase()}>`;
+  const { name, where } = elementChipParts(ctx);
+  return where ? `${name} ${where}` : name;
 }
 
 function getCaretRangeFromPoint(x: number, y: number): Range | null {
@@ -697,20 +696,27 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
         contextsMapRef.current.set(ctx.id, ctx);
 
         const chip = document.createElement('span');
-        chip.className = 'dt-inline-chip';
+        chip.className = 'dt-inline-chip dt-element-chip';
         chip.dataset.chipKind = 'element';
         chip.title = `${ctx.selector}\nDrag to move · Click × to remove\n\n${ctx.htmlSnippet}`;
 
         const icon = document.createElement('span');
-        icon.className = 'dt-inline-chip-icon';
+        icon.className = 'dt-inline-chip-icon dt-element-chip-icon';
         icon.innerHTML = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="22" y1="12" x2="18" y2="12"/><line x1="6" y1="12" x2="2" y2="12"/><line x1="12" y1="6" x2="12" y2="2"/><line x1="12" y1="22" x2="12" y2="18"/></svg>`;
 
+        const { name, where } = elementChipParts(ctx);
         const label = document.createElement('span');
-        label.className = 'dt-inline-chip-label';
-        label.textContent = getElementChipLabel(ctx);
+        label.className = 'dt-element-chip-name';
+        label.textContent = name;
 
         chip.appendChild(icon);
         chip.appendChild(label);
+        if (where) {
+          const place = document.createElement('span');
+          place.className = 'dt-element-chip-where';
+          place.textContent = where;
+          chip.appendChild(place);
+        }
         wireCommonChipHandlers(chip, ctx.id, getElementChipLabel(ctx), () => {
           contextsMapRef.current.delete(ctx.id);
         });

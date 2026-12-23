@@ -45,6 +45,7 @@ import {
   type TurnChanges,
 } from '../core/types';
 import { apiFetch, apiUrl } from './api';
+import { elementChipParts, sourceOf } from './element-chip';
 import { ChangesCard } from './components/ChangesCard';
 import { ActivityGroup } from './components/ActivityGroup';
 import { MarkdownText } from './components/MarkdownText';
@@ -145,10 +146,18 @@ function ReasoningBlock({ text }: { text: string }) {
   );
 }
 
-/** Where the element is in the code, e.g. `/work/src/App.tsx:12`. */
-function sourceOf({ sources }: ElementContext): string | undefined {
-  const own = sources?.[0];
-  return own && `${own.file}${own.line ? `:${own.line}` : ''}`;
+function ElementChip({ context }: { context: ElementContext }) {
+  const { name, where } = elementChipParts(context);
+  return (
+    <span
+      className="dt-msg-inline-chip dt-element-chip"
+      title={`${sourceOf(context) ?? context.selector}\n${context.htmlSnippet}`}
+    >
+      <Crosshair size={11} className="dt-element-chip-icon" />
+      <span className="dt-element-chip-name">{name}</span>
+      {where && <span className="dt-element-chip-where">{where}</span>}
+    </span>
+  );
 }
 
 function UserMessage() {
@@ -230,19 +239,7 @@ function UserMessage() {
                 <span>@{seg.file.name}</span>
               </span>
             ) : (
-              <span
-                key={seg.context.id + '_' + idx}
-                className="dt-msg-inline-chip"
-                title={`${sourceOf(seg.context) ?? seg.context.selector}\n${seg.context.htmlSnippet}`}
-              >
-                <Crosshair size={11} />
-                <span>
-                  {seg.context.reactComponent
-                    ? `<${seg.context.reactComponent}>`
-                    : `<${seg.context.tagName.toLowerCase()}>`}
-                </span>
-                <code>{sourceOf(seg.context)?.split('/').pop() ?? seg.context.selector}</code>
-              </span>
+              <ElementChip key={seg.context.id + '_' + idx} context={seg.context} />
             ),
           )}
         </div>
