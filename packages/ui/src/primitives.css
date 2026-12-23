@@ -795,3 +795,23 @@
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }
 }
+
+/* ─── A colour in an answer, with a square that shows it; see colors.ts ─── */
+.color-note-short {
+  white-space: nowrap;
+}
+
+.color-swatch {
+  --swatch: none;
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  margin-left: 0.35em;
+  border-radius: var(--radius-xs);
+  /* The squares behind it show how transparent a colour is. */
+  background:
+    var(--swatch),
+    repeating-conic-gradient(color-mix(in srgb, var(--text-primary) 28%, transparent) 0% 25%, transparent 0% 50%) 0 0 / 6px 6px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 24%, transparent);
+  vertical-align: -0.1em;
+}

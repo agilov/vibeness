@@ -101,19 +101,22 @@ export function Badge({ className, variant, ...props }: BadgeProps) {
 }
 
 /* ─── Input & Textarea ─── */
+/** What the user types stays as it is. */
+const AS_TYPED = { spellCheck: false, autoCorrect: 'off', autoCapitalize: 'off' } as const;
+
 export function Input({
   className,
   invalid,
   ...props
 }: React.InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean }) {
-  return <input className={cn('ds-input', invalid && 'ds-input-invalid', className)} {...props} />;
+  return <input {...AS_TYPED} className={cn('ds-input', invalid && 'ds-input-invalid', className)} {...props} />;
 }
 
 export function Textarea({
   className,
   ...props
 }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea className={cn('ds-textarea', className)} {...props} />;
+  return <textarea {...AS_TYPED} className={cn('ds-textarea', className)} {...props} />;
 }
 
 /* ─── Switch ─── */
