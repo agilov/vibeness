@@ -308,8 +308,7 @@
 }
 
 /* Buttons keep their size; only the profile's name gives way. */
-.vn-topbar-left > .vn-topbar-icon-btn,
-.vn-topbar-left > .vn-topbar-new-btn {
+.vn-topbar-left > .vn-topbar-icon-btn {
   flex-shrink: 0;
 }
 
@@ -487,26 +486,13 @@
   flex-shrink: 0;
 }
 
-/* ─── Focused Page Chrome & Expand-on-Hover "+ New" Topbar Button ─── */
+/* ─── Focused Page Chrome ─── */
 .vn-topbar[data-focused='true'] {
   background: transparent;
 }
 
 .vn-topbar[data-focused='true'] .vn-topbar-left[data-left-open='true'] {
   background: var(--bg-sidebar);
-}
-
-.vn-topbar-new-plus {
-  flex-shrink: 0;
-}
-
-.vn-topbar-new-label {
-  display: inline-block;
-  max-width: 0;
-  opacity: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  transition: max-width 0.18s ease, opacity 0.15s ease;
 }
 
 /* ─── Tools Overlay Sheet (centered modal overlay, zero layout shift) ─── */

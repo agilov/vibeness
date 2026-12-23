@@ -417,37 +417,9 @@
   color: var(--text-primary);
 }
 
+/* New chat: a plain icon button like its neighbours, pushed to the sidebar's edge. */
 .vn-topbar-new-btn {
   margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0;
-  height: var(--control-sm);
-  padding: 0 6px;
-  border-radius: var(--radius-sm);
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: var(--font-size-sm);
-  line-height: var(--leading-sm);
-  font-weight: 500;
-  cursor: pointer;
-  overflow: hidden;
-  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease, gap 0.18s ease, padding 0.18s ease;
-}
-
-.vn-topbar-new-btn:hover {
-  background: var(--bg-hover);
-  border-color: var(--border);
-  color: var(--text-primary);
-  gap: 4px;
-  padding: 0 8px 0 6px;
-}
-
-.vn-topbar-new-btn:hover .vn-topbar-new-label {
-  max-width: 36px;
-  opacity: 1;
 }
 
 .vn-ds-seg {

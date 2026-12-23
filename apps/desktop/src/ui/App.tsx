@@ -1526,13 +1526,12 @@ export function VibenessApp() {
 
             <button
               type="button"
-              className="vn-topbar-new-btn"
+              className="vn-topbar-icon-btn vn-topbar-new-btn"
               onClick={() => void handleCreateThread()}
               title="New chat"
               aria-label="New chat"
             >
-              <Plus size={14} className="vn-topbar-new-plus" />
-              <span className="vn-topbar-new-label">New</span>
+              <Plus size={15} />
             </button>
           </div>
 
