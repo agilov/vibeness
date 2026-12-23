@@ -28,3 +28,58 @@
 - Instead of writing a heavy config analyzer/merger, ship a clean **Sync with Agent** workflow/prompt explaining the host topology (`Profile` + `Host` paths, global `CLAUDE.md`/`AGENTS.md`, skills, MCP configs, host-specific overrides).
 - The agent inspects the source/target host configs, diffs them intelligently, preserves machine-specific tweaks (OS, paths, systemd/local services), and adapts skills/instructions automatically.
 - Keep `Profile` and `Host` cleanly separated in data models and reuse the E2EE transport so the agent can seamlessly coordinate across hosts.
+
+### 4. Vibeness MCP: Agents That Know Their Surroundings
+> Direction agreed on 2026-12-23, not scheduled. Every harness that runs in Vibeness gets a `vibeness` MCP server, limited to the active profile.
+
+**Decided**
+- All logic lives in the core, including connections to hosts. The UI only shows things and takes input.
+- Each ability has a switch in the profile. A journal records who asked for what and when.
+- Chats of websites (guest access) never get this MCP.
+- No one-time links for secrets.
+
+**Chats of other harnesses**
+- Overview (projects, recent and running chats, one line each) → search (short excerpts with ids) → read a range. Every answer has a size limit and says how to get more. Tool output only on request.
+- Text from other chats is data, not instructions.
+
+**What Vibeness knows about harnesses, models and hosts**
+- The core collects everything a harness offers by itself and keeps it on disk: version, sign-in state, models, efforts, modes, commands, input types, limits. It answers from the cache at once and refreshes in the background: at start, every couple of hours, and whenever the harness is used.
+- Only official ways: no private APIs with the harness's own sign-in. Unknown stays "unknown".
+- Warm processes are separate from the cache: start a harness when it is picked in a new chat, not all of them all the time. Check that a refresh spends no tokens and leaves no empty sessions.
+- Model facts (input types, context, price) come from a public catalogue such as `https://models.dev/api.json` (7 MB: the core fetches it, agents never do). What a model is good at: a short card with sources, written once per new model by an agent. Cards ship with Vibeness; a local agent only fills the gaps.
+- Hosts: measured hardware plus notes from the person ("the GPU box").
+
+**Task tracker**
+- Epic (optional) → task → checklist (optional, plain items). No other nesting.
+- Available to agents of all harnesses on all hosts of the profile. A task may belong to an agent, a harness on a host, or a person.
+- Giving a task to an agent opens a visible chat linked to the task; the result and files come back to the task. The person can stop it. Agents may create tasks, but starting other agents has a depth and budget limit.
+- An agent claims a task for a limited time, so two never work on the same one and a crashed one does not block it.
+- **Where it lives.** One host: the tracker is local. Several hosts: a task stays on its host until it is shared, i.e. given to an agent on another host or put into a shared epic or project. Shared tasks go through the cloud, so a server gets its task while the desktop is asleep.
+- The cloud keeps shared tasks encrypted, like relay traffic: it sees ids, versions and times, not titles or text. Needs a key shared by the hosts of a profile, and removing a host must change that key. The relay stores no content today, so this is a new part.
+- Files go to an inbox folder of the task, never to an arbitrary path.
+
+**Secrets**
+- One vault per profile, encrypted, with the key in the system keychain. Approval by the system (Touch ID) that an agent cannot give itself. Today's `secrets.json` is plain text and readable by agents.
+- **Decided: the agent gets a placeholder, and a local proxy in the core puts the real value into the request**, as Docker Sandboxes and Infisical Agent Vault do.
+  - Programs are given another address: `http://127.0.0.1:<port>/<service>` instead of the API, through the setting or variable they have for it. The proxy opens the HTTPS connection itself, so no certificates are needed. Tried with wrangler on 2026-12-23: `CLOUDFLARE_API_BASE_URL` and a placeholder token reached a local proxy, which swapped the token.
+  - Vibeness knows the settings of common tools and SDKs and sets them for the agent's processes. For the rest the agent calls the local address with curl, or runs one approved command (below).
+  - Not now: intercepting all traffic with `HTTPS_PROXY` and an own certificate. Return to it only if important tools cannot change their address.
+  - Every chat has its own placeholders; they stop working when it is closed.
+  - Each service has a fixed destination that the agent cannot change. The value goes only into the authorization header, never into the body or the address, or the agent could post the placeholder somewhere and read the key back.
+  - Redirects to other domains never carry the value, and it is removed from responses.
+  - Each host runs its own proxy. A value sent from another host is kept in memory for as long as the approval lasts and is not written to disk.
+  - Work without the person needs approvals given in advance: secret, service, actions, period.
+- SSH: a small agent that signs with keys from the vault and asks the person. Use the system or 1Password agent when there is one.
+- What a proxy cannot do (database passwords, request signing such as AWS, publishing with one-time codes): run one approved command with the secret in its environment and mask it in the output.
+- Files: `.env` holds placeholders or test keys. The real value is written only when the person insists, never into files tracked by git.
+- The approval names the secret, the agent and chat, the reason, the exact command or domain, and how long it lasts. It is bound to all of these, so a changed request asks again.
+- The proxy hides the key, not the power it gives: reading may be allowed for longer, changes ask each time.
+- Without a sandbox the agent runs as the same user. The vault must not trust "a local process"; full protection also needs the agent isolated from the vault.
+- Between hosts a secret is encrypted for the receiving host. Prefer keys made for that host over copies.
+
+**Known obstacles**
+- Connections to remote hosts live in the UI (`apps/desktop/src/ui/host-transport.ts`), and hosts do not know each other.
+- `model-cache.ts` keeps only models and efforts and has no refresh schedule.
+- Only context usage is known today, not account limits.
+
+**Suggested order**: harness information in the core (useful at once: new chats switch instantly) → MCP server with a token per chat, and chats → host connections in the core → task tracker (local, then shared) → secrets (vault and approved commands, then the proxy, then SSH).
