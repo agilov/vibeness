@@ -252,7 +252,6 @@ export function getHostPickerScript(sessionToken: string): string {
         dragBarEl.style.height = isFolded ? (isSideDock ? SIDE_TAB_H : FOLDED_SIZE) + 'px' : '36px';
         dragBarEl.style.padding = isFolded ? '0' : '0 10px 0 11px';
         dragBarEl.style.justifyContent = isFolded ? 'center' : 'space-between';
-        dragBarEl.style.borderBottom = isFolded ? 'none' : '1px solid rgba(255, 255, 255, 0.06)';
         dragBarEl.style.cursor = isFolded ? 'pointer' : isSideDock ? 'default' : 'grab';
         dragBarEl.title = isFolded
           ? isSideDock
@@ -536,7 +535,7 @@ export function getHostPickerScript(sessionToken: string): string {
         justifyContent: 'space-between',
         padding: '0 10px 0 11px',
         background: '#111114',
-        borderBottom: '1px solid rgba(255, 255, 255, 0.06)',
+        position: 'relative',
         color: '#f1f1f5',
         fontSize: '13px',
         fontWeight: '600',
@@ -563,10 +562,22 @@ export function getHostPickerScript(sessionToken: string): string {
             width: 1px;
             z-index: 1;
             pointer-events: none;
-            background: linear-gradient(180deg, transparent 0%, rgba(95, 163, 142, 0.35) 8%, rgba(95, 163, 142, 0.35) 90%, transparent 100%);
+            background: linear-gradient(180deg, transparent 0%, #3d3d4a 8%, #3d3d4a 90%, transparent 100%);
           }
           [data-vite-claude-picker="shell"][data-dock="right"]::before { left: 0; }
           [data-vite-claude-picker="shell"][data-dock="left"]::before { right: 0; }
+          /* Under the header, the same line as above the panel's composer. #3d3d4a is the panel's
+             --border-strong in the dark: this window is always dark and cannot see the panel's tokens. */
+          [data-vite-claude-picker="shell"][data-folded="false"] > [data-vite-claude-picker="drag-bar"]::after {
+            content: '';
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            height: 1px;
+            pointer-events: none;
+            background: linear-gradient(90deg, transparent 0%, #3d3d4a 18%, #3d3d4a 82%, transparent 100%);
+          }
           .vv-hdr-left {
             display: inline-flex;
             align-items: center;
