@@ -187,6 +187,12 @@ export interface ProviderStatus {
   detail?: string;
 }
 
+/** Written while the agent was working. Waits for its turn. */
+export interface QueuedMessage {
+  id: string;
+  text: string;
+}
+
 export interface SessionSnapshot {
   providerId: string;
   providerLabel: string;
@@ -208,6 +214,8 @@ export interface SessionSnapshot {
   error: string | null;
   messages: ChatMessage[];
   pendingPermissions: PendingPermission[];
+  live?: LiveLink | null;
+  queued?: QueuedMessage[];
 }
 
 export type VibecoolSlot = 'none' | 'dock' | 'above-composer' | 'plus-menu';
@@ -253,6 +261,24 @@ export interface ThreadSummary {
   source?: 'vibeness' | 'cli';
   /** Set for chats held by a website, e.g. `https://example.com` */
   guestOrigin?: string;
+  /** The chat is open in Claude Code right now, which runs it. */
+  live?: LiveLink | null;
+}
+
+/** A chat that Claude Code has open at the same time. */
+export interface LiveLink {
+  app: 'terminal' | 'desktop';
+  /** Whether Claude Code takes messages from Vibeness. */
+  listening: boolean;
+}
+
+/** A session open in Claude Code that is not a chat of Vibeness yet. */
+export interface OpenSession {
+  sessionId: string;
+  title: string;
+  cwd: string;
+  busy: boolean;
+  app: 'terminal' | 'desktop';
 }
 
 export interface CliSessionPreviewMessage {
@@ -311,8 +337,11 @@ export type ServerEvent =
         usage: UsageInfo | null;
         error: string | null;
         pendingPermissions: PendingPermission[];
+        live?: LiveLink | null;
+        queued?: QueuedMessage[];
       };
-    };
+    }
+  | { type: 'open_sessions'; data: { sessions: OpenSession[] } };
 
 export type PickerMessage =
   | { type: 'picker:start'; requesterId: string; tabId?: string }

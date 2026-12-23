@@ -94,6 +94,8 @@ interface RichChipComposerProps {
   ) => Promise<void> | void;
   onQueue?: (segments: UserMessageSegment[]) => void;
   onSendNow?: (segments: UserMessageSegment[]) => Promise<void> | void;
+  /** The chat is open in Claude Code, which takes messages at any time and owns the settings. */
+  live?: boolean;
   onCancel: () => Promise<void> | void;
   onTogglePick?: () => void;
   onCapturePageScreenshot?: () => void;
@@ -439,6 +441,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
       onSend,
       onQueue,
       onSendNow,
+      live = false,
       onCancel,
       onTogglePick,
       onCapturePageScreenshot,
@@ -1227,7 +1230,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
         if (!nonEmpty) return;
 
         clear();
-        if (isRunning) {
+        if (isRunning && !live) {
           if (forceSendNow && onSendNow) {
             await onSendNow(segments);
           } else if (onQueue) {
@@ -1237,7 +1240,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
         }
         await onSend(segments, []);
       },
-      [isRunning, serializeSegments, clear, onSend, onQueue, onSendNow],
+      [isRunning, live, serializeSegments, clear, onSend, onQueue, onSendNow],
     );
 
     const commandsList = availableCommands.length > 0 ? availableCommands : FALLBACK_COMMANDS;
@@ -2010,14 +2013,14 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
             className="dt-send-btn"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => void handleSubmit(false)}
-            title={isRunning ? 'Queue message (Enter)' : 'Send message (Enter)'}
-            aria-label={isRunning ? 'Queue message' : 'Send message'}
+            title={isRunning && !live ? 'Queue message (Enter)' : 'Send message (Enter)'}
+            aria-label={isRunning && !live ? 'Queue message' : 'Send message'}
           >
             <ArrowUp size={15} strokeWidth={2.25} />
           </button>
         )}
 
-        {isRunning && (
+        {isRunning && !live && (
           <button
             type="button"
             className="dt-mic-btn dt-stop-pill"
@@ -2031,7 +2034,9 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
       </div>
     );
 
-    const activePlaceholder = isRunning
+    const activePlaceholder = live
+      ? 'Write to this session in Claude Code'
+      : isRunning
       ? isMac
         ? 'Enter to queue · ⌘↵ to send now'
         : 'Enter to queue · Ctrl↵ to send now'
@@ -2736,7 +2741,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
             </div>
           </div>
 
-          <div className="dt-footer-right">
+          <div className="dt-footer-right" hidden={live}>
             {/* Unified Harness + Permission Mode + Model Picker */}
             <HarnessModelPicker
               profileName={profileName}

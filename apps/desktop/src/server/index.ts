@@ -12,6 +12,8 @@ import {
   parseCliSessionTranscript,
   resolveCliSessionFile,
 } from './cli-sessions.ts';
+import { LiveClaude, openClaudeSessions } from './live-claude.ts';
+import type { OpenSession } from './types.ts';
 import { describeMcpServer, readClaudeMcpServers } from './guest-session.ts';
 import { GuestChats, GuestStore } from './guests.ts';
 import {
@@ -429,6 +431,43 @@ function runCliSyncAndDiscovery(opts?: { autoImport?: boolean }) {
   const importableCount = sessions.filter((s) => !s.alreadyImported).length;
   return { sessions, importableCount, importedCount, settings };
 }
+
+// ─── Chats that are open in Claude Code at the same time ───
+const liveClaude = new LiveClaude(getVibenessHome());
+let openSessions: OpenSession[] = [];
+const openSessionListeners = new Set<() => void>();
+
+function claudeConfigDir(): string {
+  const env = profileManager.resolveHarnessEnv(profileManager.getActiveProfile().id, 'claude');
+  return env.CLAUDE_CONFIG_DIR || process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+}
+
+function followClaudeCode(): void {
+  const configDir = claudeConfigDir();
+  const registry = getActiveRegistry();
+  const enabled = liveClaude.isInstalled(configDir);
+  const open = new Map((enabled ? openClaudeSessions(configDir) : []).map((s) => [s.sessionId, s]));
+  for (const id of registry.followLive(open, (sessionId) => liveClaude.isListening(sessionId))) {
+    liveClaude.discard(id);
+  }
+
+  const known = registry.getImportedSessionIndex();
+  const next = [...open.values()]
+    .filter((s) => !known.has(`claude:${s.sessionId}`))
+    .filter((s) => resolveCliSessionFile('claude', s.sessionId, () => ({ CLAUDE_CONFIG_DIR: configDir })))
+    .map(({ sessionId, name, cwd, busy, app }) => ({ sessionId, title: name || path.basename(cwd), cwd, busy, app }));
+  if (JSON.stringify(next) === JSON.stringify(openSessions)) return;
+  openSessions = next;
+  for (const notify of openSessionListeners) notify();
+}
+
+setInterval(() => {
+  try {
+    followClaudeCode();
+  } catch {
+    // The files belong to Claude Code and may change under our hands. Next time.
+  }
+}, 700);
 
 // Lightweight background poll to auto-import new CLI sessions (only when enabled)
 setInterval(() => {
@@ -1453,6 +1492,9 @@ const server = http.createServer(async (req, res) => {
           type: 'threads',
           data: { threads: threadRegistry.listThreads(), activeThreadId: thread.id },
         });
+      const onOpenSessions = () => writeEvent({ type: 'open_sessions', data: { sessions: openSessions } });
+      onOpenSessions();
+      openSessionListeners.add(onOpenSessions);
       thread.manager.on('event', onEvent);
       threadRegistry.on('threads_changed', onThreadsChanged);
       const hb = setInterval(() => {
@@ -1461,6 +1503,7 @@ const server = http.createServer(async (req, res) => {
       hb.unref();
       req.on('close', () => {
         clearInterval(hb);
+        openSessionListeners.delete(onOpenSessions);
         thread.manager.off('event', onEvent);
         threadRegistry.off('threads_changed', onThreadsChanged);
       });
@@ -1596,6 +1639,41 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (route === '/live-sessions' && req.method === 'GET') {
+      sendJson(res, 200, { ok: true, enabled: liveClaude.isInstalled(claudeConfigDir()), sessions: openSessions });
+      return;
+    }
+
+    if (route === '/live-sessions' && req.method === 'POST') {
+      const body = await readJsonBody<{ enabled?: boolean }>(req);
+      try {
+        liveClaude.setInstalled(claudeConfigDir(), body.enabled === true);
+        followClaudeCode();
+        sendJson(res, 200, { ok: true, enabled: body.enabled === true, sessions: openSessions });
+      } catch (err) {
+        sendJson(res, 409, { ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
+      return;
+    }
+
+    if (route === '/live-sessions/open' && req.method === 'POST') {
+      const body = await readJsonBody<{ sessionId?: string }>(req);
+      const configDir = claudeConfigDir();
+      const known = openSessions.some((s) => s.sessionId === body.sessionId);
+      const file = known && resolveCliSessionFile('claude', body.sessionId!, () => ({ CLAUDE_CONFIG_DIR: configDir }));
+      const parsed = file ? parseCliSessionTranscript('claude', file) : null;
+      if (!file || !parsed) {
+        sendJson(res, 404, { ok: false, error: 'This session is not open in Claude Code any more.' });
+        return;
+      }
+      const title = openSessions.find((s) => s.sessionId === body.sessionId)!.title;
+      getActiveCliSyncStore().undismiss('claude', parsed.externalSessionId);
+      const rec = threadRegistry.importCliThread({ ...parsed, title }, file);
+      followClaudeCode();
+      sendJson(res, 200, { ok: true, threadId: rec.id, threads: threadRegistry.listThreads() });
+      return;
+    }
+
     if (req.method === 'POST' && route === '/cli-sessions/settings') {
       const body = await readJsonBody<{ autoImportNew?: boolean }>(req);
       const syncStore = getActiveCliSyncStore();
@@ -1641,15 +1719,45 @@ const server = http.createServer(async (req, res) => {
         contexts?: ElementContext[];
         segments?: UserMessageSegment[];
         attachments?: FileAttachment[];
+        /** Stop the agent for this message instead of queueing it. */
+        now?: boolean;
       }>(req);
       const thread = threadRegistry.getThread(body.threadId);
-      void thread.manager.sendMessage(
-        body.text ?? '',
-        Array.isArray(body.contexts) ? body.contexts : [],
-        Array.isArray(body.segments) ? body.segments : undefined,
-        Array.isArray(body.attachments) ? body.attachments : [],
+      const { sessionId } = thread.manager.exportState();
+      if (thread.manager.liveLink && sessionId) {
+        try {
+          thread.manager.sendToLive(
+            {
+              text: body.text ?? '',
+              contexts: Array.isArray(body.contexts) ? body.contexts : [],
+              segments: Array.isArray(body.segments) ? body.segments : undefined,
+              attachments: Array.isArray(body.attachments) ? body.attachments : [],
+            },
+            (prompt) => liveClaude.send(sessionId, prompt),
+          );
+          sendJson(res, 200, { ok: true, threadId: thread.id });
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+      thread.manager.submit(
+        {
+          text: body.text ?? '',
+          contexts: Array.isArray(body.contexts) ? body.contexts : [],
+          segments: Array.isArray(body.segments) ? body.segments : undefined,
+          attachments: Array.isArray(body.attachments) ? body.attachments : [],
+        },
+        body.now === true,
       );
       sendJson(res, 200, { ok: true, threadId: thread.id });
+      return;
+    }
+
+    if (req.method === 'POST' && route === '/queue') {
+      const body = await readJsonBody<{ threadId?: string; id?: string; send?: boolean }>(req);
+      const thread = threadRegistry.getThread(body.threadId);
+      sendJson(res, 200, { ok: thread.manager.takeQueued(body.id ?? '', body.send === true) });
       return;
     }
 

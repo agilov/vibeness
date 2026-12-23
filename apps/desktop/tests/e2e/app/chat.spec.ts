@@ -46,6 +46,54 @@ test('stops a running answer', async ({ app }) => {
   await expect(app.replies.last()).not.toContainText('Done!');
 });
 
+test('queues what is written while the agent works', async ({ app }) => {
+  const { page } = app;
+  const queue = page.getByRole('list', { name: 'Queued messages' });
+  const users = page.locator('.dt-msg-user');
+  await app.newChat();
+  await app.send('[slow]');
+  await expect(app.replies.last()).toContainText('Slow');
+  await app.send('Second');
+  await app.send('Third');
+  await app.send('Never mind');
+  await expect(queue.getByRole('listitem')).toHaveCount(3);
+  await expect(users).toHaveCount(1);
+  await queue.getByRole('listitem').nth(2).getByRole('button', { name: 'Remove from the queue' }).click();
+
+  // One by one, in order.
+  await expect(users).toHaveText(['[slow]', 'Second', 'Third'], { timeout: 20_000 });
+  await expect(app.replies.last()).toContainText('Third');
+  await expect(queue).toHaveCount(0);
+});
+
+test('keeps the queue after Stop until the user decides', async ({ app }) => {
+  const { page } = app;
+  const queue = page.getByRole('list', { name: 'Queued messages' });
+  await app.newChat();
+  await app.send('[slow]');
+  await expect(app.replies.last()).toContainText('Slow');
+  await app.send('Later');
+  await expect(queue).toContainText('Later');
+  await page.getByRole('button', { name: /Stop/ }).click();
+  await page.waitForTimeout(500);
+  await expect(queue).toContainText('Later');
+  await queue.getByRole('button', { name: 'Send now' }).click();
+  await expect(app.replies.last()).toContainText('Later');
+  await expect(queue).toHaveCount(0);
+});
+
+test('stops the agent for an urgent message', async ({ app }) => {
+  await app.newChat();
+  await app.send('[slow]');
+  await expect(app.replies.last()).toContainText('Slow');
+  await app.composer.fill('Urgent');
+  await app.composer.press('ControlOrMeta+Enter');
+  await expect(app.replies.last()).toContainText('Urgent');
+  await expect(app.replies.last()).not.toContainText('Slow');
+  await expect(app.replies.first()).not.toContainText('Done!');
+  await expect(app.page.getByRole('button', { name: /Stop/ })).toBeHidden();
+});
+
 test('survives a crash of the agent', async ({ app }) => {
   await app.newChat();
   await app.send('[crash]');

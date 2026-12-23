@@ -2,6 +2,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Link2,
   ListFilter,
   MoreHorizontal,
   Pencil,
@@ -14,7 +15,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { ThreadSummary } from '../../server/types';
+import type { OpenSession, ThreadSummary } from '../../server/types';
 
 export interface MultiHostThreadSummary extends ThreadSummary {
   hostId?: string;
@@ -137,6 +138,9 @@ interface SidebarThreadsProps {
   activeThreadId: string | null;
   activeHostId?: string;
   focusedPageActive: boolean;
+  /** Open in Claude Code, not a chat here yet. */
+  openSessions?: OpenSession[];
+  onOpenSession?: (sessionId: string) => void;
   onSelectThread: (thread: MultiHostThreadSummary) => void;
   onCreateThread: (cwd?: string, hostId?: string) => void;
   onRenameThread?: (threadId: string, title: string, hostId?: string) => void;
@@ -159,6 +163,8 @@ export function SidebarThreads({
   activeThreadId,
   activeHostId = 'local',
   focusedPageActive,
+  openSessions = [],
+  onOpenSession,
   onSelectThread,
   onCreateThread,
   onRenameThread,
@@ -561,6 +567,23 @@ export function SidebarThreads({
 
       {/* Grouped threads list */}
       <div className="vn-threads-list">
+        {openSessions.length > 0 && (
+          <section className="vn-open-sessions" aria-label="Open in Claude Code">
+            <h3>Open in Claude Code</h3>
+            {openSessions.map((s) => (
+              <button
+                key={s.sessionId}
+                type="button"
+                title={`${s.title} · ${s.cwd}`}
+                onClick={() => onOpenSession?.(s.sessionId)}
+              >
+                {s.busy && <span className="vn-thread-live-dot" title="Running" />}
+                <span className="vn-thread-title">{s.title}</span>
+                <Plus size={13} />
+              </button>
+            ))}
+          </section>
+        )}
         {groups.map((group, gIdx) => {
           const isCollapsed = Boolean(collapsedGroups[group.key]);
 
@@ -671,6 +694,11 @@ export function SidebarThreads({
                       </div>
                       {!isRenaming && (
                         <div className="vn-thread-right-slot">
+                          {t.live && (
+                            <span className="vn-thread-remote-icon" title="Also open in Claude Code">
+                              <Link2 size={13} />
+                            </span>
+                          )}
                           {isRemote && (
                             <span
                               className="vn-thread-remote-icon"

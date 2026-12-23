@@ -24,6 +24,10 @@ textarea {
   letter-spacing: inherit;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 :focus-visible {
   outline-color: var(--accent-control);
 }

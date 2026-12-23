@@ -566,3 +566,9 @@
   color: var(--text-muted);
   padding: 6px 2px;
 }
+
+.vn-import-autosync-error {
+  color: var(--danger);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+}

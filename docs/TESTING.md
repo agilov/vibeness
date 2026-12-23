@@ -74,3 +74,10 @@ test('asks to sign in', async ({ app, world }) => {
 `startRelay()` runs the real relay from `apps/relay` on a free port. `GuestClient` is a website with a
 guest link that can also misbehave: claim another origin or send any tunnel message. When you add
 something a website may do, add an attempt to misuse it to `tests/e2e/app/websites.spec.ts`.
+
+## Sessions open in Claude Code
+
+`new ClaudeCodeSession(world, title)` is a session a person has open in Claude Code next to Vibeness. It
+keeps a transcript, is listed among the open sessions and runs the hooks from its settings, like the real
+one. See `tests/e2e/app/live.spec.ts`. The formats it copies are not documented by Claude Code: after a
+big update, check them against a real session.

@@ -5,6 +5,7 @@ import {
   ChevronUp,
   Folder,
   Import,
+  Link2,
   Laptop,
   Loader2,
   Monitor,
@@ -111,6 +112,56 @@ export interface ImportCliPageProps {
     activeThreadId?: string | null;
     closePage?: boolean;
   }) => void;
+}
+
+/** Lets a session stay open in Claude Code and in Vibeness at the same time. */
+function LiveClaudeCard({ hostId }: { hostId: string }) {
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const request = useCallback(
+    async (init?: RequestInit) => {
+      const res = await hostApiFetch(hostId, '/live-sessions', init);
+      const data = (await res.json()) as { enabled?: boolean; error?: string };
+      if (res.ok) setEnabled(data.enabled ?? false);
+      setError(res.ok ? null : (data.error ?? 'Something went wrong'));
+    },
+    [hostId],
+  );
+  useEffect(() => void request(), [request]);
+  if (enabled === null) return null;
+
+  return (
+    <div className="vn-import-autosync-card">
+      <div className="vn-import-autosync-text">
+        <div className="vn-import-autosync-title">
+          <Link2 size={13} className="vn-import-sparkle" />
+          <span>Chat with open Claude Code sessions</span>
+        </div>
+        <div className="vn-import-autosync-desc">
+          Sessions you have open in Claude Code show up in the sidebar. Open one to follow it here and
+          write to it from both places. Adds a hook to the settings of Claude Code; turning this off
+          removes it.
+        </div>
+        {error && (
+          <div className="vn-import-autosync-error" role="alert">
+            {error}
+          </div>
+        )}
+      </div>
+      <Switch
+        checked={enabled}
+        onCheckedChange={(value) =>
+          void request({
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ enabled: value }),
+          })
+        }
+        aria-label="Chat with open Claude Code sessions"
+      />
+    </div>
+  );
 }
 
 export function ImportCliPage({ profileName, hosts, onImported }: ImportCliPageProps) {
@@ -478,6 +529,8 @@ export function ImportCliPage({ profileName, hosts, onImported }: ImportCliPageP
           />
         </div>
       )}
+
+      {selectedHostId && !loading && <LiveClaudeCard hostId={selectedHostId} />}
 
       {/* Step 3: Search & Session List (only appears once both host and harness are chosen) */}
       {selectedHostId && selectedProvider && !loading && (

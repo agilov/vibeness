@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { readVibenessMessages } from './live-claude.ts';
 import type {
   ChatMessage,
   ChatPart,
@@ -196,6 +197,15 @@ function extractClaudeTextFromContent(content: unknown): {
   return { text: textChunks.join('\n').trim(), toolResults };
 }
 
+/** What the user wrote in Vibeness while the session was open in Claude Code. */
+function pushVibenessMessages(messages: ChatMessage[], record: string, createdAt: number): boolean {
+  const written = readVibenessMessages(record);
+  for (const { id, text } of written) {
+    messages.push({ id, role: 'user', createdAt, parts: [{ type: 'text', text }], status: 'complete' });
+  }
+  return written.length > 0;
+}
+
 function parseClaudeJsonl(filePath: string, st: { mtimeMs: number; birthtimeMs: number }): ParsedCliTranscript | null {
   let raw: string;
   try {
@@ -232,9 +242,32 @@ function parseClaudeJsonl(filePath: string, st: { mtimeMs: number; birthtimeMs: 
       cwd = obj.cwd.trim();
     }
 
-    if (obj.isMeta === true || obj.isSidechain === true) continue;
+    if (obj.isMeta === true || obj.isSidechain === true || obj.isCompactSummary === true) continue;
 
     const ts = parseIsoMs(obj.timestamp, st.mtimeMs);
+
+    // Written while the agent was working: Claude Code records those as attachments.
+    const queued = obj.attachment as { type?: unknown; prompt?: unknown; commandMode?: unknown } | undefined;
+    if (obj.type === 'attachment' && queued?.type === 'queued_command' && typeof queued.prompt === 'string') {
+      if (!pushVibenessMessages(messages, queued.prompt, ts) && queued.commandMode === 'prompt') {
+        const text = cleanUserText(queued.prompt);
+        if (text && !isBoilerplateUserText(text)) {
+          messages.push({
+            id: typeof obj.uuid === 'string' ? obj.uuid : `cli_u_${idx++}`,
+            role: 'user',
+            createdAt: ts,
+            parts: [{ type: 'text', text }],
+            status: 'complete',
+          });
+        }
+      }
+      continue;
+    }
+    if (obj.type === 'user' && line.includes('<vibeness-message')) {
+      const content = (obj.message as { content?: unknown } | undefined)?.content;
+      if (typeof content === 'string' && pushVibenessMessages(messages, content, ts)) continue;
+    }
+
     if (obj.type === 'user' || obj.type === 'assistant') {
       if (!firstTsSet) {
         createdAt = ts;

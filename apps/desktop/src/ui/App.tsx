@@ -7,6 +7,7 @@ import {
   type AppendMessage,
   type ThreadMessageLike,
 } from '@assistant-ui/react';
+import type { LiveLink, OpenSession, QueuedMessage } from '../server/types';
 import {
   ArrowDown,
   Check,
@@ -14,6 +15,7 @@ import {
   ChevronRight,
   GitBranch,
   Globe,
+  Link2,
   PanelLeft,
   PanelRight,
   Pencil,
@@ -358,6 +360,9 @@ export function VibenessApp() {
   const [pendingTerminalCmd, setPendingTerminalCmd] = useState<{ id: number; command: string } | null>(null);
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
   const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [live, setLive] = useState<LiveLink | null>(null);
+  const [queued, setQueued] = useState<QueuedMessage[]>([]);
+  const [openSessions, setOpenSessions] = useState<OpenSession[]>([]);
   const [customizeSection, setCustomizeSection] = useState<CustomizeSection>('design-system');
 
   // Multi-Host state (per-profile isolation)
@@ -545,6 +550,8 @@ export function VibenessApp() {
       setAvailableModes(snap.availableModes);
       setAvailableCommands(snap.availableCommands);
       setUsage(snap.usage);
+      setLive(snap.live ?? null);
+      setQueued(snap.queued ?? []);
       if (snap.providerId) setProviderId(snap.providerId);
       if (snap.cwd) {
         setCwd(snap.cwd);
@@ -784,6 +791,8 @@ export function VibenessApp() {
                 });
               }
             }
+          } else if (parsed.type === 'open_sessions') {
+            setOpenSessions(parsed.data.sessions);
           } else if (parsed.type === 'message_upsert') {
             setMessages((prev) => {
               const idx = prev.findIndex((m) => m.id === parsed.data.id);
@@ -812,6 +821,8 @@ export function VibenessApp() {
             setAvailableModes(parsed.data.availableModes);
             setAvailableCommands(parsed.data.availableCommands);
             setUsage(parsed.data.usage);
+            setLive(parsed.data.live ?? null);
+            setQueued(parsed.data.queued ?? []);
             setPendingPermissions(parsed.data.pendingPermissions);
             maybeApplyPreferredMode(
               activeHostId,
@@ -830,7 +841,7 @@ export function VibenessApp() {
   }, [activeHostId, activeThreadId, sessionEpoch, applySnapshot, maybeApplyPreferredMode]);
 
   const sendSegments = useCallback(
-    async (segments: UserMessageSegment[], attachments: FileAttachment[] = []) => {
+    async (segments: UserMessageSegment[], attachments: FileAttachment[] = [], now = false) => {
       setError(null);
       const res = await apiFetch('/send', {
         method: 'POST',
@@ -839,6 +850,7 @@ export function VibenessApp() {
           threadId: activeThreadIdRef.current || undefined,
           segments,
           attachments,
+          now,
         }),
       });
       if (!res.ok) {
@@ -848,6 +860,13 @@ export function VibenessApp() {
     },
     [],
   );
+
+  const takeQueued = (id: string, send: boolean) =>
+    void apiFetch('/queue', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ threadId: activeThreadIdRef.current || undefined, id, send }),
+    });
 
   const handleNew = useCallback(
     async (message: AppendMessage) => {
@@ -903,6 +922,23 @@ export function VibenessApp() {
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, [activeProfileId, syncCliSessions]);
+
+  const selectThreadRef = useRef<(t: ThreadSummary) => void>(() => {});
+  const openLiveSession = useCallback(async (sessionId: string) => {
+    const res = await apiFetch('/live-sessions/open', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId }),
+    });
+    const data = (await res.json()) as { threadId?: string; threads?: ThreadSummary[]; error?: string };
+    const thread = data.threads?.find((t) => t.id === data.threadId);
+    if (!data.threads || !thread) {
+      setError(data.error ?? 'Could not open the session');
+      return;
+    }
+    setThreads(data.threads);
+    selectThreadRef.current(thread);
+  }, []);
 
   const handleCreateThread = useCallback(
     async (targetCwd?: string, targetHostId?: string) => {
@@ -1253,6 +1289,7 @@ export function VibenessApp() {
       void syncCliSessions(t.id, false);
     }
   };
+  selectThreadRef.current = selectThread;
   const waitingGuest = threads.find(
     (t) => t.guestOrigin && t.pendingPermissionCount > 0 && t.id !== activeThreadId,
   );
@@ -1463,6 +1500,8 @@ export function VibenessApp() {
 
               <SidebarThreads
                 threads={combinedThreads}
+                openSessions={openSessions}
+                onOpenSession={(sessionId) => void openLiveSession(sessionId)}
                 activeThreadId={activeThreadId}
                 activeHostId={activeHostId}
                 focusedPageActive={isFocusedPage}
@@ -1797,6 +1836,16 @@ export function VibenessApp() {
                     </span>
                   </div>
                 )}
+                {live && (
+                  <div className="vn-guest-note" role="note">
+                    <Link2 size={13} />
+                    <span>
+                      {live.listening || isRunning
+                        ? 'Also open in Claude Code. Messages go both ways.'
+                        : 'Also open in Claude Code. Send one message there, and this chat can write to it, too.'}
+                    </span>
+                  </div>
+                )}
                 {pendingPermissions.map((perm) => (
                   <PermissionCard
                     key={perm.requestId}
@@ -1815,9 +1864,32 @@ export function VibenessApp() {
                     }
                   />
                 ))}
+                {queued.length > 0 && (
+                  <ul className="vn-queue" aria-label="Queued messages">
+                    {queued.map((message) => (
+                      <li key={message.id}>
+                        <span title={message.text}>{message.text}</span>
+                        <button type="button" onClick={() => takeQueued(message.id, true)}>
+                          Send now
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Remove from the queue"
+                          title="Remove from the queue"
+                          onClick={() => takeQueued(message.id, false)}
+                        >
+                          <X size={12} />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 <RichChipComposer
                   ref={composerRef}
                   layout="docked"
+                  onQueue={(segments) => void sendSegments(segments)}
+                  onSendNow={(segments) => sendSegments(segments, [], true)}
+                  live={live !== null}
                   placeholder="Type / for commands"
                   isRunning={isRunning}
                   picking={false}

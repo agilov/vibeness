@@ -9,6 +9,7 @@ import {
   parseCliSessionTranscript,
   resolveCliSessionFile,
 } from './cli-sessions.ts';
+import type { OpenClaudeSession } from './live-claude.ts';
 import type { GuestLimits } from './guest-session.ts';
 import type { ServerEvent, SlashCommandOption, ThreadSummary } from './types.ts';
 
@@ -364,11 +365,12 @@ export class ThreadRegistry extends EventEmitter {
       boundTabId: rec.boundTabId,
       source: rec.source ?? 'vibeness',
       guestOrigin: rec.guest?.origin,
+      live: rec.manager.liveLink,
     };
   }
 
   private summaryKey(s: ThreadSummary): string {
-    return `${s.title}|${s.status}|${s.isRunning}|${s.messageCount}|${s.pendingPermissionCount}|${s.cwd}|${s.providerId}|${s.boundTabId ?? ''}`;
+    return `${s.title}|${s.status}|${s.isRunning}|${s.messageCount}|${s.pendingPermissionCount}|${s.cwd}|${s.providerId}|${s.boundTabId ?? ''}|${s.live ? `${s.live.app}${s.live.listening}` : ''}`;
   }
 
   createThread(opts?: {
@@ -554,7 +556,8 @@ export class ThreadRegistry extends EventEmitter {
     const rec = this.threads.get(threadId);
     if (!rec) return false;
     const snap = rec.manager.getSnapshot();
-    if (snap.isRunning) return false;
+    const live = Boolean(rec.manager.liveLink);
+    if (snap.isRunning && !live) return false;
 
     const exported = rec.manager.exportState();
     const sessionId = exported.sessionId || snap.sessionId;
@@ -567,7 +570,7 @@ export class ThreadRegistry extends EventEmitter {
 
     try {
       const st = statSync(filePath);
-      if (st.mtimeMs <= (rec.lastSyncedMtimeMs ?? 0) + 500) {
+      if (live ? st.mtimeMs === rec.lastSyncedMtimeMs : st.mtimeMs <= (rec.lastSyncedMtimeMs ?? 0) + 500) {
         return false;
       }
       const parsed = parseCliSessionTranscript(snap.providerId, filePath);
@@ -576,7 +579,8 @@ export class ThreadRegistry extends EventEmitter {
       rec.lastSyncedMtimeMs = parsed.mtimeMs;
       const changed = rec.manager.syncExternalMessages(parsed.messages, parsed.title);
       if (changed) {
-        rec.updatedAt = Math.max(rec.updatedAt, parsed.updatedAt);
+        // An open chat moves up when its agent has finished, like any other.
+        if (!live) rec.updatedAt = Math.max(rec.updatedAt, parsed.updatedAt);
         rec.lastSummaryKey = this.summaryKey(this.buildSummary(rec));
         this.emit('threads_changed');
         this.scheduleSave();
@@ -585,6 +589,31 @@ export class ThreadRegistry extends EventEmitter {
     } catch {
       return false;
     }
+  }
+
+  /**
+   * Follows the sessions that are open in Claude Code now. Reads the transcript of a chat only while
+   * somebody looks at it, and once more when its agent has finished.
+   */
+  followLive(open: Map<string, OpenClaudeSession>, isListening: (sessionId: string) => boolean): string[] {
+    const closed: string[] = [];
+    for (const rec of this.threads.values()) {
+      if (rec.guest) continue;
+      const wasLive = rec.manager.liveLink !== null;
+      const wasRunning = rec.wasRunning;
+      const { providerId, sessionId } = rec.manager.exportState();
+      if (providerId !== 'claude' || !sessionId) continue;
+      const session = open.get(sessionId);
+      if (!session && !wasLive) continue;
+
+      const visible = rec.manager.listenerCount('event') > 1; // the first listener is this registry
+      const finished = wasLive && wasRunning && !session?.busy;
+      if (visible || finished) this.syncThreadFromCli(rec.id);
+      const link = session ? { app: session.app, listening: isListening(sessionId) } : null;
+      rec.manager.setLive(link, session?.busy ?? false);
+      if (!session) closed.push(sessionId);
+    }
+    return closed;
   }
 
   listThreads(): ThreadSummary[] {
