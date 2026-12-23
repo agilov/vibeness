@@ -970,7 +970,9 @@ export class CliSyncStore {
       if (existsSync(this.filePath)) {
         const raw = JSON.parse(readFileSync(this.filePath, 'utf8')) as Partial<CliSyncSettings>;
         return {
-          autoImportNew: typeof raw.autoImportNew === 'boolean' ? raw.autoImportNew : true,
+          // Older versions saved `true` without asking, so only the user's own choice counts.
+          autoImportNew: raw.autoImportNew === true && raw.autoImportChosen === true,
+          autoImportChosen: raw.autoImportChosen === true,
           autoImportSince:
             typeof raw.autoImportSince === 'number' && Number.isFinite(raw.autoImportSince)
               ? raw.autoImportSince
@@ -984,7 +986,7 @@ export class CliSyncStore {
       // fall through to defaults
     }
     const defaults: CliSyncSettings = {
-      autoImportNew: true,
+      autoImportNew: false,
       autoImportSince: Date.now(),
       dismissedSessionIds: [],
     };
@@ -1015,6 +1017,7 @@ export class CliSyncStore {
     if (typeof patch.autoImportNew === 'boolean') {
       const wasOff = !this.settings.autoImportNew;
       this.settings.autoImportNew = patch.autoImportNew;
+      this.settings.autoImportChosen = true;
       if (wasOff && patch.autoImportNew) {
         // Reset baseline to now when re-enabling so old historical sessions aren't flooded
         this.settings.autoImportSince = Date.now();

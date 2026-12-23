@@ -53,6 +53,8 @@ export interface ThreadRecord {
   guest?: ThreadGuest;
   manager: AcpSessionManager;
   lastSummaryKey: string;
+  wasRunning: boolean;
+  wasPending: number;
 }
 
 function deriveThreadTitle(manager: AcpSessionManager, customTitle: string | null): string {
@@ -306,8 +308,13 @@ export class ThreadRegistry extends EventEmitter {
       guest: params.guest,
       manager,
       lastSummaryKey: '',
+      wasRunning: false,
+      wasPending: 0,
     };
-    rec.lastSummaryKey = this.summaryKey(this.buildSummary(rec));
+    const summary = this.buildSummary(rec);
+    rec.lastSummaryKey = this.summaryKey(summary);
+    rec.wasRunning = summary.isRunning;
+    rec.wasPending = summary.pendingPermissionCount;
 
     manager.on('event', (ev: ServerEvent) => {
       if (ev.type === 'status' && ev.data.availableCommands.length > 0) {
@@ -323,7 +330,13 @@ export class ThreadRegistry extends EventEmitter {
         const nextKey = this.summaryKey(nextSummary);
         if (nextKey !== rec.lastSummaryKey) {
           rec.lastSummaryKey = nextKey;
-          rec.updatedAt = Date.now();
+          // Chats are sorted by this time, so it only moves when it is the user's turn: the agent
+          // has finished or asks for permission. Opening a chat or writing to it is no reason.
+          const finished = rec.wasRunning && !nextSummary.isRunning;
+          const asks = nextSummary.pendingPermissionCount > rec.wasPending;
+          if (finished || asks) rec.updatedAt = Date.now();
+          rec.wasRunning = nextSummary.isRunning;
+          rec.wasPending = nextSummary.pendingPermissionCount;
           if (!rec.guest) this.lastActiveThreadId = rec.id;
           this.emit('threads_changed');
           this.scheduleSave();
@@ -424,7 +437,6 @@ export class ThreadRegistry extends EventEmitter {
     if (!rec) return;
     const cleaned = title.replace(/\s+/g, ' ').trim().slice(0, 80);
     rec.customTitle = cleaned || null;
-    rec.updatedAt = Date.now();
     rec.lastSummaryKey = this.summaryKey(this.buildSummary(rec));
     this.emit('threads_changed');
     this.scheduleSave();

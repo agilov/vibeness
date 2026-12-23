@@ -13,7 +13,7 @@ export const FEATURE_TOUR: TourStop[] = [
   {
     target: '.vn-sidebar',
     title: 'Your chats',
-    body: 'Every chat lives here, grouped by project folder. Sessions you run in the terminal show up too and stay in sync.',
+    body: 'Every chat lives here, grouped by project folder. Bring over sessions from the terminal in Customize → Import Sessions.',
   },
   {
     target: '.vn-topbar-new-btn',

@@ -54,7 +54,7 @@ function HarnessGlyph({ providerId, size = 14 }: { providerId: string; size?: nu
       <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className="vn-brand-glyph" aria-hidden="true">
         <path
           d="M8 1.5v13M1.5 8h13M3.4 3.4l9.2 9.2M12.6 3.4l-9.2 9.2"
-          stroke="#d97757"
+          stroke="var(--harness-claude)"
           strokeWidth="1.55"
           strokeLinecap="round"
         />
@@ -64,8 +64,8 @@ function HarnessGlyph({ providerId, size = 14 }: { providerId: string; size?: nu
   if (providerId === 'codex') {
     return (
       <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className="vn-brand-glyph" aria-hidden="true">
-        <circle cx="8" cy="8" r="5.5" stroke="#34d399" strokeWidth="1.5" />
-        <circle cx="8" cy="8" r="2" fill="#34d399" />
+        <circle cx="8" cy="8" r="5.5" stroke="var(--harness-codex)" strokeWidth="1.5" />
+        <circle cx="8" cy="8" r="2" fill="var(--harness-codex)" />
       </svg>
     );
   }
@@ -129,7 +129,7 @@ export function ImportCliPage({ profileName, hosts, onImported }: ImportCliPageP
 
   const [sessions, setSessions] = useState<CliSessionSummary[]>([]);
   const [settings, setSettings] = useState<CliSyncSettings>({
-    autoImportNew: true,
+    autoImportNew: false,
     autoImportSince: Date.now(),
     dismissedSessionIds: [],
   });

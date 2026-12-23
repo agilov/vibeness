@@ -278,6 +278,8 @@ export interface CliSessionSummary {
 
 export interface CliSyncSettings {
   autoImportNew: boolean;
+  /** Whether the user has ever set `autoImportNew`. */
+  autoImportChosen?: boolean;
   autoImportSince: number;
   dismissedSessionIds: string[];
 }
