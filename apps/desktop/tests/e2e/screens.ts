@@ -139,6 +139,21 @@ export const WALKS: Record<string, Walk> = {
     },
   },
 
+  'all harnesses': {
+    scenario: 'mixed',
+    async walk({ app }, at) {
+      for (const [title, answer] of [
+        ['Round the checkout total', 'needs tests'],
+        ['Discount code field', '12 tests'],
+        ['Why is search slow?', 'Wait 150 ms'],
+      ]) {
+        await app.thread(title).click();
+        await expect(app.replies.last()).toContainText(answer);
+        await at(title);
+      }
+    },
+  },
+
   'many chats': {
     scenario: 'busy',
     async walk({ app }, at) {

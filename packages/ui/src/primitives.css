@@ -159,8 +159,8 @@
   transition: background 0.16s ease, border-color 0.16s ease;
 }
 .ds-switch[data-checked] {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-control);
+  border-color: var(--accent-control);
 }
 .ds-switch-thumb {
   width: 13px;
@@ -227,14 +227,14 @@
 .ds-slider-indicator {
   height: 100%;
   border-radius: 999px;
-  background: var(--accent);
+  background: var(--accent-control);
 }
 .ds-slider-thumb {
   width: 14px;
   height: 14px;
   border-radius: 50%;
   background: #ffffff;
-  border: 2px solid var(--accent);
+  border: 2px solid var(--accent-control);
   box-shadow: var(--shadow-sm);
   cursor: grab;
 }

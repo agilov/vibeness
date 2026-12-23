@@ -25,7 +25,7 @@ textarea {
 }
 
 :focus-visible {
-  outline-color: var(--accent);
+  outline-color: var(--accent-control);
 }
 
 code,

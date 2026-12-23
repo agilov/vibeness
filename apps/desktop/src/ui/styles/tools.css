@@ -528,8 +528,8 @@
 }
 
 .vc-switch[data-checked='true'] {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-control);
+  border-color: var(--accent-control);
 }
 
 .vc-switch-thumb {

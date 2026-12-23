@@ -29,6 +29,7 @@
 }
 
 .vn-thread-item {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -49,6 +50,36 @@
 .vn-thread-item[data-active='true'] {
   background: var(--bg-selected);
   color: var(--text-primary);
+}
+
+/* A thin mark in the colour of the harness, the same as its sign next to the message box. */
+.vn-thread-item[data-harness]::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 0;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--harness, var(--text-muted));
+  opacity: 0.7;
+}
+
+.vn-thread-item[data-harness]:hover::before,
+.vn-thread-item[data-harness][data-active='true']::before {
+  opacity: 1;
+}
+
+.vn-thread-item[data-harness='claude'] {
+  --harness: var(--harness-claude);
+}
+
+.vn-thread-item[data-harness='codex'] {
+  --harness: var(--harness-codex);
+}
+
+.vn-thread-item[data-harness='agy'] {
+  --harness: var(--harness-agy);
 }
 
 .vn-thread-title {

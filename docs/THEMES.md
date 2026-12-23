@@ -54,11 +54,19 @@ system or openly licensed font of the same character.
 
 ## What makes a theme recognisable
 
-| Token | Vibeness | Claude |
-| --- | --- | --- |
-| `--accent` | colour of the profile | clay |
-| `--bg-selected` | tinted with the accent | neutral grey |
-| `--font-prose` | interface font | system serif |
-| `--frame-lines`, `--frame-ring` | lines that cross at the corners | a solid hairline |
-| `--line-tip` | separators fade out | separators run to the edge |
-| `--stage-glow`, `--stage-grid` | glow and grid behind an empty chat | plain |
+| Token | Vibeness | Claude | Codex | Antigravity |
+| --- | --- | --- | --- | --- |
+| `--accent` | colour of the profile | clay | black or white | blue |
+| `--bg-canvas`, dark | the chosen surface | neutral grey | neutral grey | almost black |
+| `--bg-selected` | tinted with the accent | neutral | neutral | neutral |
+| `--font-prose` | interface font | system serif | interface font | Google Sans, if installed |
+| `--code-ink` | tinted with the accent | tinted with the accent | text colour | gold, red in light mode |
+| `--radius-md` | the user's setting | 10px | 12px | 14px |
+| `--frame-lines`, `--frame-ring` | lines that cross at the corners | a solid hairline | a stronger hairline | a hairline, blue in focus |
+| `--stage-glow`, `--stage-grid` | glow and grid behind an empty chat | plain | plain | plain |
+
+`--harness-claude`, `--harness-codex` and `--harness-agy` are the same in every theme: they mark the
+chats in the sidebar.
+
+To compare the themes, switch the app to the fake world **All harnesses**: in the World tool, or with
+`bun run world fake mixed`. It has chats with each of the three.

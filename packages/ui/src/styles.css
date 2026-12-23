@@ -9,4 +9,6 @@
 @import './tokens/theme.css' layer(tokens);
 @import './themes/vibeness.css' layer(themes);
 @import './themes/claude.css' layer(themes);
+@import './themes/codex.css' layer(themes);
+@import './themes/antigravity.css' layer(themes);
 @import './primitives.css' layer(primitives);

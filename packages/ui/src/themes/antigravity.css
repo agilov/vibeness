@@ -1,0 +1,63 @@
+/*
+ * In the style of Antigravity: a canvas darker than the panels around it, cool greys, a clear blue
+ * and golden code. Google Sans is used where the user has it installed.
+ */
+[data-theme='antigravity'] {
+  --bg-canvas: light-dark(#ffffff, #070708);
+  --bg-sidebar: light-dark(#f4f5f7, #111114);
+  --bg-surface: light-dark(#ffffff, #131317);
+  --bg-elevated: light-dark(#eeeff2, #222228);
+  --bg-popover: light-dark(#ffffff, #17171c);
+  --bg-code: light-dark(#f7f7f9, #0d0d11);
+  --bg-user: light-dark(#eef3fc, #15181f);
+
+  --border: light-dark(rgb(10 10 12 / 9%), rgb(255 255 255 / 8%));
+  --border-strong: light-dark(rgb(10 10 12 / 16%), rgb(255 255 255 / 14%));
+
+  --text-primary: light-dark(#0a0a0c, #f5f6fa);
+  --text-secondary: light-dark(#3f3f46, #bcbdc6);
+  --text-muted: light-dark(#65656e, #87888f);
+
+  --accent: light-dark(#2560a3, #2f71e3);
+  --on-accent: #ffffff;
+  --accent-text: light-dark(#2560a3, #7fb0ff);
+  --success: light-dark(#3b7327, #7aae66);
+  --warning: light-dark(#826207, #f3c949);
+  --danger: light-dark(#c0302f, #f07070);
+  --info: light-dark(#1d588e, #6a9fcb);
+
+  --font-prose: 'Google Sans Flex', 'Google Sans', var(--font-ui);
+  --font-display: 'Google Sans Flex', 'Google Sans', var(--font-ui);
+
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+
+  --bg-selected: var(--bg-active);
+  --code-ink: light-dark(#a31515, #d7ba7d);
+  --bubble-border: light-dark(rgb(37 96 163 / 14%), rgb(47 113 227 / 26%));
+  --frame-ring-focus: light-dark(rgb(37 96 163 / 55%), rgb(47 113 227 / 75%));
+  --frame-shadow: 0 14px 34px -10px light-dark(rgb(10 10 12 / 10%), rgb(0 0 0 / 60%));
+
+  --term-bg: #070708;
+  --term-fg: #e4e5ec;
+  --term-cursor: #2f71e3;
+  --term-selection: rgb(47 113 227 / 38%);
+  --term-black: #17171c;
+  --term-red: #f07070;
+  --term-green: #7aae66;
+  --term-yellow: #f3c949;
+  --term-blue: #60a5fa;
+  --term-magenta: #c084fc;
+  --term-cyan: #38bdf8;
+  --term-white: #e4e5ec;
+  --term-bright-black: #636470;
+  --term-bright-red: #fb8f8f;
+  --term-bright-green: #9ccd89;
+  --term-bright-yellow: #ffdf7e;
+  --term-bright-blue: #93c5fd;
+  --term-bright-magenta: #d8b4fe;
+  --term-bright-cyan: #7dd3fc;
+  --term-bright-white: #ffffff;
+}

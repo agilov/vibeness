@@ -26,7 +26,12 @@
   /* The accent, softened. */
   --accent-bg: color-mix(in srgb, var(--accent) 16%, transparent);
   --accent-border: color-mix(in srgb, var(--accent) 45%, transparent);
+  /* Switches and sliders, whose thumb is white. */
+  --accent-control: var(--accent);
   --accent-text: color-mix(in srgb, var(--accent) 78%, var(--text-primary));
+
+  /* Code inside a sentence. */
+  --code-ink: color-mix(in srgb, var(--accent) 34%, var(--text-primary));
 
   /* Statuses, softened. */
   --success-bg: color-mix(in srgb, var(--success) 14%, transparent);
@@ -40,6 +45,11 @@
   --on-danger: #ffffff;
   --info-bg: color-mix(in srgb, var(--info) 14%, transparent);
   --info-border: color-mix(in srgb, var(--info) 38%, transparent);
+
+  /* The colour a harness is recognised by, the same in every theme. */
+  --harness-claude: light-dark(#c8623c, #d97757);
+  --harness-codex: light-dark(#0d9668, #34d399);
+  --harness-agy: light-dark(#2563c9, #5b9bff);
 
   /* Depth. */
   --shadow-ink: light-dark(rgb(15 23 42 / 14%), rgb(0 0 0 / 52%));
@@ -70,7 +80,7 @@
   --scrollbar-track: transparent;
 
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
-  accent-color: var(--accent);
+  accent-color: var(--accent-control);
   color: var(--text-primary);
 }
 

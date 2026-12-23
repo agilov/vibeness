@@ -10,11 +10,13 @@ export type DarkSurface = 'obsidian' | 'slate' | 'midnight' | 'graphite' | 'warm
 export type LightSurface = 'paper' | 'snow' | 'sand';
 export type Density = 'compact' | 'default' | 'comfortable';
 export type LineStrength = 'subtle' | 'medium' | 'crisp';
-export type ThemeId = 'vibeness' | 'claude';
+export type ThemeId = 'vibeness' | 'claude' | 'codex' | 'antigravity';
 
 /** Themes in the style of a harness, by harness id. */
 export const HARNESS_THEMES: Readonly<Record<string, ThemeId | undefined>> = {
   claude: 'claude',
+  codex: 'codex',
+  agy: 'antigravity',
 };
 
 export const SURFACES: Readonly<{

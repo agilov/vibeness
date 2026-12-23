@@ -49,7 +49,7 @@ export function HarnessTileGlyph({ id, size = 16 }: { id: string; size?: number 
       <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
         <path
           d="M8 1.5v13M1.5 8h13M3.4 3.4l9.2 9.2M12.6 3.4l-9.2 9.2"
-          stroke="#d97757"
+          stroke="var(--harness-claude)"
           strokeWidth="1.55"
           strokeLinecap="round"
         />
@@ -59,8 +59,8 @@ export function HarnessTileGlyph({ id, size = 16 }: { id: string; size?: number 
   if (id === 'codex') {
     return (
       <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-        <circle cx="8" cy="8" r="5.5" stroke="#34d399" strokeWidth="1.5" />
-        <circle cx="8" cy="8" r="2" fill="#34d399" />
+        <circle cx="8" cy="8" r="5.5" stroke="var(--harness-codex)" strokeWidth="1.5" />
+        <circle cx="8" cy="8" r="2" fill="var(--harness-codex)" />
       </svg>
     );
   }
@@ -69,7 +69,7 @@ export function HarnessTileGlyph({ id, size = 16 }: { id: string; size?: number 
       <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
         <path
           d="M8 1.5C8.5 5.4 10.6 7.5 14.5 8C10.6 8.5 8.5 10.6 8 14.5C7.5 10.6 5.4 8.5 1.5 8C5.4 7.5 7.5 5.4 8 1.5Z"
-          fill="#a78bfa"
+          fill="var(--harness-agy)"
         />
       </svg>
     );

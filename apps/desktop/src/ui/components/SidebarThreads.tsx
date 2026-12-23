@@ -146,6 +146,12 @@ interface SidebarThreadsProps {
   ) => void;
 }
 
+const HARNESS_NAMES: Record<string, string> = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  agy: 'Antigravity',
+};
+
 type SubmenuKey = 'groupBy' | 'sortBy' | 'lastActivity' | 'show' | null;
 
 export function SidebarThreads({
@@ -244,7 +250,7 @@ export function SidebarThreads({
     const q = showOrganizeControls ? searchQuery.trim().toLowerCase() : '';
 
     const list = startedThreads.filter((t) => {
-      if (cutoff && t.updatedAt < cutoff && t.id !== activeThreadId) return false;
+      if (cutoff && t.updatedAt < cutoff && !t.isRunning && t.id !== activeThreadId) return false;
       if (q) {
         const hay = `${t.title} ${t.cwd || ''} ${t.hostName || ''} ${t.providerId || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -340,6 +346,11 @@ export function SidebarThreads({
       return b.latest - a.latest;
     });
   }, [filteredAndSorted, prefs.groupBy]);
+
+  // The mark says nothing when all chats have one harness, or when groups already name it.
+  const markHarness =
+    !(showOrganizeControls && prefs.groupBy === 'harness') &&
+    new Set(startedThreads.map((t) => t.providerId)).size > 1;
 
   const renderFilterMenu = () => (
     <div
@@ -615,6 +626,7 @@ export function SidebarThreads({
                       data-active={isActive}
                       data-menu-open={isMenuTarget}
                       data-remote={isRemote}
+                      data-harness={markHarness ? t.providerId : undefined}
                       onClick={() => {
                         if (!isRenaming) onSelectThread(t);
                       }}
@@ -645,7 +657,12 @@ export function SidebarThreads({
                           />
                         ) : (
                           <>
-                            <span className="vn-thread-title">{t.title}</span>
+                            <span
+                              className="vn-thread-title"
+                              title={`${t.title} · ${HARNESS_NAMES[t.providerId] ?? t.providerId}`}
+                            >
+                              {t.title}
+                            </span>
                             {metaParts.length > 0 && (
                               <span className="vn-thread-meta">{metaParts.join(' · ')}</span>
                             )}

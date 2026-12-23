@@ -1,0 +1,65 @@
+/*
+ * In the style of Codex: black and white, blue only for what is on or can be followed. The system
+ * font throughout, like the original.
+ */
+[data-theme='codex'] {
+  --bg-canvas: light-dark(#ffffff, #181818);
+  --bg-sidebar: light-dark(#f9f9f9, #0d0d0d);
+  --bg-surface: light-dark(#ffffff, #1f1f1f);
+  --bg-elevated: light-dark(#ededed, #2c2c2c);
+  --bg-popover: light-dark(#ffffff, #282828);
+  --bg-code: light-dark(#f9f9f9, #131313);
+  --bg-user: light-dark(#f1f1f1, #282828);
+
+  --border: light-dark(rgb(26 28 31 / 9%), rgb(255 255 255 / 9%));
+  --border-strong: light-dark(rgb(26 28 31 / 16%), rgb(255 255 255 / 17%));
+
+  --text-primary: light-dark(#1a1c1f, #ededed);
+  --text-secondary: light-dark(#4d5055, #bababa);
+  --text-muted: light-dark(#686b70, #9b9b9b);
+
+  --accent: light-dark(#0d0d0d, #f3f3f3);
+  --on-accent: light-dark(#ffffff, #0d0d0d);
+  --accent-control: light-dark(#0169cc, #0285ff);
+  --accent-text: light-dark(#0169cc, #66b5ff);
+  --success: light-dark(#007a30, #40c977);
+  --warning: light-dark(#a8420c, #ff9e6c);
+  --danger: light-dark(#ba2623, #ff8583);
+  --info: light-dark(#0169cc, #66b5ff);
+
+  --font-prose: var(--font-ui);
+  --font-display: var(--font-ui);
+
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+
+  --bg-selected: var(--bg-active);
+  --accent-bg: var(--bg-active);
+  --code-ink: var(--text-primary);
+  --bubble-border: transparent;
+  --frame-ring: var(--border-strong);
+  --frame-shadow: 0 4px 16px -4px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 40%));
+
+  --term-bg: #0d0d0d;
+  --term-fg: #dfdfdf;
+  --term-cursor: #f3f3f3;
+  --term-selection: rgb(51 156 255 / 32%);
+  --term-black: #212121;
+  --term-red: #ff8583;
+  --term-green: #40c977;
+  --term-yellow: #ffd240;
+  --term-blue: #66b5ff;
+  --term-magenta: #d0a8ff;
+  --term-cyan: #5fd0d8;
+  --term-white: #dfdfdf;
+  --term-bright-black: #6e6e6e;
+  --term-bright-red: #ffa4a2;
+  --term-bright-green: #8cdfad;
+  --term-bright-yellow: #ffe48c;
+  --term-bright-blue: #99ceff;
+  --term-bright-magenta: #e2c9ff;
+  --term-bright-cyan: #9ae4e9;
+  --term-bright-white: #ffffff;
+}

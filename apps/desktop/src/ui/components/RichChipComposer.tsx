@@ -343,7 +343,7 @@ function ModelFamilyIcon({ family }: { family: ModelGroup['family'] }) {
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" className="dt-model-icon" aria-hidden="true">
         <path
           d="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M19.07 4.93L4.93 19.07"
-          stroke="#d97757"
+          stroke="var(--harness-claude)"
           strokeWidth="2.1"
           strokeLinecap="round"
         />
