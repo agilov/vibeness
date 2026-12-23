@@ -120,6 +120,26 @@ Need Node.js / database / filesystem access? Add a sibling `*.server.ts` file an
 
 ---
 
+## Window Buttons Over the Page
+
+In a desktop shell that draws its title bar over the page (Electron, Tauri, an installed web app), the
+window's own buttons sit on top of the page. Docked to that edge, the panel's header keeps clear of them.
+
+Chromium says where they are through `env(titlebar-area-*)`, and the panel reads that by itself. A shell
+without it, such as a WebKit one, sets these on the page's root, in CSS pixels from that edge of the page:
+
+```css
+:root {
+  --window-controls-inset-left: 70px; /* the buttons reach this far from the left edge */
+  --window-controls-inset-right: 0px; /* or from the right one, as on Windows */
+}
+```
+
+Measure them in the shell rather than assume them: they are elsewhere in full screen, or with another
+title bar.
+
+---
+
 ## Architecture
 
 Vibeness Web DevTools separates the framework-agnostic runtime from the Vite adapter so future adapters (Next.js, Webpack, standalone CLI proxy) share the exact same core:

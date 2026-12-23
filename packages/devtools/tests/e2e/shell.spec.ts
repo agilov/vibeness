@@ -223,4 +223,30 @@ test.describe('Floating Shell, Folding & Shortcuts', () => {
     await expect(last.locator('[data-vite-claude-picker="shell"]')).toBeAttached();
     await expect(last.locator('[data-vite-claude-picker="shell"]')).toBeHidden();
   });
+
+  test("docked to the side of the window's buttons, the header keeps clear of them", async ({ page }) => {
+    await openWebDevtoolsPanel(page);
+    const shell = page.locator('[data-vite-claude-picker="shell"]');
+    const header = page.locator('[data-vite-claude-picker="drag-bar"]');
+    const dockMenu = page.locator('[data-vite-claude-picker="dock-menu"]');
+    const dock = async (side: 'left' | 'right') => {
+      await page.locator('[data-vite-claude-picker="dock-btn"]').click();
+      await dockMenu.locator(`[data-dock-option="${side}"]`).click();
+      await expect(shell).toHaveAttribute('data-dock', side);
+    };
+    const padding = (side: 'left' | 'right') =>
+      header.evaluate((el, side) => getComputedStyle(el)[side === 'left' ? 'paddingLeft' : 'paddingRight'], side);
+
+    // A shell says its buttons reach 70px from the left edge.
+    await page.evaluate(() => document.documentElement.style.setProperty('--window-controls-inset-left', '70px'));
+    await dock('left');
+    await expect.poll(() => padding('left')).toBe('80px');
+    await dock('right');
+    await expect.poll(() => padding('right')).toBe('10px');
+
+    // Gone, as in full screen.
+    await page.evaluate(() => document.documentElement.style.removeProperty('--window-controls-inset-left'));
+    await dock('left');
+    await expect.poll(() => padding('left')).toBe('11px');
+  });
 });

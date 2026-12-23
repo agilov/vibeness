@@ -9,9 +9,11 @@ import { startToolsLiveUpdates } from './components/ToolsPanel';
 import { startAppearance } from '@vibeness/ui/theme';
 import * as DesignSystem from '@vibeness/ui/primitives';
 import * as VibenessSdk from './vibeness-sdk';
+import { followWindowControls } from './window-controls';
 import './styles/index.css';
 
 startAppearance();
+void followWindowControls();
 
 (window as unknown as Record<string, unknown>).__VIBECOOLS_RUNTIME__ = {
   React,

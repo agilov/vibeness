@@ -6,6 +6,8 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use tauri::Manager;
 
+mod window_controls;
+
 const SHELL_API_VERSION: u32 = 1;
 
 #[derive(Clone, Serialize)]
@@ -148,10 +150,26 @@ pub fn run() {
         // The window opens at the size and place it was left in.
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(state)
+        .manage(window_controls::WindowControlsState::default())
+        .setup(|app| {
+            if let Some(window) = app.get_webview_window("main") {
+                window_controls::follow(app.handle(), &window);
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Full screen comes and goes with a resize; another screen may have another scale.
+            if matches!(event, tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. }) {
+                if let Some(window) = window.app_handle().get_webview_window(window.label()) {
+                    window_controls::update(&window);
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             get_server_info,
             restart_server,
-            rollback_safe
+            rollback_safe,
+            window_controls::window_controls
         ])
         .build(tauri::generate_context!())
         .expect("failed to build Vibeness Tauri shell")

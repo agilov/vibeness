@@ -250,7 +250,8 @@ export function getHostPickerScript(sessionToken: string): string {
       }
       if (dragBarEl) {
         dragBarEl.style.height = isFolded ? (isSideDock ? SIDE_TAB_H : FOLDED_SIZE) + 'px' : '36px';
-        dragBarEl.style.padding = isFolded ? '0' : '0 10px 0 11px';
+        // Unfolded, the padding comes from header-css: it keeps clear of the window's buttons.
+        dragBarEl.style.padding = isFolded ? '0' : '';
         dragBarEl.style.justifyContent = isFolded ? 'center' : 'space-between';
         dragBarEl.style.cursor = isFolded ? 'pointer' : isSideDock ? 'default' : 'grab';
         dragBarEl.title = isFolded
@@ -533,7 +534,6 @@ export function getHostPickerScript(sessionToken: string): string {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        padding: '0 10px 0 11px',
         background: '#111114',
         position: 'relative',
         color: '#f1f1f5',
@@ -568,6 +568,26 @@ export function getHostPickerScript(sessionToken: string): string {
           [data-vite-claude-picker="shell"][data-dock="left"]::before { right: 0; }
           /* Under the header, the same line as above the panel's composer. #3d3d4a is the panel's
              --border-strong in the dark: this window is always dark and cannot see the panel's tokens. */
+          /* Docked to the edge where the window has its own buttons over the page, the header keeps clear of
+             them. The browser tells where they are through env(titlebar-area-*) (Chromium); a shell without
+             it, such as a WebKit one, through --window-controls-inset-left / -right on the page's root. */
+          [data-vite-claude-picker="drag-bar"] {
+            padding: 0 10px 0 11px;
+          }
+          [data-vite-claude-picker="shell"][data-dock="left"] > [data-vite-claude-picker="drag-bar"] {
+            padding-left: max(
+              11px,
+              calc(env(titlebar-area-x, 0px) + 10px),
+              calc(var(--window-controls-inset-left, 0px) + 10px)
+            );
+          }
+          [data-vite-claude-picker="shell"][data-dock="right"] > [data-vite-claude-picker="drag-bar"] {
+            padding-right: max(
+              10px,
+              calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 10px),
+              calc(var(--window-controls-inset-right, 0px) + 10px)
+            );
+          }
           [data-vite-claude-picker="shell"][data-folded="false"] > [data-vite-claude-picker="drag-bar"]::after {
             content: '';
             position: absolute;

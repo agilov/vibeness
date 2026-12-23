@@ -429,8 +429,6 @@ export function VibenessApp() {
       return next;
     });
   }, []);
-  const isTauriMac =
-    IS_MAC && typeof window !== 'undefined' && Boolean((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__);
 
   const [cwd, setCwd] = useState('');
 
@@ -1432,7 +1430,6 @@ export function VibenessApp() {
         {/* Unified macOS-native Titlebar (Claude Desktop style) */}
         <header
           className="vn-topbar"
-          data-tauri-mac={isTauriMac}
           data-left-open={leftSidebarOpen}
           data-focused={isFocusedPage}
           data-tauri-drag-region

@@ -326,8 +326,9 @@
   position: relative;
 }
 
-.vn-topbar[data-tauri-mac='true'] .vn-topbar-left {
-  padding-left: 86px;
+/* Clear of the window's buttons, as far as the window says they reach (window-controls.ts). */
+:root[data-window-controls='left'] .vn-topbar-left {
+  padding-left: calc(var(--window-controls-inset-left) + 16px);
 }
 
 .vn-topbar-left[data-left-open='true'] {
