@@ -166,6 +166,8 @@
 /* ─── Profile Dropdown & Full-Page Profile Editor ─── */
 .vn-profile-dropdown-wrap {
   position: relative;
+  /* Gives way first when the sidebar is narrow: the name ends in an ellipsis. */
+  min-width: 0;
 }
 
 .vn-profile-dropdown {
@@ -173,6 +175,7 @@
   top: calc(100% + 6px);
   left: 0;
   right: 0;
+  min-width: 156px;
   z-index: 70;
   padding: 6px;
   border-radius: var(--radius-md);
@@ -304,6 +307,12 @@
   translate: 0 1px;
 }
 
+/* Buttons keep their size; only the profile's name gives way. */
+.vn-topbar-left > .vn-topbar-icon-btn,
+.vn-topbar-left > .vn-topbar-new-btn {
+  flex-shrink: 0;
+}
+
 .vn-topbar-left {
   display: flex;
   align-items: center;
@@ -316,7 +325,7 @@
 }
 
 .vn-topbar[data-tauri-mac='true'] .vn-topbar-left {
-  padding-left: 78px;
+  padding-left: 86px;
 }
 
 .vn-topbar-left[data-left-open='true'] {
@@ -353,7 +362,7 @@
   align-items: center;
   gap: 6px;
   height: var(--control-sm);
-  max-width: 156px;
+  max-width: min(156px, 100%);
   padding: 0 8px;
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
