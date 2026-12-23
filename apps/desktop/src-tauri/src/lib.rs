@@ -101,8 +101,36 @@ fn rollback_safe() -> Result<String, String> {
     Ok(latest_tag)
 }
 
+/// macOS corrects what is typed into any web view: spelling, quotes, dashes, capitals, predictions. Here the
+/// text stays as typed. These settings are of this application only, not of the system.
+#[cfg(target_os = "macos")]
+fn keep_text_as_typed() {
+    use objc2_foundation::{NSString, NSUserDefaults};
+    let defaults = NSUserDefaults::standardUserDefaults();
+    for name in [
+        "WebAutomaticSpellingCorrectionEnabled",
+        "WebAutomaticTextReplacementEnabled",
+        "WebAutomaticQuoteSubstitutionEnabled",
+        "WebAutomaticDashSubstitutionEnabled",
+        "WebContinuousSpellCheckingEnabled",
+        "NSAutomaticSpellingCorrectionEnabled",
+        "NSAutomaticTextReplacementEnabled",
+        "NSAutomaticQuoteSubstitutionEnabled",
+        "NSAutomaticDashSubstitutionEnabled",
+        "NSAutomaticPeriodSubstitutionEnabled",
+        "NSAutomaticCapitalizationEnabled",
+        "NSAutomaticInlinePredictionEnabled",
+    ] {
+        defaults.setBool_forKey(false, &NSString::from_str(name));
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Before the first web view, which reads them once.
+    #[cfg(target_os = "macos")]
+    keep_text_as_typed();
+
     let port = pick_open_port();
     let token = generate_token();
     let child = spawn_bun_core(port, &token);
