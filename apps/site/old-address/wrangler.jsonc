@@ -1,0 +1,10 @@
+{
+  // The first address of the site. It only sends visitors to vibeness.app.
+  "$schema": "../../../node_modules/wrangler/config-schema.json",
+  "name": "vibeness-site",
+  "account_id": "fd845de1050f9475b6eec3dd65d82423",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": false,
+  "assets": { "directory": "./public" },
+  "routes": [{ "pattern": "vibeness.agilov.com", "custom_domain": true }]
+}
