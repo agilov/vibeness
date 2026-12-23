@@ -1,3 +1,5 @@
+import type { MessagePatch } from './message-patch.ts';
+
 export interface ElementContext {
   id: string;
   tagName: string;
@@ -216,6 +218,8 @@ export interface SessionSnapshot {
   pendingPermissions: PendingPermission[];
   live?: LiveLink | null;
   queued?: QueuedMessage[];
+  /** Messages before `messages`, which has only the end of a long chat. See `/messages`. */
+  earlier?: number;
 }
 
 export type VibecoolSlot = 'none' | 'dock' | 'above-composer' | 'plus-menu';
@@ -315,6 +319,7 @@ export type ServerEvent =
   | { type: 'threads'; data: { threads: ThreadSummary[]; activeThreadId: string } }
   | { type: 'session_bound'; data: { sessionId: string } }
   | { type: 'message_upsert'; data: ChatMessage }
+  | { type: 'message_patch'; data: MessagePatch }
   | {
       type: 'status';
       data: {

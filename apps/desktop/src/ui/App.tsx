@@ -7,6 +7,7 @@ import {
   type AppendMessage,
   type ThreadMessageLike,
 } from '@assistant-ui/react';
+import { patchMessage } from '../server/message-patch';
 import type { LiveLink, OpenSession, QueuedMessage } from '../server/types';
 import {
   ArrowDown,
@@ -404,6 +405,10 @@ export function VibenessApp() {
   const [cwd, setCwd] = useState('');
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  /** Messages of the chat that only the core has so far. */
+  const [earlier, setEarlier] = useState(0);
+  /** What the core believes this window shows. Patches build on it, so it must not wait for a render. */
+  const messagesRef = useRef<ChatMessage[]>([]);
   const [visibleLimit, setVisibleLimit] = useState(INITIAL_VISIBLE_MESSAGES);
   const messagesSigRef = useRef('0');
   const warmedThreadsRef = useRef<Set<string>>(new Set());
@@ -532,12 +537,14 @@ export function VibenessApp() {
   }, []);
 
   const applySnapshot = useCallback((snap: SessionSnapshot) => {
+    messagesRef.current = snap.messages;
     const nextSig = messagesSignature(snap.messages);
     startTransition(() => {
       if (nextSig !== messagesSigRef.current) {
         messagesSigRef.current = nextSig;
         setMessages(snap.messages);
       }
+      setEarlier(snap.earlier ?? 0);
       setStatus(snap.status);
       setError(snap.error);
       setPendingPermissions(snap.pendingPermissions);
@@ -689,6 +696,7 @@ export function VibenessApp() {
       setRemoteThreadsByHost((prev) => ({ ...prev, [prevKey]: threads }));
       hostTransport.setActiveHostId(nextHostId);
       setActiveHostId(nextHostId);
+      messagesRef.current = [];
       setMessages([]);
       messagesSigRef.current = '0';
       setPendingPermissions([]);
@@ -753,7 +761,22 @@ export function VibenessApp() {
 
   // Connect SSE for active host + profile + workspace + thread
   useEffect(() => {
-    const query = activeThreadId ? `/events?threadId=${encodeURIComponent(activeThreadId)}` : '/events';
+    const query = `/events?patches=1${activeThreadId ? `&threadId=${encodeURIComponent(activeThreadId)}` : ''}`;
+    const cacheMessages = (messages: ChatMessage[]) => {
+      const key = `${activeHostId}:${activeThreadIdRef.current}`;
+      const cached = snapshotCacheRef.current.get(key);
+      if (cached) snapshotCacheRef.current.set(key, { ...cached, messages });
+    };
+    /** Keeps the earlier messages the user has already loaded when the connection starts anew. */
+    const withLoaded = (snap: SessionSnapshot): SessionSnapshot => {
+      const loaded = messagesRef.current.findIndex((m) => m.id === snap.messages[0]?.id);
+      if (loaded <= 0 || !snap.earlier) return snap;
+      return {
+        ...snap,
+        messages: [...messagesRef.current.slice(0, loaded), ...snap.messages],
+        earlier: Math.max(0, snap.earlier - loaded),
+      };
+    };
     const sub = hostSubscribeSse(activeHostId, query, {
       onMessage: (rawData) => {
         try {
@@ -766,13 +789,11 @@ export function VibenessApp() {
               setActiveThreadId(parsed.data.activeThreadId);
             }
           } else if (parsed.type === 'snapshot') {
+            const snap = withLoaded(parsed.data);
             if (activeThreadIdRef.current) {
-              snapshotCacheRef.current.set(
-                `${activeHostId}:${activeThreadIdRef.current}`,
-                parsed.data,
-              );
+              snapshotCacheRef.current.set(`${activeHostId}:${activeThreadIdRef.current}`, snap);
             }
-            applySnapshot(parsed.data);
+            applySnapshot(snap);
             maybeApplyPreferredMode(
               activeHostId,
               activeThreadIdRef.current,
@@ -793,20 +814,22 @@ export function VibenessApp() {
             }
           } else if (parsed.type === 'open_sessions') {
             setOpenSessions(parsed.data.sessions);
-          } else if (parsed.type === 'message_upsert') {
-            setMessages((prev) => {
-              const idx = prev.findIndex((m) => m.id === parsed.data.id);
-              const next =
-                idx === -1 ? [...prev, parsed.data] : prev.map((m, i) => (i === idx ? parsed.data : m));
-              messagesSigRef.current = messagesSignature(next);
-              const tid = activeThreadIdRef.current;
-              if (tid) {
-                const key = `${activeHostId}:${tid}`;
-                const cached = snapshotCacheRef.current.get(key);
-                if (cached) snapshotCacheRef.current.set(key, { ...cached, messages: next });
-              }
-              return next;
-            });
+          } else if (parsed.type === 'message_upsert' || parsed.type === 'message_patch') {
+            const messages = messagesRef.current;
+            const id = parsed.type === 'message_patch' ? parsed.data.head.id : parsed.data.id;
+            const at = messages.findIndex((m) => m.id === id);
+            const message =
+              parsed.type === 'message_upsert' ? parsed.data : at === -1 ? null : patchMessage(messages[at], parsed.data);
+            if (!message) {
+              // Something got lost on the way. A new connection starts with a snapshot.
+              setSessionEpoch((epoch) => epoch + 1);
+              return;
+            }
+            const next = at === -1 ? [...messages, message] : messages.map((m, i) => (i === at ? message : m));
+            messagesRef.current = next;
+            messagesSigRef.current = messagesSignature(next);
+            setMessages(next);
+            cacheMessages(next);
           } else if (parsed.type === 'status') {
             setStatus(parsed.data.status);
             setError(parsed.data.error);
@@ -1244,10 +1267,25 @@ export function VibenessApp() {
   );
 
   const isRunning = status === 'running' || status === 'waiting_permission';
-  const hiddenMessageCount = Math.max(0, messages.length - visibleLimit);
+  const notShown = Math.max(0, messages.length - visibleLimit);
+  const hiddenMessageCount = notShown + earlier;
+  const showEarlier = async () => {
+    setVisibleLimit((n) => n + 50);
+    if (notShown >= 50 || earlier === 0) return;
+    const threadId = activeThreadIdRef.current;
+    const first = messagesRef.current[0]?.id;
+    if (!threadId || !first) return;
+    const res = await apiFetch(`/messages?threadId=${encodeURIComponent(threadId)}&before=${encodeURIComponent(first)}`);
+    if (!res.ok || activeThreadIdRef.current !== threadId || messagesRef.current[0]?.id !== first) return;
+    const data = (await res.json()) as { messages: ChatMessage[]; earlier: number };
+    messagesRef.current = [...data.messages, ...messagesRef.current];
+    messagesSigRef.current = messagesSignature(messagesRef.current);
+    setMessages(messagesRef.current);
+    setEarlier(data.earlier);
+  };
   const visibleMessages = useMemo(
-    () => (hiddenMessageCount > 0 ? messages.slice(hiddenMessageCount) : messages),
-    [messages, hiddenMessageCount],
+    () => (notShown > 0 ? messages.slice(notShown) : messages),
+    [messages, notShown],
   );
   const runtime = useExternalStoreRuntime({
     isRunning,
@@ -1813,7 +1851,7 @@ export function VibenessApp() {
                     <button
                       type="button"
                       className="vn-load-earlier-btn"
-                      onClick={() => setVisibleLimit((n) => n + 50)}
+                      onClick={() => void showEarlier()}
                     >
                       Show earlier messages ({hiddenMessageCount} hidden)
                     </button>

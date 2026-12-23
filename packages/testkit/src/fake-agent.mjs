@@ -22,6 +22,7 @@ const HELP = {
   '[edit]': 'edit a file and show a diff',
   '[markdown]': 'answer with a table, code and lists',
   '[long N]': 'answer with N paragraphs (default 50)',
+  '[work N M]': 'make N tool calls with long output, then stream M words, one by one',
   '[error]': 'fail the turn with a protocol error',
   '[crash]': 'exit in the middle of the answer',
   '[vibeness TOOL {"json":1}]': 'call a tool of the Vibeness MCP and repeat its answer',
@@ -302,6 +303,24 @@ async function runPrompt(id, params) {
         sessionUpdate: 'agent_message_chunk',
         content: { type: 'text', text: 'Plan executed and verified.' },
       });
+      sendResult(id, { stopReason: 'end_turn' });
+      return;
+    }
+
+    const work = text.match(/\[work (\d+) (\d+)\]/);
+    if (work) {
+      const output = 'src/checkout.ts:12: export const checkout = (items) => ({ total: total(items) });\n'.repeat(45);
+      for (let i = 0; i < Number(work[1]) && !state.cancelled; i++) {
+        const toolCallId = `work_${i}`;
+        sendUpdate(sessionId, { sessionUpdate: 'tool_call', toolCallId, name: 'Bash', title: `grep -rn step${i} src`, kind: 'execute', rawInput: { command: `grep -rn step${i} src` }, status: 'in_progress' });
+        sendUpdate(sessionId, { sessionUpdate: 'tool_call_update', toolCallId, status: 'completed', rawOutput: { stdout: output } });
+        if (i % 10 === 9) await delay(1);
+      }
+      for (let i = 0; i < Number(work[2]) && !state.cancelled; i++) {
+        say(sessionId, i % 60 === 59 ? `word${i}.\n\n` : `word${i} `);
+        if (i % 4 === 3) await delay(4);
+      }
+      say(sessionId, 'Finished.');
       sendResult(id, { stopReason: 'end_turn' });
       return;
     }

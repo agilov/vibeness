@@ -7,7 +7,7 @@
 
 - **Chat & Thread Switching Latency**:
   - Profile and benchmark switching across short (5 msgs), medium (50 msgs), and mega-threads (200–1000+ msgs, 500+ tool calls, multi-MB snapshots).
-  - Paginated/tail-only SSE snapshots (send only the latest window over SSE initially; fetch older pages on demand instead of streaming 2.5MB+ JSON payloads).
+  - Done: the window gets the last 40 messages and asks for earlier ones; answers are sent as changes (an answer after 150 tool calls went from 814 MB to 0.6 MB). See `message-stream.ts`.
   - Virtualized message list with smooth scroll anchoring & zero jank during high-frequency token streaming.
 - **Markdown & Rich Content Stress Testing**:
   - Benchmark complex Markdown: massive code blocks with syntax highlighting, wide GFM tables, deeply nested lists, math/LaTeX, inline diffs, and streaming partial Markdown without re-parsing completed blocks.

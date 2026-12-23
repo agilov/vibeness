@@ -13,6 +13,7 @@ import {
   resolveCliSessionFile,
 } from './cli-sessions.ts';
 import { ChatIndex, type ChatSource } from './chat-index.ts';
+import { MessageStream } from './message-stream.ts';
 import { VibenessMcp } from './vibeness-mcp.ts';
 import { LiveClaude, openClaudeSessions } from './live-claude.ts';
 import type { OpenSession } from './types.ts';
@@ -1571,8 +1572,10 @@ const server = http.createServer(async (req, res) => {
         type: 'threads',
         data: { threads: threadRegistry.listThreads(), activeThreadId: thread.id },
       });
-      writeEvent({ type: 'snapshot', data: thread.manager.getSnapshot() });
-      const onEvent = (ev: ServerEvent) => writeEvent(ev);
+      // A desktop of an older version on another machine knows only whole messages.
+      const stream = parsed.searchParams.get('patches') === '1' ? new MessageStream(writeEvent) : null;
+      const onEvent = (ev: ServerEvent) => (stream ? stream.event(ev) : writeEvent(ev));
+      onEvent({ type: 'snapshot', data: thread.manager.getSnapshot() });
       const onThreadsChanged = () =>
         writeEvent({
           type: 'threads',
@@ -1590,9 +1593,20 @@ const server = http.createServer(async (req, res) => {
       req.on('close', () => {
         clearInterval(hb);
         openSessionListeners.delete(onOpenSessions);
+        stream?.close();
         thread.manager.off('event', onEvent);
         threadRegistry.off('threads_changed', onThreadsChanged);
       });
+      return;
+    }
+
+    if (req.method === 'GET' && route === '/messages') {
+      const query = new URL(req.url || '/', 'http://localhost').searchParams;
+      const thread = threadRegistry.findThread(query.get('threadId') ?? '');
+      const messages = thread?.manager.getSnapshot().messages ?? [];
+      const end = messages.findIndex((m) => m.id === query.get('before'));
+      const start = Math.max(0, end - 50);
+      sendJson(res, end === -1 ? 404 : 200, { ok: end !== -1, messages: messages.slice(start, Math.max(end, 0)), earlier: start });
       return;
     }
 
