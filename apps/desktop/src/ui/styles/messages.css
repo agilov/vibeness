@@ -735,6 +735,18 @@
   flex-shrink: 0;
 }
 
+/* The chip stands on the line by its label's baseline. Centred, it took the picture's baseline,
+   which is the picture's bottom edge, and the chip rose above the text beside it. */
+.dt-msg-inline-chip,
+.dt-inline-chip {
+  align-items: baseline;
+}
+
+.dt-msg-inline-chip > :is(img, svg, .dt-inline-chip-icon),
+.dt-inline-chip > :is(img, svg, .dt-inline-chip-icon, .dt-inline-chip-remove) {
+  align-self: center;
+}
+
 .dt-inline-chip:active {
   cursor: grabbing;
 }
