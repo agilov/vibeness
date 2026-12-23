@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { compare, takeSnapshot, toggleChanges } from './changes.ts';
 import { EventEmitter } from 'node:events';
 import { findBinaryInPath, getAcpProvider, type AcpProviderSpec } from './providers.ts';
 import type {
@@ -16,7 +17,9 @@ import type {
   SessionSnapshot,
   SessionStatus,
   SlashCommandOption,
+  SourceLocation,
   ToolDiff,
+  TurnChanges,
   UsageInfo,
   UserMessageSegment,
 } from './types.ts';
@@ -69,9 +72,16 @@ interface PendingPermissionEntry {
   info: PendingPermission;
 }
 
+export function describeSources(sources: SourceLocation[] = []): string[] {
+  return sources.map(({ name, file, line }, i) =>
+    i === 0 && !name ? `Source: ${file}${line ? `:${line}` : ''}` : `<${name ?? 'Component'}> is used at: ${file}${line ? `:${line}` : ''}`,
+  );
+}
+
 function formatElementDetails(ctx: ElementContext, index: number): string {
   const lines = [
     `[Element #${index}]`,
+    ...describeSources(ctx.sources),
     `Selector: ${ctx.selector}`,
     ctx.reactComponent ? `React Component: <${ctx.reactComponent} />` : null,
     `Tag: <${ctx.tagName.toLowerCase()}>${ctx.domId ? ` #${ctx.domId}` : ''}${ctx.className ? ` .${ctx.className.trim().split(/\s+/).join('.')}` : ''}`,
@@ -307,6 +317,7 @@ A built-in local MCP server named "vite-page" is already connected to this exact
 
 Available "vite-page" MCP tools:
 - page_list_tabs / page_get_state / page_hover / page_click / page_type / page_scroll / page_screenshot / page_get_dom / page_get_console_logs
+- page_wait_for_update: wait until the page runs the code you just changed; reports what broke.
 - web_devtools_list: list all Vibeness Web DevTools dev tools in .vibeness/devtools/local and .vibeness/devtools/shared.
 - web_devtools_get_history: inspect recent Vibeness Web DevTools tool invocations (client & server actions) in this session.
 
@@ -343,7 +354,9 @@ export default defineTool({
 IMPORTANT RULES:
 1. Whenever the user asks to look at, inspect, hover, click, type, scroll, screenshot, test, or check errors on the page, IMMEDIATELY use the "vite-page" MCP tools (start with page_get_state to discover selectors).
 2. Do NOT waste turns reading source files just to see what is on the page — inspect the live page directly with "vite-page" first.
-3. Do NOT launch external browser_subagent / Chrome tools for the current Vite dev page — always prefer the built-in "vite-page" MCP server.`;
+3. Attached elements come with their source file and line: start there instead of searching for the element in the code.
+4. After you changed code, call page_wait_for_update before you look at the page or say that it works.
+5. Do NOT launch external browser_subagent / Chrome tools for the current Vite dev page — always prefer the built-in "vite-page" MCP server.`;
 
 export class AcpSessionManager extends EventEmitter {
   private readonly cwd: string;
@@ -385,6 +398,8 @@ export class AcpSessionManager extends EventEmitter {
     providerId?: string,
     getMcpServerUrl?: () => string | null,
     restore?: PersistedSessionState,
+    /** Opened from a link: the agent must continue this session, never quietly start another. */
+    private readonly linked = false,
   ) {
     super();
     this.cwd = cwd;
@@ -396,6 +411,7 @@ export class AcpSessionManager extends EventEmitter {
       this.resumeSessionId = restore.sessionId;
       this.sessionTitle = restore.sessionTitle;
       if (restore.model) this.model = restore.model;
+      else if (linked) this.model = null; // Whatever the session uses.
       if (restore.mode) this.mode = restore.mode;
       this.usage = restore.usage;
       // Turns interrupted by a server restart can never finish — close them cleanly
@@ -584,6 +600,7 @@ export class AcpSessionManager extends EventEmitter {
   }
 
   warmUp(): void {
+    if (this.mustShare) return;
     if (!this.sessionId && !this.initPromise && !this.shuttingDown) {
       void this.ensureSession().catch(() => {
         // Error is surfaced via emitStatus if startup fails
@@ -725,6 +742,7 @@ export class AcpSessionManager extends EventEmitter {
 
     let sessionRes: Record<string, unknown> | null = null;
     let sid: string | null = null;
+    let failure = '';
 
     // Restore agent context for a persisted thread (or after the ACP process crashed):
     // prefer session/resume (no replay), fall back to session/load (replay is suppressed
@@ -745,7 +763,8 @@ export class AcpSessionManager extends EventEmitter {
           });
           sid = typeof sessionRes.sessionId === 'string' ? sessionRes.sessionId : restoreId;
           break;
-        } catch {
+        } catch (err) {
+          failure = err instanceof Error ? err.message : String(err);
           sessionRes = null;
         } finally {
           this.suppressReplay = false;
@@ -753,6 +772,10 @@ export class AcpSessionManager extends EventEmitter {
       }
     }
 
+    if (restoreId && this.linked && !sid) {
+      this.terminateProcess();
+      throw new Error(`Could not continue this chat. ${failure}`.trim());
+    }
     if (!sid || !sessionRes) {
       sessionRes = await this.sendRpcRequest('session/new', {
         cwd: this.cwd,
@@ -1254,6 +1277,7 @@ export class AcpSessionManager extends EventEmitter {
     };
     this.upsertMessage(userMsg);
 
+    const before = takeSnapshot(this.cwd);
     const assistantMsg: ChatMessage = {
       id: `asst_${randomUUID()}`,
       role: 'assistant',
@@ -1274,6 +1298,7 @@ export class AcpSessionManager extends EventEmitter {
       this.status = 'running';
       this.emitStatus();
 
+      await before; // The agent must not be faster.
       await this.sendRpcRequest('session/prompt', {
         sessionId: sid,
         prompt: promptBlocks,
@@ -1291,6 +1316,10 @@ export class AcpSessionManager extends EventEmitter {
       this.finalizeActiveAssistant('error');
       this.emitStatus();
     }
+    if (this.mustShare && !this.isRunning) this.release();
+    const changes = await compare(await before, await takeSnapshot(this.cwd)).catch(() => undefined);
+    const answer = this.messages.find((m) => m.id === assistantMsg.id);
+    if (changes && answer) this.upsertMessage({ ...answer, changes });
   }
 
   async setModel(modelId: string): Promise<void> {
@@ -1391,6 +1420,39 @@ export class AcpSessionManager extends EventEmitter {
     this.isRunning = false;
     this.status = 'idle';
     this.error = null;
+    this.emitEvent({ type: 'snapshot', data: this.getSnapshot() });
+  }
+
+  changesOf(messageId: string): TurnChanges {
+    const changes = this.messages.find((m) => m.id === messageId)?.changes;
+    if (!changes) throw new Error('There are no changes to show for this answer.');
+    return changes;
+  }
+
+  /** Undoes the changes of an answer, or brings them back. */
+  async toggleChanges(messageId: string): Promise<void> {
+    if (this.isRunning) throw new Error('Wait until the agent is done, or stop it first.');
+    const changes = await toggleChanges(this.changesOf(messageId));
+    const message = this.messages.find((m) => m.id === messageId);
+    if (message) this.upsertMessage({ ...message, changes });
+  }
+
+  /** Codex lets only one program have a session open. A linked one is held only for an answer. */
+  private get mustShare(): boolean {
+    return this.linked && this.provider.id === 'codex';
+  }
+
+  /** Ends the process of the agent. The next message starts it again in the same session. */
+  private release(): void {
+    this.resumeSessionId = this.sessionId ?? this.resumeSessionId;
+    this.sessionId = null;
+    this.terminateProcess();
+  }
+
+  /** Takes over what was said in this session elsewhere. The agent reads it from there with the next message. */
+  addFromElsewhere(messages: ChatMessage[]): void {
+    this.release();
+    this.messages = [...this.messages, ...messages];
     this.emitEvent({ type: 'snapshot', data: this.getSnapshot() });
   }
 

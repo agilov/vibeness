@@ -51,6 +51,7 @@
     "build": "bun run typecheck && bun run build:lib && bun run build:panel",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
+    "test": "bun test ./src",
     "test:e2e": "playwright test",
     "test:e2e:chromium": "playwright test --project=chromium",
     "test:e2e:firefox": "playwright test --project=firefox",
@@ -70,7 +71,9 @@
   },
   "devDependencies": {
     "@vibeness/testkit": "workspace:*",
+    "@vibeness/ui": "workspace:*",
     "@playwright/test": "^1.66.1",
+    "@types/bun": "^1.2.13",
     "@types/node": "^22.15.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",

@@ -3,9 +3,11 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { ViteDevServer } from 'vite';
+import { diffOf } from './changes.ts';
 import type { VitePageMcpServer } from './page-mcp-server.ts';
 import { detectProvidersStatus, pickDefaultProviderId } from './providers.ts';
 import { verifyLocalRequest } from './security.ts';
+import { addSources } from './source-location.ts';
 import type { ThreadRegistry } from './thread-registry.ts';
 import {
   API_BASE,
@@ -615,6 +617,18 @@ export default function toggleWebDevtools(ctx) {
       return true;
     }
 
+    if (req.method === 'POST' && route === '/threads/open-link') {
+      try {
+        const body = await readJsonBody<{ link?: string; tabId?: string }>(req);
+        const opened = threadRegistry.openLink(body.link ?? '', body.tabId);
+        if (body.tabId) mcpServer.bindTab(body.tabId, opened.id);
+        sendJson(res, 200, { ok: true, threadId: opened.id, threads: threadRegistry.listThreads() });
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
+      return true;
+    }
+
     if (req.method === 'POST' && route === '/threads/rename') {
       try {
         const body = await readJsonBody<{ threadId?: string; title?: string }>(req);
@@ -669,10 +683,15 @@ export default function toggleWebDevtools(ctx) {
           tabId?: string;
         }>(req);
         const thread = threadRegistry.getThread(body.threadId);
+        threadRegistry.catchUp(thread.id);
         if (body.tabId) {
           mcpServer.bindTab(body.tabId, thread.id);
           threadRegistry.setBoundTab(thread.id, body.tabId);
         }
+        await addSources(viteServer ?? undefined, [
+          ...(Array.isArray(body.contexts) ? body.contexts : []),
+          ...(Array.isArray(body.segments) ? body.segments : []).flatMap((s) => (s.type === 'element' ? [s.context] : [])),
+        ]);
         void thread.manager.sendMessage(
           body.text ?? '',
           Array.isArray(body.contexts) ? body.contexts : [],
@@ -685,6 +704,28 @@ export default function toggleWebDevtools(ctx) {
           ok: false,
           error: err instanceof Error ? err.message : 'Invalid request',
         });
+      }
+      return true;
+    }
+
+    if (req.method === 'GET' && route === '/changes/diff') {
+      const query = new URL(req.url || '/', 'http://localhost').searchParams;
+      try {
+        const changes = threadRegistry.getThread(query.get('threadId')).manager.changesOf(query.get('messageId') ?? '');
+        sendJson(res, 200, { ok: true, diff: await diffOf(changes, query.get('file') ?? '') });
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
+      return true;
+    }
+
+    if (req.method === 'POST' && route === '/changes/toggle') {
+      try {
+        const body = await readJsonBody<{ threadId?: string; messageId?: string }>(req);
+        await threadRegistry.getThread(body.threadId).manager.toggleChanges(body.messageId ?? '');
+        sendJson(res, 200, { ok: true });
+      } catch (err) {
+        sendJson(res, 409, { ok: false, error: err instanceof Error ? err.message : String(err) });
       }
       return true;
     }

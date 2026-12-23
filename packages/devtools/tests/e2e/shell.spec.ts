@@ -184,4 +184,43 @@ test.describe('Floating Shell, Folding & Shortcuts', () => {
     const areaChip = frame.locator('[data-chip-kind="file"]', { hasText: 'area-screenshot.jpg' });
     await expect(areaChip).toBeVisible({ timeout: 15_000 });
   });
+
+  test('a new window starts where the last one was left', async ({ page }) => {
+    const { shell } = await openWebDevtoolsPanel(page);
+    await page.locator('[data-vite-claude-picker="dock-btn"]').click();
+    await page.locator('[data-dock-option="right"]').click();
+    const edge = page.locator('[data-vite-claude-picker="resize-w"]');
+    const box = (await edge.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, 300);
+    await page.mouse.down();
+    await page.mouse.move(box.x - 150, 300, { steps: 5 });
+    await page.mouse.up();
+    const width = async (p = shell) => Math.round((await p.boundingBox())?.width ?? 0);
+    const chosen = await width();
+    expect(chosen).toBeGreaterThan(500);
+
+    // A small window makes it narrower, and that is not remembered.
+    await page.setViewportSize({ width: 700, height: 600 });
+    await expect.poll(() => width()).toBeLessThan(chosen);
+
+    // Session storage ends with the window, as it does when the app is started again.
+    const next = await page.context().newPage();
+    await page.close();
+    await next.setViewportSize({ width: 1440, height: 900 });
+    await next.goto('/');
+    const restored = next.locator('[data-vite-claude-picker="shell"]');
+    await expect(restored).toBeVisible();
+    await expect(restored).toHaveAttribute('data-dock', 'right');
+    await expect.poll(() => width(restored)).toBe(chosen);
+
+    // Hidden stays hidden, too.
+    await next.locator('[data-vite-claude-picker="dock-btn"]').click();
+    await next.locator('[data-dock-option="float"]').click();
+    await next.locator('[data-vite-claude-picker="close-btn"]').click();
+    await expect(restored).toBeHidden();
+    const last = await next.context().newPage();
+    await last.goto('/');
+    await expect(last.locator('[data-vite-claude-picker="shell"]')).toBeAttached();
+    await expect(last.locator('[data-vite-claude-picker="shell"]')).toBeHidden();
+  });
 });

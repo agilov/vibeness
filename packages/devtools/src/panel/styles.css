@@ -4386,3 +4386,167 @@ body,
   max-height: 240px;
   overflow-y: auto;
 }
+
+/* ─── What an answer changed in the project ─── */
+.dt-changes {
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.dt-changes ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dt-changes li {
+  border-top: 1px solid var(--border);
+}
+
+.dt-changes button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dt-changes button:disabled {
+  cursor: default;
+}
+
+.dt-changes button:hover:not(:disabled) {
+  background: var(--bg-surface);
+}
+
+.dt-changes-head {
+  display: flex;
+}
+
+.dt-changes-toggle {
+  flex: 1;
+  padding: 7px 10px;
+}
+
+.dt-changes-toggle svg {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.dt-changes-toggle[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+
+.dt-changes .dt-changes-undo {
+  flex-shrink: 0;
+  padding: 7px 10px;
+  color: var(--text-secondary);
+}
+
+.dt-changes .dt-changes-file {
+  width: 100%;
+  padding: 5px 10px;
+  font-family: var(--font-mono, ui-monospace, Menlo, monospace);
+  font-size: 11px;
+}
+
+.dt-changes-file > span:first-child {
+  overflow: hidden;
+  /* The end of a path says more than its beginning. */
+  direction: rtl;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dt-changes-count {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.dt-changes-file .dt-changes-count {
+  margin-left: auto;
+}
+
+.dt-changes-count ins,
+.dt-changes-count del {
+  text-decoration: none;
+}
+
+.dt-changes-count ins {
+  color: var(--success);
+}
+
+.dt-changes-count del {
+  color: var(--danger);
+}
+
+.dt-changes[data-undone='true'] .dt-changes-toggle > span {
+  opacity: 0.6;
+}
+
+.dt-changes-error {
+  margin: 0;
+  padding: 0 10px 8px;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.dt-changes-diff {
+  max-height: 260px;
+  margin: 0;
+  padding: 4px 0;
+  overflow: auto;
+  background: var(--bg-code);
+  font-family: var(--font-mono, ui-monospace, Menlo, monospace);
+  font-size: 11px;
+}
+
+.dt-changes-diff span {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  padding: 0 10px;
+  box-sizing: border-box;
+}
+
+.dt-changes-diff [data-kind='add'] {
+  background: color-mix(in srgb, var(--success) 14%, transparent);
+}
+
+.dt-changes-diff [data-kind='remove'] {
+  background: var(--danger-bg);
+}
+
+.dt-changes-diff [data-kind='place'] {
+  color: var(--text-muted);
+}
+
+/* ─── A colour in an answer, with a square that shows it; see colors.ts of @vibeness/ui ─── */
+.color-note-short {
+  white-space: nowrap;
+}
+
+.color-swatch {
+  --swatch: none;
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  margin-left: 0.35em;
+  border-radius: 4px;
+  /* The squares behind it show how transparent a colour is. */
+  background:
+    var(--swatch),
+    repeating-conic-gradient(color-mix(in srgb, var(--text-primary) 28%, transparent) 0% 25%, transparent 0% 50%) 0 0 / 6px 6px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 24%, transparent);
+  vertical-align: -0.1em;
+}

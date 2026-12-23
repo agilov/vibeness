@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { AcpSessionManager, type PersistedSessionState } from './acp-session.ts';
+import { parseChatLink, readLinkedChat } from './chat-link.ts';
 import type { ServerEvent, SlashCommandOption, ThreadSummary } from './types.ts';
 
 interface PersistedThreadEntry {
@@ -10,6 +11,8 @@ interface PersistedThreadEntry {
   createdAt: number;
   updatedAt: number;
   customTitle: string | null;
+  /** For a chat opened from a link: its own folder. */
+  linkedCwd?: string;
   session: PersistedSessionState;
 }
 
@@ -28,6 +31,7 @@ export interface ThreadRecord {
   boundTabId: string | null;
   customTitle: string | null;
   manager: AcpSessionManager;
+  linkedCwd?: string;
   lastSummaryKey: string;
 }
 
@@ -53,6 +57,8 @@ function deriveThreadTitle(manager: AcpSessionManager, customTitle: string | nul
 export class ThreadRegistry extends EventEmitter {
   private readonly cwd: string;
   private readonly storePath: string;
+  private readonly persistent: boolean;
+  private disposed = false;
   private readonly getBaseMcpUrl: () => string | null;
   private readonly onThreadDisposed?: (threadId: string) => void;
   private threads = new Map<string, ThreadRecord>();
@@ -68,10 +74,13 @@ export class ThreadRegistry extends EventEmitter {
   ) {
     super();
     this.cwd = cwd;
-    this.storePath = path.join(cwd, 'node_modules', '.vite', 'vibeness-web-devtools-threads.json');
+    const storeDir = process.env.VIBENESS_WEB_STORE_DIR;
+    this.storePath = path.join(storeDir || path.join(cwd, 'node_modules', '.vite'), 'vibeness-web-devtools-threads.json');
+    // Tests share the project folder, so they keep chats only in a folder of their own.
+    this.persistent = Boolean(storeDir) || !process.env.VIBENESS_TEST_AGENT;
     this.getBaseMcpUrl = getBaseMcpUrl;
     this.onThreadDisposed = onThreadDisposed;
-    if (!process.env.VIBENESS_TEST_AGENT) {
+    if (this.persistent) {
       this.loadFromDisk();
     }
     if (this.threads.size === 0) {
@@ -107,6 +116,7 @@ export class ThreadRegistry extends EventEmitter {
           updatedAt: typeof entry.updatedAt === 'number' ? entry.updatedAt : Date.now(),
           customTitle: typeof entry.customTitle === 'string' ? entry.customTitle : null,
           boundTabId: null,
+          linkedCwd: typeof entry.linkedCwd === 'string' ? entry.linkedCwd : undefined,
           restore: entry.session,
         });
       }
@@ -129,7 +139,7 @@ export class ThreadRegistry extends EventEmitter {
   }
 
   private flushToDisk(): void {
-    if (process.env.VIBENESS_TEST_AGENT) return;
+    if (!this.persistent) return;
     try {
       const dir = path.dirname(this.storePath);
       mkdirSync(dir, { recursive: true });
@@ -156,6 +166,7 @@ export class ThreadRegistry extends EventEmitter {
           createdAt: rec.createdAt,
           updatedAt: rec.updatedAt,
           customTitle: rec.customTitle,
+          linkedCwd: rec.linkedCwd,
           session: { ...state, messages: slimMessages },
         });
       }
@@ -182,6 +193,7 @@ export class ThreadRegistry extends EventEmitter {
     customTitle: string | null;
     boundTabId: string | null;
     fromThreadId?: string;
+    linkedCwd?: string;
     restore?: PersistedSessionState;
   }): ThreadRecord {
     const { id } = params;
@@ -197,7 +209,7 @@ export class ThreadRegistry extends EventEmitter {
       undefined;
 
     const manager = new AcpSessionManager(
-      this.cwd,
+      params.linkedCwd ?? this.cwd,
       inheritedProviderId,
       () => {
         const base = this.getBaseMcpUrl();
@@ -206,6 +218,7 @@ export class ThreadRegistry extends EventEmitter {
         return `${base}${sep}threadId=${encodeURIComponent(id)}`;
       },
       params.restore,
+      params.linkedCwd !== undefined,
     );
 
     if (!params.restore && source) {
@@ -224,6 +237,7 @@ export class ThreadRegistry extends EventEmitter {
       updatedAt: params.updatedAt,
       boundTabId: params.boundTabId,
       customTitle: params.customTitle,
+      linkedCwd: params.linkedCwd,
       manager,
       lastSummaryKey: '',
     };
@@ -253,6 +267,67 @@ export class ThreadRegistry extends EventEmitter {
 
     this.threads.set(id, rec);
     return rec;
+  }
+
+  /** Opens the chat of a link, or finds it if it is here already. Throws with a reason for the user. */
+  openLink(text: string, boundTabId?: string): ThreadRecord {
+    const link = parseChatLink(text);
+    if (!link) throw new Error('This is not a link to a chat.');
+    const known = [...this.threads.values()].find((rec) => {
+      const { providerId, sessionId } = rec.manager.exportState();
+      return providerId === link.providerId && sessionId === link.sessionId;
+    });
+    if (known) {
+      this.catchUp(known.id);
+      return known;
+    }
+    if (link.providerId !== 'claude' && link.providerId !== 'codex') {
+      throw new Error('Only chats of Claude Code and Codex can be continued here.');
+    }
+    const chat = readLinkedChat(link.providerId, link.sessionId);
+    if (!chat) throw new Error('This chat is not on this computer.');
+    if (chat.busy) throw new Error('The agent is still answering in this chat. Paste the link again when it is done.');
+    if (!existsSync(chat.cwd)) throw new Error(`The folder of this chat is gone: ${chat.cwd}`);
+    const now = Date.now();
+    const rec = this.attachThread({
+      id: `thr_${now.toString(36)}_${randomUUID().slice(0, 6)}`,
+      createdAt: now,
+      updatedAt: now,
+      customTitle: chat.title,
+      boundTabId: boundTabId ?? null,
+      linkedCwd: chat.cwd,
+      restore: {
+        providerId: chat.providerId,
+        sessionId: chat.sessionId,
+        sessionTitle: chat.title,
+        model: null,
+        mode: null,
+        usage: null,
+        messages: chat.messages,
+      },
+    });
+    this.lastActiveThreadId = rec.id;
+    this.emit('threads_changed');
+    this.scheduleSave();
+    return rec;
+  }
+
+  /**
+   * A linked chat may go on in Vibeness and come back. Brings in what was said there; without that the
+   * agent here would answer from an old memory of the session. Throws while the agent there is working.
+   */
+  catchUp(threadId: string): void {
+    const rec = this.threads.get(threadId);
+    if (!rec?.linkedCwd || rec.manager.getSnapshot().isRunning) return;
+    const { providerId, sessionId, messages } = rec.manager.exportState();
+    const chat = providerId && sessionId && readLinkedChat(providerId, sessionId);
+    if (!chat) return;
+    // Our own questions are older than our last answer.
+    const seen = Math.max(0, ...messages.map((m) => m.finishedAt ?? m.createdAt));
+    const first = chat.messages.findIndex((m) => m.role === 'user' && m.createdAt > seen);
+    if (first === -1) return;
+    if (chat.busy) throw new Error('The agent is still answering in this chat elsewhere. Wait until it is done.');
+    rec.manager.addFromElsewhere(chat.messages.slice(first));
   }
 
   private buildSummary(rec: ThreadRecord): ThreadSummary {
@@ -376,6 +451,9 @@ export class ThreadRegistry extends EventEmitter {
   }
 
   dispose(): void {
+    // Called for the signal and again for the exit. A second save would write the emptied list.
+    if (this.disposed) return;
+    this.disposed = true;
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;

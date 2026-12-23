@@ -11,11 +11,18 @@ import { VitePageMcpServer } from '../core/page-mcp-server.ts';
 import { createSessionToken } from '../core/security.ts';
 import { ThreadRegistry } from '../core/thread-registry.ts';
 import { WebToolsManager } from '../core/web-tools-manager.ts';
+import { addSources } from '../core/source-location.ts';
+import { UpdateWatcher } from '../core/update-watcher.ts';
 import { getHostPickerScript } from './host-script.ts';
 
 export interface VibenessWebDevtoolsOptions {
   /** Default ACP provider ID (defaults to 'agy') */
   provider?: string;
+  /**
+   * After a change of the code, waits for what Vite does not know about, such as a server that restarts.
+   * Resolves with what is wrong, or null.
+   */
+  afterChange?: () => Promise<string | null>;
 }
 
 const VIRTUAL_SDK_ID = 'virtual:vibeness-web-sdk';
@@ -88,7 +95,7 @@ export const jsxDEV = J.jsx;
 export const Fragment = J.Fragment;
 `;
 
-export function vibenessWebDevtools(_options: VibenessWebDevtoolsOptions = {}): Plugin {
+export function vibenessWebDevtools(options: VibenessWebDevtoolsOptions = {}): Plugin {
   let registry: ThreadRegistry | null = null;
   let pageMcp: VitePageMcpServer | null = null;
   let toolsMgr: WebToolsManager | null = null;
@@ -251,6 +258,8 @@ export function vibenessWebDevtools(_options: VibenessWebDevtoolsOptions = {}): 
       const toolsMgrInst = toolsMgr ?? new WebToolsManager(server.config.root);
       toolsMgr = toolsMgrInst;
       mcpServer.setWebToolsManager(toolsMgrInst);
+      mcpServer.updates = new UpdateWatcher(server, options.afterChange);
+      mcpServer.addSources = (result) => addSources(server, [result]);
 
       const getMcpUrl = (): string | null => {
         const addr = server.httpServer?.address();

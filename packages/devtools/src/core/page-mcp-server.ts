@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import type { UpdateWatcher } from './update-watcher.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { ElementContext } from './types.ts';
 import type { WebToolsManager } from './web-tools-manager.ts';
 
 interface PendingCommand {
@@ -66,6 +68,12 @@ const MCP_TOOLS = [
       },
       additionalProperties: false,
     },
+  },
+  {
+    name: 'page_wait_for_update',
+    description:
+      'Wait until the page runs the code you have just changed, then report errors that appeared since: in the build, in the console, or a server that did not restart. Call it after a batch of edits, before you look at the page.',
+    inputSchema: { type: 'object', properties: { ...TAB_ID_PROP }, additionalProperties: false },
   },
   {
     name: 'page_get_dom',
@@ -421,6 +429,25 @@ export class VitePageMcpServer {
     return liveTabs[0];
   }
 
+  /** Set by the Vite plugin. */
+  updates: UpdateWatcher | null = null;
+  addSources: ((result: ElementContext) => Promise<void>) | null = null;
+
+  private async waitForUpdate(tabId?: string, threadId?: string): Promise<unknown> {
+    if (!this.updates) throw new Error('This page is not served by Vite.');
+    const { since, note } = await this.updates.settle();
+    // The page may be loading again, and is not connected then.
+    for (const end = Date.now() + 10_000; ; ) {
+      try {
+        const page = (await this.invokeHostTool('page_get_update', { since }, tabId, threadId, 4_000)) as object;
+        return { ...page, ...(note ? { server: note } : {}) };
+      } catch (err) {
+        if (Date.now() > end) throw err;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+    }
+  }
+
   private invokeHostTool(
     tool: string,
     args: Record<string, unknown>,
@@ -512,7 +539,7 @@ export class VitePageMcpServer {
           version: '0.1.0',
         },
         instructions:
-          'Connected directly to the live Vite dev page currently open in the developer browser. By default all page_* tools target the tab from which the user sent the prompt (sticky binding across focus changes and reloads). Call page_list_tabs to inspect multiple open tabs and pass an explicit tabId when needed. Always call page_get_state first to discover live selectors, then use page_hover, page_click, page_type, page_scroll, page_screenshot, page_get_dom, or page_get_console_logs instead of reading source files or launching an external browser.',
+          'Connected directly to the live Vite dev page currently open in the developer browser. By default all page_* tools target the tab from which the user sent the prompt (sticky binding across focus changes and reloads). Call page_list_tabs to inspect multiple open tabs and pass an explicit tabId when needed. After you change code, call page_wait_for_update. Always call page_get_state first to discover live selectors, then use page_hover, page_click, page_type, page_scroll, page_screenshot, page_get_dom, or page_get_console_logs instead of reading source files or launching an external browser.',
       });
       return;
     }
@@ -593,7 +620,12 @@ export class VitePageMcpServer {
       delete forwardArgs.tabId;
 
       try {
-        const result = await this.invokeHostTool(toolName, forwardArgs, requestedTabId, threadId);
+        const result =
+          toolName === 'page_wait_for_update'
+            ? await this.waitForUpdate(requestedTabId, threadId)
+            : await this.invokeHostTool(toolName, forwardArgs, requestedTabId, threadId);
+        const stacks = (result as { sourceStacks?: unknown } | null)?.sourceStacks;
+        if (stacks) await this.addSources?.(result as ElementContext);
 
         if (
           toolName === 'page_screenshot' &&

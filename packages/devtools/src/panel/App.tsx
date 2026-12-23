@@ -42,8 +42,10 @@ import {
   type UserMessageSegment,
   type WebToolMeta,
   type WebToolSlot,
+  type TurnChanges,
 } from '../core/types';
 import { apiFetch, apiUrl } from './api';
+import { ChangesCard } from './components/ChangesCard';
 import { ActivityGroup } from './components/ActivityGroup';
 import { MarkdownText } from './components/MarkdownText';
 import { ProviderOnboarding } from './components/ProviderOnboarding';
@@ -120,6 +122,7 @@ function toThreadMessageLike(msg: ChatMessage): ThreadMessageLike {
         attachments: msg.attachments,
         rawParts: msg.parts,
         plan: msg.plan,
+        changes: msg.changes,
         startedAt: msg.createdAt,
         finishedAt: msg.finishedAt,
       },
@@ -140,6 +143,12 @@ function ReasoningBlock({ text }: { text: string }) {
       <div className="dt-reasoning-body">{text}</div>
     </details>
   );
+}
+
+/** Where the element is in the code, e.g. `/work/src/App.tsx:12`. */
+function sourceOf({ sources }: ElementContext): string | undefined {
+  const own = sources?.[0];
+  return own && `${own.file}${own.line ? `:${own.line}` : ''}`;
 }
 
 function UserMessage() {
@@ -224,7 +233,7 @@ function UserMessage() {
               <span
                 key={seg.context.id + '_' + idx}
                 className="dt-msg-inline-chip"
-                title={`${seg.context.selector}\n${seg.context.htmlSnippet}`}
+                title={`${sourceOf(seg.context) ?? seg.context.selector}\n${seg.context.htmlSnippet}`}
               >
                 <Crosshair size={11} />
                 <span>
@@ -232,7 +241,7 @@ function UserMessage() {
                     ? `<${seg.context.reactComponent}>`
                     : `<${seg.context.tagName.toLowerCase()}>`}
                 </span>
-                <code>{seg.context.selector}</code>
+                <code>{sourceOf(seg.context)?.split('/').pop() ?? seg.context.selector}</code>
               </span>
             ),
           )}
@@ -290,7 +299,9 @@ function groupAssistantParts(parts: ChatPart[]): RenderChunk[] {
   return chunks;
 }
 
-function AssistantMessage({ status }: { status: SessionStatus }) {
+function AssistantMessage({ status, threadId }: { status: SessionStatus; threadId: string | null }) {
+  const messageId = useAuiState((s) => s.message.id);
+  const changes = useAuiState((s) => s.message.metadata?.custom?.changes as TurnChanges | undefined);
   const isRunning = useAuiState((s) => s.message.status?.type === 'running');
   const rawParts = useAuiState(
     (s) => s.message.metadata?.custom?.rawParts as ChatPart[] | undefined,
@@ -362,6 +373,7 @@ function AssistantMessage({ status }: { status: SessionStatus }) {
             </span>
           </div>
         )}
+        {changes && !isRunning && <ChangesCard threadId={threadId} messageId={messageId} changes={changes} />}
       </div>
     </MessagePrimitive.Root>
   );
@@ -751,6 +763,26 @@ export function DevToolsChatApp() {
     }
   }, []);
 
+  /** Continues a chat from Vibeness, Claude Code or Codex here. */
+  const handleOpenLink = useCallback(async (link: string) => {
+    setError(null);
+    const res = await apiFetch('/threads/open-link', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ link, tabId: tabIdRef.current }),
+    });
+    const data = (await res.json()) as { threadId?: string; threads?: ThreadSummary[]; error?: string };
+    if (!data.threadId || !data.threads) {
+      setError(data.error ?? 'Could not open this chat');
+      return;
+    }
+    setThreads(data.threads);
+    writeStoredThreadId(data.threadId);
+    setActiveThreadId(data.threadId);
+    setQueuedMessages([]);
+    requestAnimationFrame(() => composerRef.current?.focus());
+  }, []);
+
   const handleDeleteThread = useCallback(async (threadId: string) => {
     setPendingDeleteThread(null);
     const res = await apiFetch('/threads/delete', {
@@ -1071,6 +1103,8 @@ export function DevToolsChatApp() {
       if (!res.ok) {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
         setError(data.error || `Request failed (${res.status})`);
+        // It was not sent, so it must not be lost.
+        composerRef.current?.loadSegments(segments);
       }
     },
     [],
@@ -1332,8 +1366,8 @@ export function DevToolsChatApp() {
   }, [isRunning, queuedMessages, sendSegments]);
 
   const AssistantMessageWithStatus = useCallback(
-    () => <AssistantMessage status={status} />,
-    [status],
+    () => <AssistantMessage status={status} threadId={activeThreadId} />,
+    [status, activeThreadId],
   );
 
   const convertedMessages = useMemo(
@@ -1704,6 +1738,7 @@ export function DevToolsChatApp() {
               <h1 className="dt-welcome-heading">What’s up next?</h1>
               <RichChipComposer
                 ref={composerRef}
+                onOpenLink={(link) => void handleOpenLink(link)}
                 layout="welcome"
                 placeholder="Describe a task or ask a question"
                 isRunning={isRunning}
@@ -1828,6 +1863,7 @@ export function DevToolsChatApp() {
 
               <RichChipComposer
                 ref={composerRef}
+                onOpenLink={(link) => void handleOpenLink(link)}
                 layout="docked"
                 placeholder="Type / for commands"
                 isRunning={isRunning}

@@ -23,7 +23,7 @@ export function getHostPickerScript(sessionToken: string): string {
     const CHANNEL_NAME = ${JSON.stringify(PICKER_CHANNEL_NAME)};
     const SESSION_TOKEN = ${JSON.stringify(sessionToken)};
     const HOST_ORIGIN = window.location.origin;
-    const STORAGE_KEY = '__vibeness_web_shell_state_v2__';
+    const STORAGE_KEY = '__vibeness_web_shell_state_v3__';
     const TAB_ID_KEY = '__vibeness_web_tab_id__';
     let hostTabId = '';
     try {
@@ -47,17 +47,27 @@ export function getHostPickerScript(sessionToken: string): string {
     // ─── Floating Draggable & Resizable Isolated Iframe Shell ───
     const MIN_W = 320;
     const MIN_H = 360;
+    const FOLDED_SIZE = 32;
+
+    /**
+     * What the user has chosen: sizes, and the distance to the nearest edges. The window may be too small
+     * for it at the moment; that changes only what is shown, never what is remembered.
+     */
+    let wanted = null;
+    let fittedTo = '';
+    const viewport = () => window.innerWidth + 'x' + window.innerHeight;
 
     function loadShellState() {
-      try {
-        const raw = sessionStorage.getItem(STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && typeof parsed.w === 'number' && typeof parsed.h === 'number') {
-            return parsed;
-          }
-        }
-      } catch {}
+      // A reload brings back this tab. A new window starts the way the last one was left.
+      for (const storage of ['sessionStorage', 'localStorage']) {
+        try {
+          const saved = JSON.parse(window[storage].getItem(STORAGE_KEY));
+          const sizes = saved && saved.wanted;
+          if (!sizes || !['w', 'h', 'dockW', 'x', 'y'].every((k) => Number.isFinite(sizes[k]))) continue;
+          wanted = sizes;
+          return { ...place(sizes, saved.folded), dock: saved.dock, minimized: Boolean(saved.minimized), folded: Boolean(saved.folded) };
+        } catch {}
+      }
       const w = Math.min(430, Math.max(MIN_W, window.innerWidth - 32));
       const h = Math.min(580, Math.max(MIN_H, window.innerHeight - 96));
       return {
@@ -70,6 +80,31 @@ export function getHostPickerScript(sessionToken: string): string {
       };
     }
 
+    function measure(state) {
+      const right = window.innerWidth - state.x - (state.folded ? FOLDED_SIZE : state.w);
+      const bottom = window.innerHeight - state.y - (state.folded ? FOLDED_SIZE : state.h);
+      return {
+        w: state.w,
+        h: state.h,
+        dockW: state.dockW,
+        x: right < state.x ? right : state.x,
+        y: bottom < state.y ? bottom : state.y,
+        fromRight: right < state.x,
+        fromBottom: bottom < state.y,
+      };
+    }
+
+    function place(sizes, folded) {
+      const { w, h, dockW, x, y, fromRight, fromBottom } = sizes;
+      return {
+        w,
+        h,
+        dockW,
+        x: fromRight ? window.innerWidth - x - (folded ? FOLDED_SIZE : w) : x,
+        y: fromBottom ? window.innerHeight - y - (folded ? FOLDED_SIZE : h) : y,
+      };
+    }
+
     const shellState = loadShellState();
     if (typeof shellState.folded !== 'boolean') shellState.folded = false;
     if (shellState.dock !== 'left' && shellState.dock !== 'right' && shellState.dock !== 'float') {
@@ -78,7 +113,6 @@ export function getHostPickerScript(sessionToken: string): string {
     if (typeof shellState.dockW !== 'number' || !Number.isFinite(shellState.dockW)) {
       shellState.dockW = 400;
     }
-    const FOLDED_SIZE = 32;
     const SIDE_TAB_W = 34;
     const SIDE_TAB_H = 38;
     let isResizingShell = false;
@@ -136,12 +170,20 @@ export function getHostPickerScript(sessionToken: string): string {
     }
 
     function saveShellState() {
-      try {
-        sessionStorage.setItem(STORAGE_KEY, JSON.stringify(shellState));
-      } catch {}
+      // Folded only to let the user pick something on the page: that is not where they left it.
+      const folded = Boolean(shellState.folded) && !autoCollapsedForPicker && !autoCollapsedForArea;
+      const saved = JSON.stringify({ dock: shellState.dock, minimized: shellState.minimized, folded, wanted });
+      for (const storage of ['sessionStorage', 'localStorage']) {
+        try {
+          window[storage].setItem(STORAGE_KEY, saved);
+        } catch {}
+      }
     }
 
     function clampShellState() {
+      // Another window size: start again from what the user wanted. Otherwise the user has just changed it.
+      const resized = fittedTo !== viewport();
+      if (resized && wanted) Object.assign(shellState, place(wanted, shellState.folded));
       const maxW = Math.max(MIN_W, window.innerWidth - 16);
       const maxH = Math.max(MIN_H, window.innerHeight - 16);
       shellState.w = Math.min(maxW, Math.max(MIN_W, shellState.w));
@@ -152,6 +194,8 @@ export function getHostPickerScript(sessionToken: string): string {
       const effH = shellState.folded ? FOLDED_SIZE : shellState.h;
       shellState.x = Math.min(Math.max(8, window.innerWidth - effW - 8), Math.max(8, shellState.x));
       shellState.y = Math.min(Math.max(8, window.innerHeight - effH - 8), Math.max(8, shellState.y));
+      if (!resized || !wanted) wanted = measure(shellState);
+      fittedTo = viewport();
     }
 
     function applyShellGeometry() {
@@ -1595,6 +1639,28 @@ export function getHostPickerScript(sessionToken: string): string {
       return undefined;
     }
 
+    // Where the element and the components around it were written, as stacks: the server reads them.
+    function getSourceStacks(el) {
+      const stacks = [];
+      try {
+        let node = el;
+        let key;
+        for (let i = 0; node && i < 6 && !key; i++) {
+          key = Object.keys(node).find((k) => k.startsWith('__reactFiber$'));
+          if (!key) node = node.parentElement;
+        }
+        let fiber = key ? node[key] : null;
+        while (fiber && stacks.length < 6) {
+          const stack = fiber._debugStack && (fiber._debugStack.stack || fiber._debugStack);
+          const type = fiber.type;
+          const name = typeof type === 'function' ? type.displayName || type.name : type && type.render && type.render.name;
+          if (typeof stack === 'string') stacks.push({ name: stacks.length ? name || undefined : undefined, stack: stack.slice(0, 3000) });
+          fiber = fiber._debugOwner;
+        }
+      } catch {}
+      return stacks.length ? stacks : undefined;
+    }
+
     function buildSelector(el) {
       try {
         if (el.id) return '#' + CSS.escape(el.id);
@@ -1647,6 +1713,7 @@ export function getHostPickerScript(sessionToken: string): string {
         className: typeof el.className === 'string' && el.className.trim() ? el.className.trim() : undefined,
         selector: buildSelector(el),
         reactComponent: getReactComponentName(el),
+        sourceStacks: getSourceStacks(el),
         textPreview: rawText.slice(0, 280),
         htmlSnippet: rawHtml.slice(0, 800),
         attributes: attrs,
@@ -2130,6 +2197,21 @@ export function getHostPickerScript(sessionToken: string): string {
         return { count: filtered.length, logs: filtered.slice(-limit) };
       }
 
+      if (tool === 'page_get_update') {
+        // Modules that have just been replaced render in the next moments.
+        await new Promise((r) => setTimeout(r, 350));
+        const overlay = document.querySelector('vite-error-overlay');
+        const failure = overlay && overlay.shadowRoot && overlay.shadowRoot.querySelector('.message');
+        const errors = consoleBuffer.filter((l) => l.level === 'error' && l.timestamp >= args.since).slice(-10);
+        return {
+          ok: !overlay && errors.length === 0,
+          url: window.location.href,
+          reloaded: performance.timeOrigin >= args.since,
+          buildError: overlay ? ((failure && failure.textContent) || 'Vite shows an error').trim().slice(0, 1500) : undefined,
+          newConsoleErrors: errors,
+        };
+      }
+
       if (tool === 'page_get_state') {
         const root = document.getElementById('root') || document.body;
         const interactives = Array.from(root.querySelectorAll('button, a, input, textarea, select, [role="button"]'))
@@ -2164,6 +2246,7 @@ export function getHostPickerScript(sessionToken: string): string {
         return {
           selector: sel || buildSelector(target),
           reactComponent: getReactComponentName(target),
+          sourceStacks: getSourceStacks(target),
           rect: { width: Math.round(r.width), height: Math.round(r.height), top: Math.round(r.top), left: Math.round(r.left) },
           html: getCleanHtml(target, args && args.maxLength),
         };

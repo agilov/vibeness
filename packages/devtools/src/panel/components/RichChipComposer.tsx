@@ -80,6 +80,8 @@ interface RichChipComposerProps {
   ) => Promise<void> | void;
   onQueue?: (segments: UserMessageSegment[]) => void;
   onSendNow?: (segments: UserMessageSegment[]) => Promise<void> | void;
+  /** A link to a chat was pasted into the empty composer. */
+  onOpenLink?: (link: string) => void;
   onCancel: () => Promise<void> | void;
   onTogglePick: () => void;
   onCapturePageScreenshot?: () => void;
@@ -411,6 +413,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
       onSend,
       onQueue,
       onSendNow,
+      onOpenLink,
       onCancel,
       onTogglePick,
       onCapturePageScreenshot,
@@ -1424,6 +1427,10 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
         e.preventDefault();
         const text = e.clipboardData.getData('text/plain');
         if (!text) return;
+        if (onOpenLink && /^\s*vibeness:\/\/chat\/\S+\s*$/.test(text) && !e.currentTarget.textContent?.trim()) {
+          onOpenLink(text.trim());
+          return;
+        }
         const sel = window.getSelection();
         if (!sel || sel.rangeCount === 0) return;
         const range = sel.getRangeAt(0);
@@ -1878,6 +1885,10 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
         ref={editorRef}
         className="dt-composer-editor"
         contentEditable
+        // What the user types stays as it is.
+        spellCheck={false}
+        autoCorrect="off"
+        autoCapitalize="off"
         role="textbox"
         aria-multiline="true"
         aria-label="Chat message input"

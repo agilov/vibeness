@@ -1,3 +1,20 @@
+export interface SourceLocation {
+  /** The component that is used here; not set for the element itself. */
+  name?: string;
+  file: string;
+  line?: number;
+}
+
+/** Files that changed in the project while the agent was answering. */
+export interface TurnChanges {
+  root: string;
+  /** Trees in git. */
+  before: string;
+  after: string;
+  files: Array<{ path: string; added: number; removed: number; binary: boolean }>;
+  undone: boolean;
+}
+
 export interface ElementContext {
   id: string;
   tagName: string;
@@ -5,6 +22,9 @@ export interface ElementContext {
   className?: string;
   selector: string;
   reactComponent?: string;
+  /** From the page, where React wrote the element and its owners; turned into `sources` on the server. */
+  sourceStacks?: Array<{ name?: string; stack: string }>;
+  sources?: SourceLocation[];
   textPreview: string;
   htmlSnippet: string;
   attributes: Record<string, string>;
@@ -92,6 +112,7 @@ export interface ChatMessage {
   contexts?: ElementContext[];
   segments?: UserMessageSegment[];
   attachments?: FileAttachment[];
+  changes?: TurnChanges;
   status?: 'running' | 'complete' | 'error';
 }
 

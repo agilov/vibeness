@@ -21,6 +21,7 @@ const HELP = {
   '[leave-mode MODE]': 'switch the permission mode by itself, as after a plan',
   '[edit]': 'edit a file and show a diff',
   '[markdown]': 'answer with a table, code and lists',
+  '[colors]': 'answer with colours in every notation',
   '[long N]': 'answer with N paragraphs (default 50)',
   '[work N M]': 'make N tool calls with long output, then stream M words, one by one',
   '[error]': 'fail the turn with a protocol error',
@@ -107,6 +108,18 @@ const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const say = (sessionId, text) =>
   sendUpdate(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } });
+
+const COLORS = [
+  'The accent is `#9f1d35`, half of it `rgb(159 29 53 / 50%)`, and in text #0d9668 works, too. Issue `#123` is not a colour.',
+  '',
+  '| Token | Value |',
+  '| --- | --- |',
+  '| Declaration | `--accent: #2563c9;` |',
+  '| Light and dark | `light-dark(#ffffff, #111114)` |',
+  '| Gradient | `linear-gradient(90deg, #9f1d35, #f59e0b)` |',
+  '| OKLCH | `oklch(0.7 0.17 150)` |',
+  '| Short | `#fff` and `#333` |',
+].join('\n');
 
 const MARKDOWN = [
   '## Report',
@@ -203,6 +216,12 @@ async function runPrompt(id, params) {
         await delay(60);
       }
       say(sessionId, 'Answer after thinking.');
+      sendResult(id, { stopReason: 'end_turn' });
+      return;
+    }
+
+    if (text.includes('[colors]')) {
+      say(sessionId, COLORS);
       sendResult(id, { stopReason: 'end_turn' });
       return;
     }
