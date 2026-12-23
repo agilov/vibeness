@@ -58,7 +58,7 @@ system or openly licensed font of the same character.
 
 | Token | Vibeness | Claude | Codex | Antigravity |
 | --- | --- | --- | --- | --- |
-| `--accent` | colour of the profile | clay | black or white | blue |
+| `--accent` | patina `#2f6b5e` ([reference](../assets/references/README.md)) | clay | black or white | blue |
 | `--bg-canvas`, dark | the chosen surface | neutral grey | neutral grey | almost black |
 | `--bg-selected` | tinted with the accent | neutral | neutral | neutral |
 | `--font-prose` | interface font | system serif | interface font | Google Sans, if installed |
