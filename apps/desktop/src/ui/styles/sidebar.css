@@ -1,7 +1,7 @@
 /* ─── Vibeness Desktop Layout, Sidebar, Profile & Self-Update Modals ─── */
 
 .vn-sidebar {
-  width: 244px;
+  width: var(--left-sidebar-width);
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -192,6 +192,54 @@
   width: 1px;
   pointer-events: none;
   background: linear-gradient(180deg, var(--border) 0%, var(--border) 88%, var(--line-tip) 100%);
+}
+
+/* The sidebar's right edge: a wider grip than the line it sits on, lit while it is held. */
+.vn-sidebar-resize-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -4px;
+  width: 8px;
+  z-index: 5;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.vn-sidebar-resize-handle::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.vn-sidebar-resize-handle:hover::after {
+  opacity: 0.5;
+  transition-delay: 200ms;
+}
+
+.vn-sidebar-resize-handle[data-dragging='true']::after {
+  opacity: 1;
+  transition-delay: 0ms;
+}
+
+body[data-resizing='col'] {
+  cursor: col-resize;
+  user-select: none;
+}
+
+body[data-resizing='col'] iframe {
+  pointer-events: none;
+}
+
+/* The bar above the sidebar follows the hand, not an animation. */
+body[data-resizing='col'] .vn-topbar-left {
+  transition: none;
 }
 
 .vn-sidebar-footer::before {

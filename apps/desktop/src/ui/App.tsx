@@ -38,6 +38,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import type { CSSProperties } from 'react';
 import type { ClientE2eeIdentity, RemoteHostConfig } from '../server/hosts';
 import type { HarnessProfileConfig, VibenessProfile } from '../server/profiles';
 import type {
@@ -81,6 +82,7 @@ import {
 import { CustomizePage, type CustomizeSection } from './components/CustomizePage';
 import { HarnessesPage } from './components/HarnessesPage';
 import { SidebarThreads, type MultiHostThreadSummary } from './components/SidebarThreads';
+import { SidebarResizeHandle, useSidebarWidth } from './components/SidebarResizeHandle';
 import { TasksPage } from './components/TasksPage';
 import { TerminalDrawer } from './components/TerminalDrawer';
 import { ToolCallCard } from './components/ToolCallCard';
@@ -359,6 +361,7 @@ export function VibenessApp() {
     null | { mode: 'create' } | { mode: 'edit'; profile: VibenessProfile }
   >(null);
   const [leftSidebarOpen, setLeftSidebarOpen] = useState(true);
+  const [leftSidebarWidth, setLeftSidebarWidth] = useSidebarWidth();
   const [rightSidebarOpen, setRightSidebarOpen] = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [pendingTerminalCmd, setPendingTerminalCmd] = useState<{ id: number; command: string } | null>(null);
@@ -1403,7 +1406,10 @@ export function VibenessApp() {
 
   return (
     <AssistantRuntimeProvider runtime={runtime}>
-      <div className="vn-app-shell">
+      <div
+        className="vn-app-shell"
+        style={{ '--left-sidebar-width': `${leftSidebarWidth}px` } as CSSProperties}
+      >
         {/* Unified macOS-native Titlebar (Claude Desktop style) */}
         <header
           className="vn-topbar"
@@ -1569,6 +1575,7 @@ export function VibenessApp() {
           {/* Collapsible Left Sidebar */}
           {leftSidebarOpen && wizard !== 'show' && (
             <aside className="vn-sidebar">
+              <SidebarResizeHandle width={leftSidebarWidth} onChange={setLeftSidebarWidth} />
               <ExtensionSlot slot="sidebar-top" />
 
               <SidebarThreads

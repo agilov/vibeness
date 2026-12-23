@@ -320,7 +320,7 @@
 }
 
 .vn-topbar-left[data-left-open='true'] {
-  width: 244px;
+  width: var(--left-sidebar-width);
   border-right: none;
 }
 
