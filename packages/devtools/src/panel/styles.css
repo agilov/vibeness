@@ -505,7 +505,22 @@ body,
   color: var(--text-primary);
 }
 
-/* Markdown */
+/* Markdown. Long paths and links break; tables scroll inside themselves, as code blocks do. */
+.dt-markdown {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.dt-markdown table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.dt-markdown img {
+  max-width: 100%;
+}
+
 .dt-markdown p {
   margin: 0 0 8px;
 }
@@ -531,6 +546,7 @@ body,
 }
 
 .dt-markdown :not(pre) > code {
+  overflow-wrap: anywhere;
   padding: 1px 4px;
   border-radius: 4px;
   background: var(--bg-elevated);
