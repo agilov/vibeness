@@ -1001,6 +1001,11 @@ body,
   align-self: center;
 }
 
+.dt-msg-inline-chip {
+  position: relative;
+  top: -1px;
+}
+
 .dt-inline-chip:active {
   cursor: grabbing;
 }
