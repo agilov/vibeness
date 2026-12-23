@@ -228,15 +228,9 @@ export function getHostPickerScript(sessionToken: string): string {
           shellEl.style.width = shellState.dockW + 'px';
           shellEl.style.height = '100vh';
           shellEl.style.borderRadius = '0px';
+          // The edge towards the page is a line fading at its ends (the shell's ::before in header-css), as the app's panels have.
           shellEl.style.border = 'none';
-          if (dock === 'left') {
-            shellEl.style.borderRight = '1px solid rgba(95, 163, 142, 0.35)';
-          } else {
-            shellEl.style.borderLeft = '1px solid rgba(95, 163, 142, 0.35)';
-          }
-          shellEl.style.boxShadow = dock === 'left'
-            ? '6px 0 28px rgba(0, 0, 0, 0.32)'
-            : '-6px 0 28px rgba(0, 0, 0, 0.32)';
+          shellEl.style.boxShadow = 'none';
         }
       } else {
         shellEl.style.right = 'auto';
@@ -561,6 +555,18 @@ export function getHostPickerScript(sessionToken: string): string {
         const hdrStyle = document.createElement('style');
         hdrStyle.setAttribute('data-vite-claude-picker', 'header-css');
         hdrStyle.textContent = \`
+          [data-vite-claude-picker="shell"][data-folded="false"]:is([data-dock="left"], [data-dock="right"])::before {
+            content: '';
+            position: absolute;
+            top: 10px;
+            bottom: 14px;
+            width: 1px;
+            z-index: 1;
+            pointer-events: none;
+            background: linear-gradient(180deg, transparent 0%, rgba(95, 163, 142, 0.35) 8%, rgba(95, 163, 142, 0.35) 90%, transparent 100%);
+          }
+          [data-vite-claude-picker="shell"][data-dock="right"]::before { left: 0; }
+          [data-vite-claude-picker="shell"][data-dock="left"]::before { right: 0; }
           .vv-hdr-left {
             display: inline-flex;
             align-items: center;
