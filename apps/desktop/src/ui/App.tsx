@@ -75,6 +75,7 @@ import { ProfileEditorPage } from './components/ProfileEditorPage';
 import { ProviderOnboarding } from './components/ProviderOnboarding';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { FeatureTour } from './components/FeatureTour';
+import { ImageLightbox, openImagePreview } from './components/ImageLightbox';
 import {
   RichChipComposer,
   type RichChipComposerHandle,
@@ -179,6 +180,22 @@ function toThreadMessageLike(msg: ChatMessage): ThreadMessageLike {
   };
 }
 
+/** A picture in a sent message: its thumbnail and name; a click opens it large. */
+function ImageChip({ attachment }: { attachment: FileAttachment }) {
+  const src = `data:${attachment.mimeType};base64,${attachment.data}`;
+  return (
+    <button
+      type="button"
+      className="dt-msg-inline-chip dt-inline-file-chip dt-image-chip"
+      title={attachment.name}
+      onClick={() => openImagePreview(src, attachment.name)}
+    >
+      <img className="dt-inline-file-thumb" src={src} alt="" />
+      <span>{attachment.name}</span>
+    </button>
+  );
+}
+
 function UserMessage() {
   const segments = useAuiState(
     (s) => (s.message.metadata?.custom?.segments as UserMessageSegment[] | null | undefined) ?? null,
@@ -192,6 +209,8 @@ function UserMessage() {
               <span key={idx} className="dt-msg-text-seg">
                 {seg.text}
               </span>
+            ) : seg.type === 'file' && seg.attachment.kind === 'image' && seg.attachment.data ? (
+              <ImageChip key={seg.attachment.id + '_' + idx} attachment={seg.attachment} />
             ) : seg.type === 'file' ? (
               <span key={seg.attachment.id + '_' + idx} className="dt-msg-inline-chip dt-inline-file-chip">
                 <span>{seg.attachment.name}</span>
@@ -2076,6 +2095,7 @@ export function VibenessApp() {
           )}
 
           {tourOpen && <FeatureTour onClose={() => setTourOpen(false)} />}
+          <ImageLightbox />
           <TerminalDrawer
             open={terminalOpen}
             hostId={activeHostId}

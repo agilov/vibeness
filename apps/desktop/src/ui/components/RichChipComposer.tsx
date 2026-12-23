@@ -46,6 +46,7 @@ import type {
 } from '../../server/types';
 import { apiFetch } from '../api';
 import { HarnessModelPicker } from './HarnessModelPicker';
+import { openImagePreview } from './ImageLightbox';
 import {
   VibecoolRenderer,
   createToolContext,
@@ -876,7 +877,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
         chip.dataset.chipKind = 'file';
         chip.title = isVoiceNote
           ? `Voice dictation (${formatClock(att.durationSec!)}, ${formatFileSize(att.size)})\nDrag to move · Click × to remove`
-          : `${att.name} (${att.mimeType}, ${formatFileSize(att.size)})\nDrag to move · Click × to remove`;
+          : `${att.name} (${att.mimeType}, ${formatFileSize(att.size)})\n${att.kind === 'image' && att.data ? 'Click to open · ' : ''}Drag to move · Click × to remove`;
 
         if (att.kind === 'image' && att.data) {
           const thumb = document.createElement('img');
@@ -884,6 +885,12 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
           thumb.src = `data:${att.mimeType};base64,${att.data}`;
           thumb.alt = att.name;
           chip.appendChild(thumb);
+          chip.classList.add('dt-image-chip');
+          chip.addEventListener('click', (e) => {
+            if ((e.target as HTMLElement).closest('.dt-inline-chip-remove')) return;
+            e.preventDefault();
+            openImagePreview(thumb.src, att.name);
+          });
         } else if (isVoiceNote) {
           const icon = document.createElement('span');
           icon.className = 'dt-inline-chip-icon';
