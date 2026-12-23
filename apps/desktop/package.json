@@ -21,7 +21,7 @@
     "build:server": "bun build src/server/index.ts --compile --outfile src-tauri/binaries/vibeness-server",
     "build": "bun run build:ui && bun run build:server",
     "tauri:dev": "tauri dev",
-    "tauri:build": "tauri build",
+    "tauri:build": "bun run scripts/bundle.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test ./src ./dev",
     "test:e2e": "playwright test",

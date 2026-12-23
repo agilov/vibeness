@@ -6,7 +6,7 @@ import { resolveSourceLayout } from './source-layout.ts';
 const DESKTOP = path.resolve(import.meta.dir, '../..');
 
 test('finds the monorepo from any directory inside it', () => {
-  const expected = { repoRoot: path.resolve(DESKTOP, '../..'), desktopRoot: DESKTOP };
+  const expected = { repoRoot: path.resolve(DESKTOP, '../..'), desktopRoot: DESKTOP, hasSource: true };
   expect(resolveSourceLayout(DESKTOP)).toEqual(expected);
   expect(resolveSourceLayout(import.meta.dir)).toEqual(expected);
   expect(resolveSourceLayout(expected.repoRoot)).toEqual(expected);
@@ -14,5 +14,5 @@ test('finds the monorepo from any directory inside it', () => {
 
 test('falls back to the start directory outside a checkout', () => {
   const dir = os.tmpdir();
-  expect(resolveSourceLayout(dir)).toEqual({ repoRoot: path.resolve(dir), desktopRoot: path.resolve(dir) });
+  expect(resolveSourceLayout(dir)).toEqual({ repoRoot: path.resolve(dir), desktopRoot: path.resolve(dir), hasSource: false });
 });

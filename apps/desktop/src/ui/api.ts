@@ -23,6 +23,15 @@ export function getSessionToken(): string {
   return sessionToken;
 }
 
+/** The window and the core start at the same time, and the window is faster. */
+async function coreIsUp(origin: string): Promise<void> {
+  for (const end = Date.now() + 15_000; Date.now() < end; ) {
+    const up = await fetch(`${origin}/__vibeness/health`).then((res) => res.ok, () => false);
+    if (up) return;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+  }
+}
+
 export async function initVibenessApi(): Promise<{ port: number; token: string }> {
   // 1. Tauri native desktop runtime: fetch ephemeral port & token via Rust IPC
   const w = window as unknown as { __TAURI_INTERNALS__?: unknown };
@@ -33,6 +42,7 @@ export async function initVibenessApi(): Promise<{ port: number; token: string }
       const info = (await invoke('get_server_info')) as { port: number; token: string };
       if (info && info.token) {
         serverBase = `http://127.0.0.1:${info.port}`;
+        await coreIsUp(serverBase);
         sessionToken = info.token;
         hostTransport.setLocalConfig(serverBase, sessionToken);
         (window as unknown as Record<string, unknown>).__VIBECOOLS_REGISTRY_URL__ =

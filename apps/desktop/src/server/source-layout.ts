@@ -8,6 +8,8 @@ export interface SourceLayout {
   repoRoot: string;
   /** Desktop app package root (`src/custom`, `dist/ui`). */
   desktopRoot: string;
+  /** False for a packaged app or a lone `vibenessd`: there is no code here to change or update. */
+  hasSource: boolean;
 }
 
 function isDesktopPackage(dir: string): boolean {
@@ -30,9 +32,9 @@ export function resolveSourceLayout(startDir: string): SourceLayout {
   let dir = start;
   while (true) {
     const desktopRoot = path.join(dir, 'apps', 'desktop');
-    if (isDesktopPackage(desktopRoot)) return { repoRoot: dir, desktopRoot };
+    if (isDesktopPackage(desktopRoot)) return { repoRoot: dir, desktopRoot, hasSource: true };
     const parent = path.dirname(dir);
-    if (parent === dir) return { repoRoot: start, desktopRoot: start };
+    if (parent === dir) return { repoRoot: start, desktopRoot: start, hasSource: false };
     dir = parent;
   }
 }

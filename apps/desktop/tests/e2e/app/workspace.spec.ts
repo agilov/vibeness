@@ -1,5 +1,5 @@
-import { expect, test } from '../fixtures';
-import { existsSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
+import { expect, test, VibenessApp } from '../fixtures';
 
 const TOOL = `import { defineTool, useState } from 'virtual:vibeness-sdk';
 export default defineTool({
@@ -63,4 +63,14 @@ test.describe('with a remote host', () => {
     await app.send('Hello, server');
     await expect(app.replies.last()).toContainText('Hello, server');
   });
+});
+
+test('without its source, as an application, offers no changes to itself', async ({ page, world, launch }) => {
+  rmSync(`${world.source}/apps/desktop/package.json`);
+  const app = new VibenessApp(page);
+  await app.open((await launch()).url);
+  await app.customize('Git & Updates');
+  await expect(page.getByText('came as an application, without its source code')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Check updates' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: /with AI/ })).toHaveCount(0);
 });

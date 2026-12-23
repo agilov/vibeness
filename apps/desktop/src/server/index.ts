@@ -1,3 +1,5 @@
+// First: it sets the PATH that everything else looks for programs in.
+import { endWithParent, IS_PACKAGED } from './packaged.ts';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, watch, writeFileSync } from 'node:fs';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
@@ -123,13 +125,17 @@ const BIND_HOST = process.env.VIBENESS_HOST || '127.0.0.1';
 const PORT = Number(process.env.VIBENESS_PORT || 1421);
 const SESSION_TOKEN =
   process.env.VIBENESS_TOKEN || (IS_DAEMON ? daemonIdentity.directToken : createSessionToken());
-const { repoRoot: APP_REPO_ROOT, desktopRoot: DESKTOP_ROOT } = resolveSourceLayout(
+const { repoRoot: APP_REPO_ROOT, desktopRoot: DESKTOP_ROOT, hasSource: HAS_SOURCE } = resolveSourceLayout(
   process.env.VIBENESS_SOURCE_ROOT || process.cwd(),
 );
 // Package scripts run with cwd = apps/desktop; open the whole checkout as the workspace then.
 const INITIAL_WORKSPACE =
   process.env.VIBENESS_WORKSPACE ||
-  (process.cwd() === DESKTOP_ROOT ? APP_REPO_ROOT : process.cwd());
+  (IS_PACKAGED
+    ? new ProfileManager().getActiveProfile().baseDir
+    : process.cwd() === DESKTOP_ROOT
+      ? APP_REPO_ROOT
+      : process.cwd());
 const STATIC_UI_DIR = process.env.VIBENESS_UI_DIR || path.join(DESKTOP_ROOT, 'dist', 'ui');
 const hostsStore = new HostsStore();
 let relayDaemonClient: RelayDaemonClient | null = null;
@@ -277,6 +283,7 @@ const profileManager = new ProfileManager();
 const harnessInfo = new HarnessInfoStore(getVibenessHome());
 const inFlightProbes = new Map<string, Promise<HarnessInfo | null>>();
 const selfUpdateManager = new SelfUpdateManager(APP_REPO_ROOT);
+if (IS_PACKAGED) endWithParent();
 void loadCustomHarnessPlugins(DESKTOP_ROOT);
 const terminalManager = new TerminalManager();
 const extensionsManager = new ExtensionsManager(DESKTOP_ROOT);
@@ -1485,6 +1492,11 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ─── Self-Update & Safe-Mode Checkpoint API ───
+    if (route.startsWith('/self-update/') && !HAS_SOURCE) {
+      sendJson(res, 200, { ok: false, noSource: true, error: 'This copy of Vibeness has no source code to change.' });
+      return;
+    }
+
     if (req.method === 'GET' && route === '/self-update/status') {
       const parsed = new URL(req.url || '/', 'http://localhost');
       const fetchRemote = parsed.searchParams.get('fetch') === '1';

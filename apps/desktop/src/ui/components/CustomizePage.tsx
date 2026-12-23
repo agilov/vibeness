@@ -116,6 +116,7 @@ export function CustomizePage({
 
   // Git & Self-update state
   const [repoStatus, setSelfUpdateStatus] = useState<SelfUpdateStatus | null>(null);
+  const [noSource, setNoSource] = useState(false);
   const [repoLoading, setRepoLoading] = useState(false);
   const [repoBusy, setRepoBusy] = useState<string | null>(null);
   const [repoMsg, setRepoMsg] = useState<string | null>(null);
@@ -130,7 +131,8 @@ export function CustomizePage({
         fetchRemote ? { method: 'POST' } : undefined,
       );
       if (res.ok) {
-        const data = (await res.json()) as { status?: SelfUpdateStatus };
+        const data = (await res.json()) as { status?: SelfUpdateStatus; noSource?: boolean };
+        setNoSource(data.noSource === true);
         if (data.status) setSelfUpdateStatus(data.status);
       }
     } finally {
@@ -868,15 +870,16 @@ export function CustomizePage({
                 <div>
                   <h2>Git &amp; Updates</h2>
                   <p>
-                    Vibeness runs from a local git repository on your machine so your agent can
-                    customize UI &amp; core and selectively merge upstream updates.
+                    {noSource
+                      ? 'This copy of Vibeness came as an application, without its source code. To let your agents change Vibeness itself and merge updates, run it from a checkout of github.com/agilov/vibeness.'
+                      : 'Vibeness runs from a local git repository on your machine so your agent can customize UI & core and selectively merge upstream updates.'}
                   </p>
                 </div>
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={() => void loadSelfUpdateStatus(true)}
-                  disabled={repoLoading}
+                  disabled={repoLoading || noSource}
                 >
                   <RefreshCw size={12} />
                   <span>{repoLoading ? 'Checking…' : 'Check updates'}</span>

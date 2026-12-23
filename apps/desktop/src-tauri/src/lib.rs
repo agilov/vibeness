@@ -50,6 +50,10 @@ fn spawn_bun_core(port: u16, token: &str) -> Option<Child> {
     Command::new(sidecar)
         .env("VIBENESS_PORT", port.to_string())
         .env("VIBENESS_TOKEN", token)
+        // Started from Finder, an app has "/" as its folder and almost nothing in PATH.
+        .env("VIBENESS_PACKAGED", "1")
+        // Never written to. When this process ends in any way, it closes, and the core ends, too.
+        .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::inherit())
         .spawn()

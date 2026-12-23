@@ -21,7 +21,7 @@
 
 ### 2. Typography & Visual Polish Pass
 - Finalize chat typography, inline code pill contrast across all dark & light themes, and micro-animations.
-- Native macOS Tauri window verification (`bun run tauri:dev` & production `.app`/`.dmg` packaging).
+- `.app` and `.dmg` build and run, see [docs/RELEASE.md](docs/RELEASE.md). Left: signing, other systems, updates.
 
 ### 3. Agent-Driven Harness & Environment Sync Across Hosts
 > Philosophy: **Simple software + clear prompt = powerful feature** (avoid building a complex brittle sync/diff engine for dotfiles & harness configs).
