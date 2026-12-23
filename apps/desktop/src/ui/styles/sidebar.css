@@ -194,7 +194,9 @@
   background: linear-gradient(180deg, var(--border) 0%, var(--border) 88%, var(--line-tip) 100%);
 }
 
-/* The sidebar's right edge: a wider grip than the line it sits on, lit while it is held. */
+/* The sidebar's right edge: a wider grip than the line it sits on. While it is hovered or held, the
+   line lights up as one stroke from the bar down to the sidebar's foot, fading in and out at its ends
+   the way the line itself does. */
 .vn-sidebar-resize-handle {
   position: absolute;
   top: 0;
@@ -206,24 +208,41 @@
   touch-action: none;
 }
 
-.vn-sidebar-resize-handle::after {
+.vn-sidebar-resize-handle::after,
+.vn-topbar-left[data-left-open='true']::before {
   content: '';
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 3px;
   width: 2px;
-  background: var(--accent);
+  pointer-events: none;
   opacity: 0;
-  transition: opacity 120ms ease;
+  transition: opacity 160ms ease;
 }
 
-.vn-sidebar-resize-handle:hover::after {
-  opacity: 0.5;
+/* The sidebar's part: full under the bar, fading out where the sidebar's line does. */
+.vn-sidebar-resize-handle::after {
+  top: 0;
+  bottom: 14px;
+  left: 3px;
+  background: linear-gradient(180deg, var(--accent) 0%, var(--accent) 88%, transparent 100%);
+}
+
+/* The bar's part: fading in from where the bar's line starts. */
+.vn-topbar-left[data-left-open='true']::before {
+  top: 6px;
+  bottom: 0;
+  right: -1px;
+  z-index: 1;
+  background: linear-gradient(180deg, transparent 0%, var(--accent) 32%, var(--accent) 100%);
+}
+
+.vn-sidebar-resize-handle:hover::after,
+.vn-app-shell:has(.vn-sidebar-resize-handle:hover) .vn-topbar-left[data-left-open='true']::before {
+  opacity: 0.55;
   transition-delay: 200ms;
 }
 
-.vn-sidebar-resize-handle[data-dragging='true']::after {
+.vn-sidebar-resize-handle[data-dragging='true']::after,
+.vn-app-shell:has(.vn-sidebar-resize-handle[data-dragging='true']) .vn-topbar-left[data-left-open='true']::before {
   opacity: 1;
   transition-delay: 0ms;
 }
