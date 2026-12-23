@@ -145,6 +145,8 @@ pub fn run() {
     };
 
     tauri::Builder::default()
+        // The window opens at the size and place it was left in.
+        .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             get_server_info,

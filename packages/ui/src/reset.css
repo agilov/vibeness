@@ -37,3 +37,36 @@ kbd,
 pre {
   font-family: var(--font-mono);
 }
+
+/* Thin scrollbars: a slim rounded thumb on no track. WebKit (the app's own window) and Chromium draw
+   the pseudo-elements, and only while neither scrollbar-width nor scrollbar-color is set anywhere:
+   either one hands the bar back to the system's thick one. Firefox has no pseudo-elements and takes
+   the standard properties. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-color: var(--scrollbar-thumb);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+}

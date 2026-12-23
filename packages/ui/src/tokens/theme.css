@@ -76,10 +76,10 @@
   --hero-glow: transparent;
   --stage-grid: transparent;
 
-  --scrollbar-thumb: color-mix(in srgb, var(--text-primary) 26%, transparent);
+  --scrollbar-thumb: color-mix(in srgb, var(--text-primary) 22%, transparent);
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--text-primary) 38%, transparent);
   --scrollbar-track: transparent;
 
-  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
   accent-color: var(--accent-control);
   color: var(--text-primary);
 }
