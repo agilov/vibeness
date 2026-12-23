@@ -1,0 +1,675 @@
+.dt-shell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--bg-canvas);
+  background-image: radial-gradient(
+    ellipse 68% 48% at 50% 45%,
+    var(--stage-glow) 0%,
+    transparent 74%
+  );
+}
+
+.dt-shell::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-image:
+    linear-gradient(to right, var(--stage-grid) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--stage-grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-position: -1px -1px;
+  -webkit-mask-image: radial-gradient(
+    ellipse 66% 56% at 50% 45%,
+    rgba(0, 0, 0, 0.95) 0%,
+    rgba(0, 0, 0, 0.42) 48%,
+    transparent 82%
+  );
+  mask-image: radial-gradient(
+    ellipse 66% 56% at 50% 45%,
+    rgba(0, 0, 0, 0.95) 0%,
+    rgba(0, 0, 0, 0.42) 48%,
+    transparent 82%
+  );
+}
+
+/* Active chat: clean solid background with no distracting grid */
+.dt-shell[data-stage='chat'] {
+  background-image: none;
+}
+
+.dt-shell[data-stage='chat']::before {
+  display: none;
+}
+
+.dt-shell > :not(.dt-threads-popover):not(.dt-modal-backdrop) {
+  position: relative;
+  z-index: 1;
+}
+
+.dt-icon-btn {
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 2px;
+  display: inline-flex;
+}
+
+.vn-load-earlier-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0 8px;
+}
+
+.vn-load-earlier-btn {
+  height: var(--control-sm);
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.vn-load-earlier-btn:hover {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.dt-reasoning-body {
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  white-space: pre-wrap;
+}
+
+/* Welcome Stage (Centered Empty State with Soft Tangent Crosshair Frame) */
+.dt-welcome-stage {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 28px 48px;
+  overflow: hidden;
+}
+
+.dt-welcome-inner {
+  width: 100%;
+  max-width: 500px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.dt-welcome-heading {
+  margin: 0;
+  text-align: center;
+  font-family: var(--font-display);
+  font-size: var(--font-size-3xl);
+  line-height: var(--leading-3xl);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.vn-profile-pill-name {
+  flex: 1;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vn-profile-pill-icon {
+  color: var(--text-muted);
+}
+
+.vn-update-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: var(--control-md);
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  cursor: pointer;
+}
+
+.vn-update-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--border);
+  color: var(--text-primary);
+}
+
+.vn-main {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+}
+
+/* ─── Profile Dropdown & Full-Page Profile Editor ─── */
+.vn-profile-dropdown-wrap {
+  position: relative;
+}
+
+.vn-profile-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 70;
+  padding: 6px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-popover);
+  box-shadow: var(--shadow-popover);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.vn-profile-dd-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px 6px;
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.vn-profile-dd-head kbd {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-2xs);
+  line-height: var(--leading-2xs);
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.vn-profile-dd-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-md);
+  line-height: var(--leading-md);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.vn-profile-dd-item:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.vn-profile-dd-item[data-active='true'] {
+  background: var(--bg-selected);
+  color: var(--text-primary);
+}
+
+.vn-profile-dd-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vn-profile-dd-edit {
+  opacity: 0;
+}
+
+.vn-profile-dd-item:hover .vn-profile-dd-edit {
+  opacity: 1;
+}
+
+.vn-profile-dd-divider {
+  height: 1px;
+  margin: 4px 4px;
+  background: var(--border);
+}
+
+.vn-profile-dd-create {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--info);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.vn-profile-dd-create:hover {
+  background: var(--accent-bg);
+  color: var(--text-primary);
+}
+
+/* ─── Claude-Style Unified Top Bar & Collapsible Left / Right Sidebars ─── */
+.vn-app-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100vh;
+  overflow: hidden;
+  color: var(--text-primary);
+  background: var(--bg-canvas);
+}
+
+.vn-topbar {
+  height: 42px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  user-select: none;
+  position: relative;
+  border-bottom: none;
+  background: var(--bg-sidebar);
+}
+
+.vn-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  padding: 0 10px;
+  flex-shrink: 0;
+  transition: width 160ms ease, border-color 160ms ease;
+  position: relative;
+}
+
+.vn-topbar[data-tauri-mac='true'] .vn-topbar-left {
+  padding-left: 78px;
+}
+
+.vn-topbar-left[data-left-open='true'] {
+  width: 244px;
+  border-right: none;
+}
+
+.vn-topbar-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-sm);
+  height: var(--control-sm);
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.vn-topbar-icon-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.vn-topbar-icon-btn[data-active='true'] {
+  color: var(--text-primary);
+}
+
+.vn-topbar-profile-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--control-sm);
+  max-width: 156px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--font-size-md);
+  line-height: var(--leading-md);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.vn-topbar-profile-btn:hover,
+.vn-topbar-profile-btn[data-open='true'] {
+  background: var(--bg-hover);
+  border-color: var(--border);
+}
+
+.vn-profile-dropdown-top {
+  left: 0;
+  right: auto;
+  min-width: 214px;
+}
+
+.vn-topbar-main {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+}
+
+.vn-topbar-title {
+  font-size: var(--font-size-md);
+  line-height: var(--leading-md);
+  font-weight: 500;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vn-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  flex-shrink: 0;
+}
+
+.vn-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.vn-right-sidebar {
+  width: 310px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+  border-left: none;
+  background: var(--bg-sidebar);
+}
+
+/* ─── Soft Vibecools-style Fading Crosshair Layout Dividers ─── */
+.vn-topbar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    var(--line-tip) 0%,
+    var(--border) 5%,
+    var(--border) 95%,
+    var(--line-tip) 100%
+  );
+}
+
+.vn-topbar[data-focused='true']::after {
+  display: none;
+}
+
+.vn-topbar-left[data-left-open='true']::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  bottom: 0;
+  right: 0;
+  width: 1px;
+  pointer-events: none;
+  background: linear-gradient(180deg, var(--line-tip) 0%, var(--border) 32%, var(--border) 100%);
+}
+
+.vn-right-sidebar::before {
+  content: '';
+  position: absolute;
+  top: 10px;
+  bottom: 14px;
+  left: 0;
+  width: 1px;
+  pointer-events: none;
+  background: linear-gradient(180deg, var(--line-tip) 0%, var(--border) 8%, var(--border) 90%, var(--line-tip) 100%);
+}
+
+/* ─── Profile Emoji / Icon Picker ─── */
+.vn-profile-emoji {
+  font-size: var(--font-size-md);
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  flex-shrink: 0;
+}
+
+/* ─── Focused Page Chrome & Expand-on-Hover "+ New" Topbar Button ─── */
+.vn-topbar[data-focused='true'] {
+  background: transparent;
+}
+
+.vn-topbar[data-focused='true'] .vn-topbar-left[data-left-open='true'] {
+  background: var(--bg-sidebar);
+}
+
+.vn-topbar-new-plus {
+  flex-shrink: 0;
+}
+
+.vn-topbar-new-label {
+  display: inline-block;
+  max-width: 0;
+  opacity: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  transition: max-width 0.18s ease, opacity 0.15s ease;
+}
+
+/* ─── Tools Overlay Sheet (centered modal overlay, zero layout shift) ─── */
+
+/* ─── Design System Tokens Hooked Into App Shell ─── */
+.vn-topbar::after,
+.vn-topbar-left::after,
+.vn-sidebar::after,
+.vn-right-sidebar::before,
+.vn-sidebar-footer::before {
+  opacity: var(--line-opacity);
+}
+
+.vn-update-btn[data-active='true'] {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+/* ─── Centered Chat Column (Claude Desktop & Antigravity style) ─── */
+.vn-main .dt-viewport {
+  padding: 22px 28px 24px;
+}
+
+.vn-main .dt-viewport > * {
+  width: 100%;
+  max-width: 760px;
+  margin-inline: auto;
+  box-sizing: border-box;
+}
+
+.vn-main .dt-composer-wrap {
+  width: 100%;
+  max-width: 784px;
+  margin: 0 auto 10px;
+  padding: 0 12px;
+  box-sizing: border-box;
+}
+
+.vn-main .dt-viewport {
+  gap: 22px;
+  padding: 24px 16px 46px;
+}
+
+.vn-main .dt-composer-box {
+  z-index: 6;
+}
+
+/* Floating centered Scroll to bottom button */
+.vn-scroll-bottom-btn {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 10px);
+  transform: translateX(-50%);
+  z-index: 15;
+  width: var(--control-md);
+  height: var(--control-md);
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: color-mix(in srgb, var(--bg-surface) 92%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: var(--text-secondary);
+  box-shadow: var(--shadow-md);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 1;
+  transition: opacity 0.16s ease, transform 0.16s ease, color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+
+.vn-scroll-bottom-btn:hover:not(:disabled) {
+  color: var(--text-primary);
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border-strong));
+  background: var(--bg-surface);
+}
+
+.vn-scroll-bottom-btn:disabled {
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 6px);
+}
+
+.vn-main .dt-welcome-inner {
+  max-width: 620px;
+}
+
+.vn-main .dt-composer-box[data-layout='docked'] .dt-composer:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong));
+}
+
+.vn-main .dt-composer-box[data-layout='docked'] .dt-footer-bar {
+  padding: 8px 2px 0;
+}
+
+.vn-main .dt-composer-box[data-layout='docked'] .dt-footer-bar::before {
+  display: none;
+}
+
+/* Aligned Profile Dropdown Icons & Right Action Slot */
+.vn-profile-dd-item,
+.vn-profile-dd-create {
+  padding: 6px 8px !important;
+  gap: 8px !important;
+}
+
+.vn-profile-dd-icon-slot {
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.vn-profile-dd-icon-slot .vn-profile-emoji {
+  font-size: var(--font-size-md);
+  line-height: 1;
+}
+
+.vn-profile-dd-right {
+  position: relative;
+  width: var(--control-xs);
+  height: var(--control-xs);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.vn-profile-dd-right .vn-profile-check {
+  transition: opacity 100ms ease;
+}
+
+.vn-profile-dd-right .vn-profile-dd-edit {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 100ms ease;
+}
+
+.vn-profile-dd-item:hover .vn-profile-dd-right .vn-profile-check {
+  opacity: 0;
+}
+
+.vn-profile-dd-item:hover .vn-profile-dd-right .vn-profile-dd-edit {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.vn-guest-note,
+.vn-guest-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--font-size-md);
+  line-height: var(--leading-md);
+  color: var(--text-secondary);
+}
+
+.vn-guest-note {
+  padding: 0 4px 8px;
+}
+
+.vn-guest-banner {
+  margin: 8px 16px 0;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.vn-guest-banner button {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+}

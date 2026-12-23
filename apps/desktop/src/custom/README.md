@@ -17,7 +17,7 @@ export default {
   slot: 'sidebar-bottom',
   render() {
     return (
-      <div style={{ fontSize: 11, color: '#a1a1aa', padding: '4px 8px' }}>
+      <div style={{ color: 'var(--text-muted)', padding: '4px 8px' }}>
         ✦ Custom Vibeness
       </div>
     );

@@ -1,2 +1,12 @@
-@import './tokens.css';
-@import './primitives.css';
+/*
+ * Order of the cascade, weakest first. A theme only sets tokens, so it can never fight a component.
+ * See docs/THEMES.md.
+ */
+@layer reset, tokens, themes, vendor, primitives, app;
+
+@import './reset.css' layer(reset);
+@import './tokens/geometry.css' layer(tokens);
+@import './tokens/theme.css' layer(tokens);
+@import './themes/vibeness.css' layer(themes);
+@import './themes/claude.css' layer(themes);
+@import './primitives.css' layer(primitives);

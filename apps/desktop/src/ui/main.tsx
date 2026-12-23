@@ -6,13 +6,12 @@ import { createRoot } from 'react-dom/client';
 import { VibenessApp } from './App';
 import { initVibenessApi } from './api';
 import { startToolsLiveUpdates } from './components/ToolsPanel';
-import { applyDesignTheme, loadDesignTheme } from '@vibeness/ui/theme';
+import { startAppearance } from '@vibeness/ui/theme';
 import * as DesignSystem from '@vibeness/ui/primitives';
 import * as VibenessSdk from './vibeness-sdk';
-import '@vibeness/ui/styles.css';
-import './styles.css';
+import './styles/index.css';
 
-applyDesignTheme(loadDesignTheme());
+startAppearance();
 
 (window as unknown as Record<string, unknown>).__VIBECOOLS_RUNTIME__ = {
   React,

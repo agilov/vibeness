@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { CatalogHarnessSpec, CustomHarnessEntry } from '../../server/harnesses/store';
 import type { ProviderStatus } from '../../server/types';
 import { apiFetch } from '../api';
+import { HarnessThemePicker } from './HarnessThemePicker';
 import { Badge, Button, Card, Input, Switch } from '@vibeness/ui/primitives';
 
 interface HarnessesApiResponse {
@@ -504,6 +505,8 @@ export function HarnessesPage({
             {testRes.msg}
           </div>
         )}
+
+        <HarnessThemePicker harnessId={h.id} name={h.name} />
       </Card>
     );
   };

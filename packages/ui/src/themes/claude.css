@@ -1,0 +1,60 @@
+/*
+ * In the style of Claude: neutral greys, a clay accent used sparingly, serif answers, solid
+ * hairlines, selection without colour. Fonts come from the system; Anthropic's own are not used.
+ */
+[data-theme='claude'] {
+  --bg-canvas: light-dark(#fcfcfc, #151515);
+  --bg-sidebar: light-dark(#f6f6f6, #0f0f0f);
+  --bg-surface: light-dark(#ffffff, #1a1a1a);
+  --bg-elevated: light-dark(#efefef, #262626);
+  --bg-popover: light-dark(#ffffff, #202020);
+  --bg-code: light-dark(#f6f6f6, #111111);
+  --bg-user: light-dark(#efefef, #202020);
+
+  --border: light-dark(rgb(11 11 11 / 10%), rgb(255 255 255 / 10%));
+  --border-strong: light-dark(rgb(11 11 11 / 20%), rgb(255 255 255 / 20%));
+
+  --text-primary: light-dark(#0b0b0b, #efefef);
+  --text-secondary: light-dark(#515151, #c2c2c2);
+  --text-muted: light-dark(#6b6b6b, #959595);
+
+  --accent: light-dark(#b85a35, #d97757);
+  --on-accent: light-dark(#ffffff, #1a0f0a);
+  --success: light-dark(#2f7a3d, #7dc98a);
+  --warning: light-dark(#8f5f00, #e0b052);
+  --danger: light-dark(#b3322b, #f08a82);
+  --info: light-dark(#2563b8, #84b6f4);
+
+  --font-prose: ui-serif, 'New York', 'Iowan Old Style', Charter, Georgia, serif;
+  --font-display: ui-serif, 'New York', 'Iowan Old Style', Charter, Georgia, serif;
+
+  --radius-xs: 5px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+
+  --bg-selected: var(--bg-active);
+  --bubble-border: transparent;
+  --frame-shadow: 0 2px 8px light-dark(rgb(11 11 11 / 6%), rgb(0 0 0 / 24%));
+
+  --term-bg: #0f0f0f;
+  --term-fg: #e9e9e9;
+  --term-cursor: #d97757;
+  --term-selection: rgb(217 119 87 / 30%);
+  --term-black: #202020;
+  --term-red: #f08a82;
+  --term-green: #7dc98a;
+  --term-yellow: #e0b052;
+  --term-blue: #84b6f4;
+  --term-magenta: #c9a0e8;
+  --term-cyan: #6fc7c2;
+  --term-white: #e0e0e0;
+  --term-bright-black: #6b6b6b;
+  --term-bright-red: #f7aca6;
+  --term-bright-green: #a3dcad;
+  --term-bright-yellow: #f0cb82;
+  --term-bright-blue: #abcdf8;
+  --term-bright-magenta: #dcc0f2;
+  --term-bright-cyan: #9adbd7;
+  --term-bright-white: #ffffff;
+}

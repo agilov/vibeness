@@ -1,280 +1,174 @@
+import { useSyncExternalStore } from 'react';
+
+/**
+ * Themes are CSS: see tokens/ and themes/. This file only knows their names, keeps the user's
+ * settings and writes both to attributes of <html>, so that a switch is a single style update.
+ */
+
 export type ThemeMode = 'dark' | 'light';
-export type SurfacePresetId =
-  | 'obsidian'
-  | 'slate'
-  | 'midnight'
-  | 'graphite'
-  | 'warm'
-  | 'paper'
-  | 'snow'
-  | 'sand';
-export type DensityOption = 'compact' | 'default' | 'comfortable';
-export type FadeIntensityOption = 'subtle' | 'medium' | 'crisp';
+export type DarkSurface = 'obsidian' | 'slate' | 'midnight' | 'graphite' | 'warm';
+export type LightSurface = 'paper' | 'snow' | 'sand';
+export type Density = 'compact' | 'default' | 'comfortable';
+export type LineStrength = 'subtle' | 'medium' | 'crisp';
+export type ThemeId = 'vibeness' | 'claude';
 
-export interface DesignSystemTheme {
-  mode: ThemeMode;
-  surface: SurfacePresetId;
-  radius: number;
-  density: DensityOption;
-  fadeIntensity: FadeIntensityOption;
-}
-
-export interface SurfacePreset {
-  id: SurfacePresetId;
-  mode: ThemeMode;
-  label: string;
-  swatch: string;
-  canvas: string;
-  sidebar: string;
-  surface: string;
-  elevated: string;
-  border: string;
-  borderStrong: string;
-  textPrimary: string;
-  textSecondary: string;
-  textMuted: string;
-  bgCode: string;
-  bgUser: string;
-}
-
-export const SURFACE_PRESETS: SurfacePreset[] = [
-  // Dark surfaces
-  {
-    id: 'obsidian',
-    mode: 'dark',
-    label: 'Obsidian',
-    swatch: '#141419',
-    canvas: '#141419',
-    sidebar: '#17171d',
-    surface: '#1b1b22',
-    elevated: '#24242e',
-    border: '#2a2a35',
-    borderStrong: '#3e3e4d',
-    textPrimary: '#f1f1f5',
-    textSecondary: '#a5a5b6',
-    textMuted: '#747486',
-    bgCode: '#0e0e13',
-    bgUser: '#262040',
-  },
-  {
-    id: 'slate',
-    mode: 'dark',
-    label: 'Slate',
-    swatch: '#151922',
-    canvas: '#12161f',
-    sidebar: '#161b26',
-    surface: '#1c2230',
-    elevated: '#252d3f',
-    border: '#2a3346',
-    borderStrong: '#3f4c67',
-    textPrimary: '#f0f4fa',
-    textSecondary: '#a2aec4',
-    textMuted: '#707e99',
-    bgCode: '#0d1017',
-    bgUser: '#1f2842',
-  },
-  {
-    id: 'midnight',
-    mode: 'dark',
-    label: 'Midnight',
-    swatch: '#0d0e14',
-    canvas: '#0d0e14',
-    sidebar: '#11121a',
-    surface: '#161722',
-    elevated: '#1f2030',
-    border: '#25273a',
-    borderStrong: '#393c57',
-    textPrimary: '#f2f2f8',
-    textSecondary: '#a1a3ba',
-    textMuted: '#6f718a',
-    bgCode: '#090a0f',
-    bgUser: '#221d3d',
-  },
-  {
-    id: 'graphite',
-    mode: 'dark',
-    label: 'Graphite',
-    swatch: '#18181b',
-    canvas: '#161618',
-    sidebar: '#1a1a1d',
-    surface: '#202024',
-    elevated: '#2a2a30',
-    border: '#313138',
-    borderStrong: '#464650',
-    textPrimary: '#f4f4f6',
-    textSecondary: '#a8a8b2',
-    textMuted: '#787882',
-    bgCode: '#101012',
-    bgUser: '#282538',
-  },
-  {
-    id: 'warm',
-    mode: 'dark',
-    label: 'Warm Dark',
-    swatch: '#191716',
-    canvas: '#161413',
-    sidebar: '#1a1816',
-    surface: '#211e1c',
-    elevated: '#2b2724',
-    border: '#332e2a',
-    borderStrong: '#4a433d',
-    textPrimary: '#f5f2ef',
-    textSecondary: '#b2a89f',
-    textMuted: '#82786f',
-    bgCode: '#100e0d',
-    bgUser: '#2c2420',
-  },
-  // Light surfaces
-  {
-    id: 'paper',
-    mode: 'light',
-    label: 'Paper',
-    swatch: '#f7f7fa',
-    canvas: '#fafafc',
-    sidebar: '#f2f2f6',
-    surface: '#ffffff',
-    elevated: '#ececf2',
-    border: '#e1e1ea',
-    borderStrong: '#c9c9d6',
-    textPrimary: '#14141a',
-    textSecondary: '#4b4b5c',
-    textMuted: '#767688',
-    bgCode: '#f3f3f8',
-    bgUser: '#ede9fe',
-  },
-  {
-    id: 'snow',
-    mode: 'light',
-    label: 'Snow',
-    swatch: '#ffffff',
-    canvas: '#ffffff',
-    sidebar: '#f6f7f9',
-    surface: '#f9fafb',
-    elevated: '#eef0f4',
-    border: '#e4e7ec',
-    borderStrong: '#cbd2dc',
-    textPrimary: '#101828',
-    textSecondary: '#475467',
-    textMuted: '#738096',
-    bgCode: '#f2f4f7',
-    bgUser: '#eef2ff',
-  },
-  {
-    id: 'sand',
-    mode: 'light',
-    label: 'Warm Light',
-    swatch: '#f6f3ee',
-    canvas: '#faf8f5',
-    sidebar: '#f2eee8',
-    surface: '#ffffff',
-    elevated: '#ebe5dc',
-    border: '#e2dbd0',
-    borderStrong: '#cabfae',
-    textPrimary: '#1c1917',
-    textSecondary: '#57534e',
-    textMuted: '#857f78',
-    bgCode: '#f4f0ea',
-    bgUser: '#f3ece4',
-  },
-];
-
-export const DEFAULT_DESIGN_THEME: DesignSystemTheme = {
-  mode: 'dark',
-  surface: 'obsidian',
-  radius: 10,
-  density: 'default',
-  fadeIntensity: 'medium',
+/** Themes in the style of a harness, by harness id. */
+export const HARNESS_THEMES: Readonly<Record<string, ThemeId | undefined>> = {
+  claude: 'claude',
 };
 
-const STORAGE_KEY = 'vibeness:design-system:v2';
+export const SURFACES: Readonly<{
+  dark: ReadonlyArray<{ id: DarkSurface; label: string }>;
+  light: ReadonlyArray<{ id: LightSurface; label: string }>;
+}> = {
+  dark: [
+    { id: 'obsidian', label: 'Obsidian' },
+    { id: 'slate', label: 'Slate' },
+    { id: 'midnight', label: 'Midnight' },
+    { id: 'graphite', label: 'Graphite' },
+    { id: 'warm', label: 'Warm Dark' },
+  ],
+  light: [
+    { id: 'paper', label: 'Paper' },
+    { id: 'snow', label: 'Snow' },
+    { id: 'sand', label: 'Warm Light' },
+  ],
+};
 
-export function loadDesignTheme(): DesignSystemTheme {
+export interface Appearance {
+  mode: ThemeMode;
+  /** Applies to every theme: geometry is shared. */
+  density: Density;
+  /** Harnesses whose chats use the theme in their own style instead of Vibeness. */
+  ownStyle: string[];
+  /** The Vibeness theme only. */
+  surface: { dark: DarkSurface; light: LightSurface };
+  radius: number;
+  lines: LineStrength;
+}
+
+export const DEFAULT_APPEARANCE: Appearance = {
+  mode: 'dark',
+  density: 'default',
+  ownStyle: [],
+  surface: { dark: 'obsidian', light: 'paper' },
+  radius: 10,
+  lines: 'medium',
+};
+
+const STORAGE_KEY = 'vibeness:appearance:v3';
+const V2_KEY = 'vibeness:design-system:v2';
+const LINE_OPACITY: Record<LineStrength, string> = { subtle: '0.45', medium: '0.82', crisp: '1' };
+
+const oneOf = <T extends string>(value: unknown, all: readonly T[], fallback: T): T =>
+  all.includes(value as T) ? (value as T) : fallback;
+
+/** Accepts anything, including the previous format, and returns valid settings. */
+export function parseAppearance(value: unknown): Appearance {
+  const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  // The previous format had one surface, which belonged to the current mode, and `fadeIntensity`.
+  const surface = (
+    raw.surface && typeof raw.surface === 'object'
+      ? raw.surface
+      : { dark: raw.surface, light: raw.surface }
+  ) as Record<string, unknown>;
+  const d = DEFAULT_APPEARANCE;
+  return {
+    mode: oneOf(raw.mode, ['dark', 'light'], d.mode),
+    density: oneOf(raw.density, ['compact', 'default', 'comfortable'], d.density),
+    ownStyle: Array.isArray(raw.ownStyle)
+      ? raw.ownStyle.filter((id): id is string => typeof id === 'string')
+      : [],
+    surface: {
+      dark: oneOf(surface.dark, SURFACES.dark.map((s) => s.id), d.surface.dark),
+      light: oneOf(surface.light, SURFACES.light.map((s) => s.id), d.surface.light),
+    },
+    radius:
+      typeof raw.radius === 'number' && Number.isFinite(raw.radius)
+        ? Math.max(0, Math.min(18, Math.round(raw.radius)))
+        : d.radius,
+    lines: oneOf(raw.lines ?? raw.fadeIntensity, ['subtle', 'medium', 'crisp'], d.lines),
+  };
+}
+
+function load(): Appearance {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_DESIGN_THEME;
-    const parsed = JSON.parse(raw) as Partial<DesignSystemTheme>;
-    const mode: ThemeMode = parsed.mode === 'light' ? 'light' : 'dark';
-    const validSurface = SURFACE_PRESETS.find((p) => p.id === parsed.surface && p.mode === mode);
-    const defaultSurface = mode === 'light' ? 'paper' : 'obsidian';
-    return {
-      mode,
-      surface: validSurface ? validSurface.id : defaultSurface,
-      radius:
-        typeof parsed.radius === 'number' && Number.isFinite(parsed.radius)
-          ? Math.max(0, Math.min(18, Math.round(parsed.radius)))
-          : DEFAULT_DESIGN_THEME.radius,
-      density:
-        parsed.density === 'compact' || parsed.density === 'default' || parsed.density === 'comfortable'
-          ? parsed.density
-          : DEFAULT_DESIGN_THEME.density,
-      fadeIntensity:
-        parsed.fadeIntensity === 'subtle' ||
-        parsed.fadeIntensity === 'medium' ||
-        parsed.fadeIntensity === 'crisp'
-          ? parsed.fadeIntensity
-          : DEFAULT_DESIGN_THEME.fadeIntensity,
-    };
+    const saved = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(V2_KEY);
+    return parseAppearance(saved ? JSON.parse(saved) : null);
   } catch {
-    return DEFAULT_DESIGN_THEME;
+    return DEFAULT_APPEARANCE;
   }
 }
 
-export function saveDesignTheme(theme: DesignSystemTheme): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(theme));
-  } catch {
-    // ignore storage errors
-  }
+export function themeOf(appearance: Appearance, harnessId: string | null): ThemeId {
+  const own = harnessId ? HARNESS_THEMES[harnessId] : undefined;
+  return own && appearance.ownStyle.includes(harnessId!) ? own : 'vibeness';
 }
 
-export function applyProfileAccent(color: string): void {
-  if (typeof document === 'undefined' || !color) return;
-  document.documentElement.style.setProperty('--accent', color);
-}
+let appearance: Appearance = DEFAULT_APPEARANCE;
+let harness: string | null = null;
+let stopSuspending = 0;
+const listeners = new Set<() => void>();
 
-export function applyDesignTheme(theme: DesignSystemTheme): void {
-  if (typeof document === 'undefined') return;
+function render(): void {
   const root = document.documentElement;
-  const preset =
-    SURFACE_PRESETS.find((p) => p.id === theme.surface && p.mode === theme.mode) ??
-    SURFACE_PRESETS.find((p) => p.mode === theme.mode) ??
-    SURFACE_PRESETS[0];
+  const next: Record<string, string> = {
+    theme: themeOf(appearance, harness),
+    mode: appearance.mode,
+    density: appearance.density,
+    surfaceDark: appearance.surface.dark,
+    surfaceLight: appearance.surface.light,
+  };
+  if (Object.entries(next).some(([key, value]) => root.dataset[key] !== value)) {
+    // Without this, every button would fade from the old colour to the new one at its own pace.
+    root.dataset.switching = '';
+    Object.assign(root.dataset, next);
+    cancelAnimationFrame(stopSuspending);
+    stopSuspending = requestAnimationFrame(() => {
+      stopSuspending = requestAnimationFrame(() => delete root.dataset.switching);
+    });
+  }
+  root.style.setProperty('--user-radius', `${appearance.radius}px`);
+  root.style.setProperty('--user-lines', LINE_OPACITY[appearance.lines]);
+}
 
-  root.dataset.theme = theme.mode;
-  root.style.colorScheme = theme.mode;
+/** Call once before the first render, so the window never shows another theme first. */
+export function startAppearance(): void {
+  appearance = load();
+  render();
+}
 
-  root.style.setProperty('--bg-canvas', preset.canvas);
-  root.style.setProperty('--bg-sidebar', preset.sidebar);
-  root.style.setProperty('--bg-surface', preset.surface);
-  root.style.setProperty('--bg-elevated', preset.elevated);
-  root.style.setProperty('--border', preset.border);
-  root.style.setProperty('--border-strong', preset.borderStrong);
-  root.style.setProperty('--text-primary', preset.textPrimary);
-  root.style.setProperty('--text-secondary', preset.textSecondary);
-  root.style.setProperty('--text-muted', preset.textMuted);
-  root.style.setProperty('--bg-code', preset.bgCode);
-  root.style.setProperty('--bg-user', preset.bgUser);
+export function setAppearance(patch: Partial<Appearance>): void {
+  appearance = parseAppearance({ ...appearance, ...patch });
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(appearance));
+  } catch {
+    // Storage is full or blocked: the settings last until the window closes.
+  }
+  render();
+  for (const listener of listeners) listener();
+}
 
-  root.style.setProperty('--vn-radius', `${theme.radius}px`);
-  root.style.setProperty('--vn-radius-sm', `${Math.max(4, theme.radius - 3)}px`);
-  root.style.setProperty('--vn-radius-lg', `${Math.min(22, theme.radius + 4)}px`);
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
 
-  // Real density tokens that visibly adjust padding, gaps, control heights & font sizing
-  const densityMap = {
-    compact: { pad: '10px', padSm: '6px', gap: '8px', ctrlH: '26px', ctrlSm: '23px', font: '12px' },
-    default: { pad: '16px', padSm: '10px', gap: '12px', ctrlH: '32px', ctrlSm: '27px', font: '13px' },
-    comfortable: { pad: '22px', padSm: '14px', gap: '16px', ctrlH: '38px', ctrlSm: '32px', font: '14px' },
-  }[theme.density];
+export const useAppearance = (): Appearance => useSyncExternalStore(subscribe, () => appearance);
 
-  root.dataset.vnDensity = theme.density;
-  root.style.setProperty('--vn-pad', densityMap.pad);
-  root.style.setProperty('--vn-pad-sm', densityMap.padSm);
-  root.style.setProperty('--vn-gap', densityMap.gap);
-  root.style.setProperty('--vn-ctrl-h', densityMap.ctrlH);
-  root.style.setProperty('--vn-ctrl-sm', densityMap.ctrlSm);
-  root.style.setProperty('--vn-font-base', densityMap.font);
+/** The theme on screen. Only for what CSS cannot reach, such as a canvas. */
+export const useTheme = (): ThemeId =>
+  useSyncExternalStore(subscribe, () => themeOf(appearance, harness));
 
-  const fadeAlpha =
-    theme.fadeIntensity === 'subtle' ? '0.45' : theme.fadeIntensity === 'crisp' ? '1' : '0.82';
-  root.style.setProperty('--vn-fade-opacity', fadeAlpha);
+/** The harness of the chat on screen. Its theme applies to the whole window. */
+export function setThemeHarness(harnessId: string | null): void {
+  if (harness === harnessId) return;
+  harness = harnessId;
+  render();
+  for (const listener of listeners) listener();
+}
+
+/** The Vibeness theme takes its accent from the active profile. */
+export function setProfileColor(color: string): void {
+  document.documentElement.style.setProperty('--profile-color', color);
 }

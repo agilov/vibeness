@@ -1,10 +1,10 @@
-import '@xterm/xterm/css/xterm.css';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
-import { Terminal } from '@xterm/xterm';
+import { type ITheme, Terminal } from '@xterm/xterm';
 import { Plus, RotateCw, TerminalSquare, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TerminalSessionInfo } from '../../server/terminal';
+import { useTheme } from '@vibeness/ui/theme';
 import { apiFetch, apiSubscribeSse } from '../api';
 import type { SseSubscription } from '../host-transport';
 
@@ -22,29 +22,34 @@ interface TerminalDrawerProps {
   onClose: () => void;
 }
 
-const XTERM_THEME = {
-  background: '#0b0b10',
-  foreground: '#e4e4ee',
-  cursor: '#a78bfa',
-  cursorAccent: '#0b0b10',
-  selectionBackground: 'rgba(139, 92, 246, 0.32)',
-  black: '#181822',
-  red: '#f87171',
-  green: '#4ade80',
-  yellow: '#fbbf24',
-  blue: '#60a5fa',
-  magenta: '#c084fc',
-  cyan: '#22d3ee',
-  white: '#e4e4ee',
-  brightBlack: '#52526a',
-  brightRed: '#fca5a5',
-  brightGreen: '#86efac',
-  brightYellow: '#fde047',
-  brightBlue: '#93c5fd',
-  brightMagenta: '#d8b4fe',
-  brightCyan: '#67e8f9',
-  brightWhite: '#ffffff',
-};
+/** xterm.js draws on a canvas, so it gets the --term-* tokens of the theme as values. */
+function terminalTheme(): ITheme {
+  const styles = getComputedStyle(document.documentElement);
+  const token = (name: string) => styles.getPropertyValue(`--term-${name}`).trim();
+  return {
+    background: token('bg'),
+    foreground: token('fg'),
+    cursor: token('cursor'),
+    cursorAccent: token('bg'),
+    selectionBackground: token('selection'),
+    black: token('black'),
+    red: token('red'),
+    green: token('green'),
+    yellow: token('yellow'),
+    blue: token('blue'),
+    magenta: token('magenta'),
+    cyan: token('cyan'),
+    white: token('white'),
+    brightBlack: token('bright-black'),
+    brightRed: token('bright-red'),
+    brightGreen: token('bright-green'),
+    brightYellow: token('bright-yellow'),
+    brightBlue: token('bright-blue'),
+    brightMagenta: token('bright-magenta'),
+    brightCyan: token('bright-cyan'),
+    brightWhite: token('bright-white'),
+  };
+}
 
 export function TerminalDrawer({
   open,
@@ -69,6 +74,11 @@ export function TerminalDrawer({
   const esRef = useRef<SseSubscription | null>(null);
   const activeIdRef = useRef<string | null>(null);
   activeIdRef.current = activeId;
+
+  const theme = useTheme();
+  useEffect(() => {
+    if (termRef.current) termRef.current.options.theme = terminalTheme();
+  }, [theme]);
 
   const createSession = useCallback(
     async () => {
@@ -164,10 +174,10 @@ export function TerminalDrawer({
     }
 
     const term = new Terminal({
-      theme: XTERM_THEME,
+      theme: terminalTheme(),
       fontFamily: "'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace",
-      fontSize: 12.5,
-      lineHeight: 1.35,
+      fontSize: 13,
+      lineHeight: 1.3,
       cursorBlink: true,
       cursorStyle: 'bar',
       scrollback: 5000,
@@ -182,14 +192,29 @@ export function TerminalDrawer({
     termRef.current = term;
     fitRef.current = fitAddon;
 
+    // One request at a time: parallel ones overtake each other and swap the letters.
+    const typed: Array<{ id: string; data: string }> = [];
+    let sending = false;
+    const flush = async () => {
+      if (sending) return;
+      sending = true;
+      while (typed.length > 0) {
+        const { id, data } = typed.shift()!;
+        let batch = data;
+        while (typed[0]?.id === id) batch += typed.shift()!.data;
+        await apiFetch('/terminal/input', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, data: batch }),
+        }).catch(() => {});
+      }
+      sending = false;
+    };
     const sendInput = term.onData((data) => {
       const id = activeIdRef.current;
       if (!id) return;
-      void apiFetch('/terminal/input', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, data }),
-      });
+      typed.push({ id, data });
+      void flush();
     });
 
     const syncResize = () => {

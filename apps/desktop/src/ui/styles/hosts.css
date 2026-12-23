@@ -1,0 +1,364 @@
+.vn-hosts-error {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-size: var(--font-size-md);
+  line-height: var(--leading-md);
+}
+
+.vn-hosts-add-card,
+.vn-hosts-share-card {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.vn-hosts-add-tabs {
+  display: flex;
+  gap: 6px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 10px;
+}
+
+.vn-hosts-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--font-size-md);
+  line-height: var(--leading-md);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.vn-hosts-tab.is-active {
+  background: var(--bg-elevated);
+  border-color: var(--border);
+  color: var(--text-primary);
+}
+
+.vn-hosts-form-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.vn-hosts-field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.vn-hosts-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vn-hosts-field label {
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.vn-hosts-hint {
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  color: var(--text-muted);
+}
+
+.vn-hosts-hint code {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-xs);
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.vn-hosts-form-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.vn-hosts-profile-note {
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  color: var(--text-muted);
+}
+
+.vn-hosts-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vn-hosts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vn-host-card {
+  padding: 14px 16px;
+}
+
+.vn-host-card.is-other-profile {
+  opacity: 0.72;
+}
+
+.vn-host-card-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.vn-host-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+
+.vn-host-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.vn-host-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vn-host-name {
+  font-size: var(--font-size-lg);
+  line-height: var(--leading-lg);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.vn-host-e2ee-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.vn-host-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.vn-host-status.is-online {
+  color: var(--success);
+}
+
+.vn-host-status.is-connecting {
+  color: var(--warning);
+}
+
+.vn-host-status.is-offline {
+  color: var(--text-muted);
+}
+
+.vn-host-sub {
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vn-host-err-inline {
+  color: var(--danger);
+}
+
+.vn-host-profiles-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.vn-host-profiles-label {
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  color: var(--text-muted);
+}
+
+.vn-host-profile-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  cursor: pointer;
+}
+
+.vn-host-profile-chip.is-active {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.vn-host-profile-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.vn-host-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.vn-hosts-share-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.vn-hosts-share-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--font-size-lg);
+  line-height: var(--leading-lg);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.vn-hosts-share-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vn-hosts-share-row > :first-child {
+  flex: 1;
+}
+
+.vn-hosts-token-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+
+.vn-hosts-token-box code {
+  flex: 1;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  color: var(--text-primary);
+  word-break: break-all;
+}
+
+.vn-host-popover {
+  min-width: 200px;
+}
+
+.vn-host-menu-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.vn-host-menu-rtt {
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  margin-left: 2px;
+}
+
+.vn-host-menu-sep {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--border);
+}
+
+.vn-host-menu-add {
+  color: var(--text-secondary);
+}
+
+/* Aligned host menu icons with corner LED presence badge */
+.vn-host-menu-item {
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.vn-host-icon-wrap {
+  position: relative;
+  width: 15px;
+  height: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.vn-host-led {
+  position: absolute;
+  right: -2px;
+  bottom: -1px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--info);
+  box-shadow: 0 0 0 1.5px var(--bg-surface);
+}
+
+.vn-host-led.is-online {
+  background: var(--success);
+}
+
+.vn-host-menu-item:hover .vn-host-led {
+  box-shadow: 0 0 0 1.5px var(--bg-elevated);
+}
+
+.vn-host-menu-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}

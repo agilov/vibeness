@@ -1,0 +1,396 @@
+/* ── Provider Status Dots & Harness Onboarding ───────────────────────────── */
+
+.dt-prov-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--text-muted);
+}
+
+.dt-prov-dot[data-health='ready'] {
+  background: var(--success);
+  box-shadow: 0 0 6px var(--success-border);
+}
+
+.dt-prov-dot[data-health='not_logged_in'] {
+  background: var(--warning);
+  box-shadow: 0 0 6px var(--warning-border);
+}
+
+.dt-prov-dot[data-health='not_installed'] {
+  background: var(--text-muted);
+}
+
+.dt-onb-card {
+  width: 100%;
+  max-width: 390px;
+  margin: 0 auto;
+  padding: 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  text-align: left;
+}
+
+.dt-onb-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.dt-onb-title {
+  margin: 0;
+  font-size: var(--font-size-xl);
+  line-height: var(--leading-xl);
+  font-weight: 600;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+}
+
+.dt-onb-sub {
+  margin: 4px 0 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  color: var(--text-muted);
+}
+
+.dt-onb-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dt-onb-step {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dt-onb-step-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dt-onb-step-num {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--font-size-2xs);
+  line-height: var(--leading-2xs);
+  font-weight: 600;
+  flex-shrink: 0;
+  border: 1px solid var(--border-strong);
+  color: var(--text-muted);
+}
+
+.dt-onb-step[data-done='true'] .dt-onb-step-num {
+  border-color: var(--success-border);
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.dt-onb-step-title {
+  font-size: var(--font-size-md);
+  line-height: var(--leading-md);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.dt-onb-step[data-done='true'] .dt-onb-step-title {
+  color: var(--text-muted);
+}
+
+.dt-onb-cmd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-code);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-xs);
+}
+
+.dt-onb-cmd-icon {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.dt-onb-cmd-code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+
+.dt-onb-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-xs);
+  height: var(--control-xs);
+  border-radius: var(--radius-xs);
+  border: none;
+  background: var(--bg-hover);
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.dt-onb-copy-btn:hover {
+  background: var(--bg-active);
+  color: var(--text-primary);
+}
+
+.dt-onb-single {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dt-onb-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-xs);
+  height: var(--control-xs);
+  margin: -2px -4px 0 0;
+  border-radius: var(--radius-sm);
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.dt-onb-close:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.dt-onb-waiting {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  color: var(--text-muted);
+}
+
+.dt-onb-pulse {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: dt-onb-pulse-anim 1.8s ease-in-out infinite;
+}
+
+.dt-onb-install-pills {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-hover);
+  border: 1px solid var(--border);
+}
+
+.dt-onb-install-pill {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-xs);
+  font-weight: 500;
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.dt-onb-install-pill:hover {
+  color: var(--text-primary);
+}
+
+.dt-onb-install-pill[data-active='true'] {
+  background: var(--accent-bg);
+  color: var(--accent-text);
+}
+
+/* ── First-Run Large Harness Picker ──────────────────────────────────────── */
+
+.dt-picker-stage {
+  width: 100%;
+  max-width: 380px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.dt-picker-head {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dt-picker-title {
+  margin: 0;
+  font-size: var(--font-size-2xl);
+  line-height: var(--leading-2xl);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  color: var(--text-primary);
+}
+
+.dt-picker-sub {
+  margin: 0;
+  font-size: var(--font-size-md);
+  line-height: var(--leading-md);
+  color: var(--text-muted);
+}
+
+.dt-picker-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dt-picker-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 150ms ease,
+    background 150ms ease,
+    transform 150ms ease;
+}
+
+.dt-picker-card:hover {
+  border-color: var(--accent-border);
+  background: var(--accent-bg);
+  transform: translateY(-1px);
+}
+
+.dt-picker-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dt-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dt-picker-name {
+  font-size: var(--font-size-lg);
+  line-height: var(--leading-lg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.dt-picker-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-xs);
+  font-weight: 500;
+  background: var(--bg-hover);
+  color: var(--text-muted);
+}
+
+.dt-picker-badge[data-health='ready'] {
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.dt-picker-badge[data-health='not_logged_in'] {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+
+.dt-picker-desc {
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dt-picker-arrow {
+  color: var(--text-muted);
+  flex-shrink: 0;
+  opacity: 0.5;
+  transition: transform 150ms ease, opacity 150ms ease, color 150ms ease;
+}
+
+.dt-picker-card:hover .dt-picker-arrow {
+  transform: translateX(2px);
+  opacity: 1;
+  color: var(--info);
+}
+
+.dt-picker-request {
+  margin: 2px 0 0;
+  text-align: center;
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  color: var(--text-muted);
+}
+
+.dt-picker-request a {
+  color: var(--accent-text);
+  text-decoration: none;
+}
+
+.dt-picker-request a:hover {
+  color: var(--info);
+  text-decoration: underline;
+}
+
+@keyframes dt-onb-pulse-anim {
+  0%, 100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+
+  50% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+}

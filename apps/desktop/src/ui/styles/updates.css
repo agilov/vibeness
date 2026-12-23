@@ -1,0 +1,72 @@
+.vn-update-lead {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  color: var(--text-secondary);
+}
+
+.vn-status-card {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vn-status-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  color: var(--text-secondary);
+}
+
+.vn-status-line code {
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-xs);
+  color: var(--text-primary);
+}
+
+.vn-notice {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-bg);
+  border: 1px solid var(--accent-border);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  color: var(--accent-text);
+}
+
+.vn-commits-box {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vn-commits-head {
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  font-weight: 600;
+  color: var(--info);
+}
+
+.vn-commit-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  color: var(--text-secondary);
+}
+
+.vn-commit-row code {
+  color: var(--accent-text);
+  flex-shrink: 0;
+}

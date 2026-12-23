@@ -1,0 +1,67 @@
+/*
+ * Geometry: everything that decides where a pixel goes. Shared by all themes; a theme must not set
+ * these, or the window would jump when the chat changes. Only the density setting does.
+ * Paddings, gaps and margins are written in place, on a 2px grid (checked by css.test.ts).
+ */
+:root {
+  /* One interface font for all themes: other glyph widths would move the buttons. */
+  --font-ui: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Text sizes; each has its own line height in whole pixels. */
+  --font-size-2xs: 10px;
+  --leading-2xs: 14px;
+  --font-size-xs: 11px;
+  --leading-xs: 16px;
+  --font-size-sm: 12px;
+  --leading-sm: 18px;
+  --font-size-md: 13px;
+  --leading-md: 20px;
+  --font-size-lg: 14px;
+  --leading-lg: 22px;
+  --font-size-prose: 15px;
+  --leading-prose: 24px;
+  --font-size-xl: 16px;
+  --leading-xl: 24px;
+  --font-size-2xl: 20px;
+  --leading-2xl: 28px;
+  --font-size-3xl: 24px;
+  --leading-3xl: 32px;
+  --font-size-4xl: 34px;
+  --leading-4xl: 40px;
+
+  /* Heights of buttons, fields and rows. */
+  --control-xs: 24px;
+  --control-sm: 28px;
+  --control-md: 32px;
+  --control-lg: 40px;
+
+  /* Spacing that follows the density setting. */
+  --pad: 16px;
+  --pad-sm: 10px;
+  --gap: 12px;
+}
+
+:root[data-density='compact'] {
+  --font-size-md: 12px;
+  --leading-md: 18px;
+  --control-xs: 22px;
+  --control-sm: 24px;
+  --control-md: 28px;
+  --control-lg: 36px;
+  --pad: 10px;
+  --pad-sm: 6px;
+  --gap: 8px;
+}
+
+:root[data-density='comfortable'] {
+  --font-size-md: 14px;
+  --leading-md: 22px;
+  --control-xs: 26px;
+  --control-sm: 32px;
+  --control-md: 38px;
+  --control-lg: 44px;
+  --pad: 22px;
+  --pad-sm: 14px;
+  --gap: 16px;
+}

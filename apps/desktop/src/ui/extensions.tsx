@@ -72,7 +72,7 @@ class ExtBoundary extends Component<{ id: string; children: ReactNode }, { err: 
   render() {
     if (this.state.err) {
       return (
-        <div style={{ fontSize: 11, color: '#f87171', padding: '3px 6px' }}>
+        <div className="vn-extension-error">
           Extension “{this.props.id}” error: {this.state.err}
         </div>
       );

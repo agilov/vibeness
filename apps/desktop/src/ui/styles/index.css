@@ -1,0 +1,21 @@
+/* One file per part of the window. The layers and the tokens come from @vibeness/ui. */
+@import '@vibeness/ui/styles.css';
+@import '@xterm/xterm/css/xterm.css' layer(vendor);
+@import './shared.css' layer(app);
+@import './shell.css' layer(app);
+@import './sidebar.css' layer(app);
+@import './messages.css' layer(app);
+@import './model-picker.css' layer(app);
+@import './composer.css' layer(app);
+@import './tools.css' layer(app);
+@import './terminal.css' layer(app);
+@import './profiles.css' layer(app);
+@import './harness-setup.css' layer(app);
+@import './harnesses.css' layer(app);
+@import './hosts.css' layer(app);
+@import './websites.css' layer(app);
+@import './import.css' layer(app);
+@import './customize.css' layer(app);
+@import './updates.css' layer(app);
+@import './wizard.css' layer(app);
+@import './tour.css' layer(app);

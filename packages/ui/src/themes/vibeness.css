@@ -1,0 +1,172 @@
+/*
+ * Vibeness. The accent is the colour of the active profile; the surface, the radius and the lines
+ * are the user's settings (see ../theme.ts).
+ */
+[data-theme='vibeness'] {
+  --bg-canvas: light-dark(var(--light-canvas), var(--dark-canvas));
+  --bg-sidebar: light-dark(var(--light-sidebar), var(--dark-sidebar));
+  --bg-surface: light-dark(var(--light-surface), var(--dark-surface));
+  --bg-elevated: light-dark(var(--light-elevated), var(--dark-elevated));
+  --bg-code: light-dark(var(--light-code), var(--dark-code));
+  --border: light-dark(var(--light-border), var(--dark-border));
+  --border-strong: light-dark(var(--light-border-strong), var(--dark-border-strong));
+  --text-primary: light-dark(var(--light-text-primary), var(--dark-text-primary));
+  --text-secondary: light-dark(var(--light-text-secondary), var(--dark-text-secondary));
+  --text-muted: light-dark(var(--light-text-muted), var(--dark-text-muted));
+  --bg-popover: var(--bg-surface);
+  --bg-user: color-mix(in srgb, var(--bg-surface) 82%, var(--bg-elevated));
+
+  --accent: var(--profile-color, light-dark(#6d28d9, #a78bfa));
+  --on-accent: #ffffff;
+  --success: light-dark(#15803d, #34d399);
+  --warning: light-dark(#b45309, #f59e0b);
+  --danger: light-dark(#b91c1c, #f87171);
+  --info: light-dark(#1d4ed8, #60a5fa);
+
+  --font-prose: var(--font-ui);
+  --font-display: 'Iowan Old Style', Palatino, Georgia, 'Times New Roman', serif;
+
+  --radius-xs: calc(var(--user-radius, 10px) * 0.4);
+  --radius-sm: calc(var(--user-radius, 10px) * 0.7);
+  --radius-md: var(--user-radius, 10px);
+  --radius-lg: calc(var(--user-radius, 10px) * 1.4);
+
+  /* Lines that fade out before they meet. */
+  --line-opacity: var(--user-lines, 0.82);
+  --line-tip: transparent;
+  --frame-bg: color-mix(in srgb, var(--bg-surface) 92%, var(--bg-elevated));
+  --frame-ring: transparent;
+  --frame-ring-focus: transparent;
+  --frame-lines: var(--user-lines, 0.82);
+  --stage-glow: color-mix(in srgb, var(--accent) 5.5%, transparent);
+  --hero-glow: color-mix(in srgb, var(--accent) 16%, transparent);
+  --stage-grid: light-dark(rgb(20 20 28 / 2.8%), rgb(255 255 255 / 1.9%));
+
+  --term-bg: #0b0b10;
+  --term-fg: #e4e4ee;
+  --term-cursor: #a78bfa;
+  --term-selection: rgb(139 92 246 / 32%);
+  --term-black: #181822;
+  --term-red: #f87171;
+  --term-green: #4ade80;
+  --term-yellow: #fbbf24;
+  --term-blue: #60a5fa;
+  --term-magenta: #c084fc;
+  --term-cyan: #22d3ee;
+  --term-white: #e4e4ee;
+  --term-bright-black: #52526a;
+  --term-bright-red: #fca5a5;
+  --term-bright-green: #86efac;
+  --term-bright-yellow: #fde047;
+  --term-bright-blue: #93c5fd;
+  --term-bright-magenta: #d8b4fe;
+  --term-bright-cyan: #67e8f9;
+  --term-bright-white: #ffffff;
+}
+
+/* Surfaces. The user picks one for dark and one for light. */
+[data-theme='vibeness'],
+[data-surface-dark='obsidian'] {
+  --dark-canvas: #141419;
+  --dark-sidebar: #17171d;
+  --dark-surface: #1b1b22;
+  --dark-elevated: #24242e;
+  --dark-code: #0e0e13;
+  --dark-border: #2a2a35;
+  --dark-border-strong: #3e3e4d;
+  --dark-text-primary: #f1f1f5;
+  --dark-text-secondary: #a5a5b6;
+  --dark-text-muted: #747486;
+}
+
+[data-surface-dark='slate'] {
+  --dark-canvas: #12161f;
+  --dark-sidebar: #161b26;
+  --dark-surface: #1c2230;
+  --dark-elevated: #252d3f;
+  --dark-code: #0d1017;
+  --dark-border: #2a3346;
+  --dark-border-strong: #3f4c67;
+  --dark-text-primary: #f0f4fa;
+  --dark-text-secondary: #a2aec4;
+  --dark-text-muted: #707e99;
+}
+
+[data-surface-dark='midnight'] {
+  --dark-canvas: #0d0e14;
+  --dark-sidebar: #11121a;
+  --dark-surface: #161722;
+  --dark-elevated: #1f2030;
+  --dark-code: #090a0f;
+  --dark-border: #25273a;
+  --dark-border-strong: #393c57;
+  --dark-text-primary: #f2f2f8;
+  --dark-text-secondary: #a1a3ba;
+  --dark-text-muted: #6f718a;
+}
+
+[data-surface-dark='graphite'] {
+  --dark-canvas: #161618;
+  --dark-sidebar: #1a1a1d;
+  --dark-surface: #202024;
+  --dark-elevated: #2a2a30;
+  --dark-code: #101012;
+  --dark-border: #313138;
+  --dark-border-strong: #464650;
+  --dark-text-primary: #f4f4f6;
+  --dark-text-secondary: #a8a8b2;
+  --dark-text-muted: #787882;
+}
+
+[data-surface-dark='warm'] {
+  --dark-canvas: #161413;
+  --dark-sidebar: #1a1816;
+  --dark-surface: #211e1c;
+  --dark-elevated: #2b2724;
+  --dark-code: #100e0d;
+  --dark-border: #332e2a;
+  --dark-border-strong: #4a433d;
+  --dark-text-primary: #f5f2ef;
+  --dark-text-secondary: #b2a89f;
+  --dark-text-muted: #82786f;
+}
+
+[data-theme='vibeness'],
+[data-surface-light='paper'] {
+  --light-canvas: #fafafc;
+  --light-sidebar: #f2f2f6;
+  --light-surface: #ffffff;
+  --light-elevated: #ececf2;
+  --light-code: #f3f3f8;
+  --light-border: #e1e1ea;
+  --light-border-strong: #c9c9d6;
+  --light-text-primary: #14141a;
+  --light-text-secondary: #4b4b5c;
+  --light-text-muted: #767688;
+}
+
+[data-surface-light='snow'] {
+  --light-canvas: #ffffff;
+  --light-sidebar: #f6f7f9;
+  --light-surface: #f9fafb;
+  --light-elevated: #eef0f4;
+  --light-code: #f2f4f7;
+  --light-border: #e4e7ec;
+  --light-border-strong: #cbd2dc;
+  --light-text-primary: #101828;
+  --light-text-secondary: #475467;
+  --light-text-muted: #738096;
+}
+
+[data-surface-light='sand'] {
+  --light-canvas: #faf8f5;
+  --light-sidebar: #f2eee8;
+  --light-surface: #ffffff;
+  --light-elevated: #ebe5dc;
+  --light-code: #f4f0ea;
+  --light-border: #e2dbd0;
+  --light-border-strong: #cabfae;
+  --light-text-primary: #1c1917;
+  --light-text-secondary: #57534e;
+  --light-text-muted: #857f78;
+}

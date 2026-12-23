@@ -33,5 +33,7 @@ export default defineConfig(async ({ command }) => ({
   build: {
     outDir: 'dist/ui',
     emptyOutDir: true,
+    // Themes need the real light-dark(): the fallback for older browsers follows the system, not the app.
+    cssTarget: ['chrome123', 'safari17.5', 'firefox120'],
   },
 }));

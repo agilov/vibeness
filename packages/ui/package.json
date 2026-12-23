@@ -11,11 +11,11 @@
     ".": "./src/index.ts",
     "./primitives": "./src/primitives.tsx",
     "./theme": "./src/theme.ts",
-    "./styles.css": "./src/styles.css",
-    "./tokens.css": "./src/tokens.css"
+    "./styles.css": "./src/styles.css"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc -p tests",
+    "test": "bun test tests"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",
@@ -28,8 +28,10 @@
     "react-dom": "^19.1.0"
   },
   "devDependencies": {
+    "@types/bun": "^1.2.13",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
+    "postcss": "^8.5.0",
     "typescript": "^5.8.3"
   }
 }

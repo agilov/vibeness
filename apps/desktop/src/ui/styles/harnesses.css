@@ -1,0 +1,427 @@
+/* ─── Focused Harnesses Management Page (.vn-harnesses-*) ─── */
+.vn-harnesses-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 32px 56px;
+}
+
+.vn-harnesses-container {
+  max-width: 780px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.vn-harnesses-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.vn-harnesses-head-left {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.vn-harnesses-head h1 {
+  margin: 0 0 4px;
+  font-size: var(--font-size-2xl);
+  line-height: var(--leading-2xl);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.vn-harnesses-sub {
+  margin: 0;
+  font-size: var(--font-size-md);
+  line-height: var(--leading-md);
+  color: var(--text-muted);
+}
+
+.vn-hcard-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.vn-hcard-title-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vn-hcard-name {
+  font-size: var(--font-size-lg);
+  line-height: var(--leading-lg);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.vn-hcard-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vn-hcard-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  color: var(--text-muted);
+}
+
+.vn-hcard-sub {
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  color: var(--text-muted);
+}
+
+.vn-hcard-detail {
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  color: var(--text-secondary);
+}
+
+.vn-hcard-setup-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-canvas);
+}
+
+.vn-hcard-cmd-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-code);
+  border: 1px solid var(--border);
+}
+
+.vn-hcard-cmd-row code {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  color: var(--text-primary);
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.vn-hcard-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.vn-hcard-test-res {
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.vn-hcard-test-res[data-ok='false'] {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.vn-agent-add-box {
+  padding: 8px 10px;
+}
+
+.vn-agent-add-input {
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding-inline: 4px;
+}
+
+.vn-hcard-detail code {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  background: var(--bg-elevated);
+  padding: 1px 4px;
+  border-radius: var(--radius-xs);
+  color: var(--text-primary);
+}
+
+/* ─── Focused Harness Highlight & Step-by-Step Setup Checklist ─── */
+
+.vn-hcard-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg-canvas));
+  border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--border));
+}
+
+.vn-hcard-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  color: var(--text-muted);
+}
+
+.vn-hcard-step[data-done='true'] {
+  color: var(--text-secondary);
+}
+
+.vn-hcard-step[data-active='true'] {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+/* ─── Compact Harness Tiles + Single Detail Panel ─── */
+.vn-htiles-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(152px, 1fr));
+  gap: 8px;
+}
+
+.vn-htile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.vn-htile:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+.vn-htile[data-selected='true'] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 9%, var(--bg-surface));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.vn-htile[data-hidden='true'] {
+  opacity: 0.62;
+}
+
+.vn-htile-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.vn-htile-name {
+  font-size: var(--font-size-md);
+  line-height: var(--leading-md);
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vn-htile-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  color: var(--text-muted);
+}
+
+.vn-htile-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.vn-htile-state[data-tone='ready'] {
+  color: var(--success);
+}
+
+.vn-htile-state[data-tone='ready'] .vn-htile-dot {
+  background: var(--success);
+}
+
+.vn-htile-state[data-tone='active'] {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.vn-htile-state[data-tone='active'] .vn-htile-dot {
+  background: var(--accent);
+}
+
+.vn-htile-state[data-tone='warn'] {
+  color: var(--warning);
+}
+
+.vn-htile-state[data-tone='warn'] .vn-htile-dot {
+  background: var(--warning);
+}
+
+.vn-htile-hidden-tag {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.vn-hdetail-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+}
+
+.vn-step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-xs);
+  font-weight: 600;
+  flex-shrink: 0;
+  border: 1px solid var(--border-strong);
+  color: var(--text-muted);
+}
+
+.vn-hcard-step[data-done='true'] .vn-step-num {
+  border-color: var(--success);
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.vn-hcard-step[data-active='true'] .vn-step-num {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  color: var(--accent);
+}
+
+.vn-hcard-auto-hint {
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  color: var(--text-muted);
+}
+
+/* ─── Theme of a harness ─── */
+.vn-theme-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.vn-theme-picker legend {
+  padding: 0 0 8px;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+}
+
+.vn-theme-option {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  cursor: pointer;
+}
+
+.vn-theme-option:has(:checked) {
+  color: var(--text-primary);
+}
+
+.vn-theme-option input {
+  position: absolute;
+  opacity: 0;
+}
+
+.vn-theme-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 168px;
+  padding: 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+}
+
+.vn-theme-option:has(:checked) .vn-theme-preview {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.vn-theme-option:has(:focus-visible) .vn-theme-preview {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 1px;
+}
+
+.vn-theme-preview-bubble {
+  align-self: flex-end;
+  width: 56px;
+  height: 14px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-user);
+}
+
+.vn-theme-preview-text {
+  font-family: var(--font-display);
+  font-size: var(--font-size-lg);
+  line-height: var(--leading-lg);
+}
+
+.vn-theme-preview-frame {
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px;
+  border-radius: var(--radius-sm);
+  background: var(--frame-bg);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.vn-theme-preview-frame i {
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-xs);
+  background: var(--accent);
+}

@@ -1,0 +1,160 @@
+/* ─── Integrated Terminal Drawer (xterm.js + Bun native PTY) ─── */
+.vn-term-drawer {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--term-bg);
+  /* Dark in light mode too: agents print colours made for a dark terminal. */
+  color-scheme: dark;
+  border-top: 1px solid var(--border);
+  position: relative;
+  min-height: 150px;
+}
+
+.vn-term-resize-handle {
+  position: absolute;
+  top: -3px;
+  left: 0;
+  right: 0;
+  height: 6px;
+  cursor: ns-resize;
+  z-index: 4;
+}
+
+.vn-term-resize-handle:hover {
+  background: var(--accent-bg);
+}
+
+.vn-term-bar {
+  height: 32px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 8px 0 10px;
+  background: var(--bg-popover);
+  border-bottom: 1px solid var(--border);
+  user-select: none;
+}
+
+.vn-term-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.vn-term-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  margin-right: 6px;
+  flex-shrink: 0;
+}
+
+.vn-term-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--control-xs);
+  padding: 0 6px 0 8px;
+  border-radius: var(--radius-xs);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  color: var(--text-muted);
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid transparent;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+  flex-shrink: 0;
+}
+
+.vn-term-tab:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.vn-term-tab[data-active='true'] {
+  background: var(--bg-hover);
+  border-color: var(--border);
+  color: var(--text-primary);
+}
+
+.vn-term-tab-label {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vn-term-dead {
+  font-size: var(--font-size-2xs);
+  line-height: var(--leading-2xs);
+  color: var(--danger);
+}
+
+.vn-term-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: inherit;
+  opacity: 0.55;
+  cursor: pointer;
+}
+
+.vn-term-tab-close:hover {
+  opacity: 1;
+  background: var(--bg-active);
+}
+
+.vn-term-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.vn-term-env-pill {
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-xs);
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  background: var(--bg-hover);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  padding: 2px 6px;
+  margin-right: 4px;
+}
+
+.vn-term-viewport {
+  flex: 1;
+  min-height: 0;
+  padding: 6px 8px 6px 10px;
+  overflow: hidden;
+}
+
+.vn-term-viewport .xterm {
+  height: 100%;
+}
+
+.vn-term-viewport .xterm-viewport {
+  overflow-y: auto !important;
+}
+
+/* xterm.js paints the part below the last row black. */
+.vn-term-drawer .xterm-viewport {
+  background-color: var(--term-bg);
+}

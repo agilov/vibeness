@@ -29,6 +29,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -58,7 +59,7 @@ import type {
 } from '../server/types';
 import { apiFetch, hostApiFetch, hostSubscribeSse, localApiFetch } from './api';
 import { hostTransport, type HostRuntimeStatus } from './host-transport';
-import { applyProfileAccent } from '@vibeness/ui/theme';
+import { setProfileColor, setThemeHarness } from '@vibeness/ui/theme';
 import { ExtensionSlot } from './extensions';
 import { ActivityGroup } from './components/ActivityGroup';
 import { MarkdownText } from './components/MarkdownText';
@@ -1222,20 +1223,22 @@ export function VibenessApp() {
   type PageMode = 'focused' | 'chat';
   const activeProfile = profiles.find((p) => p.id === activeProfileId) ?? profiles[0];
 
-  // Sync global accent color to the active profile's color
-  useEffect(() => {
-    if (activeProfile?.color) {
-      applyProfileAccent(activeProfile.color);
-    }
+  useLayoutEffect(() => {
+    if (activeProfile?.color) setProfileColor(activeProfile.color);
   }, [activeProfile?.color]);
+  // Before the browser paints, so a chat never shows up in the theme of the previous one.
+  useLayoutEffect(() => setThemeHarness(providerId), [providerId]);
   const activeThread = threads.find((t) => t.id === activeThreadId) ?? null;
-  const selectThread = (t: Pick<ThreadSummary, 'id' | 'cwd' | 'guestOrigin'> & { hostId?: string }) => {
+  const selectThread = (
+    t: Pick<ThreadSummary, 'id' | 'cwd' | 'guestOrigin' | 'providerId'> & { hostId?: string },
+  ) => {
     const targetHost = t.hostId || 'local';
     setProfilePage(null);
     setCustomizeOpen(false);
     setToolsOpen(false);
     setShowOnboarding(false);
     setVisibleLimit(INITIAL_VISIBLE_MESSAGES);
+    setProviderId(t.providerId);
     if (targetHost !== activeHostIdRef.current) {
       void switchActiveHost(targetHost, { selectThreadId: t.id });
     } else {

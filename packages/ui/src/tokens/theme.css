@@ -1,0 +1,82 @@
+/*
+ * Light or dark, and the tokens a theme may leave out because they follow from the others.
+ *
+ * Declared on [data-theme] as well as :root: a custom property is computed where it is declared, so
+ * a themed part of the page, such as a preview, needs its own copies.
+ */
+:root,
+[data-mode='dark'] {
+  color-scheme: dark;
+}
+
+[data-mode='light'] {
+  color-scheme: light;
+}
+
+:root,
+[data-theme] {
+  /* States: washes of the text colour, so they work on any surface. */
+  --bg-subtle: color-mix(in srgb, var(--text-primary) 3%, transparent);
+  --bg-hover: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  --bg-active: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  --bg-selected: var(--accent-bg);
+  --bg-field: var(--bg-canvas);
+  --bg-track: var(--bg-elevated);
+
+  /* The accent, softened. */
+  --accent-bg: color-mix(in srgb, var(--accent) 16%, transparent);
+  --accent-border: color-mix(in srgb, var(--accent) 45%, transparent);
+  --accent-text: color-mix(in srgb, var(--accent) 78%, var(--text-primary));
+
+  /* Statuses, softened. */
+  --success-bg: color-mix(in srgb, var(--success) 14%, transparent);
+  --success-border: color-mix(in srgb, var(--success) 34%, transparent);
+  --warning-bg: color-mix(in srgb, var(--warning) 14%, transparent);
+  --warning-border: color-mix(in srgb, var(--warning) 34%, transparent);
+  --danger-bg: color-mix(in srgb, var(--danger) 14%, transparent);
+  --danger-border: color-mix(in srgb, var(--danger) 36%, transparent);
+  /* Solid buttons that delete or stop. */
+  --danger-solid: light-dark(#b91c1c, #dc2626);
+  --on-danger: #ffffff;
+  --info-bg: color-mix(in srgb, var(--info) 14%, transparent);
+  --info-border: color-mix(in srgb, var(--info) 38%, transparent);
+
+  /* Depth. */
+  --shadow-ink: light-dark(rgb(15 23 42 / 14%), rgb(0 0 0 / 52%));
+  --shadow-sm: 0 1px 4px light-dark(rgb(15 23 42 / 8%), rgb(0 0 0 / 20%));
+  --shadow-md: 0 8px 24px light-dark(rgb(15 23 42 / 12%), rgb(0 0 0 / 34%));
+  --shadow-popover: 0 14px 40px var(--shadow-ink);
+  --shadow-dialog: 0 24px 64px var(--shadow-ink);
+  --scrim: light-dark(rgb(15 23 42 / 32%), rgb(6 6 10 / 62%));
+
+  /* Lines between the parts of the window. Their ends may fade out. */
+  --line-opacity: 1;
+  --line-tip: var(--border);
+
+  /* The frame of the message box and of framed cards: a ring, or lines that cross at the corners. */
+  --frame-bg: var(--bg-surface);
+  --frame-ring: var(--border);
+  --frame-ring-focus: var(--border-strong);
+  --frame-lines: 0;
+  --frame-shadow: var(--shadow-sm);
+  --bubble-border: var(--border);
+
+  /* The backdrop of an empty chat. */
+  --stage-glow: transparent;
+  --hero-glow: transparent;
+  --stage-grid: transparent;
+
+  --scrollbar-thumb: color-mix(in srgb, var(--text-primary) 26%, transparent);
+  --scrollbar-track: transparent;
+
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  accent-color: var(--accent);
+  color: var(--text-primary);
+}
+
+/* While the theme changes: everything at once, no fading. */
+:root[data-switching] *,
+:root[data-switching] *::before,
+:root[data-switching] *::after {
+  transition: none !important;
+}

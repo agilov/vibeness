@@ -58,15 +58,12 @@ import {
   TooltipDemo,
 } from '@vibeness/ui/primitives';
 import {
-  DEFAULT_DESIGN_THEME,
-  SURFACE_PRESETS,
-  applyDesignTheme,
-  loadDesignTheme,
-  saveDesignTheme,
-  type DensityOption,
-  type DesignSystemTheme,
-  type FadeIntensityOption,
-  type ThemeMode,
+  DEFAULT_APPEARANCE,
+  type Density,
+  type LineStrength,
+  setAppearance,
+  SURFACES,
+  useAppearance,
 } from '@vibeness/ui/theme';
 
 interface CustomizePageProps {
@@ -104,7 +101,7 @@ export function CustomizePage({
   onAgentMerge,
 }: CustomizePageProps) {
   const [section, setSection] = useState<CustomizeSection>(initialSection);
-  const [theme, setTheme] = useState<DesignSystemTheme>(loadDesignTheme);
+  const look = useAppearance();
 
   // Interactive showcase demo state
   const [demoSwitchA, setDemoSwitchA] = useState(true);
@@ -115,7 +112,7 @@ export function CustomizePage({
   const [demoSlider, setDemoSlider] = useState(64);
   const [demoSelect, setDemoSelect] = useState('claude');
   const [demoTab, setDemoTab] = useState('overview');
-  const [demoChips, setDemoChips] = useState(['src/App.tsx', 'styles.css', 'theme.ts']);
+  const [demoChips, setDemoChips] = useState(['src/App.tsx', 'theme.css', 'theme.ts']);
 
   // Git & Self-update state
   const [repoStatus, setSelfUpdateStatus] = useState<SelfUpdateStatus | null>(null);
@@ -123,25 +120,6 @@ export function CustomizePage({
   const [repoBusy, setRepoBusy] = useState<string | null>(null);
   const [repoMsg, setRepoMsg] = useState<string | null>(null);
 
-  const updateTheme = (patch: Partial<DesignSystemTheme>) => {
-    setTheme((prev) => {
-      const next = { ...prev, ...patch };
-      applyDesignTheme(next);
-      saveDesignTheme(next);
-      return next;
-    });
-  };
-
-  const handleModeChange = (mode: ThemeMode) => {
-    const firstSurface = SURFACE_PRESETS.find((s) => s.mode === mode)?.id ?? 'obsidian';
-    updateTheme({ mode, surface: firstSurface });
-  };
-
-  const resetTheme = () => {
-    setTheme(DEFAULT_DESIGN_THEME);
-    applyDesignTheme(DEFAULT_DESIGN_THEME);
-    saveDesignTheme(DEFAULT_DESIGN_THEME);
-  };
 
   const loadSelfUpdateStatus = useCallback(async (fetchRemote = false) => {
     setRepoLoading(true);
@@ -194,7 +172,6 @@ export function CustomizePage({
     }
   };
 
-  const visibleSurfaces = SURFACE_PRESETS.filter((s) => s.mode === theme.mode);
 
   return (
     <div className="vn-customize-shell">
@@ -275,17 +252,17 @@ export function CustomizePage({
             onImported={onImportedSessions}
           />
         ) : section === 'design-system' ? (
-          <div className="vn-ds-flow">
+          <div className="vn-ds-flow" data-theme="vibeness">
             <div className="vn-hosts-header">
               <div>
                 <h2 className="vn-hosts-title">Design System</h2>
                 <p className="vn-hosts-subtitle">
-                  Appearance, geometry, and spacing tokens applied across the workspace. Accent
-                  color follows your active profile.
+                  The look of the Vibeness theme. Its accent color follows your active profile.
+                  Appearance and density apply to every theme.
                 </p>
               </div>
               <div className="vn-ds-head-actions">
-                <Button variant="ghost" size="sm" onClick={resetTheme}>
+                <Button variant="ghost" size="sm" onClick={() => setAppearance(DEFAULT_APPEARANCE)}>
                   <RotateCcw size={12} />
                   <span>Reset</span>
                 </Button>
@@ -296,7 +273,7 @@ export function CustomizePage({
                     onClick={() =>
                       onCustomizeApp(
                         repoStatus.repoRoot,
-                        'Customize the Vibeness design system in packages/ui/src/ and apps/desktop/src/ui/styles.css: ',
+                        'Customize the look of Vibeness. Read docs/THEMES.md first: ',
                       )
                     }
                   >
@@ -317,8 +294,8 @@ export function CustomizePage({
                     <button
                       type="button"
                       className="vn-ds-seg-btn"
-                      data-active={theme.mode === 'dark'}
-                      onClick={() => handleModeChange('dark')}
+                      data-active={look.mode === 'dark'}
+                      onClick={() => setAppearance({ mode: 'dark' })}
                     >
                       <Moon size={12} />
                       <span>Dark</span>
@@ -326,8 +303,8 @@ export function CustomizePage({
                     <button
                       type="button"
                       className="vn-ds-seg-btn"
-                      data-active={theme.mode === 'light'}
-                      onClick={() => handleModeChange('light')}
+                      data-active={look.mode === 'light'}
+                      onClick={() => setAppearance({ mode: 'light' })}
                     >
                       <Sun size={12} />
                       <span>Light</span>
@@ -339,15 +316,21 @@ export function CustomizePage({
                 <div className="vn-ds-control">
                   <span className="vn-ds-label">Surface</span>
                   <div className="vn-ds-pill-row">
-                    {visibleSurfaces.map((s) => (
+                    {SURFACES[look.mode].map((s) => (
                       <button
                         key={s.id}
                         type="button"
                         className="vn-ds-surface-chip"
-                        data-active={theme.surface === s.id}
-                        onClick={() => updateTheme({ surface: s.id })}
+                        data-active={look.surface[look.mode] === s.id}
+                        onClick={() =>
+                          setAppearance({ surface: { ...look.surface, [look.mode]: s.id } })
+                        }
                       >
-                        <span className="vn-ds-surface-swatch" style={{ background: s.swatch }} />
+                        <span
+                          className="vn-ds-surface-swatch"
+                          data-theme="vibeness"
+                          {...{ [`data-surface-${look.mode}`]: s.id }}
+                        />
                         <span>{s.label}</span>
                       </button>
                     ))}
@@ -358,12 +341,12 @@ export function CustomizePage({
                 <div className="vn-ds-control">
                   <div className="vn-ds-label-row">
                     <span className="vn-ds-label">Radius</span>
-                    <span className="vn-ds-value">{theme.radius}px</span>
+                    <span className="vn-ds-value">{look.radius}px</span>
                   </div>
                   <div className="vn-ds-radius-row">
                     <Slider
-                      value={theme.radius}
-                      onValueChange={(v) => updateTheme({ radius: v })}
+                      value={look.radius}
+                      onValueChange={(v) => setAppearance({ radius: v })}
                       min={0}
                       max={18}
                       step={1}
@@ -375,8 +358,8 @@ export function CustomizePage({
                           key={r}
                           type="button"
                           className="vn-ds-mini-chip"
-                          data-active={theme.radius === r}
-                          onClick={() => updateTheme({ radius: r })}
+                          data-active={look.radius === r}
+                          onClick={() => setAppearance({ radius: r })}
                         >
                           {r}
                         </button>
@@ -389,13 +372,13 @@ export function CustomizePage({
                 <div className="vn-ds-control">
                   <span className="vn-ds-label">Density</span>
                   <div className="vn-ds-seg">
-                    {(['compact', 'default', 'comfortable'] as DensityOption[]).map((d) => (
+                    {(['compact', 'default', 'comfortable'] as Density[]).map((d) => (
                       <button
                         key={d}
                         type="button"
                         className="vn-ds-seg-btn"
-                        data-active={theme.density === d}
-                        onClick={() => updateTheme({ density: d })}
+                        data-active={look.density === d}
+                        onClick={() => setAppearance({ density: d })}
                       >
                         {d.charAt(0).toUpperCase() + d.slice(1)}
                       </button>
@@ -407,13 +390,13 @@ export function CustomizePage({
                 <div className="vn-ds-control">
                   <span className="vn-ds-label">Crosshair lines</span>
                   <div className="vn-ds-seg">
-                    {(['subtle', 'medium', 'crisp'] as FadeIntensityOption[]).map((f) => (
+                    {(['subtle', 'medium', 'crisp'] as LineStrength[]).map((f) => (
                       <button
                         key={f}
                         type="button"
                         className="vn-ds-seg-btn"
-                        data-active={theme.fadeIntensity === f}
-                        onClick={() => updateTheme({ fadeIntensity: f })}
+                        data-active={look.lines === f}
+                        onClick={() => setAppearance({ lines: f })}
                       >
                         {f.charAt(0).toUpperCase() + f.slice(1)}
                       </button>
@@ -487,7 +470,7 @@ export function CustomizePage({
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => setDemoChips(['src/App.tsx', 'styles.css', 'theme.ts'])}
+                      onClick={() => setDemoChips(['src/App.tsx', 'theme.css', 'theme.ts'])}
                     >
                       Restore chips
                     </Button>
@@ -619,8 +602,8 @@ export function CustomizePage({
                     Every component below reacts live to Appearance, Surface, Radius, and Density.
                   </TabsContent>
                   <TabsContent value="tokens" className="vn-ds-demo-tab-panel">
-                    <code>mode: {theme.mode}</code> · <code>surface: {theme.surface}</code> ·{' '}
-                    <code>radius: {theme.radius}px</code> · <code>density: {theme.density}</code>
+                    <code>mode: {look.mode}</code> · <code>surface: {look.surface[look.mode]}</code> ·{' '}
+                    <code>radius: {look.radius}px</code> · <code>density: {look.density}</code>
                   </TabsContent>
                   <TabsContent value="shortcuts" className="vn-ds-demo-tab-panel">
                     Switch profile <Kbd>Ctrl</Kbd> + <Kbd>Tab</Kbd> · Toggle terminal{' '}
@@ -865,7 +848,7 @@ export function CustomizePage({
                     <span className="dt-xhair dt-xhair-bottom" aria-hidden="true" />
                     <span className="dt-xhair dt-xhair-left" aria-hidden="true" />
                     <span className="dt-xhair dt-xhair-right" aria-hidden="true" />
-                    <div style={{ fontSize: 13, color: 'var(--text-muted)', minHeight: 34 }}>
+                    <div className="vn-ds-composer-placeholder">
                       Describe a task, build a tool, or customize Vibeness itself…
                     </div>
                     <div className="vn-ds-inline-control">

@@ -69,7 +69,7 @@
     },
     "packages/devtools": {
       "name": "@vibeness/devtools",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "bin": {
         "vibeness-devtools": "dist/cli.js",
       },
@@ -125,8 +125,10 @@
         "lucide-react": "^0.511.0",
       },
       "devDependencies": {
+        "@types/bun": "^1.2.13",
         "@types/react": "^19.1.0",
         "@types/react-dom": "^19.1.0",
+        "postcss": "^8.5.0",
         "typescript": "^5.8.3",
       },
       "peerDependencies": {
