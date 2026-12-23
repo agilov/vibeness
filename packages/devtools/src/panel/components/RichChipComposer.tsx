@@ -42,6 +42,7 @@ import type {
 } from '../../core/types';
 import { apiFetch } from '../api';
 import { elementChipParts } from '../element-chip';
+import { showImage } from './ImageViewer';
 import {
   WebToolRenderer,
   createToolContext,
@@ -749,6 +750,9 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
           thumb.src = `data:${att.mimeType};base64,${att.data}`;
           thumb.alt = att.name;
           chip.appendChild(thumb);
+          chip.dataset.opensImage = 'true';
+          // A click, not a drag: the remove button stops its own click.
+          chip.addEventListener('click', () => showImage(thumb.src, att.name));
         } else if (isVoiceNote) {
           const icon = document.createElement('span');
           icon.className = 'dt-inline-chip-icon';

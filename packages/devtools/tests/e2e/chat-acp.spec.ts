@@ -148,4 +148,59 @@ test.describe('Chat, Streaming, Composer & ACP Protocol', () => {
 
     await expect(frame.locator('.dt-msg-assistant').last()).toContainText('files:[package.json]');
   });
+  test('a pasted screenshot opens over the panel, from the composer and from a sent message', async ({
+    page,
+  }) => {
+    const { frame } = await openWebDevtoolsPanel(page);
+
+    // A 640×400 picture, wider than the panel.
+    const png = await page.evaluate(async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 640;
+      canvas.height = 400;
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillStyle = '#2f6b5e';
+      ctx.fillRect(0, 0, 640, 400);
+      const blob = await new Promise<Blob>((resolve) => canvas.toBlob((b) => resolve(b!), 'image/png'));
+      return Array.from(new Uint8Array(await blob.arrayBuffer()));
+    });
+    await frame.locator('input[type="file"]').setInputFiles({
+      name: 'screen.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(png),
+    });
+
+    const viewer = frame.locator('.dt-image-viewer');
+    const composerChip = frame.locator('.dt-inline-file-chip[data-opens-image="true"]');
+    await expect(composerChip).toBeVisible();
+    await composerChip.click();
+    await expect(viewer).toBeVisible();
+    await expect(viewer).toContainText('screen.png');
+
+    // Fitted to the panel at first, its own size after a click on it.
+    const img = viewer.locator('img');
+    const panelWidth = await frame.locator('body').evaluate((b) => b.clientWidth);
+    expect((await img.boundingBox())!.width).toBeLessThanOrEqual(panelWidth);
+    await img.click();
+    await expect(viewer).toHaveAttribute('data-size', 'actual');
+    // 640 and its 1px border on each side.
+    await expect.poll(async () => (await img.boundingBox())!.width).toBe(642);
+
+    // Esc closes the picture, not the panel.
+    await page.keyboard.press('Escape');
+    await expect(viewer).toBeHidden();
+    await expect(frame.locator('.dt-shell')).toBeVisible();
+
+    const editor = frame.locator('[contenteditable="true"]').first();
+    await editor.click();
+    await editor.pressSequentially('look');
+    await editor.press('Enter');
+
+    const sentChip = frame.locator('.dt-msg-user [data-opens-image="true"]').last();
+    await expect(sentChip).toBeVisible();
+    await sentChip.click();
+    await expect(viewer).toBeVisible();
+    await viewer.locator('.dt-image-viewer-close').click();
+    await expect(viewer).toBeHidden();
+  });
 });

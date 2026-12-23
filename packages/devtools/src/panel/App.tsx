@@ -47,6 +47,7 @@ import {
 import { apiFetch, apiUrl } from './api';
 import { elementChipParts, sourceOf } from './element-chip';
 import { ChangesCard } from './components/ChangesCard';
+import { ImageViewer, showImage } from './components/ImageViewer';
 import { ActivityGroup } from './components/ActivityGroup';
 import { MarkdownText } from './components/MarkdownText';
 import { ProviderOnboarding } from './components/ProviderOnboarding';
@@ -181,9 +182,10 @@ function UserMessage() {
             <div key={att.id} className="dt-att-chip" title={`${att.name} (${att.mimeType})`}>
               {att.kind === 'image' && att.data ? (
                 <img
-                  className="dt-att-thumb"
+                  className="dt-att-thumb dt-image-opens"
                   src={`data:${att.mimeType};base64,${att.data}`}
                   alt={att.name}
+                  onClick={() => showImage(`data:${att.mimeType};base64,${att.data}`, att.name)}
                 />
               ) : att.kind === 'audio' ? (
                 <Music size={12} className="dt-att-icon" />
@@ -209,6 +211,17 @@ function UserMessage() {
                     : 'dt-msg-inline-chip dt-msg-inline-file-chip'
                 }
                 title={`${seg.attachment.name} (${seg.attachment.mimeType})`}
+                {...(seg.attachment.kind === 'image' && seg.attachment.data
+                  ? {
+                      role: 'button',
+                      'data-opens-image': 'true',
+                      onClick: () =>
+                        showImage(
+                          `data:${seg.attachment.mimeType};base64,${seg.attachment.data}`,
+                          seg.attachment.name,
+                        ),
+                    }
+                  : {})}
               >
                 {seg.attachment.kind === 'image' && seg.attachment.data ? (
                   <img
@@ -1903,6 +1916,7 @@ export function DevToolsChatApp() {
             </div>
           </ThreadPrimitive.Root>
         )}
+        <ImageViewer />
       </div>
     </AssistantRuntimeProvider>
   );
