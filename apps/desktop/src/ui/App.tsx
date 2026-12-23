@@ -1065,6 +1065,7 @@ export function VibenessApp() {
       color: string;
       icon?: string;
       baseDir: string;
+      agentAccess: { chats: boolean };
       harnesses: {
         claude: HarnessProfileConfig;
         codex: HarnessProfileConfig;

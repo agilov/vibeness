@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { isVibenessToolCall, VIBENESS_MCP } from './vibeness-tools.ts';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import {
@@ -766,12 +767,12 @@ export class AcpSessionManager extends EventEmitter {
     const canResume = Boolean(sessionCaps.resume);
     const canLoad = Boolean(agentCaps.loadSession || sessionCaps.load);
 
-    // 2. Create (or restore) the ACP session in the Vite project root + attach our live page MCP server
+    // 2. Create (or restore) the ACP session in the Vite project root + attach the MCP server of Vibeness
     const mcpUrl = guest ? null : this.getMcpServerUrl?.();
     const mcpServers = guest
       ? guest.mcpServers
       : mcpUrl
-        ? [{ type: 'http', name: 'vite-page', url: mcpUrl, headers: [] }]
+        ? [{ type: 'http', name: VIBENESS_MCP, url: mcpUrl, headers: [] }]
         : [];
     const sessionMeta =
       guest
@@ -1079,12 +1080,8 @@ export class AcpSessionManager extends EventEmitter {
       .filter((o) => o.optionId.length > 0 && !(this.guest && o.kind === 'allow_always'));
 
     const rawInput = toolCall.rawInput ?? toolCall.args;
-    const isBuiltInVitePageMcp =
-      Boolean(
-        rawInput &&
-          typeof rawInput === 'object' &&
-          (rawInput as Record<string, unknown>).ServerName === 'vite-page',
-      );
+    // The user has allowed these in the profile, and they only read.
+    const isOwnTool = isVibenessToolCall(this.provider.id, toolCall);
 
     if (this.guest?.tools === 'site') {
       // Nobody is asked: the site's own tools may run, and anything else may not.
@@ -1101,7 +1098,7 @@ export class AcpSessionManager extends EventEmitter {
     }
 
     // Auto-approve built-in local MCP tools or all requests when Vibeness Auto mode is active
-    if (!this.guest && (isBuiltInVitePageMcp || this.mode === 'vibeness_auto')) {
+    if (!this.guest && (isOwnTool || this.mode === 'vibeness_auto')) {
       const preferred =
         options.find((o) => o.kind === 'allow_always') ??
         options.find((o) => o.kind === 'allow_once') ??

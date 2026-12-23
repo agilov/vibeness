@@ -12,6 +12,8 @@ import {
   parseCliSessionTranscript,
   resolveCliSessionFile,
 } from './cli-sessions.ts';
+import { ChatIndex, type ChatSource } from './chat-index.ts';
+import { VibenessMcp } from './vibeness-mcp.ts';
 import { LiveClaude, openClaudeSessions } from './live-claude.ts';
 import type { OpenSession } from './types.ts';
 import { describeMcpServer, readClaudeMcpServers } from './guest-session.ts';
@@ -35,6 +37,7 @@ import {
   ProfileManager,
   getVibenessHome,
   type HarnessProfileConfig,
+  type VibenessProfile,
 } from './profiles.ts';
 import { CATALOG_HARNESSES } from './harnesses/store.ts';
 import {
@@ -346,12 +349,15 @@ setupToolsWatcher();
 const cliSyncStores = new Map<string, CliSyncStore>();
 
 function getActiveCliSyncStore(): CliSyncStore {
-  const profile = profileManager.getActiveProfile();
-  let store = cliSyncStores.get(profile.id);
+  return getCliSyncStore(profileManager.getActiveProfile().id);
+}
+
+function getCliSyncStore(profileId: string): CliSyncStore {
+  let store = cliSyncStores.get(profileId);
   if (!store) {
-    const dir = path.join(getVibenessHome(), 'profiles', profile.id);
+    const dir = path.join(getVibenessHome(), 'profiles', profileId);
     store = new CliSyncStore(dir);
-    cliSyncStores.set(profile.id, store);
+    cliSyncStores.set(profileId, store);
   }
   return store;
 }
@@ -366,7 +372,8 @@ function getProfileRegistry(key: string): ThreadRegistry {
     const storePath = path.join(getVibenessHome(), 'threads', `${key}.json`);
     reg = new ThreadRegistry(
       activeWorkspace,
-      () => null,
+      (threadId) =>
+        mayReadChats(key) ? `http://127.0.0.1:${PORT}${vibenessMcp.pathFor({ profileId: key, threadId })}` : null,
       undefined,
       storePath,
       (providerId) => profileManager.resolveHarnessEnv(key, providerId),
@@ -379,6 +386,75 @@ function getProfileRegistry(key: string): ThreadRegistry {
     registriesByKey.set(key, reg);
   }
   return reg;
+}
+
+// ─── What agents may see of the other chats ───
+const mayReadChats = (profileId: string) => profileManager.getProfile(profileId)?.agentAccess?.chats === true;
+const chatIndexes = new Map<string, ChatIndex>();
+
+const vibenessMcp = new VibenessMcp({
+  secret: SESSION_TOKEN,
+  isAllowed: ({ profileId }) => mayReadChats(profileId),
+  index({ profileId }) {
+    let index = chatIndexes.get(profileId);
+    if (!index) {
+      index = new ChatIndex(path.join(getVibenessHome(), 'index', `${profileId}.db`));
+      chatIndexes.set(profileId, index);
+    }
+    index.update(chatSources(profileId));
+    return index;
+  },
+  folderOf: ({ profileId, threadId }) => getProfileRegistry(profileId).findThread(threadId)?.cwd,
+  journalDir: path.join(getVibenessHome(), 'journal'),
+});
+
+/** Chats of Vibeness, and sessions of the harnesses that are only on disk. Each conversation once. */
+function chatSources(profileId: string): ChatSource[] {
+  const registry = getProfileRegistry(profileId);
+  const threads = registry.listForSearch();
+  const inVibeness = new Map(threads.map((t) => [`${t.summary.providerId}:${t.sessionId}`, t]));
+  const sources = new Map<string, ChatSource>();
+
+  const settings = getCliSyncStore(profileId);
+  for (const session of discoverCliSessions(
+    (providerId) => profileManager.resolveHarnessEnv(profileId, providerId),
+    registry.getImportedSessionIndex(),
+  )) {
+    const key = `${session.providerId}:${session.externalSessionId}`;
+    // Deleted in Vibeness: it must not come back through the search.
+    if (settings.isDismissed(session.providerId, session.externalSessionId)) continue;
+    const thread = inVibeness.get(key)?.summary;
+    const title = thread?.title || session.title;
+    sources.set(key, {
+      key,
+      harness: session.providerId,
+      title,
+      cwd: thread?.cwd || session.cwd,
+      updatedAt: Math.max(session.updatedAt, thread?.updatedAt ?? 0),
+      running: thread?.isRunning ?? false,
+      threadId: thread?.id ?? null,
+      stamp: `${session.updatedAt}|${session.messageCount}|${title}`,
+      load: () => parseCliSessionTranscript(session.providerId, session.filePath)?.messages ?? [],
+    });
+  }
+  for (const { summary, sessionId, messages } of threads) {
+    // The harness's own transcript is more complete, when there is one.
+    const key = sessionId ? `${summary.providerId}:${sessionId}` : `thread:${summary.id}`;
+    if (sources.has(key) || messages.length === 0) continue;
+    const last = messages[messages.length - 1];
+    sources.set(key, {
+      key,
+      harness: summary.providerId,
+      title: summary.title,
+      cwd: summary.cwd,
+      updatedAt: summary.updatedAt,
+      running: summary.isRunning,
+      threadId: summary.id,
+      stamp: `${messages.length}|${last.id}|${last.parts.length}|${last.finishedAt ?? ''}|${summary.title}`,
+      load: () => messages,
+    });
+  }
+  return [...sources.values()];
 }
 
 const guestChats = new GuestChats(new GuestStore(getVibenessHome()), getProfileRegistry);
@@ -636,6 +712,12 @@ const server = http.createServer(async (req, res) => {
         `throw new Error(${JSON.stringify(err instanceof Error ? err.message : String(err))});`,
       );
     }
+    return;
+  }
+
+  // Its own address and rights: an agent must not get the token of the whole core.
+  if (pathname.startsWith('/__vibeness/mcp/')) {
+    await vibenessMcp.handle(req, res, pathname);
     return;
   }
 
@@ -996,6 +1078,7 @@ const server = http.createServer(async (req, res) => {
           icon?: string;
           baseDir?: string;
           defaultProviderId?: string;
+          agentAccess?: VibenessProfile['agentAccess'];
           harnesses?: Partial<Record<'claude' | 'codex' | 'agy', HarnessProfileConfig>>;
         }>(req);
         const created = profileManager.createProfile({
@@ -1004,6 +1087,7 @@ const server = http.createServer(async (req, res) => {
           icon: body.icon,
           baseDir: body.baseDir,
           defaultProviderId: body.defaultProviderId,
+          agentAccess: body.agentAccess,
           harnesses: body.harnesses,
         });
         sendJson(res, 200, {
@@ -1026,6 +1110,7 @@ const server = http.createServer(async (req, res) => {
           color?: string;
           icon?: string;
           baseDir?: string;
+          agentAccess?: VibenessProfile['agentAccess'];
           harnesses?: Partial<Record<'claude' | 'codex' | 'agy', HarnessProfileConfig>>;
         }>(req);
         if (!body.profileId) {
@@ -1037,6 +1122,7 @@ const server = http.createServer(async (req, res) => {
           color: body.color,
           icon: body.icon,
           baseDir: body.baseDir,
+          agentAccess: body.agentAccess,
           harnesses: body.harnesses,
         });
         sendJson(res, 200, {

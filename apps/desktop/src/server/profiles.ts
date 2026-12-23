@@ -38,6 +38,8 @@ export interface VibenessProfile {
   baseDir: string;
   defaultProviderId: string;
   createdAt: number;
+  /** What agents of this profile may use of Vibeness itself. Off unless the user turns it on. */
+  agentAccess?: { chats?: boolean };
   harnesses: {
     claude: HarnessProfileConfig;
     codex: HarnessProfileConfig;
@@ -311,6 +313,7 @@ export class ProfileManager {
     icon?: string;
     baseDir?: string;
     defaultProviderId?: string;
+    agentAccess?: VibenessProfile['agentAccess'];
     harnesses?: Partial<VibenessProfile['harnesses']>;
   }): VibenessProfile {
     const cleanName = input.name.trim().slice(0, 40) || 'New Profile';
@@ -331,6 +334,7 @@ export class ProfileManager {
       baseDir,
       defaultProviderId: input.defaultProviderId || 'claude',
       createdAt: Date.now(),
+      agentAccess: { chats: input.agentAccess?.chats === true },
       harnesses: {
         claude: input.harnesses?.claude ?? { mode: 'isolated', shareSystemConfig: true },
         codex: input.harnesses?.codex ?? { mode: 'isolated', shareSystemConfig: true },
@@ -354,6 +358,7 @@ export class ProfileManager {
       color?: string;
       icon?: string;
       baseDir?: string;
+      agentAccess?: VibenessProfile['agentAccess'];
       harnesses?: Partial<VibenessProfile['harnesses']>;
     },
   ): VibenessProfile {
@@ -369,6 +374,7 @@ export class ProfileManager {
       color: input.color || target.color,
       icon: nextIcon,
       baseDir: input.baseDir?.trim() ? this.resolveUserPath(input.baseDir) : target.baseDir,
+      agentAccess: input.agentAccess ? { chats: input.agentAccess.chats === true } : target.agentAccess,
       harnesses: {
         claude: input.harnesses?.claude ?? target.harnesses.claude,
         codex: input.harnesses?.codex ?? target.harnesses.codex,

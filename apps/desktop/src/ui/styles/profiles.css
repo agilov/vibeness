@@ -523,3 +523,25 @@
 .vn-icon-input:focus {
   border-color: var(--accent);
 }
+
+.vn-agent-access {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--text-primary);
+  font-size: var(--font-size-md);
+  line-height: var(--leading-md);
+  cursor: pointer;
+}
+
+.vn-agent-access input {
+  flex-shrink: 0;
+  margin: 4px 0 0;
+}
+
+.vn-agent-access small {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+}

@@ -169,6 +169,7 @@ interface ProfileEditorPageProps {
     color: string;
     icon?: string;
     baseDir: string;
+    agentAccess: { chats: boolean };
     harnesses: {
       claude: HarnessProfileConfig;
       codex: HarnessProfileConfig;
@@ -196,6 +197,7 @@ export function ProfileEditorPage({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [baseDir, setBaseDir] = useState(initialProfile?.baseDir ?? '');
   const [pickingDir, setPickingDir] = useState(false);
+  const [readChats, setReadChats] = useState(initialProfile?.agentAccess?.chats === true);
 
   const [claudeCfg, setClaudeCfg] = useState<HarnessProfileConfig>(
     initialProfile?.harnesses.claude ?? { mode: 'isolated', shareSystemConfig: true },
@@ -261,6 +263,7 @@ export function ProfileEditorPage({
         color,
         icon: icon.trim(),
         baseDir: baseDir.trim(),
+        agentAccess: { chats: readChats },
         harnesses: {
           claude: claudeCfg,
           codex: codexCfg,
@@ -484,6 +487,21 @@ export function ProfileEditorPage({
               </span>
             </div>
           </div>
+        </div>
+
+        <div className="vn-field">
+          <span>Agents</span>
+          <label className="vn-agent-access">
+            <input type="checkbox" checked={readChats} onChange={(e) => setReadChats(e.target.checked)} />
+            <span>
+              Let agents read the other chats of this profile
+              <small>
+                Claude Code, Codex and Antigravity can find and quote what you discussed with each other,
+                including sessions that are only in their own history. What an agent reads goes to its
+                provider. Applies to chats you start or reopen from now on.
+              </small>
+            </span>
+          </label>
         </div>
 
         <div className="vn-page-footer">

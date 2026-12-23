@@ -65,6 +65,7 @@ const SYSTEM_TAG_NAMES = [
   'ide_selection',
   'user-prompt-submit-hook',
   'teammate-message',
+  'agent-message',
   'hook_output',
 ].join('|');
 

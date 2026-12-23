@@ -11,7 +11,7 @@ import {
 } from './cli-sessions.ts';
 import type { OpenClaudeSession } from './live-claude.ts';
 import type { GuestLimits } from './guest-session.ts';
-import type { ServerEvent, SlashCommandOption, ThreadSummary } from './types.ts';
+import type { ChatMessage, ServerEvent, SlashCommandOption, ThreadSummary } from './types.ts';
 
 /** The website a chat belongs to; see `guests.ts`. */
 export interface ThreadGuest {
@@ -80,7 +80,7 @@ function deriveThreadTitle(manager: AcpSessionManager, customTitle: string | nul
 export class ThreadRegistry extends EventEmitter {
   private readonly cwd: string;
   private readonly storePath: string;
-  private readonly getBaseMcpUrl: () => string | null;
+  private readonly getMcpUrl: (threadId: string) => string | null;
   private readonly onThreadDisposed?: (threadId: string) => void;
   private readonly onThreadDeleted?: (info: {
     threadId: string;
@@ -96,7 +96,7 @@ export class ThreadRegistry extends EventEmitter {
 
   constructor(
     cwd: string,
-    getBaseMcpUrl: () => string | null,
+    getMcpUrl: (threadId: string) => string | null,
     onThreadDisposed?: (threadId: string) => void,
     storePath?: string,
     getEnvOverrides?: (providerId: string) => Record<string, string>,
@@ -109,7 +109,7 @@ export class ThreadRegistry extends EventEmitter {
     super();
     this.cwd = cwd;
     this.storePath = storePath || path.join(cwd, '.vibeness-threads.json');
-    this.getBaseMcpUrl = getBaseMcpUrl;
+    this.getMcpUrl = getMcpUrl;
     this.onThreadDisposed = onThreadDisposed;
     this.onThreadDeleted = onThreadDeleted;
     this.getEnvOverrides = getEnvOverrides;
@@ -275,12 +275,7 @@ export class ThreadRegistry extends EventEmitter {
     const manager = new AcpSessionManager(
       threadCwd,
       inheritedProviderId,
-      () => {
-        const base = this.getBaseMcpUrl();
-        if (!base) return null;
-        const sep = base.includes('?') ? '&' : '?';
-        return `${base}${sep}threadId=${encodeURIComponent(id)}`;
-      },
+      () => this.getMcpUrl(id),
       params.restore,
       this.getEnvOverrides,
       { guest: params.guest?.limits },
@@ -614,6 +609,16 @@ export class ThreadRegistry extends EventEmitter {
       if (!session) closed.push(sessionId);
     }
     return closed;
+  }
+
+  /** The user's chats with their messages, for the search. Chats of websites stay out of it. */
+  listForSearch(): Array<{ summary: ThreadSummary; sessionId: string | null; messages: ChatMessage[] }> {
+    return Array.from(this.threads.values())
+      .filter((rec) => !rec.guest)
+      .map((rec) => {
+        const { sessionId, messages } = rec.manager.exportState();
+        return { summary: this.buildSummary(rec), sessionId, messages };
+      });
   }
 
   listThreads(): ThreadSummary[] {

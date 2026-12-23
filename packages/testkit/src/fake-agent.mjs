@@ -24,6 +24,7 @@ const HELP = {
   '[long N]': 'answer with N paragraphs (default 50)',
   '[error]': 'fail the turn with a protocol error',
   '[crash]': 'exit in the middle of the answer',
+  '[vibeness TOOL {"json":1}]': 'call a tool of the Vibeness MCP and repeat its answer',
   '[mcp:snapshot] [mcp:tabs] [mcp:history] [mcp:click SELECTOR]': 'call the live page MCP',
 };
 
@@ -301,6 +302,16 @@ async function runPrompt(id, params) {
         sessionUpdate: 'agent_message_chunk',
         content: { type: 'text', text: 'Plan executed and verified.' },
       });
+      sendResult(id, { stopReason: 'end_turn' });
+      return;
+    }
+
+    const own = text.match(/\[vibeness (\w+)(?: (\{.*\}))?\]/s);
+    if (own) {
+      const answer = mcpUrl
+        ? await callMcpTool(mcpUrl, own[1], own[2] ? JSON.parse(own[2]) : {}).then((r) => r.content[0].text, String)
+        : 'There is no Vibeness MCP here.';
+      say(sessionId, answer);
       sendResult(id, { stopReason: 'end_turn' });
       return;
     }

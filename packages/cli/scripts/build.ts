@@ -6,6 +6,9 @@ const root = path.join(import.meta.dir, '..');
 process.chdir(root);
 rmSync('dist', { recursive: true, force: true });
 await $`bun build src/cli.ts --target=node --outfile dist/cli.js`.quiet();
+if (/['"]bun:/.test(readFileSync('dist/cli.js', 'utf8'))) {
+  throw new Error('dist/cli.js needs Bun, but `npx vibeness` runs on Node. Look for a new import in the server of the app.');
+}
 await $`bun build src/client.ts --target=browser --outfile dist/client.js`.quiet();
 
 // Only client.d.ts is published, so it must not need the private workspace packages.

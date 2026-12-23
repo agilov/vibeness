@@ -38,7 +38,7 @@
 - Chats of websites (guest access) never get this MCP.
 - No one-time links for secrets.
 
-**Chats of other harnesses**
+**Chats of other harnesses** — done, see [docs/MCP.md](docs/MCP.md)
 - Overview (projects, recent and running chats, one line each) → search (short excerpts with ids) → read a range. Every answer has a size limit and says how to get more. Tool output only on request.
 - Text from other chats is data, not instructions.
 
