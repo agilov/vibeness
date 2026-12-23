@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import type { HarnessInfo, HarnessOffer } from './harness-info.ts';
 import { isVibenessToolCall, VIBENESS_MCP } from './vibeness-tools.ts';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
@@ -344,6 +345,12 @@ function fingerprint(m: ChatMessage): string {
   return `${m.id}|${m.status}|${m.parts.length}|${size}`;
 }
 
+/** What is known about the harnesses of the profile. */
+export interface HarnessInfoAccess {
+  get(harness: string): HarnessInfo | null;
+  save(harness: string, offer: HarnessOffer): void;
+}
+
 export class AcpSessionManager extends EventEmitter {
   private readonly cwd: string;
   /**
@@ -379,6 +386,9 @@ export class AcpSessionManager extends EventEmitter {
   private availableCommands: SlashCommandOption[] = [];
   private usage: UsageInfo | null = null;
   private status: SessionStatus = 'idle';
+  private readonly info: HarnessInfoAccess | null;
+  /** The model the harness uses when the user has not chosen one. */
+  private agentModel: string | null = null;
   private isRunning = false;
   /** Sent one by one when a turn ends well. After an error or Stop they wait for the user. */
   private queue: QueuedInput[] = [];
@@ -401,10 +411,12 @@ export class AcpSessionManager extends EventEmitter {
     getMcpServerUrl?: () => string | null,
     restore?: PersistedSessionState,
     getEnvOverrides?: (providerId: string) => Record<string, string>,
-    opts: { guest?: GuestLimits } = {},
+    opts: { guest?: GuestLimits; info?: HarnessInfoAccess } = {},
   ) {
     super();
     this.guest = opts.guest ?? null;
+    // A website's chat has its own, smaller set of everything.
+    this.info = this.guest ? null : (opts.info ?? null);
     this.cwd = cwd;
     this.provider = getAcpProvider(providerId || restore?.providerId);
     this.availableModels = [];
@@ -427,6 +439,30 @@ export class AcpSessionManager extends EventEmitter {
       );
     }
     if (this.guest) this.mode = guestMode(this.provider.id);
+    this.showKnownOffer();
+  }
+
+  /** Until the harness has started, the chat shows what it offered last time. */
+  private showKnownOffer(): void {
+    const known = this.info?.get(this.provider.id);
+    if (!known || known.models.length === 0) return;
+    this.availableModels = known.models;
+    this.availableEfforts = known.efforts;
+    this.availableModes = known.modes;
+    this.availableCommands = known.commands;
+    this.capabilitiesSource = 'cached';
+    this.agentModel = known.defaultModelId;
+  }
+
+  private rememberOffer(): void {
+    if (this.capabilitiesSource !== 'live') return;
+    this.info?.save(this.provider.id, {
+      models: this.availableModels,
+      efforts: this.availableEfforts,
+      modes: this.availableModes,
+      commands: this.availableCommands,
+      defaultModelId: this.agentModel,
+    });
   }
 
   /** Switch ACP provider (e.g. agy <-> claude <-> codex) for this thread */
@@ -455,12 +491,15 @@ export class AcpSessionManager extends EventEmitter {
     this.availableModels = [];
     this.capabilitiesSource = 'none';
     this.model = null;
+    this.agentModel = null;
     this.usesConfigOptionModel = false;
     this.effort = null;
     this.availableEfforts = [];
     this.effortConfigId = null;
     this.availableCommands = [];
     this.pendingPermissions.clear();
+    this.availableModes = [];
+    this.showKnownOffer();
     this.emitEvent({ type: 'snapshot', data: this.getSnapshot() });
     this.warmUp();
   }
@@ -480,6 +519,8 @@ export class AcpSessionManager extends EventEmitter {
   }
 
   getSnapshot(): SessionSnapshot {
+    // Another chat may have learned it in the meantime.
+    if (this.capabilitiesSource === 'none') this.showKnownOffer();
     return {
       providerId: this.provider.id,
       providerLabel: this.provider.label,
@@ -487,7 +528,7 @@ export class AcpSessionManager extends EventEmitter {
       status: this.status,
       sessionId: this.sessionId,
       sessionTitle: this.sessionTitle,
-      model: this.model,
+      model: this.model ?? this.agentModel,
       availableModels: this.availableModels,
       normalizedModels: normalizeProviderCapabilities(
         this.provider.id,
@@ -525,7 +566,7 @@ export class AcpSessionManager extends EventEmitter {
         isRunning: this.isRunning,
         sessionId: this.sessionId,
         sessionTitle: this.sessionTitle,
-        model: this.model,
+        model: this.model ?? this.agentModel,
         availableModels: this.availableModels,
         normalizedModels: normalizeProviderCapabilities(
           this.provider.id,
@@ -616,12 +657,6 @@ export class AcpSessionManager extends EventEmitter {
 
   private sendRpcNotification(method: string, params: Record<string, unknown>): void {
     this.sendRaw({ jsonrpc: '2.0', method, params });
-  }
-
-  seedAvailableCommands(cmds: SlashCommandOption[]): void {
-    if (this.availableCommands.length === 0 && cmds.length > 0) {
-      this.availableCommands = cmds;
-    }
   }
 
   warmUp(): void {
@@ -897,6 +932,7 @@ export class AcpSessionManager extends EventEmitter {
         this.availableModels[0]?.modelId ||
         null;
 
+      this.agentModel = agentModel ?? null;
       if (targetModel && targetModel !== agentModel) {
         try {
           if (this.usesConfigOptionModel) {
@@ -1002,6 +1038,7 @@ export class AcpSessionManager extends EventEmitter {
     }
 
     this.status = this.isRunning ? 'running' : 'idle';
+    this.rememberOffer();
     this.emitStatus();
     return sid;
   }
@@ -1207,6 +1244,7 @@ export class AcpSessionManager extends EventEmitter {
         builtinVibecoolCmd,
         ...acpCmds.filter((c) => c.name !== 'vibeness-create'),
       ];
+      this.rememberOffer();
       this.emitStatus();
       return;
     }

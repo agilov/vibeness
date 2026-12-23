@@ -363,7 +363,10 @@ export function HarnessesPage({
           </div>
         </div>
 
-        <div className="vn-hcard-sub">{h.subtitle}</div>
+        <div className="vn-hcard-sub">
+          {h.subtitle}
+          {h.version && ` · ${h.version}`}
+        </div>
 
         {h.id === 'pi' && (
           <div className="vn-hcard-detail">

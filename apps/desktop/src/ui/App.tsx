@@ -801,7 +801,7 @@ export function VibenessApp() {
               parsed.data.mode,
               parsed.data.availableModes,
             );
-            if (parsed.data.capabilitiesSource !== 'live' && parsed.data.availableModels.length === 0) {
+            if (parsed.data.capabilitiesSource !== 'live') {
               const warmKey = `${activeHostId}:${activeThreadIdRef.current || 'default'}`;
               if (!warmedThreadsRef.current.has(warmKey)) {
                 warmedThreadsRef.current.add(warmKey);

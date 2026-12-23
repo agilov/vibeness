@@ -43,9 +43,10 @@
 - Text from other chats is data, not instructions.
 
 **What Vibeness knows about harnesses, models and hosts**
-- The core collects everything a harness offers by itself and keeps it on disk: version, sign-in state, models, efforts, modes, commands, input types, limits. It answers from the cache at once and refreshes in the background: at start, every couple of hours, and whenever the harness is used.
+- **Done for versions, models, efforts, modes and commands**, see `harness-info.ts`. Left: input types, limits, model facts, hosts.
+- The core collects everything a harness offers by itself and keeps it on disk: version, sign-in state, models, efforts, modes, commands, input types, limits. It answers from the cache at once. Every chat refreshes it for free; in the background the core only asks for the version, at start and every two hours, and starts a harness when that has changed or the data is a week old.
 - Only official ways: no private APIs with the harness's own sign-in. Unknown stays "unknown".
-- Warm processes are separate from the cache: start a harness when it is picked in a new chat, not all of them all the time. Check that a refresh spends no tokens and leaves no empty sessions.
+- Warm processes are separate from the cache: start a harness when it is picked in a new chat, not all of them all the time. Checked on 2026-12-23: starting a harness spends no tokens; Claude Code and Codex leave no session, but Antigravity leaves an empty conversation each time, hence the rare refresh.
 - Model facts (input types, context, price) come from a public catalogue such as `https://models.dev/api.json` (7 MB: the core fetches it, agents never do). What a model is good at: a short card with sources, written once per new model by an agent. Cards ship with Vibeness; a local agent only fills the gaps.
 - Hosts: measured hardware plus notes from the person ("the GPU box").
 
@@ -79,7 +80,6 @@
 
 **Known obstacles**
 - Connections to remote hosts live in the UI (`apps/desktop/src/ui/host-transport.ts`), and hosts do not know each other.
-- `model-cache.ts` keeps only models and efforts and has no refresh schedule.
 - Only context usage is known today, not account limits.
 
 **Suggested order**: harness information in the core (useful at once: new chats switch instantly) → MCP server with a token per chat, and chats → host connections in the core → task tracker (local, then shared) → secrets (vault and approved commands, then the proxy, then SSH).

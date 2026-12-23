@@ -181,6 +181,8 @@ export interface ProviderStatus {
   loggedIn: boolean;
   adapterInstalled?: boolean;
   accountLabel?: string;
+  /** Of its command line program, once known. */
+  version?: string;
   installCommand: string;
   installOptions?: InstallOption[];
   adapterInstallCommand?: string;

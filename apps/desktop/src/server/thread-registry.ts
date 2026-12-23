@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { AcpSessionManager, type PersistedSessionState } from './acp-session.ts';
+import { AcpSessionManager, type HarnessInfoAccess, type PersistedSessionState } from './acp-session.ts';
 import {
   type ImportedSessionIndexEntry,
   type ParsedCliTranscript,
@@ -11,7 +11,7 @@ import {
 } from './cli-sessions.ts';
 import type { OpenClaudeSession } from './live-claude.ts';
 import type { GuestLimits } from './guest-session.ts';
-import type { ChatMessage, ServerEvent, SlashCommandOption, ThreadSummary } from './types.ts';
+import type { ChatMessage, ServerEvent, ThreadSummary } from './types.ts';
 
 /** The website a chat belongs to; see `guests.ts`. */
 export interface ThreadGuest {
@@ -37,7 +37,6 @@ interface PersistedStore {
   version: 1;
   lastActiveThreadId: string | null;
   preferredProviderId?: string | null;
-  cachedCommands: SlashCommandOption[];
   threads: PersistedThreadEntry[];
 }
 
@@ -91,7 +90,7 @@ export class ThreadRegistry extends EventEmitter {
   private threads = new Map<string, ThreadRecord>();
   private lastActiveThreadId: string | null = null;
   private preferredProviderId: string | null = null;
-  private cachedCommands: SlashCommandOption[] = [];
+  private readonly info?: HarnessInfoAccess;
   private saveTimer: NodeJS.Timeout | null = null;
 
   constructor(
@@ -105,8 +104,10 @@ export class ThreadRegistry extends EventEmitter {
       providerId: string;
       externalSessionId: string | null;
     }) => void,
+    info?: HarnessInfoAccess,
   ) {
     super();
+    this.info = info;
     this.cwd = cwd;
     this.storePath = storePath || path.join(cwd, '.vibeness-threads.json');
     this.getMcpUrl = getMcpUrl;
@@ -129,12 +130,6 @@ export class ThreadRegistry extends EventEmitter {
       if (typeof parsed.preferredProviderId === 'string' && parsed.preferredProviderId.trim()) {
         this.preferredProviderId = parsed.preferredProviderId.trim();
       }
-      if (Array.isArray(parsed.cachedCommands)) {
-        this.cachedCommands = parsed.cachedCommands.filter(
-          (c): c is SlashCommandOption => Boolean(c && typeof c.name === 'string'),
-        );
-      }
-
       // Deduplicate persisted threads that point to the same external JSONL file
       const seenExternalFiles = new Set<string>();
       const sortedEntries = [...parsed.threads].sort(
@@ -231,7 +226,6 @@ export class ThreadRegistry extends EventEmitter {
         version: 1,
         lastActiveThreadId: this.lastActiveThreadId,
         preferredProviderId: this.preferredProviderId,
-        cachedCommands: this.cachedCommands,
         threads: serializedThreads,
       };
       const tmpPath = `${this.storePath}.tmp`;
@@ -278,7 +272,7 @@ export class ThreadRegistry extends EventEmitter {
       () => this.getMcpUrl(id),
       params.restore,
       this.getEnvOverrides,
-      { guest: params.guest?.limits },
+      { guest: params.guest?.limits, info: this.info },
     );
 
     if (!params.restore && source) {
@@ -286,9 +280,6 @@ export class ThreadRegistry extends EventEmitter {
       const snap = source.manager.getSnapshot();
       if (snap.model) void manager.setModel(snap.model);
       if (snap.mode) void manager.setMode(snap.mode);
-    }
-    if (this.cachedCommands.length > 0) {
-      manager.seedAvailableCommands(this.cachedCommands);
     }
 
     const rec: ThreadRecord = {
@@ -313,11 +304,6 @@ export class ThreadRegistry extends EventEmitter {
     rec.wasPending = summary.pendingPermissionCount;
 
     manager.on('event', (ev: ServerEvent) => {
-      if (ev.type === 'status' && ev.data.availableCommands.length > 0) {
-        this.cachedCommands = ev.data.availableCommands;
-      } else if (ev.type === 'snapshot' && ev.data.availableCommands.length > 0) {
-        this.cachedCommands = ev.data.availableCommands;
-      }
       if (ev.type === 'session_bound' || ev.type === 'message_upsert') {
         this.scheduleSave();
       }

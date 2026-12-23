@@ -33,7 +33,7 @@ import {
   loadCustomHarnessPlugins,
   normalizeProviderCapabilities,
 } from './harnesses/registry.ts';
-import { ModelCacheStore, type CachedProviderModels } from './model-cache.ts';
+import { HarnessInfoStore, readVersion, type HarnessInfo } from './harness-info.ts';
 import {
   ProfileManager,
   getVibenessHome,
@@ -274,8 +274,8 @@ function indexWorkspaceFiles(rootDir: string) {
 }
 
 const profileManager = new ProfileManager();
-const modelCache = new ModelCacheStore(getVibenessHome());
-const inFlightProbes = new Map<string, Promise<CachedProviderModels | null>>();
+const harnessInfo = new HarnessInfoStore(getVibenessHome());
+const inFlightProbes = new Map<string, Promise<HarnessInfo | null>>();
 const selfUpdateManager = new SelfUpdateManager(APP_REPO_ROOT);
 void loadCustomHarnessPlugins(DESKTOP_ROOT);
 const terminalManager = new TerminalManager();
@@ -382,6 +382,10 @@ function getProfileRegistry(key: string): ThreadRegistry {
         if (externalSessionId) {
           getActiveCliSyncStore().dismiss(providerId, externalSessionId);
         }
+      },
+      {
+        get: (harness) => harnessInfo.get(key, harness),
+        save: (harness, offer) => void harnessInfo.save(key, harness, offer),
       },
     );
     registriesByKey.set(key, reg);
@@ -508,6 +512,72 @@ function runCliSyncAndDiscovery(opts?: { autoImport?: boolean }) {
   const importableCount = sessions.filter((s) => !s.alreadyImported).length;
   return { sessions, importableCount, importedCount, settings };
 }
+
+// ─── What the harnesses offer ───
+/** Starts a harness, without a question to it, only to learn its models, modes and commands. */
+function probeHarness(profileId: string, providerId: string): Promise<HarnessInfo | null> {
+  const key = `${profileId}:${providerId}`;
+  const running = inFlightProbes.get(key);
+  if (running) return running;
+  const probe = (async () => {
+    const manager = new AcpSessionManager(
+      activeWorkspace,
+      providerId,
+      () => null,
+      undefined,
+      (pid) => profileManager.resolveHarnessEnv(profileId, pid),
+      {
+        info: { get: () => null, save: (harness, offer) => void harnessInfo.save(profileId, harness, offer) },
+      },
+    );
+    try {
+      await new Promise<void>((resolve) => {
+        const timeout = setTimeout(resolve, 15_000);
+        manager.on('event', (ev: ServerEvent) => {
+          if (ev.type !== 'status') return;
+          const failed = ev.data.status === 'error';
+          if (!failed && ev.data.capabilitiesSource !== 'live') return;
+          clearTimeout(timeout);
+          // Commands come right after the rest.
+          setTimeout(resolve, failed || ev.data.availableCommands.length > 0 ? 0 : 1_500);
+        });
+        manager.warmUp();
+      });
+      return harnessInfo.get(profileId, providerId);
+    } finally {
+      manager.dispose();
+      inFlightProbes.delete(key);
+    }
+  })();
+  inFlightProbes.set(key, probe);
+  return probe;
+}
+
+const HARNESS_CHECK_INTERVAL = 2 * 3_600_000;
+
+/** Notices new versions, and starts a harness only then. See `needsProbe`. */
+async function checkHarnesses(): Promise<void> {
+  const profileId = profileManager.getActiveProfile().id;
+  const env = {
+    claude: profileManager.resolveHarnessEnv(profileId, 'claude'),
+    codex: profileManager.resolveHarnessEnv(profileId, 'codex'),
+  };
+  for (const provider of await detectProvidersStatus(false, env)) {
+    if (provider.health !== 'ready') continue;
+    const binary = CATALOG_HARNESSES.find((h) => h.id === provider.id)?.binary ?? provider.id;
+    const version = ['claude', 'codex', 'agy'].includes(provider.id) || binary !== provider.id ? await readVersion(binary) : null;
+    // One after another: this is background work.
+    if (harnessInfo.needsProbe(profileId, provider.id, version)) {
+      harnessInfo.probed(profileId, provider.id);
+      await probeHarness(profileId, provider.id);
+    }
+    if (version) harnessInfo.save(profileId, provider.id, { version });
+  }
+}
+
+const checkQuietly = () => void checkHarnesses().catch(() => {});
+setTimeout(checkQuietly, 20_000).unref();
+setInterval(checkQuietly, HARNESS_CHECK_INTERVAL).unref();
 
 // ─── Chats that are open in Claude Code at the same time ───
 const liveClaude = new LiveClaude(getVibenessHome());
@@ -1892,7 +1962,7 @@ const server = http.createServer(async (req, res) => {
       const storeData = getHarnessesStore().getData();
       sendJson(res, 200, {
         ok: true,
-        active: all,
+        active: all.map((p) => ({ ...p, version: harnessInfo.get(activeProfile.id, p.id)?.version })),
         hiddenIds: storeData.hiddenIds,
         enabledCatalogIds: storeData.enabledCatalogIds,
         custom: storeData.custom,
@@ -2003,10 +2073,9 @@ const server = http.createServer(async (req, res) => {
           sendJson(res, 200, { ok: false, error: snap.error || 'ACP handshake failed' });
         } else {
           if (snap.availableModels.length > 0) {
-            modelCache.set(activeProfile.id, body.id, {
+            harnessInfo.save(activeProfile.id, body.id, {
               models: snap.availableModels,
               efforts: snap.availableEfforts,
-              defaultModelId: snap.model,
             });
           }
           sendJson(res, 200, {
@@ -2058,10 +2127,9 @@ const server = http.createServer(async (req, res) => {
         snap.capabilitiesSource === 'live' &&
         snap.availableModels.length > 0
       ) {
-        const saved = modelCache.set(activeProfile.id, providerId, {
+        const saved = harnessInfo.save(activeProfile.id, providerId, {
           models: snap.availableModels,
           efforts: snap.availableEfforts,
-          defaultModelId: snap.model,
         });
         sendJson(res, 200, {
           ok: true,
@@ -2072,7 +2140,7 @@ const server = http.createServer(async (req, res) => {
         });
         return;
       }
-      const cached = modelCache.get(activeProfile.id, providerId);
+      const cached = harnessInfo.get(activeProfile.id, providerId);
       const cachedModels = cached?.models ?? [];
       const cachedEfforts = cached?.efforts ?? [];
       sendJson(res, 200, {
@@ -2105,10 +2173,9 @@ const server = http.createServer(async (req, res) => {
         snap.capabilitiesSource === 'live' &&
         snap.availableModels.length > 0
       ) {
-        const saved = modelCache.set(activeProfile.id, providerId, {
+        const saved = harnessInfo.save(activeProfile.id, providerId, {
           models: snap.availableModels,
           efforts: snap.availableEfforts,
-          defaultModelId: snap.model,
         });
         sendJson(res, 200, {
           ok: true,
@@ -2119,53 +2186,7 @@ const server = http.createServer(async (req, res) => {
         return;
       }
 
-      const probeKey = `${activeProfile.id}:${providerId}`;
-      let promise = inFlightProbes.get(probeKey);
-      if (!promise) {
-        promise = (async () => {
-          const probeMgr = new AcpSessionManager(
-            activeWorkspace,
-            providerId,
-            () => null,
-            undefined,
-            (pid) => profileManager.resolveHarnessEnv(activeProfile.id, pid),
-          );
-          try {
-            await new Promise<void>((resolve) => {
-              const timeout = setTimeout(resolve, 15_000);
-              const onEv = (ev: ServerEvent) => {
-                if (ev.type === 'status' || ev.type === 'snapshot') {
-                  if (ev.data.availableModels.length > 0 || ev.data.status === 'error') {
-                    clearTimeout(timeout);
-                    probeMgr.off('event', onEv);
-                    resolve();
-                  }
-                }
-              };
-              probeMgr.on('event', onEv);
-              probeMgr.warmUp();
-            });
-            const probed = probeMgr.getSnapshot();
-            if (probed.availableModels.length > 0) {
-              return modelCache.set(activeProfile.id, providerId, {
-                models: probed.availableModels,
-                efforts: probed.availableEfforts,
-                defaultModelId: probed.model,
-              });
-            }
-            return modelCache.get(activeProfile.id, providerId);
-          } catch {
-            return modelCache.get(activeProfile.id, providerId);
-          } finally {
-            probeMgr.dispose();
-          }
-        })().finally(() => {
-          inFlightProbes.delete(probeKey);
-        });
-        inFlightProbes.set(probeKey, promise);
-      }
-
-      const result = await promise;
+      const result = await probeHarness(activeProfile.id, providerId);
       const probedModels = result?.models ?? [];
       const probedEfforts = result?.efforts ?? [];
       sendJson(res, 200, {
