@@ -2740,6 +2740,11 @@ export function getHostPickerScript(sessionToken: string): string {
     bridgeEs.onmessage = async (event) => {
       try {
         const payload = JSON.parse(event.data);
+        if (payload && payload.type === 'panel-updated') {
+          // A new build of the panel: the chat itself lives on the server, so only the page reloads.
+          if (iframeEl && iframeEl.contentWindow) iframeEl.contentWindow.location.reload();
+          return;
+        }
         if (!payload || !payload.cmdId) return;
         try {
           const result = await executeBridgeTool(payload.tool, payload.args || {});

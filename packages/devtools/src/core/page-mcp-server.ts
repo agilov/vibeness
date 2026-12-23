@@ -324,6 +324,14 @@ export class VitePageMcpServer {
     });
   }
 
+  /** Sends a message to every connected page, not as a command: nothing answers it. */
+  notifyTabs(message: { type: string }): void {
+    const payload = `data: ${JSON.stringify(message)}\n\n`;
+    for (const rec of this.bridgeClients.values()) {
+      if (!rec.res.writableEnded) rec.res.write(payload);
+    }
+  }
+
   /**
    * Sticky binding: pins MCP commands to the tab from which the user sent the prompt,
    * scoped per threadId when provided (so parallel threads control their own tabs).

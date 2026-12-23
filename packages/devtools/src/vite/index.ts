@@ -1,5 +1,5 @@
 /// <reference types="@vitejs/devtools-kit" />
-import { existsSync, watch } from 'node:fs';
+import { existsSync, readFileSync, watch } from 'node:fs';
 import path from 'node:path';
 import type { Plugin, ViteDevServer } from 'vite';
 import {
@@ -330,7 +330,10 @@ export function vibenessWebDevtools(options: VibenessWebDevtoolsOptions = {}): P
         server.watcher.on('change', (p) => { if (p.startsWith(toolsDir)) notifyToolsChanged(p); });
       }
 
+      const buildWatcher = shouldUsePrebuiltPanel() ? watchOwnBuild(server, mcpServer) : null;
+
       server.httpServer?.once('close', () => {
+        buildWatcher?.close();
         toolsFsWatcher?.close();
         httpController.dispose();
         threadRegistry.dispose();
@@ -345,4 +348,51 @@ export function vibenessWebDevtools(options: VibenessWebDevtoolsOptions = {}): P
       });
     },
   };
+}
+
+const readOrNull = (file: string) => {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Follows new builds of this package while a project uses the built one: a new panel reloads in the
+ * open pages; new server code only says it needs a restart, because this process already runs the old.
+ */
+function watchOwnBuild(server: ViteDevServer, mcpServer: VitePageMcpServer) {
+  const dist = path.join(resolvePackageRoot(), 'dist');
+  const panelHtml = path.join(dist, 'panel', 'devtools-panel.html');
+  const serverCode = path.join(dist, 'index.js');
+  let panel = readOrNull(panelHtml);
+  const running = readOrNull(serverCode);
+  let toldStale = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const check = () => {
+    timer = null;
+    const nextPanel = readOrNull(panelHtml);
+    // Missing while a build empties the folder; the finished build writes it again.
+    if (nextPanel !== null && nextPanel !== panel) {
+      panel = nextPanel;
+      mcpServer.notifyTabs({ type: 'panel-updated' });
+      server.config.logger.info('[vibeness-web-devtools] new panel build, reloaded in the open pages', { timestamp: true });
+    }
+    const nextCode = readOrNull(serverCode);
+    if (!toldStale && nextCode !== null && nextCode !== running) {
+      toldStale = true;
+      server.config.logger.warn('[vibeness-web-devtools] its server code was rebuilt: restart the dev server to use it', { timestamp: true });
+    }
+  };
+
+  try {
+    return watch(dist, { recursive: true }, () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(check, 300);
+    });
+  } catch {
+    return null;
+  }
 }
