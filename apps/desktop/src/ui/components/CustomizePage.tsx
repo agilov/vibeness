@@ -250,8 +250,7 @@ export function CustomizePage({
               <div>
                 <h2 className="vn-hosts-title">Design System</h2>
                 <p className="vn-hosts-subtitle">
-                  The look of the whole app. The Vibeness theme has more settings, and takes its accent
-                  color from your active profile.
+                  The look of the whole app. The Vibeness theme has more settings.
                 </p>
               </div>
               <div className="vn-ds-head-actions">
