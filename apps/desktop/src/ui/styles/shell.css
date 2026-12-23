@@ -297,6 +297,13 @@
   background: var(--bg-sidebar);
 }
 
+/* Centred by the box, the controls read a pixel high: the line under the bar weighs the bottom. */
+.vn-topbar-left > *,
+.vn-topbar-main > *,
+.vn-topbar-right > * {
+  translate: 0 1px;
+}
+
 .vn-topbar-left {
   display: flex;
   align-items: center;
