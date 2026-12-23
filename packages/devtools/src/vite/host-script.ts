@@ -216,7 +216,7 @@ export function getHostPickerScript(sessionToken: string): string {
           shellEl.style.width = SIDE_TAB_W + 'px';
           shellEl.style.height = SIDE_TAB_H + 'px';
           shellEl.style.borderRadius = dock === 'left' ? '0 10px 10px 0' : '10px 0 0 10px';
-          shellEl.style.border = '1px solid rgba(95, 163, 142, 0.45)';
+          shellEl.style.border = '1px solid #3d3d4a';
           if (dock === 'left') shellEl.style.borderLeft = 'none';
           else shellEl.style.borderRight = 'none';
           shellEl.style.boxShadow = '0 8px 24px rgba(0, 0, 0, 0.4)';
@@ -240,7 +240,7 @@ export function getHostPickerScript(sessionToken: string): string {
         shellEl.style.width = (isFolded ? FOLDED_SIZE : shellState.w) + 'px';
         shellEl.style.height = (isFolded ? FOLDED_SIZE : shellState.h) + 'px';
         shellEl.style.borderRadius = isFolded ? '8px' : '12px';
-        shellEl.style.border = '1px solid rgba(95, 163, 142, 0.4)';
+        shellEl.style.border = '1px solid #3d3d4a';
         shellEl.style.boxShadow = '0 18px 48px rgba(0, 0, 0, 0.38)';
       }
 
@@ -333,7 +333,7 @@ export function getHostPickerScript(sessionToken: string): string {
       foldGlowTimer = setTimeout(() => {
         foldGlowTimer = null;
         if (!shellEl) return;
-        shellEl.style.borderColor = 'rgba(95, 163, 142, 0.4)';
+        shellEl.style.borderColor = '#3d3d4a';
         shellEl.style.boxShadow = '0 18px 48px rgba(0, 0, 0, 0.38)';
       }, 950);
     }
@@ -517,7 +517,7 @@ export function getHostPickerScript(sessionToken: string): string {
         flexDirection: 'column',
         borderRadius: '12px',
         overflow: 'hidden',
-        border: '1px solid rgba(95, 163, 142, 0.4)',
+        border: '1px solid #3d3d4a',
         boxShadow: '0 18px 48px rgba(0, 0, 0, 0.38)',
         background: '#111114',
         fontFamily: '-apple-system, BlinkMacSystemFont, Inter, Segoe UI, sans-serif',
@@ -929,11 +929,11 @@ export function getHostPickerScript(sessionToken: string): string {
       leftWrap.className = 'vv-hdr-left';
       leftWrap.setAttribute('data-vite-claude-picker', 'header-left');
 
-      // The Vibeness logo, the Phrygian cap, lives outside the title button
+      // The Vibeness logo, the Phrygian cap, in the accent (its patina, each facet as light as in the logo)
       const starWrap = document.createElement('span');
       starWrapEl = starWrap;
       starWrap.className = 'vv-hdr-star-wrap';
-      starWrap.innerHTML = \`<svg xmlns="http://www.w3.org/2000/svg" viewBox="140 116 554 580" width="19" height="19" aria-hidden="true"><defs><linearGradient id="vv-cap-band" x1="163" y1="600" x2="671" y2="450" gradientUnits="userSpaceOnUse"><stop stop-color="#67788d"/><stop offset=".55" stop-color="#93a5b7"/><stop offset="1" stop-color="#d9eaf4"/></linearGradient><linearGradient id="vv-cap-tail" x1="365" y1="0" x2="600" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#d6ecf7" stop-opacity="0"/><stop offset="1" stop-color="#d6ecf7"/></linearGradient></defs><polygon points="222,184 364,139 532,232 314,282" fill="#c3d3e0" fill-opacity="0.62"/><polygon points="222,184 364,139 314,282" fill="#8c9db0" fill-opacity="0.38"/><polygon points="364,139 532,232 314,282" fill="#e8f3fa" fill-opacity="0.22"/><polygon points="222,184 160,283 210,314 314,282" fill="#6f8096" fill-opacity="0.62"/><polygon points="222,184 160,283 314,282" fill="#a9bacb" fill-opacity="0.3"/><polygon points="314,282 532,232 606,392 470,443 390,362" fill="#8496a9" fill-opacity="0.5"/><polygon points="314,282 390,362 200,536" fill="#46566a" fill-opacity="0.78"/><polygon points="200,536 390,362 470,443 163,550" fill="#33425a" fill-opacity="0.7"/><polygon points="390,362 532,232 545,410 470,443" fill="#9fb0c1" fill-opacity="0.35"/><polygon points="671,504 598,612 365,648 313,628" fill="#52637a" fill-opacity="0.62"/><polygon points="163,550 183,672 671,504 629,391" fill="url(#vv-cap-band)" fill-opacity="1"/><polygon points="470,443 629,391 550,525" fill="#eaf6fd" fill-opacity="0.55"/><g stroke="#d6ecf7" stroke-opacity=".6" stroke-width="4.2"><path d="M532 232 200 536M532 232 545 410M364 139 314 282M629 391V518M163 550 313 628"/></g><g fill="none" stroke="#d6ecf7" stroke-width="11" stroke-linejoin="miter"><polyline points="222,184 364,139 532,232 314,282"/><polyline points="314,282 222,184"/><polyline points="222,184 160,283 210,314 314,282"/><polyline points="314,282 200,536"/><polyline points="222,184 550,525"/><polyline points="532,232 606,392"/><polyline points="550,525 629,391"/><polyline points="163,550 629,391 671,504 183,672 163,550"/><polyline points="671,504 598,612"/><path d="M598 612 365 648" stroke="url(#vv-cap-tail)" stroke-width="7.7"/></g></svg>\`;
+      starWrap.innerHTML = \`<svg xmlns="http://www.w3.org/2000/svg" viewBox="140 116 554 580" width="19" height="19" aria-hidden="true"><defs><linearGradient id="vv-cap-band" x1="163" y1="600" x2="671" y2="450" gradientUnits="userSpaceOnUse"><stop stop-color="#4aaa95"/><stop offset=".55" stop-color="#82c8b9"/><stop offset="1" stop-color="#ddf0ec"/></linearGradient><linearGradient id="vv-cap-tail" x1="365" y1="0" x2="600" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#ddf0ec" stop-opacity="0"/><stop offset="1" stop-color="#ddf0ec"/></linearGradient></defs><polygon points="222,184 364,139 532,232 314,282" fill="#c0e3dc" fill-opacity="0.62"/><polygon points="222,184 364,139 314,282" fill="#78c4b3" fill-opacity="0.38"/><polygon points="364,139 532,232 314,282" fill="#ecf6f4" fill-opacity="0.22"/><polygon points="222,184 160,283 210,314 314,282" fill="#52b39e" fill-opacity="0.62"/><polygon points="222,184 160,283 314,282" fill="#9fd5c9" fill-opacity="0.3"/><polygon points="314,282 532,232 606,392 470,443 390,362" fill="#6ebfae" fill-opacity="0.5"/><polygon points="314,282 390,362 200,536" fill="#367a6b" fill-opacity="0.78"/><polygon points="200,536 390,362 470,443 163,550" fill="#2b6256" fill-opacity="0.7"/><polygon points="390,362 532,232 545,410 470,443" fill="#91cfc1" fill-opacity="0.35"/><polygon points="671,504 598,612 365,648 313,628" fill="#3e8e7d" fill-opacity="0.62"/><polygon points="163,550 183,672 671,504 629,391" fill="url(#vv-cap-band)" fill-opacity="1"/><polygon points="470,443 629,391 550,525" fill="#eff8f6" fill-opacity="0.55"/><g stroke="#ddf0ec" stroke-opacity=".6" stroke-width="4.2"><path d="M532 232 200 536M532 232 545 410M364 139 314 282M629 391V518M163 550 313 628"/></g><g fill="none" stroke="#ddf0ec" stroke-width="11" stroke-linejoin="miter"><polyline points="222,184 364,139 532,232 314,282"/><polyline points="314,282 222,184"/><polyline points="222,184 160,283 210,314 314,282"/><polyline points="314,282 200,536"/><polyline points="222,184 550,525"/><polyline points="532,232 606,392"/><polyline points="550,525 629,391"/><polyline points="163,550 629,391 671,504 183,672 163,550"/><polyline points="671,504 598,612"/><path d="M598 612 365 648" stroke="url(#vv-cap-tail)" stroke-width="7.7"/></g></svg>\`;
 
       const threadsBadgeDot = document.createElement('span');
       threadsBadgeDot.className = 'vv-hdr-dot';
