@@ -296,6 +296,10 @@ td.vn-hrow-version {
 }
 
 @container (max-width: 520px) {
+  .vn-htable .vn-hcol-status {
+    width: 130px;
+  }
+
   .vn-htable .vn-hrow-account {
     width: 0;
     padding: 0;
