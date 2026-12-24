@@ -219,6 +219,10 @@ test('a config folder brings its own login, for one profile only', async ({ app,
   await core.api('/profiles/active', { body: { profileId: 'default' } });
   expect(await account()).toBe('work@vibeness.test');
 
+  // The window may have seen the other profile for a moment, and then it has closed the row.
+  await app.reload();
+  await app.customize('Harnesses');
+  await app.harness('Claude Code').click();
   await folder.getByRole('button', { name: 'Reset to default' }).click();
   await expect(folder).toContainText('~/.claude');
   expect(await account()).toBe(usual);
