@@ -63,19 +63,13 @@ const devtools = (page: Page) => page.frameLocator('iframe[data-vite-claude-pick
 
 async function openDevtools(page: Page, url: string) {
   await page.goto(url);
-  await expect(badge(page)).toHaveText('REAL WORLD');
+  await expect(page.locator('html')).toHaveAttribute('data-world', 'real');
+  await expect(badge(page)).toHaveText('');
   await badge(page).click();
   await expect(devtools(page).locator('.dt-composer-editor')).toBeVisible({ timeout: 15_000 });
 }
 
-/** Clicks a button of the World tool, opening its popover from the chip when needed. */
-async function chooseWorld(page: Page, name: string) {
-  const button = devtools(page).getByRole('button', { name, exact: true });
-  if (!(await button.isVisible())) {
-    await devtools(page).getByRole('button', { name: 'World', exact: true }).click();
-  }
-  await button.click();
-}
+const openTool = (page: Page, name: 'Dev' | 'Sandbox') => devtools(page).getByRole('button', { name, exact: true }).click();
 
 test('switches the app to fake data while the Web DevTools chat continues', async ({ page, devUrl }) => {
   test.setTimeout(60_000);
@@ -86,23 +80,29 @@ test('switches the app to fake data while the Web DevTools chat continues', asyn
   await chat.locator('.dt-composer-editor').press('Enter');
   await expect(chat.locator('.dt-msg-assistant').last()).toContainText('I live in the real world');
 
-  // Real -> fake, from the World tool inside Web DevTools.
-  await chooseWorld(page, 'Fake');
-  await expect(badge(page)).toHaveText('FAKE WORLD · ready');
+  // With the user's own data nothing offers test data, but for one line.
+  await openTool(page, 'Dev');
+  await expect(chat.getByRole('button', { name: 'Restart core' })).toBeVisible();
+  await expect(chat.getByText('Everyday work')).toHaveCount(0);
+  await chat.getByRole('button', { name: /Open a sandbox/ }).click();
+  await expect(chat.getByText('Your chats stay untouched')).toBeVisible();
+  await chat.getByRole('button', { name: /^Everyday work/ }).click();
+  await expect(badge(page)).toHaveText('SANDBOX · Everyday work');
   await expect(page.locator('.vn-thread-item', { hasText: 'Explain the cart' })).toBeVisible();
   await expect(chat.locator('.dt-msg-assistant').last()).toContainText('I live in the real world');
   expect(await page.evaluate(() => localStorage.getItem('vibeness:probe'))).toBeNull();
 
   // Another scenario, then back.
-  await chat.getByRole('button', { name: 'World', exact: true }).click();
-  await chat.getByRole('button', { name: /^Everyday work/ }).click();
-  await chat.getByRole('option', { name: /^First run/ }).click();
-  await chat.getByRole('button', { name: 'Run', exact: true }).click();
-  await expect(badge(page)).toHaveText('FAKE WORLD · first-run');
+  await openTool(page, 'Sandbox');
+  await chat.getByRole('button', { name: /Another sandbox/ }).click();
+  await chat.getByRole('button', { name: /^First run/ }).click();
+  await expect(badge(page)).toHaveText('SANDBOX · First run');
   await expect(page.getByRole('heading', { name: 'Pick an agent to work with' })).toBeVisible();
 
-  await chooseWorld(page, 'Real');
-  await expect(badge(page)).toHaveText('REAL WORLD');
+  await openTool(page, 'Sandbox');
+  await chat.getByRole('button', { name: 'Back to my data' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-world', 'real');
+  await expect(badge(page)).toHaveText('');
   await expect(chat.locator('.dt-msg-assistant').last()).toContainText('I live in the real world');
   expect(await page.evaluate(() => localStorage.getItem('vibeness:probe'))).toBe('real');
 });
@@ -116,7 +116,7 @@ test('restarts under an open page, which goes on without a reload', async ({ pag
   await chat.locator('.dt-composer-editor').press('Enter');
   await expect(chat.locator('.dt-msg-assistant').last()).toContainText('Remember the core');
   await page.request.post(`${devUrl}/__world/use`, { data: { world: 'fake', scenario: 'ready' } });
-  await expect(badge(page)).toHaveText('FAKE WORLD · ready');
+  await expect(badge(page)).toHaveText('SANDBOX · Everyday work');
   await page.evaluate(() => Object.assign(window, { sameLoad: true }));
 
   expect((await restart('core')).ok()).toBe(true);
@@ -131,7 +131,7 @@ test('restarts under an open page, which goes on without a reload', async ({ pag
   // Vite and Web DevTools: the page loads again by itself, and the chat is still there.
   expect((await restart('ui')).ok()).toBe(true);
   await expect.poll(() => page.evaluate(() => 'sameLoad' in window).catch(() => true), { timeout: 20_000 }).toBe(false);
-  await expect(badge(page)).toHaveText('FAKE WORLD · ready');
+  await expect(badge(page)).toHaveText('SANDBOX · Everyday work');
   if (!(await chat.locator('.dt-composer-editor').isVisible())) await badge(page).click();
   await expect(chat.locator('.dt-msg-assistant').last()).toContainText('Remember the core', { timeout: 15_000 });
 });

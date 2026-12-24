@@ -4432,6 +4432,12 @@ body,
   flex-shrink: 0;
 }
 
+.dt-dock-chip[data-tone='warn'] {
+  border-color: #f59e0b;
+  background: #f59e0b;
+  color: #1c1300;
+}
+
 .dt-dock-chip-popover {
   min-width: 220px;
   max-width: 310px;

@@ -18,8 +18,9 @@ bun run dev:fake            # start in the fake world; real data is never opened
 bun run dev:fake busy       # …with a scenario
 ```
 
-The badge at the top of the window shows the current world and opens Web DevTools (also `⌘.`).
-Switch worlds with the **World** tool there, or from a terminal:
+The small button at the top of the window opens Web DevTools (also `⌘.`). In the interface the fake world is
+called a **sandbox**: while one is open, the button says so in orange. Open one, and go back to your data, with
+the **Dev** tool in Web DevTools, or from a terminal:
 
 ```bash
 bun run world list
@@ -48,7 +49,7 @@ continues while the app underneath is switched. The app keeps separate `localSto
   works from two snapshots in git, before and after the answer, so it sees everything that changed in the
   project meanwhile, also by somebody else. Later changes in other places of the same files stay; if they
   are in the same place, nothing is touched.
-- The **World** tool shows whether the core runs your code, and restarts the window, the core or DevTools.
+- The **Dev** tool shows whether the core runs your code, and restarts the window, the core or DevTools.
 - The agent has `page_wait_for_update`: it waits until page and core run the new code, and reports errors.
 
 For a look at any screen without touching your window, `bun run shot` takes pictures in a fake world of its
@@ -110,7 +111,7 @@ test('asks to sign in', async ({ app, world }) => {
 });
 ```
 
-- New starting state: add it to `packages/testkit/src/scenarios.ts`. Tests, the World tool and the
+- New starting state: add it to `packages/testkit/src/scenarios.ts`. Tests, the Dev tool and the
   CLI pick it up.
 - New agent behaviour: add a marker to `packages/testkit/src/fake-agent.mjs`.
 - Anything an agent can do to a chat, such as crashing or going on after Stop: add it to

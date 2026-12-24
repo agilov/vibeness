@@ -2,11 +2,12 @@ import { normalizePath, type Plugin } from 'vite';
 import type { WorldState } from './world-gateway.ts';
 
 /**
- * Runs in the page before the app. Keeps one localStorage per world and shows which one is open. The badge also opens Web DevTools.
+ * Runs in the page before the app. Keeps one localStorage per world. The button at the top opens Web DevTools; it says so only when
+ * the data is not the user's own.
  */
 function pageScript(
   world: 'real' | 'fake',
-  scenario: string,
+  title: string,
   apiOrigin: string,
 ): void {
   // The app and Web DevTools each hold several event streams open. Browsers allow six connections
@@ -34,13 +35,18 @@ function pageScript(
   document.documentElement.dataset.world = world;
   addEventListener('DOMContentLoaded', () => {
     const badge = document.createElement('button');
-    badge.textContent = world === 'fake' ? `FAKE WORLD · ${scenario}` : 'REAL WORLD';
+    if (world === 'fake') badge.textContent = `SANDBOX · ${title}`;
+    else {
+      badge.innerHTML =
+        '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 16 4-4-4-4M6 8l-4 4 4 4M14.5 4l-5 16"/></svg>';
+    }
+    badge.setAttribute('aria-label', world === 'fake' ? `Sandbox: ${title}. Open Web DevTools` : 'Open Web DevTools');
     badge.title = 'Open Web DevTools (⌘. / Ctrl+.)';
     badge.dataset.testid = 'world-badge';
     badge.style.cssText =
       'position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:99998;cursor:pointer;border:0;' +
       'padding:2px 10px;border-radius:0 0 8px 8px;font:600 10px/1.5 system-ui,sans-serif;' +
-      (world === 'fake' ? 'background:#f59e0b;color:#1c1300' : 'background:#3f3f46;color:#e4e4e7');
+      (world === 'fake' ? 'background:#f59e0b;color:#1c1300' : 'display:flex;align-items:center;height:16px;background:transparent;color:#8b8b94');
     badge.onclick = () => {
       const channel = new BroadcastChannel('vibeness-web:picker');
       channel.postMessage({ type: 'shell:toggle' });
@@ -48,8 +54,9 @@ function pageScript(
     };
     const style = document.createElement('style');
     style.textContent =
-      '[data-testid=world-badge][data-code=waiting]::after{content:" · new code waits"}' +
-      '[data-testid=world-badge][data-code=broken]::after{content:" · new code is broken"}';
+      '[data-testid=world-badge]:hover{filter:brightness(1.3)}' +
+      '[data-testid=world-badge][data-code=waiting]::after{content:"\\00a0 new code waits"}' +
+      '[data-testid=world-badge][data-code=broken]::after{content:"\\00a0 new code is broken"}';
     document.head.append(style);
     document.body.append(badge);
   });
@@ -111,7 +118,8 @@ import.meta.hot.on('vibeness:world', ({ reload, state }) => reload ? location.re
           () => null,
         );
         if (!state) return [];
-        const args = [state.active, state.scenario, apiOrigin].map((a) => JSON.stringify(a)).join(', ');
+        const title = state.scenarios.find((s) => s.name === state.scenario)?.title ?? state.scenario;
+        const args = [state.active, title, apiOrigin].map((a) => JSON.stringify(a)).join(', ');
         return [
           { tag: 'script', injectTo: 'head-prepend', children: `(${pageScript.toString()})(${args});` },
           {

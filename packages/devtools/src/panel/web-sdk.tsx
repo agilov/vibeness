@@ -98,6 +98,8 @@ export interface WebToolDefinition {
   slot?: Exclude<WebToolSlot, 'none'>;
   /** Optional short label used for compact slot chips & + menu items */
   slotLabel?: string;
+  /** Makes the chip stand out, for a state the user should not forget. */
+  slotTone?: 'warn';
   /** Optional direct action when invoked from the composer `+` menu (`slot: 'plus-menu'`) */
   onMenuAction?: (ctx: WebToolMenuActionContext) => void | Promise<void>;
   /** Set true if the tool renders extra details when ctx.expanded is true */

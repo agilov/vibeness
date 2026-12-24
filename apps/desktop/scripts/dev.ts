@@ -5,9 +5,9 @@
  *   bun run dev --fake [scenario]   fake world, real data is never opened
  */
 import { REPO_ROOT, isScenarioName } from '@vibeness/testkit';
-import { spawn, spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { spawn } from 'node:child_process';
 import path from 'node:path';
+import { buildDevtools } from '../dev/devtools-build.ts';
 import { WorldGateway } from '../dev/world-gateway.ts';
 
 const DESKTOP_ROOT = path.resolve(import.meta.dir, '..');
@@ -21,19 +21,13 @@ if (requested !== undefined && !isScenarioName(requested)) {
   process.exit(1);
 }
 
-// The app uses Web DevTools the way any other project does: as a built package.
-const webDevtools = path.join(REPO_ROOT, 'packages/devtools');
-if (!existsSync(path.join(webDevtools, 'dist/panel/devtools-panel.html'))) {
-  console.log('Building Web DevTools (first run only)…');
-  const built = spawnSync('bun', ['run', 'build'], { cwd: webDevtools, stdio: 'inherit' });
-  if (built.status !== 0) process.exit(built.status ?? 1);
-}
+if (!(await buildDevtools(REPO_ROOT))) process.exit(1);
 
 const gateway = new WorldGateway({
   active: fakeFlag === -1 ? 'real' : 'fake',
   scenario: requested,
   // The answer to this request may still have to go through Vite.
-  restartUi: () => void setTimeout(() => ui.kill('SIGTERM'), 200),
+  restartUi: () => void buildDevtools(REPO_ROOT).then(() => setTimeout(() => ui.kill('SIGTERM'), 200)),
 });
 gateway.listen(Number(GATEWAY_PORT));
 
