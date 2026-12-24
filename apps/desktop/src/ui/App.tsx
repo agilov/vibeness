@@ -23,6 +23,7 @@ import {
   PanelRight,
   Pencil,
   Plus,
+  Search,
   Terminal,
   Wrench,
   X,
@@ -40,7 +41,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import type { CSSProperties } from 'react';
+import type { ComponentProps, CSSProperties } from 'react';
 import type { ClientE2eeIdentity, RemoteHostConfig } from '../server/hosts';
 import type { VibenessProfile } from '../server/profiles';
 import type {
@@ -86,6 +87,7 @@ import {
   RichChipComposer,
   type RichChipComposerHandle,
 } from './components/RichChipComposer';
+import { SearchDialog } from './components/SearchDialog';
 import { ChatNote } from './components/ChatNote';
 import { CustomizePage, SettingsNavigation, type CustomizeSection } from './components/CustomizePage';
 import { HarnessesPage } from './components/HarnessesPage';
@@ -523,6 +525,8 @@ export function VibenessApp() {
   const closeSettings = useCallback(() => setCustomizeOpen(false), []);
   useEscape(customizeOpen && wizard !== 'show' && !focusedPage && !loginTerminalOpen, closeSettings);
 
+  const [searchOpen, setSearchOpen] = useState(false);
+  const closeSearch = useCallback(() => setSearchOpen(false), []);
   const [tourOpen, setTourOpen] = useState(false);
 
   const [allTools, setAllTools] = useState<LoadedVibecool[]>(() => getLatestVibecools());
@@ -1049,6 +1053,8 @@ export function VibenessApp() {
     }, showFailure);
   };
 
+  /** A new chat that has to get the cursor, once its own message field is there. */
+  const [focusNew, setFocusNew] = useState<string | null>(null);
   const handleCreateThread = useCallback(
     async (targetCwd?: string, targetHostId?: string, draft?: string) => {
       setCustomizeOpen(false);
@@ -1071,7 +1077,7 @@ export function VibenessApp() {
         setActiveThreadId(data.threadId);
         if (draft) setPendingDraft({ threadId: data.threadId, text: draft });
         if (targetCwd) setCwd(targetCwd);
-        requestAnimationFrame(() => composerRef.current?.focus());
+        setFocusNew(data.threadId);
       }
     },
     [switchActiveHost, closePanel],
@@ -1265,6 +1271,20 @@ export function VibenessApp() {
         const step = e.shiftKey ? -1 : 1;
         const next = profiles[(idx + step + profiles.length) % profiles.length];
         if (next) void handleSelectProfile(next.id);
+      } else if (
+        (IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.shiftKey && !e.altKey &&
+        (e.code === 'KeyK' || e.code === 'KeyN') &&
+        // With Ctrl these belong to the shell.
+        (IS_MAC || !(e.target as Element | null)?.closest?.('.xterm'))
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.repeat || focusedPage || loginTerminalOpen || wizard === 'show') return;
+        if (e.code === 'KeyK') setSearchOpen((open) => !open);
+        else {
+          setSearchOpen(false);
+          void handleCreateThread();
+        }
       } else if (isChat && !e.shiftKey && !e.altKey && (
         (e.ctrlKey && e.code === 'Backquote') ||
         ((IS_MAC ? e.metaKey : e.ctrlKey) && e.code === 'KeyJ')
@@ -1277,7 +1297,7 @@ export function VibenessApp() {
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [profiles, activeProfileId, handleSelectProfile, panel, isChat, focusedPage, loginTerminalOpen]);
+  }, [profiles, activeProfileId, handleSelectProfile, panel, isChat, focusedPage, loginTerminalOpen, wizard, handleCreateThread]);
 
   const handleSelectProviderAndModel = useCallback(
     (nextProviderId: string, nextModelId: string | null) => {
@@ -1373,13 +1393,14 @@ export function VibenessApp() {
   const isRunning = status === 'running' || status === 'waiting_permission';
   const notShown = Math.max(0, messages.length - visibleLimit);
   const hiddenMessageCount = notShown + earlier;
-  const showEarlier = async () => {
-    setVisibleLimit((n) => n + 50);
-    if (notShown >= 50 || earlier === 0) return;
+  /** `from`: all messages back to this one. */
+  const showEarlier = async (from?: string) => {
+    if (!from) setVisibleLimit((n) => n + 50);
+    if ((!from && notShown >= 50) || earlier === 0) return;
     const threadId = activeThreadIdRef.current;
     const first = messagesRef.current[0]?.id;
     if (!threadId || !first) return;
-    const res = await apiFetch(`/messages?threadId=${encodeURIComponent(threadId)}&before=${encodeURIComponent(first)}`);
+    const res = await apiFetch(`/messages?threadId=${encodeURIComponent(threadId)}&before=${encodeURIComponent(first)}${from ? `&from=${encodeURIComponent(from)}` : ''}`);
     if (!res.ok || activeThreadIdRef.current !== threadId || messagesRef.current[0]?.id !== first) return;
     const data = (await res.json()) as { messages: ChatMessage[]; earlier: number };
     messagesRef.current = [...data.messages, ...messagesRef.current];
@@ -1430,6 +1451,80 @@ export function VibenessApp() {
     }
   };
   selectThreadRef.current = selectThread;
+  /** A result of the search: opens the chat where it was said. */
+  const [jump, setJump] = useState<{ threadId: string; messageId: string } | null>(null);
+  const openFound: ComponentProps<typeof SearchDialog>['onOpenChat'] = (target, at) => {
+    setSearchOpen(false);
+    const thread = combinedThreads.find((t) => t.id === target.id && (t.hostId ?? 'local') === target.hostId);
+    if (!thread) return;
+    setJump(null);
+    selectThread(thread);
+    if (!at) return;
+    const place = new URLSearchParams({ threadId: target.id, chat: at.chat, message: String(at.message), text: at.text });
+    void hostApiFetch(target.hostId, `/search/locate?${place}`)
+      .then((res) => res.json())
+      .then(({ messageId }: { messageId: string | null }) => messageId && setJump({ threadId: target.id, messageId }), () => {});
+  };
+  useEffect(() => {
+    if (!jump) return;
+    if (jump.threadId !== activeThreadId) return setJump(null);
+    // The first messages of a chat that has just been opened may still be on their way.
+    if (!snapshotCacheRef.current.has(`${activeHostId}:${jump.threadId}`)) return;
+    const at = messages.findIndex((m) => m.id === jump.messageId);
+    if (at === -1) {
+      if (earlier > 0) void showEarlier(jump.messageId);
+      else setJump(null);
+      return;
+    }
+    if (messages.length - at > visibleLimit) return setVisibleLimit(messages.length - at + 4);
+    let tries = 0;
+    let marked: Element | null = null;
+    // Again after a moment: code and pictures above it still change their height.
+    const timer = setInterval(() => {
+      const found = document.querySelector(`.dt-viewport [data-message-id="${CSS.escape(jump.messageId)}"]`);
+      found?.scrollIntoView({ block: 'center' });
+      if (found && !marked) (marked = found).classList.add('vn-found');
+      if (++tries > 5) setJump(null);
+    }, 80);
+    return () => {
+      clearInterval(timer);
+      const done = marked;
+      if (done) setTimeout(() => done.classList.remove('vn-found'), 2_400);
+    };
+  }, [jump, activeThreadId, activeHostId, messages, earlier, visibleLimit]);
+
+  const importFound: ComponentProps<typeof SearchDialog>['onImport'] = (hostId, chat) => {
+    setSearchOpen(false);
+    void hostApiFetch(hostId, '/cli-sessions/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: [{ providerId: chat.harness, filePath: chat.filePath }] }),
+    })
+      .then((res) => res.json())
+      .then((data: { threads?: ThreadSummary[]; importedThreadIds?: string[] }) => {
+        const threadId = data.importedThreadIds?.[0];
+        if (!threadId || !data.threads) throw new Error('Could not open this chat');
+        openImported(hostId, threadId, data.threads);
+      })
+      .catch(showFailure);
+  };
+  const openImported = (hostId: string, threadId: string, nextThreads: ThreadSummary[]) => {
+    setRemoteThreadsByHost((prev) => ({ ...prev, [hostId === 'local' ? '__local__' : hostId]: nextThreads }));
+    if (hostId === activeHostIdRef.current) setThreads(nextThreads);
+    const thread = nextThreads.find((t) => t.id === threadId);
+    if (thread) selectThread({ ...thread, hostId });
+  };
+  const openSetting: ComponentProps<typeof SearchDialog>['onOpenSetting'] = ({ open }) => {
+    setSearchOpen(false);
+    if ('profile' in open) {
+      if (activeProfile) setFocusedPage({ kind: 'profile', profile: activeProfile });
+      return;
+    }
+    setPanel(null);
+    setOpenHarness(open.harness === 'active' ? providerId : null);
+    setCustomizeSection(open.section);
+    setCustomizeOpen(true);
+  };
   const waitingGuest = threads.find(
     (t) => t.guestOrigin && t.pendingPermissionCount > 0 && t.id !== activeThreadId,
   );
@@ -1440,6 +1535,12 @@ export function VibenessApp() {
     composerRef.current.loadSegments([{ type: 'text', text: pendingDraft.text }]);
     setPendingDraft(null);
   }, [pendingDraft, activeThreadId, isEmptySession]);
+
+  useEffect(() => {
+    if (!focusNew || focusNew !== activeThreadId || !isEmptySession || !composerRef.current) return;
+    composerRef.current.focus();
+    setFocusNew(null);
+  }, [focusNew, activeThreadId, isEmptySession]);
 
   const topbarTitle = activeThread?.title || 'New session';
 
@@ -1495,6 +1596,19 @@ export function VibenessApp() {
       className="vn-app-shell"
       style={{ '--left-sidebar-width': `${leftSidebarWidth}px` } as CSSProperties}
     >
+      {searchOpen && (
+        <SearchDialog
+          hosts={[
+            { id: 'local', name: 'This machine' },
+            ...remoteHosts.filter((h) => hostStatuses[h.id]?.state === 'online').map(({ id, name }) => ({ id, name })),
+          ]}
+          threads={combinedThreads}
+          onClose={closeSearch}
+          onOpenChat={openFound}
+          onImport={importFound}
+          onOpenSetting={openSetting}
+        />
+      )}
       {/* Unified macOS-native Titlebar (Claude Desktop style) */}
       <header
         className="vn-topbar"
@@ -1521,7 +1635,7 @@ export function VibenessApp() {
               data-open={profileMenuOpen}
               aria-expanded={profileMenuOpen}
               onClick={() => setProfileMenuOpen((v) => !v)}
-              title="Switch profile (⌥Tab)"
+              title={`Switch profile (⌥Tab) · ${activeProfile?.name || 'Personal'}`}
             >
               {activeProfile?.icon ? (
                 <span className="vn-profile-emoji" aria-hidden="true">
@@ -1603,15 +1717,6 @@ export function VibenessApp() {
             )}
           </div>
 
-          <button
-            type="button"
-            className="vn-topbar-icon-btn vn-topbar-new-btn"
-            onClick={() => void handleCreateThread()}
-            title="New chat"
-            aria-label="New chat"
-          >
-            <Plus size={15} />
-          </button>
         </div>
 
         <div className="vn-topbar-main" data-tauri-drag-region>
@@ -1660,6 +1765,19 @@ export function VibenessApp() {
               />
             ) : (
               <>
+                <div className="vn-sidebar-actions">
+                  <button type="button" aria-label="New chat" aria-keyshortcuts={IS_MAC ? 'Meta+N' : 'Control+N'} onClick={() => void handleCreateThread()}>
+                    <Plus size={16} />
+                    <span>New</span>
+                    <kbd aria-hidden="true">{IS_MAC ? '⌘N' : 'Ctrl+N'}</kbd>
+                  </button>
+                  <button type="button" aria-label="Search" aria-keyshortcuts={IS_MAC ? 'Meta+K' : 'Control+K'} onClick={() => setSearchOpen(true)}>
+                    <Search size={16} />
+                    <span>Search</span>
+                    <kbd aria-hidden="true">{IS_MAC ? '⌘K' : 'Ctrl+K'}</kbd>
+                  </button>
+                </div>
+
                 <ExtensionSlot slot="sidebar-top" />
 
                 <SidebarThreads
@@ -1781,12 +1899,7 @@ export function VibenessApp() {
               allHosts={allHosts}
               hostStatuses={hostStatuses}
               onHostsChanged={() => refreshHosts(activeProfileId)}
-              onOpenImported={(hostId, threadId, nextThreads) => {
-                setRemoteThreadsByHost((prev) => ({ ...prev, [hostId === 'local' ? '__local__' : hostId]: nextThreads }));
-                if (hostId === activeHostIdRef.current) setThreads(nextThreads);
-                const thread = nextThreads.find((t) => t.id === threadId);
-                if (thread) selectThread({ ...thread, hostId });
-              }}
+              onOpenImported={openImported}
               onCustomizeApp={(repoRoot, prompt) =>
                 void handleCreateThread(repoRoot, undefined, '/vibe ' + (prompt || ''))
               }

@@ -4,6 +4,7 @@
 @import './shared.css' layer(app);
 @import './shell.css' layer(app);
 @import './sidebar.css' layer(app);
+@import './search.css' layer(app);
 @import './messages.css' layer(app);
 @import './model-picker.css' layer(app);
 @import './composer.css' layer(app);

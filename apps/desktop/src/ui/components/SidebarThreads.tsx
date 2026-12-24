@@ -8,7 +8,6 @@ import {
   Pencil,
   Plus,
   RotateCcw,
-  Search,
   Server,
   Trash2,
   X,
@@ -182,7 +181,6 @@ export function SidebarThreads({
   const [alsoDeleteFromHarness, setAlsoDeleteFromHarness] = useState(true);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
-  const [searchQuery, setSearchQuery] = useState('');
   const menuRef = useRef<HTMLDivElement | null>(null);
   const threadMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -252,14 +250,9 @@ export function SidebarThreads({
           : showOrganizeControls && prefs.lastActivity === '30d'
             ? now - 30 * 86_400_000
             : 0;
-    const q = showOrganizeControls ? searchQuery.trim().toLowerCase() : '';
 
     const list = startedThreads.filter((t) => {
       if (cutoff && t.updatedAt < cutoff && !t.isRunning && t.id !== activeThreadId) return false;
-      if (q) {
-        const hay = `${t.title} ${t.cwd || ''} ${t.hostName || ''} ${t.providerId || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
       return true;
     });
 
@@ -269,7 +262,7 @@ export function SidebarThreads({
       if (sortBy === 'created') return (b.createdAt ?? b.updatedAt) - (a.createdAt ?? a.updatedAt);
       return b.updatedAt - a.updatedAt;
     });
-  }, [startedThreads, showOrganizeControls, prefs.lastActivity, prefs.sortBy, searchQuery, activeThreadId]);
+  }, [startedThreads, showOrganizeControls, prefs.lastActivity, prefs.sortBy, activeThreadId]);
 
   const groups = useMemo(() => {
     if (!showOrganizeControls || prefs.groupBy === 'none') {
@@ -525,27 +518,7 @@ export function SidebarThreads({
     <div className="vn-threads-section">
       {showOrganizeControls && (
         <div className="vn-sidebar-toolbar">
-          <div className="vn-sidebar-search">
-            <Search size={12} className="vn-sidebar-search-icon" />
-            <input
-              type="text"
-              className="vn-sidebar-search-input"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search chats…"
-              aria-label="Search chats"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                className="vn-sidebar-search-clear"
-                onClick={() => setSearchQuery('')}
-                aria-label="Clear search"
-              >
-                <X size={11} />
-              </button>
-            )}
-          </div>
+          <span className="vn-sidebar-toolbar-title">Chats</span>
           <div className="vn-org-anchor">
             <button
               type="button"

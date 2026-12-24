@@ -20,9 +20,10 @@ import { MessageStream } from './message-stream.ts';
 import { Tasks } from './tasks.ts';
 import { VibenessMcp } from './vibeness-mcp.ts';
 import { removeLiveHook } from './remove-live-hook.ts';
+import { locateMessage } from './locate-message.ts';
 import { importableChats } from './import-list.ts';
 import { overlaps } from './scope.ts';
-import type { Task } from './types.ts';
+import type { FoundChat, Task } from './types.ts';
 import { describeMcpServer, readClaudeMcpServers } from './guest-session.ts';
 import { GuestChats, GuestStore } from './guests.ts';
 import {
@@ -1755,8 +1756,34 @@ const server = http.createServer(async (req, res) => {
       const thread = threadRegistry.findThread(query.get('threadId') ?? '');
       const messages = thread?.manager.getSnapshot().messages ?? [];
       const end = messages.findIndex((m) => m.id === query.get('before'));
-      const start = Math.max(0, end - 50);
+      // `from`: everything back to that message, and a little of what led to it.
+      const from = messages.findIndex((m) => m.id === query.get('from'));
+      const start = Math.max(0, from === -1 ? end - 50 : Math.min(end - 50, from - 4));
       sendJson(res, end === -1 ? 404 : 200, { ok: end !== -1, messages: messages.slice(start, Math.max(end, 0)), earlier: start });
+      return;
+    }
+
+    // ─── The user's search over the chats of the profile ───
+    if (req.method === 'GET' && route === '/search') {
+      const query = new URL(req.url || '/', 'http://localhost').searchParams.get('q') ?? '';
+      const hits = chatIndexOf(profileManager.getActiveProfile().id).search(query, {}, { limit: 14 });
+      const sessions = new Map(discoverSessions().map((s) => [`${s.providerId}:${s.externalSessionId}`, s]));
+      const chats = hits.flatMap(({ id, key, harness, title, cwd, updatedAt, threadId, excerpts }): FoundChat[] => {
+        const session = sessions.get(key);
+        // The original of a copy says the same once more.
+        if (!threadId && (!session || session.alreadyImported)) return [];
+        const { filePath, inDevtools } = threadId ? {} : session!;
+        return [{ id, key, harness, title, cwd, updatedAt, threadId, filePath, inDevtools, excerpts: excerpts.slice(0, 2) }];
+      });
+      sendJson(res, 200, { ok: true, chats });
+      return;
+    }
+
+    if (req.method === 'GET' && route === '/search/locate') {
+      const query = new URL(req.url || '/', 'http://localhost').searchParams;
+      const found = chatIndexOf(profileManager.getActiveProfile().id).read(query.get('chat') ?? '')?.messages[Number(query.get('message')) - 1];
+      const shown = threadRegistry.findThread(query.get('threadId') ?? '')?.manager.getSnapshot().messages ?? [];
+      sendJson(res, 200, { ok: true, messageId: found ? locateMessage(shown, found, query.get('text') ?? '') : null });
       return;
     }
 

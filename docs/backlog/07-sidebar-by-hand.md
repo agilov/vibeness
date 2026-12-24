@@ -32,8 +32,7 @@ New chat             the rest: chats and groups
 - A new or imported chat appears at the top of the rest and stays there until it is moved.
 - Chats no longer rise when an agent has finished, so the line itself has to say it: working, waiting for
   you, finished and not read yet. A folded group shows the same for what it contains.
-- "Group by", "Sort by" and "Last activity" go away, and so does the search field of the list; see
-  [the search](08-search.md).
+- "Group by", "Sort by" and "Last activity" go away. The search field is gone already; see [the search](08-search.md).
 - At the first start the current order is kept.
 
 ## How

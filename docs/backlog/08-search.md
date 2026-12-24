@@ -33,7 +33,14 @@ settings. The search of the agents (`chat-index.ts`) exists; people get the same
   the sidebar and the profile.
 - The profile button gets a fixed width; a long name is cut off, with the whole name on hover.
 - The sidebar is about 270px wide by default instead of 244px. A width the user has set stays.
-- With a hidden sidebar a new chat still has to be one click away.
 
 **Tests:** a word form, a hit in an old message of a long chat, a setting by its Russian name, another profile, an
 offline host, a long profile name at the smallest width.
+
+## As built
+- The shortcut of a line shows under the pointer and for the keyboard, as in Claude. ⌘N makes a new chat. A browser
+  keeps ⌘N for itself; in the app it works.
+- With a hidden sidebar there is no button for a new chat, only ⌘N.
+- Two excerpts of a chat are two results; each opens its own place.
+- Of settings, a harness row or a page opens, not a single control on it.
+- The old search field above the list is gone.

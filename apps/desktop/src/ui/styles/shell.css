@@ -387,8 +387,9 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  width: 132px;
+  max-width: 100%;
   height: var(--control-sm);
-  max-width: min(156px, 100%);
   padding: 0 8px;
   border-radius: var(--radius-sm);
   border: 1px solid transparent;

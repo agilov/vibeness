@@ -368,6 +368,22 @@ export interface ImportableChat {
   excerpt?: string;
 }
 
+/** A chat the search has found, the best first. */
+export interface FoundChat {
+  /** For `/search/locate`. */
+  id: string;
+  key: string;
+  harness: string;
+  title: string;
+  cwd: string;
+  updatedAt: number;
+  /** Null for a session of a harness that is not in Vibeness. `filePath` is what to import then. */
+  threadId: string | null;
+  filePath?: string;
+  inDevtools?: boolean;
+  excerpts: Array<{ message: number; role: string; text: string }>;
+}
+
 export type ServerEvent =
   | { type: 'snapshot'; data: SessionSnapshot }
   | { type: 'threads'; data: { threads: ThreadSummary[]; activeThreadId: string } }

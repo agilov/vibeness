@@ -141,6 +141,7 @@ export const WALKS: Record<string, Walk> = {
       await page.getByRole('button', { name: 'Import chats' }).click();
       await expect(page.locator('.vn-import-row').first()).toBeVisible();
       await at('import sessions');
+      await page.getByRole('button', { name: 'Chats', exact: true }).click();
       await app.newChat();
       await page.getByTitle(/^Harness: /).click();
       await page.getByRole('menu', { name: 'Select harness' }).getByRole('button').last().click();

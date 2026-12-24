@@ -296,6 +296,12 @@ td.vn-hrow-version {
 }
 
 @container (max-width: 520px) {
+  /* No room for the name and "Active" side by side. */
+  .vn-hrow-name {
+    flex-wrap: wrap;
+    gap: 2px 8px;
+  }
+
   .vn-htable .vn-hcol-status {
     width: 130px;
   }

@@ -418,10 +418,6 @@
 }
 
 /* New chat: a plain icon button like its neighbours, pushed to the sidebar's edge. */
-.vn-topbar-new-btn {
-  margin-left: auto;
-}
-
 .vn-ds-seg {
   display: inline-flex;
   padding: 2px;

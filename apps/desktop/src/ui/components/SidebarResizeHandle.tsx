@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 
 const STORAGE_KEY = 'vibeness:left-sidebar-width:v1';
-export const SIDEBAR_DEFAULT_WIDTH = 244;
+export const SIDEBAR_DEFAULT_WIDTH = 270;
 const MIN_WIDTH = 200;
 const MAX_WIDTH = 480;
 /** The chat keeps at least this much of the window. */

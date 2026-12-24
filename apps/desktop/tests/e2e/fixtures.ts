@@ -36,7 +36,7 @@ export class VibenessApp {
 
   async open(url: string): Promise<void> {
     await this.page.goto(url);
-    await expect(this.page.getByRole('button', { name: 'New chat' })).toBeVisible();
+    await expect(this.page.getByRole('button', { name: 'Toggle sidebar' })).toBeVisible();
   }
 
   async reload(): Promise<void> {
