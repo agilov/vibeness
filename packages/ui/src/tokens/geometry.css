@@ -39,6 +39,9 @@
   /* The left sidebar; the user drags it wider or narrower, and the app sets this on its shell. */
   --left-sidebar-width: 244px;
 
+  /* The height above the button of an open menu; `keepInView` measures it on the menu. */
+  --menu-room: 100vh;
+
   /* Spacing that follows the density setting. */
   --pad: 16px;
   --pad-sm: 10px;

@@ -9,8 +9,9 @@ import {
   TerminalSquare,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ModelFamily, NormalizedModelGroup, ProviderStatus } from '../../server/types';
+import type { ModelFamily, ModeOption, NormalizedModelGroup, ProviderStatus } from '../../server/types';
 import { apiFetch } from '../api';
+import { keepInView, roomFor } from '../keep-in-view';
 
 function providerIconFamily(providerId: string): ModelFamily {
   if (providerId === 'claude') return 'claude';
@@ -123,7 +124,10 @@ export interface HarnessModelPickerProps {
   effort: string | null;
   lockHarness?: boolean;
   direction?: 'up' | 'down';
-  betweenSlot?: React.ReactNode;
+  /** How much the agent may do without asking. */
+  mode: string;
+  modes: ModeOption[];
+  onModeChange: (modeId: string) => void;
   onSelect: (providerId: string, modelId: string | null) => void;
   onEffortChange: (effortId: string) => void;
   onSignInInTerminal?: (providerId: string, loginCommand: string) => void;
@@ -141,7 +145,9 @@ export function HarnessModelPicker({
   effort,
   lockHarness = false,
   direction = 'up',
-  betweenSlot,
+  mode,
+  modes,
+  onModeChange,
   onSelect,
   onEffortChange,
   onSignInInTerminal,
@@ -156,12 +162,18 @@ export function HarnessModelPicker({
   } | null>(null);
   const [flyoutSide, setFlyoutSide] = useState<'right' | 'left'>('left');
   const [showOlder, setShowOlder] = useState(false);
+  const [showModes, setShowModes] = useState(false);
   const [usageCounts, setUsageCounts] = useState<Record<string, number>>(loadUsageCounts);
   const [cacheByProvider, setCacheByProvider] = useState<Record<string, CachedSlot>>({});
 
   const harnessWrapRef = useRef<HTMLDivElement | null>(null);
   const modelWrapRef = useRef<HTMLDivElement | null>(null);
   const modelPopoverRef = useRef<HTMLDivElement | null>(null);
+
+  const modelMenu = useCallback((el: HTMLDivElement | null) => {
+    modelPopoverRef.current = el;
+    return keepInView(el);
+  }, []);
 
   const list = providers && providers.length > 0 ? providers : FALLBACK_PROVIDERS;
   const activeProviderObj = list.find((p) => p.id === providerId) ?? list[0];
@@ -199,13 +211,14 @@ export function HarnessModelPicker({
     if (!modelOpen) {
       setHoveredFlyout(null);
       setShowOlder(false);
+      setShowModes(false);
       return;
     }
     requestAnimationFrame(() => {
       const el = modelPopoverRef.current;
       if (!el) return;
       const rect = el.getBoundingClientRect();
-      setFlyoutSide(rect.right + 200 <= window.innerWidth ? 'right' : 'left');
+      setFlyoutSide(rect.right + 200 <= roomFor(el).right ? 'right' : 'left');
     });
   }, [modelOpen]);
 
@@ -337,12 +350,10 @@ export function HarnessModelPicker({
   const activeGroup =
     (model ? shownGroups.find((g) => g.modelIds.includes(model)) : undefined) ?? shownGroups[0];
   const harnessFamily = providerIconFamily(providerId);
-  const triggerModelFamily = activeGroup?.family ?? harnessFamily;
-  const showModelGlyph = triggerModelFamily !== harnessFamily;
   const rawTriggerModelName =
     activeGroup?.baseName || (isLoadingModels || !activeGroup ? 'Loading…' : model || 'Default');
   const triggerModelName = rawTriggerModelName.replace(/\s*\(recommended\)\s*/i, '').trim() || 'Default';
-  const shortHarnessName = activeHarnessName.replace(/\s+Code$/i, '');
+  const modeName = modes.length > 1 ? modes.find((m) => m.id === mode)?.name ?? mode : null;
 
   let triggerEffortLabel = '';
   if (activeGroup && activeGroup.effortStrategy !== 'none') {
@@ -439,12 +450,7 @@ export function HarnessModelPicker({
     <div className="vn-dual-picker">
       {/* 1. Left Dropdown: Harness Picker */}
       <div className="vn-hm-wrap" ref={harnessWrapRef}>
-        {lockHarness ? (
-          <span className="vn-harness-locked-badge" title={`Active harness: ${activeHarnessName}`}>
-            <BrandGlyph family={harnessFamily} size={13} />
-            <span>{shortHarnessName}</span>
-          </span>
-        ) : (
+        {!lockHarness && (
           <>
             <button
               type="button"
@@ -456,14 +462,15 @@ export function HarnessModelPicker({
                 setHarnessOpen((v) => !v);
               }}
               title={`Harness: ${activeHarnessName}`}
+              aria-label={`Harness: ${activeHarnessName}`}
             >
               <BrandGlyph family={harnessFamily} size={13} />
-              <span className="vn-hm-trigger-harness">{shortHarnessName}</span>
               <ChevronDown size={11} className="vn-hm-trigger-caret" />
             </button>
 
             {harnessOpen && (
               <div
+                ref={keepInView}
                 className="vn-hm-popover vn-harness-menu"
                 data-dir={direction}
                 role="menu"
@@ -529,8 +536,6 @@ export function HarnessModelPicker({
         )}
       </div>
 
-      {betweenSlot}
-
       {/* 2. Right Dropdown: Model Picker with Hover Effort Flyout */}
       <div className="vn-hm-wrap" ref={modelWrapRef}>
         <button
@@ -542,21 +547,30 @@ export function HarnessModelPicker({
             setHarnessOpen(false);
             setModelOpen((v) => !v);
           }}
-          title={`Model: ${triggerModelName}${triggerEffortLabel ? ` (${triggerEffortLabel})` : ''}`}
+          title={[
+            `Model: ${triggerModelName}${triggerEffortLabel ? ` (${triggerEffortLabel})` : ''}`,
+            `Harness: ${activeHarnessName}`,
+            ...(modeName ? [`Permission mode: ${modeName} (Shift+Tab to cycle)`] : []),
+          ].join('\n')}
         >
           {isLoadingModels && !activeGroup ? (
             <Loader2 size={13} className="vn-hm-spin" aria-hidden="true" />
-          ) : showModelGlyph ? (
-            <BrandGlyph family={triggerModelFamily} size={13} />
+          ) : lockHarness ? (
+            <BrandGlyph family={harnessFamily} size={13} />
           ) : null}
           <span className="vn-hm-trigger-model">{triggerModelName}</span>
           {triggerEffortLabel && <span className="vn-hm-trigger-tier">{triggerEffortLabel}</span>}
+          {modeName && (
+            <span className="vn-hm-trigger-mode" data-custom={mode !== 'auto' && mode !== 'default'}>
+              ({modeName})
+            </span>
+          )}
           <ChevronDown size={11} className="vn-hm-trigger-caret" />
         </button>
 
         {modelOpen && (
           <div
-            ref={modelPopoverRef}
+            ref={modelMenu}
             className="vn-hm-popover vn-model-menu"
             data-dir={direction}
             role="menu"
@@ -647,8 +661,47 @@ export function HarnessModelPicker({
               </div>
             )}
 
+            {modeName && (
+              <div className="vn-md-modes" onMouseEnter={() => setHoveredFlyout(null)}>
+                <button
+                  type="button"
+                  className="vn-hm-older-toggle"
+                  aria-expanded={showModes}
+                  onClick={() => setShowModes((v) => !v)}
+                >
+                  <span>Permission mode: {modeName}</span>
+                  {showModes ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                </button>
+                {showModes && (
+                  <div className="vn-md-mode-list">
+                    {modes.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className="vn-md-row"
+                        role="menuitemradio"
+                        aria-checked={m.id === mode}
+                        data-selected={m.id === mode}
+                        onClick={() => {
+                          onModeChange(m.id);
+                          setModelOpen(false);
+                        }}
+                      >
+                        <span className="dt-menu-mode-col">
+                          <span className="dt-menu-label">{m.name}</span>
+                          {m.description && <span className="dt-menu-desc">{m.description}</span>}
+                        </span>
+                        {m.id === mode && <Check size={13} className="vn-hm-check" />}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             {hoveredFlyout && (
               <div
+                ref={keepInView}
                 className="vn-md-flyout"
                 data-side={flyoutSide}
                 style={{ top: hoveredFlyout.top }}

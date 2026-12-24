@@ -1105,6 +1105,7 @@
 }
 
 .vn-footer-cwd {
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1112,10 +1113,6 @@
   font-size: var(--font-size-sm);
   line-height: var(--leading-sm);
   padding: 4px 6px;
-}
-
-.vn-footer-mode-btn[data-custom='true'] {
-  color: var(--accent);
 }
 
 /* ─── Architectural Fading-Line Composer (4-line Welcome & 1-line -> 3+ side-lines Docked) ─── */
@@ -1203,8 +1200,12 @@
   white-space: nowrap;
 }
 
-.vn-footer-mode-label {
-  max-width: 82px;
+.vn-footer-cwd svg {
+  flex-shrink: 0;
+}
+
+.vn-footer-branch span {
+  max-width: 160px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

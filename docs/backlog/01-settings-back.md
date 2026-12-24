@@ -12,6 +12,6 @@ the bottom is gone. Escape does nothing.
 **Rules**
 - Escape closes one layer at a time: a menu, dialog or popover first. From a focused page (profile editor,
   sign-in terminal) it returns to Settings, the next one to the chats.
-- With the focus in a text field, the first Escape only leaves the field.
+- With the focus in a text field that has text in it, the first Escape only leaves the field.
 
 **Tests:** the button, Escape, Escape with something open on top, Escape in a field, hidden sidebar.

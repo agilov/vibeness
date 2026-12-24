@@ -7,11 +7,13 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { CATALOG_HARNESSES } from './harnesses/store.ts';
 
 interface HarnessProfileConfig {
   mode: 'system' | 'isolated';
@@ -60,6 +62,31 @@ export interface VibenessProfile {
     codex: HarnessProfileConfig;
     agy: HarnessProfileConfig;
   };
+  /** Folders the user has chosen for the login, settings and history of a harness, by its id. */
+  configFolders?: Record<string, string>;
+}
+
+/** Where a harness keeps its login, settings and history, and the variable that moves it. */
+interface ConfigLocation {
+  variable: string;
+  /** Under the home folder, when the variable is not set. */
+  systemDir?: string;
+}
+
+export interface ConfigFolder {
+  /** Null: the harness decides, and we do not know where. */
+  path: string | null;
+  custom: boolean;
+}
+
+/** Only harnesses that document such a variable. `ownVariable` is the one of a harness added by the user. */
+function configLocation(id: string, ownVariable?: string): ConfigLocation | null {
+  if (id === 'claude') return { variable: 'CLAUDE_CONFIG_DIR', systemDir: '.claude' };
+  if (id === 'codex') return { variable: 'CODEX_HOME', systemDir: '.codex' };
+  const spec = CATALOG_HARNESSES.find((h) => h.id === id);
+  if (spec) return spec.isolationEnvVar ? { variable: spec.isolationEnvVar, systemDir: spec.configDirName } : null;
+  const usable = ownVariable && /^[A-Za-z_]\w*$/.test(ownVariable) && !/^(HOME|PATH|USERPROFILE)$/i.test(ownVariable);
+  return usable ? { variable: ownVariable } : null;
 }
 
 export interface ProfilesStore {
@@ -114,7 +141,11 @@ export class ProfileManager {
   private readonly vaultRootDir: string;
   private store: ProfilesStore;
 
-  constructor(homeDir = getVibenessHome()) {
+  /** `ownVariable` finds the variable for the config folder of a harness that the user has added. */
+  constructor(
+    homeDir = getVibenessHome(),
+    private readonly ownVariable: (harnessId: string) => string | undefined = () => undefined,
+  ) {
     this.homeDir = homeDir;
     this.storePath = path.join(homeDir, 'profiles.json');
     this.profilesRootDir = getDefaultProfilesRoot();
@@ -370,9 +401,64 @@ export class ProfileManager {
     const profile = this.getProfile(profileId);
     if (!profile) throw new Error('Profile not found');
     // In older profiles individual CLIs may still use their system login.
-    const key = providerId === 'claude' || providerId === 'codex' ? providerId : 'agy';
-    if (profile.harnesses[key].mode === 'system') return {};
-    return this.profileEnvironment(profile);
+    const env = this.usesSystemLogin(profile, providerId) ? {} : this.profileEnvironment(profile);
+    return { ...env, ...this.chosenFolders(profile) };
+  }
+
+  /** The chosen folders as variables. All of them for every agent: one harness may start another. */
+  private chosenFolders(profile: VibenessProfile): Record<string, string> {
+    const env: Record<string, string> = {};
+    for (const [id, folder] of Object.entries(profile.configFolders ?? {})) {
+      const location = configLocation(id, this.ownVariable(id));
+      if (location) env[location.variable] = folder;
+    }
+    return env;
+  }
+
+  /** Null if the folder of this harness cannot be moved. */
+  getConfigFolder(profileId: string, harnessId: string): ConfigFolder | null {
+    const location = configLocation(harnessId, this.ownVariable(harnessId));
+    if (!location) return null;
+    const { variable, systemDir } = location;
+    const set = this.resolveHarnessEnv(profileId, harnessId)[variable] ?? process.env[variable];
+    return {
+      path: set || (systemDir ? path.join(os.homedir(), systemDir) : null),
+      custom: Boolean(this.getProfile(profileId)?.configFolders?.[harnessId]),
+    };
+  }
+
+  /**
+   * Null goes back to the default, which is an unset variable and not the path of the default folder: with
+   * the variable set, Claude Code looks for its login in another place. Files are never moved or deleted.
+   */
+  setConfigFolder(profileId: string, harnessId: string, folder: string | null): void {
+    const profile = this.getProfile(profileId);
+    if (!profile) throw new Error('Profile not found');
+    const location = configLocation(harnessId, this.ownVariable(harnessId));
+    if (!location) throw new Error('The folder of this harness cannot be changed.');
+
+    const { [harnessId]: _, ...configFolders } = profile.configFolders ?? {};
+    if (folder !== null) {
+      const chosen = this.resolveUserPath(folder);
+      if (!folder.trim() || !statSync(chosen, { throwIfNoEntry: false })?.isDirectory()) {
+        throw new Error('This folder does not exist.');
+      }
+      if (chosen === this.vaultRootDir || chosen.startsWith(this.vaultRootDir + path.sep)) {
+        throw new Error('Vibeness manages this folder itself. Choose another one.');
+      }
+      const isSystemDir = location.systemDir && chosen === path.join(os.homedir(), location.systemDir);
+      if (isSystemDir && !this.usesSystemLogin(profile, harnessId)) {
+        throw new Error('This is the default folder of this computer, and other profiles use it. Choose another one.');
+      }
+      if (!isSystemDir) configFolders[harnessId] = chosen;
+    }
+    const updated = { ...profile, configFolders };
+    this.save({ ...this.store, profiles: this.store.profiles.map((p) => (p.id === profileId ? updated : p)) });
+  }
+
+  private usesSystemLogin(profile: VibenessProfile, harnessId: string): boolean {
+    const key = harnessId === 'claude' || harnessId === 'codex' ? harnessId : 'agy';
+    return profile.harnesses[key].mode === 'system';
   }
 
   private profileEnvironment(profile: VibenessProfile): Record<string, string> {
@@ -410,6 +496,7 @@ export class ProfileManager {
     if (!profile) throw new Error('Profile not found');
     return {
       ...this.profileEnvironment(profile),
+      ...this.chosenFolders(profile),
       VIBENESS_PROFILE: profile.name,
       VIBENESS_PROFILE_ID: profile.id,
     };

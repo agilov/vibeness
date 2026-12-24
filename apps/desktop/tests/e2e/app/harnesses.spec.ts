@@ -1,4 +1,6 @@
 import type { Locator } from '@playwright/test';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import { expect, test } from '../fixtures';
 
 async function expectCentered(content: Locator) {
@@ -86,35 +88,146 @@ test('reports every harness state', async ({ core, world }) => {
   });
 });
 
-test('settings replace chats and open one harness or a new /vibe draft', async ({ app }) => {
+test('the button at the bottom of the sidebar leads into the settings and back', async ({ app }) => {
   const { page } = app;
   const sidebar = page.locator('.vn-sidebar');
-  await expect(sidebar.locator('button .lucide-settings')).toBeVisible();
-  await app.customize('Harnesses');
+  const settings = sidebar.getByRole('button', { name: 'Settings', exact: true });
+  const place = await settings.boundingBox();
+  await settings.click();
   await expect(sidebar.getByRole('navigation', { name: 'Settings' })).toBeVisible();
-  await expect(sidebar.locator('.vn-sidebar-footer')).toBeHidden();
-  const grid = page.getByRole('group', { name: 'Available harnesses' });
-  await grid.getByRole('button', { name: /Codex/ }).click();
-  await expect(grid).toBeHidden();
-  await expectCentered(page.locator('.vn-hdetail-card'));
-  await page.getByText('Switch account').click();
+  const back = sidebar.getByRole('button', { name: 'Chats', exact: true });
+  await expect(back).toHaveCount(1);
+  expect(await back.boundingBox()).toEqual(place);
+  await back.click();
+  await expect(settings).toBeVisible();
+  await expect(app.threads.first()).toBeVisible();
+});
+
+test('Escape leaves the settings, one layer at a time', async ({ app }) => {
+  const { page } = app;
+  const navigation = page.getByRole('navigation', { name: 'Settings' });
+  await app.customize('Import chats');
+  const search = page.getByRole('searchbox', { name: 'Search chats' });
+  await search.fill('cart');
+  await page.keyboard.press('Escape');
+  await expect(search).not.toBeFocused();
+  await expect(navigation).toBeVisible();
+
+  await page.getByTitle(/^Switch profile/).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menuitem', { name: 'Create profile' })).toBeHidden();
+  await expect(navigation).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(navigation).toBeHidden();
+  await expect(app.threads.first()).toBeVisible();
+
+  // Without the sidebar there is no button to go back.
+  await app.newChat();
+  await app.customize('Harnesses');
+  await page.getByRole('button', { name: 'Toggle sidebar' }).click();
+  await page.keyboard.press('Escape');
+  await expect(app.composer).toBeVisible();
+});
+
+test('a harness opens below its row, one at a time', async ({ app }) => {
+  const { page } = app;
+  await app.customize('Harnesses');
+  await app.harness('Codex').press('Enter');
+  await expect(app.harness('Codex')).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('button', { name: 'Switch account…' }).click();
   await expect(page.getByText('codex logout', { exact: true })).toBeVisible();
-  await expectCentered(page.locator('.vn-hdetail-card'));
-  await expect(sidebar).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Toggle right sidebar' })).toBeHidden();
-  await expect(page.getByRole('banner').getByRole('button')).toHaveCount(1);
+
+  // The terminal covers the settings; Escape brings them back as they were.
   await page.getByRole('button', { name: 'Open terminal' }).click();
   await expect(app.terminal.locator('.xterm-rows')).toContainText('$');
-  await expect(page.locator('.vn-right-sidebar')).toBeHidden();
   await page.keyboard.press('Escape');
   await expect(page.getByText('codex logout', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Back', exact: true }).click();
-  await expect(sidebar.getByRole('navigation', { name: 'Settings' })).toBeVisible();
-  await expect(grid).toBeVisible();
+
+  await app.harnessSetting('Connection').getByRole('button').click();
+  await expect(app.harnessSetting('Connection')).toContainText('Works');
+
+  // The switch does not open the row it is in.
+  await page.getByRole('switch', { name: 'Show Claude Code in the menu' }).click();
+  await expect(app.harness('Claude Code')).toHaveAttribute('aria-expanded', 'false');
+
+  await app.harness('Goose').click();
+  await expect(app.harness('Codex')).toHaveAttribute('aria-expanded', 'false');
+  await page.getByRole('button', { name: 'Add Goose' }).click();
+  await expect(page.getByRole('button', { name: 'Install in Terminal' })).toBeVisible();
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Add Goose' })).toBeVisible();
+  await app.harness('Goose').click();
+  await expect(app.harness('Goose')).toHaveAttribute('aria-expanded', 'false');
+
   await page.getByRole('button', { name: 'Add your own' }).click();
   await expect(app.composer).toContainText('/vibe');
-  await expect(sidebar.getByRole('button', { name: 'Settings' })).toBeVisible();
   await expect(app.replies).toHaveCount(0);
+});
+
+test('the table of harnesses fits a narrow window', async ({ app }) => {
+  const { page } = app;
+  await page.setViewportSize({ width: 760, height: 600 });
+  await app.customize('Harnesses');
+  const row = page.getByRole('row').filter({ has: page.getByRole('button', { name: 'Claude Code', exact: true }) });
+  await app.harness('Claude Code').click();
+  await expect(app.harnessSetting('Config folder')).toBeVisible();
+  const table = (await page.getByRole('table', { name: 'Harnesses' }).boundingBox())!;
+  expect((await row.boundingBox())!.width).toBe(table.width);
+  const name = await app.harness('Claude Code').evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(name).toBeLessThanOrEqual(0);
+});
+
+test('a harness that is not ready opens its settings from a new chat', async ({ app, world, core }) => {
+  const { page } = app;
+  world.setHarness('codex', 'signed-out');
+  await core.api('/providers?refresh=1');
+  await app.reload();
+  await app.newChat();
+  await app.composer.fill('Unsent draft');
+  await page.getByTitle(/^Harness: /).click();
+  await page.getByRole('menu', { name: 'Select harness' }).getByRole('button', { name: /Codex/ }).click();
+  await expect(app.harness('Codex')).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('button', { name: 'Sign in in Terminal' })).toBeInViewport();
+  world.run('codex', 'login');
+  await expect(app.harnessSetting('Account')).toBeVisible({ timeout: 15_000 });
+  await page.keyboard.press('Escape');
+  await expect(app.composer).toHaveText('Unsent draft');
+});
+
+test('a config folder brings its own login, for one profile only', async ({ app, world, core }) => {
+  const { page } = app;
+  const other = world.writeHomeFile('claude-work/.fake-auth.json', JSON.stringify({ email: 'work@vibeness.test' }));
+  world.updateSettings({ pickDirectory: path.dirname(other) });
+  const account = async () => {
+    const { active } = await core.api<{ active: Array<{ id: string; accountLabel?: string }> }>('/harnesses?refresh=1');
+    return active.find((h) => h.id === 'claude')?.accountLabel;
+  };
+  const usual = await account();
+
+  await app.customize('Harnesses');
+  await app.harness('Claude Code').click();
+  const folder = app.harnessSetting('Config folder');
+  await expect(folder).toContainText('~/.claude');
+  await expect(folder.getByRole('button', { name: 'Reset to default' })).toBeHidden();
+  await folder.getByRole('button', { name: 'Choose…' }).click();
+  await expect(folder).toContainText('~/claude-work');
+  await expect(app.harnessSetting('Account')).toContainText('work@vibeness.test');
+
+  await core.api('/profiles', { body: { name: 'Private' } });
+  expect(await account()).toBeUndefined();
+  await core.api('/profiles/active', { body: { profileId: 'default' } });
+  expect(await account()).toBe('work@vibeness.test');
+
+  await folder.getByRole('button', { name: 'Reset to default' }).click();
+  await expect(folder).toContainText('~/.claude');
+  expect(await account()).toBe(usual);
+  expect(existsSync(other)).toBe(true);
+
+  // Antigravity has no variable for it.
+  await app.harness('Antigravity').click();
+  await expect(app.harnessSetting('Account')).toBeVisible();
+  await expect(folder).toBeHidden();
 });
 
 test('additional profiles do not inherit system logins even with a legacy payload', async ({ core }) => {
@@ -143,7 +256,7 @@ test('Escape from harness setup restores the new chat draft', async ({ app }) =>
   await app.composer.fill('Unsent draft');
   await page.getByTitle(/^Harness: /).click();
   await page.getByText('Add or configure harness').click();
-  await expect(page.getByText('Switch account')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Switch account…' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(app.composer).toHaveText('Unsent draft');
   await expect(page.getByRole('button', { name: 'Toggle right sidebar' })).toBeHidden();

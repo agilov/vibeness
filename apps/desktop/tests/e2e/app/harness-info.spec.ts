@@ -21,7 +21,7 @@ test('a new chat knows the harness before it has started', async ({ app, core, l
   await pick();
   await expect(app.error).toContainText('No network');
   await expect(page.getByTitle(/^Model: Gemini Neon/)).toBeVisible();
-  await expect(page.getByTitle(/^Permission mode/)).toBeVisible();
+  await expect(page.getByTitle(/Permission mode: /)).toBeVisible();
   await app.composer.click();
   await app.composer.pressSequentially('/');
   await expect(page.getByLabel('Slash commands')).toContainText('review');

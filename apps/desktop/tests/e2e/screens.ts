@@ -32,11 +32,10 @@ export const WALKS: Record<string, Walk> = {
       await app.thread('Fix checkout total').click();
       await expect(app.replies.last()).toContainText('needs tests');
       await at('chat');
-      await page.getByTitle(/^Permission mode/).click();
-      await at('permission modes');
-      await page.keyboard.press('Escape');
-      await page.locator('.dt-footer-right .vn-md-trigger, .dt-footer-right button').first().click();
+      await page.getByTitle(/^Model: /).click();
       await at('models');
+      await page.getByRole('button', { name: /^Permission mode/ }).click();
+      await at('permission modes');
       await page.keyboard.press('Escape');
 
       await app.newChat();
@@ -74,8 +73,7 @@ export const WALKS: Record<string, Walk> = {
     scenario: 'ready',
     async walk({ app }, at) {
       await app.newChat();
-      await app.page.getByTitle(/^Permission mode/).click();
-      await app.page.getByRole('menu').getByRole('button', { name: /^Default/ }).click();
+      await app.chooseMode('Default');
       await app.send('[permission always]');
       await expect(app.permission).toBeVisible();
       await at('permission request');
@@ -131,13 +129,13 @@ export const WALKS: Record<string, Walk> = {
       await page.getByRole('button', { name: 'Settings' }).click();
       await at('design system');
       await page.getByRole('button', { name: 'Harnesses', exact: true }).click();
-      const tiles = page.getByRole('group', { name: 'Available harnesses' });
-      await expect(tiles).toBeVisible();
-      await at('harness grid');
-      await tiles.getByRole('button', { name: /Codex/ }).click();
-      await page.getByText('Switch account').click();
-      await at('harness account');
-      await page.keyboard.press('Escape');
+      await expect(app.harness('Codex')).toBeVisible();
+      await at('harnesses');
+      await app.harness('Codex').click();
+      await page.getByRole('button', { name: 'Switch account…' }).click();
+      await at('harness settings');
+      await app.harness('Goose').click();
+      await at('harness to add');
       await page.getByRole('button', { name: 'Remote Hosts' }).click();
       await at('remote hosts');
       await page.getByRole('button', { name: 'Import chats' }).click();
@@ -146,7 +144,7 @@ export const WALKS: Record<string, Walk> = {
       await app.newChat();
       await page.getByTitle(/^Harness: /).click();
       await page.getByRole('menu', { name: 'Select harness' }).getByRole('button').last().click();
-      await at('harnesses');
+      await at('harness from a new chat');
     },
   },
 

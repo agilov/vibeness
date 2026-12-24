@@ -18,6 +18,7 @@ import {
   Crosshair,
   FileCode,
   Folder,
+  GitBranch,
   FolderOpen,
   Laptop,
   Loader2,
@@ -26,7 +27,6 @@ import {
   Paperclip,
   Plus,
   Server,
-  Shield,
   SlashSquare,
   Sparkles,
   Square,
@@ -47,6 +47,7 @@ import type {
 } from '../../server/types';
 import { apiFetch } from '../api';
 import { HarnessModelPicker } from './HarnessModelPicker';
+import { keepInView } from '../keep-in-view';
 import { openImagePreview } from './ImageLightbox';
 import {
   VibecoolRenderer,
@@ -70,6 +71,8 @@ interface RichChipComposerProps {
   modHint: string;
   isMac: boolean;
   cwd: string;
+  /** The git branch of the folder, if it is worth a mention. */
+  branch?: string | null;
   profileName?: string;
   recentFolders?: string[];
   onSelectFolder?: (path: string) => void;
@@ -416,6 +419,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
       profileName,
       recentFolders = [],
       onSelectFolder,
+      branch,
       onPickFolder,
       activeHostId = 'local',
       hostOptions = [],
@@ -510,8 +514,6 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
     const composerCardRef = useRef<HTMLDivElement | null>(null);
     const [menuOpen, setMenuOpen] = useState(false);
     const [menuView, setMenuView] = useState<'main' | 'commands' | 'modes' | `tool:${string}`>('main');
-    const [footerModeOpen, setFooterModeOpen] = useState(false);
-    const footerModeRef = useRef<HTMLDivElement | null>(null);
     const [footerHostOpen, setFooterHostOpen] = useState(false);
     const footerHostRef = useRef<HTMLDivElement | null>(null);
     const [footerFolderOpen, setFooterFolderOpen] = useState(false);
@@ -610,11 +612,8 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
     }, [menuOpen, modelMenuOpen, providerMenuOpen, contextOpen]);
 
     useEffect(() => {
-      if (!footerModeOpen && !footerHostOpen && !footerFolderOpen) return;
+      if (!footerHostOpen && !footerFolderOpen) return;
       const onDown = (e: MouseEvent) => {
-        if (footerModeOpen && footerModeRef.current && !footerModeRef.current.contains(e.target as Node)) {
-          setFooterModeOpen(false);
-        }
         if (footerHostOpen && footerHostRef.current && !footerHostRef.current.contains(e.target as Node)) {
           setFooterHostOpen(false);
         }
@@ -625,7 +624,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
       };
       document.addEventListener('mousedown', onDown);
       return () => document.removeEventListener('mousedown', onDown);
-    }, [footerModeOpen, footerHostOpen, footerFolderOpen]);
+    }, [footerHostOpen, footerFolderOpen]);
 
     const recomputeHasContent = useCallback(() => {
       const el = editorRef.current;
@@ -1704,7 +1703,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
         </button>
 
         {menuOpen && (
-          <div className="dt-menu-popover" data-dir={popoverDir} data-view={menuView} role="menu">
+          <div ref={keepInView} className="dt-menu-popover" data-dir={popoverDir} data-view={menuView} role="menu">
             {menuView === 'main' && (
               <>
                 {onTogglePick && (
@@ -2283,7 +2282,8 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
                     </button>
                     {isOpen && (
                       <div
-                        className="dt-custom-popover dt-dock-chip-popover dt-popover-left"
+                        ref={keepInView}
+                      className="dt-custom-popover dt-dock-chip-popover dt-popover-left"
                         data-dir="up"
                         role="menu"
                       >
@@ -2385,7 +2385,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
                           <span className="vn-footer-host-name">{label}</span>
                         </button>
                         {footerHostOpen && (
-                          <div className="dt-custom-popover dt-popover-left vn-host-popover" data-dir="up" role="menu">
+                          <div ref={keepInView} className="dt-custom-popover dt-popover-left vn-host-popover" data-dir="up" role="menu">
                             <button
                               type="button"
                               className="dt-menu-item vn-host-menu-item"
@@ -2495,6 +2495,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
                   </button>
                   {footerFolderOpen && (
                     <div
+                      ref={keepInView}
                       className={`dt-custom-popover dt-popover-left vn-folder-popover ${folderBrowseMode ? 'is-browsing' : ''}`}
                       data-dir="up"
                       role="menu"
@@ -2669,6 +2670,15 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
                   <span className="dt-footer-folder">{getFolderName(cwd)}</span>
                 </span>
               )}
+              {branch && (
+                <>
+                  <span className="vn-env-sep" aria-hidden="true">/</span>
+                  <span className="vn-footer-cwd vn-footer-branch" title={`Git branch: ${branch}`}>
+                    <GitBranch size={11} />
+                    <span>{branch}</span>
+                  </span>
+                </>
+              )}
             </div>
           </div>
 
@@ -2684,45 +2694,9 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
               effort={effort ?? null}
               lockHarness={!isWelcome}
               direction="up"
-              betweenSlot={
-                availableModes.length > 1 ? (
-                  <div className="dt-dropdown-wrap" ref={footerModeRef}>
-                    <button
-                      type="button"
-                      className="dt-meta-trigger vn-footer-mode-btn"
-                      data-open={footerModeOpen}
-                      data-custom={mode !== 'auto' && mode !== 'default'}
-                      onClick={() => setFooterModeOpen((v) => !v)}
-                      title="Permission mode (Shift+Tab to cycle)"
-                    >
-                      <Shield size={12} />
-                      <span className="vn-footer-mode-label">{activeModeLabel}</span>
-                      <ChevronDown size={11} className="dt-meta-caret" />
-                    </button>
-                    {footerModeOpen && (
-                      <div className="dt-custom-popover dt-popover-right" data-dir="up" role="menu">
-                        {availableModes.map((m) => (
-                          <button
-                            key={m.id}
-                            type="button"
-                            className="dt-menu-item"
-                            onClick={() => {
-                              onModeChange(m.id);
-                              setFooterModeOpen(false);
-                            }}
-                          >
-                            <div className="dt-menu-mode-col">
-                              <span className="dt-menu-label">{m.name}</span>
-                              {m.description && <span className="dt-menu-desc">{m.description}</span>}
-                            </div>
-                            {m.id === mode && <Check size={13} className="dt-menu-check" />}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ) : null
-              }
+              mode={mode}
+              modes={availableModes}
+              onModeChange={onModeChange}
               onSelect={(nextPid, nextMid) => {
                 if (onSelectProviderAndModel) {
                   onSelectProviderAndModel(nextPid, nextMid);
@@ -2763,7 +2737,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
                 </button>
 
                 {contextOpen && (
-                  <div className="dt-context-popover">
+                  <div ref={keepInView} className="dt-context-popover">
                     <div className="dt-context-popover-title">Context Window</div>
                     <div className="dt-context-popover-row">
                       <span>Used</span>

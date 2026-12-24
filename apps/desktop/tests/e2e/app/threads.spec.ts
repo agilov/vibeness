@@ -32,8 +32,7 @@ test('moves a chat to the top when the agent asks for permission', async ({ app 
   await app.page.waitForTimeout(1_000);
   await app.thread('Explain the cart').click();
   await expect(app.replies.last()).toContainText('It sums the item prices.');
-  await app.page.getByTitle(/^Permission mode/).click();
-  await app.page.getByRole('menu').getByRole('button', { name: /^Default/ }).click();
+  await app.chooseMode('Default');
   await app.send('[permission]');
   await expect(app.permission).toBeVisible();
   await expect.poll(() => app.threads.first().innerText()).toContain('Explain the cart');

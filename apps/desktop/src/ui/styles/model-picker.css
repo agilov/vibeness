@@ -1,11 +1,14 @@
 /* ─── Unified Harness + Model Picker (.vn-hm-*) ─── */
 .vn-hm-wrap {
   position: relative;
+  min-width: 0;
   display: inline-flex;
   align-items: center;
 }
 
 .vn-hm-trigger {
+  min-width: 0;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -28,6 +31,8 @@
 }
 
 .vn-hm-trigger-model {
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-weight: 500;
   color: var(--text-primary);
 }
@@ -36,6 +41,10 @@
   color: var(--text-muted);
   font-size: var(--font-size-sm);
   line-height: var(--leading-sm);
+}
+
+.vn-hm-trigger svg {
+  flex-shrink: 0;
 }
 
 .vn-hm-trigger-caret {
@@ -137,29 +146,24 @@
   animation: vn-shimmer 1.3s ease-in-out infinite;
 }
 
-/* ─── Trigger Harness + Model display & wrapped Effort pills ─── */
-.vn-hm-trigger-harness {
-  color: var(--text-secondary);
-  font-weight: 500;
+.vn-hm-trigger-mode {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+.vn-hm-trigger-mode[data-custom='true'] {
+  color: var(--accent-text);
 }
 
 /* ─── Dual Harness + Model Dropdowns with Effort Flyout Submenu ─── */
 .vn-dual-picker {
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-}
-
-.vn-harness-locked-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: var(--control-sm);
-  padding: 0 8px;
-  font-size: var(--font-size-sm);
-  line-height: var(--leading-sm);
-  color: var(--text-muted);
-  user-select: none;
 }
 
 .vn-harness-menu {
@@ -170,6 +174,7 @@
 .vn-model-menu {
   width: 324px;
   max-width: calc(100vw - 32px);
+  max-height: var(--menu-room);
   overflow: visible;
 }
 
@@ -211,9 +216,27 @@
 }
 
 .vn-md-list {
+  min-height: 72px;
   max-height: min(400px, 60vh);
   overflow-y: auto;
   overflow-x: hidden;
+}
+
+.vn-md-modes {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 4px 6px 6px;
+  border-top: 1px solid var(--border);
+}
+
+.vn-md-modes .vn-hm-older-toggle {
+  flex-shrink: 0;
+}
+
+.vn-md-mode-list {
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .vn-md-row-wrap {

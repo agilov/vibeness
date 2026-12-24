@@ -27,8 +27,7 @@ for (const [button, outcome] of [
   test(`passes the permission answer "${button}" to the agent`, async ({ app }) => {
     await app.newChat();
     // The default "Auto" mode answers by itself; ask the user instead.
-    await app.page.getByTitle(/^Permission mode/).click();
-    await app.page.getByRole('menu').getByRole('button', { name: /^Default/ }).click();
+    await app.chooseMode('Default');
     await app.send('[permission]');
     await expect(app.permission).toContainText('echo vibeness');
     await app.permission.getByRole('button', { name: button }).click();

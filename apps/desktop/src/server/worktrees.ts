@@ -50,6 +50,10 @@ const line = async (cwd: string, ...args: string[]) => (await git(cwd, args)).tr
 const lines = (text: string) => text.split('\n').filter(Boolean);
 const succeeds = (promise: Promise<unknown>) => promise.then(() => true, () => false);
 
+/** Null outside of git and for a detached HEAD. */
+export const currentBranch = (folder: string): Promise<string | null> =>
+  line(folder, 'symbolic-ref', '--short', 'HEAD').catch(() => null);
+
 export async function findRepo(folder: string): Promise<{ root: string; branch: string } | null> {
   try {
     const root = await line(folder, 'rev-parse', '--show-toplevel');

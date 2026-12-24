@@ -38,6 +38,7 @@ The folder where a harness keeps its login, settings and history (`~/.claude`, `
 - The same folder counts everywhere: starting the agent, sign-in check, built-in terminal, session history.
 - **Default means "variable not set"**, not an explicit `~/.claude`: Claude Code keeps its login elsewhere
   when the variable is set.
+- In a profile with logins of its own, the default folder of the computer cannot be chosen.
 - For harnesses with a variable: Claude `CLAUDE_CONFIG_DIR`, Codex `CODEX_HOME`, Pi `PI_CODING_AGENT_DIR`,
   own harnesses with an `isolationEnvVar`. Not shown for the others unless they document one.
 

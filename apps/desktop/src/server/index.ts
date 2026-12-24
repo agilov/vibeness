@@ -51,6 +51,7 @@ import {
   invalidateProvidersCache,
   pickDefaultProviderId,
 } from './providers.ts';
+import { currentBranch } from './worktrees.ts';
 import { createSessionToken, verifyLocalRequest } from './security.ts';
 import { SelfUpdateManager } from './self-update.ts';
 import { resolveSourceLayout } from './source-layout.ts';
@@ -285,7 +286,10 @@ function indexWorkspaceFiles(rootDir: string) {
   return results;
 }
 
-const profileManager = new ProfileManager();
+const profileManager = new ProfileManager(
+  undefined,
+  (id) => getHarnessesStore().getData().custom.find((h) => h.id === id)?.isolationEnvVar,
+);
 const harnessInfo = new HarnessInfoStore(getVibenessHome());
 const inFlightProbes = new Map<string, Promise<HarnessInfo | null>>();
 const selfUpdateManager = new SelfUpdateManager(APP_REPO_ROOT);
@@ -1115,9 +1119,15 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (req.method === 'GET' && route === '/git/branch') {
+      const folder = new URL(req.url || '/', 'http://localhost').searchParams.get('cwd') ?? '';
+      sendJson(res, 200, { ok: true, branch: path.isAbsolute(folder) ? await currentBranch(folder) : null });
+      return;
+    }
+
     if (req.method === 'POST' && route === '/pick-directory') {
-      const body = await readJsonBody<{ defaultPath?: string }>(req).catch(
-        () => ({} as { defaultPath?: string }),
+      const body = await readJsonBody<{ defaultPath?: string; hidden?: boolean }>(req).catch(
+        () => ({} as { defaultPath?: string; hidden?: boolean }),
       );
       const startDir =
         body.defaultPath && existsSync(body.defaultPath) ? body.defaultPath : os.homedir();
@@ -1125,7 +1135,7 @@ const server = http.createServer(async (req, res) => {
       const pickMac = (): Promise<string | null> =>
         new Promise((resolve) => {
           const escaped = startDir.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-          const script = `POSIX path of (choose folder default location POSIX file "${escaped}" with prompt "Choose base folder for this profile")`;
+          const script = `POSIX path of (choose folder default location POSIX file "${escaped}" with prompt "Choose a folder"${body.hidden ? ' invisibles true' : ''})`;
           execFile('osascript', ['-e', script], { timeout: 120_000 }, (err, stdout) => {
             if (err) return resolve(null);
             const chosen = String(stdout || '').trim().replace(/\/+$/, '');
@@ -2004,7 +2014,27 @@ const server = http.createServer(async (req, res) => {
         enabledCatalogIds: storeData.enabledCatalogIds,
         custom: storeData.custom,
         catalog: CATALOG_HARNESSES,
+        configFolders: Object.fromEntries(
+          all.map((p) => [p.id, profileManager.getConfigFolder(activeProfile.id, p.id)]),
+        ),
+        homeDir: os.homedir(),
       });
+      return;
+    }
+
+    if (req.method === 'POST' && route === '/harnesses/config-folder') {
+      try {
+        const body = await readJsonBody<{ id?: string; path?: string | null }>(req);
+        if (!body.id || (body.path !== null && typeof body.path !== 'string')) {
+          sendJson(res, 400, { ok: false, error: 'Missing id or path' });
+          return;
+        }
+        profileManager.setConfigFolder(profileManager.getActiveProfile().id, body.id, body.path);
+        invalidateProvidersCache();
+        sendJson(res, 200, { ok: true });
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
       return;
     }
 

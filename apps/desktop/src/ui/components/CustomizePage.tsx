@@ -1,5 +1,4 @@
 import {
-  ArrowLeft,
   Check,
   ChevronRight,
   Circle,
@@ -82,10 +81,9 @@ interface CustomizePageProps {
 
 export type CustomizeSection = 'design-system' | 'hosts' | 'import-sessions' | 'git-updates' | 'harnesses';
 
-export function SettingsNavigation({ section, onSelect, onBack }: {
+export function SettingsNavigation({ section, onSelect }: {
   section: CustomizeSection;
   onSelect: (section: CustomizeSection) => void;
-  onBack: () => void;
 }) {
   const items: Array<{ id: CustomizeSection; label: string; icon: typeof Palette }> = [
     { id: 'harnesses', label: 'Harnesses', icon: Terminal },
@@ -97,9 +95,6 @@ export function SettingsNavigation({ section, onSelect, onBack }: {
   return (
     <div className="vn-settings-navigation">
       <div className="vn-settings-navigation-head">
-        <button type="button" className="vc-back-btn" onClick={onBack}>
-          <ArrowLeft size={14} /> Chats
-        </button>
         <span>Settings</span>
       </div>
       <nav className="vn-customize-menu" aria-label="Settings">

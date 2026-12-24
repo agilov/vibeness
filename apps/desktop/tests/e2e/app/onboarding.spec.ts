@@ -52,7 +52,7 @@ test.describe('on a clean machine', () => {
     world.setHarness('codex', 'ready');
     await expect(page.getByText('Codex is connected')).toBeVisible({ timeout: 15_000 });
     await page.getByRole('button', { name: 'Start working' }).click();
-    await expect(page.locator('.dt-footer-right')).toContainText('Codex');
+    await expect(page.getByTitle('Harness: Codex', { exact: true })).toBeVisible();
     await app.send('Hello, Codex');
     await expect(app.replies.last()).toContainText('Hello, Codex');
   });
@@ -82,7 +82,7 @@ test.describe('when coming from the CLI', () => {
     await expect(heading(page, 'You’re using Codex')).toBeVisible();
     await page.getByRole('button', { name: 'Continue' }).click();
     await page.getByRole('button', { name: 'Start working' }).click();
-    await expect(page.locator('.dt-footer-right')).toContainText('Codex');
+    await expect(page.getByTitle('Harness: Codex', { exact: true })).toBeVisible();
   });
 
   test('skips the import and stays finished after a restart', async ({ app, core, launch }) => {

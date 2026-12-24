@@ -12,6 +12,7 @@ import { patchMessage } from '../server/message-patch';
 import type { LiveLink, OpenSession, QueuedMessage } from '../server/types';
 import {
   ArrowDown,
+  ArrowLeft,
   Check,
   ChevronDown,
   ChevronRight,
@@ -28,6 +29,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  Activity,
   createContext,
   memo,
   startTransition,
@@ -73,6 +75,8 @@ import { MarkdownText } from './components/MarkdownText';
 import { PermissionCard } from './components/PermissionCard';
 import { PlanCard } from './components/PlanCard';
 import { FocusedPage } from './components/FocusedPage';
+import { useEscape } from './use-escape';
+import { useGitBranch } from './use-git-branch';
 import { ProfileEditorPage } from './components/ProfileEditorPage';
 import { ProviderOnboarding } from './components/ProviderOnboarding';
 import { OnboardingWizard } from './components/OnboardingWizard';
@@ -399,9 +403,7 @@ function PanelChoices({ onSelect, toolTitle }: {
   );
 }
 
-type FocusedPageTarget =
-  | { kind: 'profile'; profile?: VibenessProfile }
-  | { kind: 'harness'; id: string };
+type FocusedPageTarget = { kind: 'profile'; profile?: VibenessProfile };
 
 export function VibenessApp() {
   const [profiles, setProfiles] = useState<VibenessProfile[]>([]);
@@ -500,17 +502,27 @@ export function VibenessApp() {
 
   const [providerId, setProviderId] = useState('claude');
   const [providers, setProviders] = useState<ProviderStatus[]>([]);
-  const [showHarnessGrid, setShowHarnessGrid] = useState(false);
   // First-run wizard: shown once, to people with no chats yet.
   const [onboardingDone, setOnboardingDone] = useState<boolean | null>(null);
   const [wizard, setWizard] = useState<'unknown' | 'show' | 'hidden'>('unknown');
   const isEmptySession = messages.length === 0;
-  const isChat = wizard !== 'show' && !showHarnessGrid && !customizeOpen && !isEmptySession;
+  const isChat = wizard !== 'show' && !customizeOpen && !isEmptySession;
   const openTerminal = useCallback((command: string) => {
     setPendingTerminalCmd(command ? { id: Date.now(), command } : null);
     if (!focusedPage && (isChat || wizard === 'show')) setPanel('terminal');
     else setLoginTerminalOpen(true);
   }, [focusedPage, isChat, wizard]);
+
+  const [openHarness, setOpenHarness] = useState<string | null>(null);
+  const offeredSetup = useRef(false);
+  const openHarnessSettings = useCallback((id: string | null) => {
+    setOpenHarness(id);
+    setCustomizeSection('harnesses');
+    setPanel(null);
+    setCustomizeOpen(true);
+  }, []);
+  const closeSettings = useCallback(() => setCustomizeOpen(false), []);
+  useEscape(customizeOpen && wizard !== 'show' && !focusedPage && !loginTerminalOpen, closeSettings);
 
   const [tourOpen, setTourOpen] = useState(false);
 
@@ -548,12 +560,13 @@ export function VibenessApp() {
     };
     if (Array.isArray(data.providers)) {
       setProviders(data.providers);
-      if (data.providers.length > 0 && data.providers.every((p) => p.health !== 'ready')) {
-        setShowHarnessGrid(true);
-      }
+      const noneReady = data.providers.length > 0 && data.providers.every((p) => p.health !== 'ready');
+      // Once: whoever leaves the settings wants to be somewhere else.
+      if (noneReady && !offeredSetup.current) openHarnessSettings(null);
+      offeredSetup.current = noneReady;
     }
     if (data.preferredProviderId) setProviderId(data.preferredProviderId);
-  }, []);
+  }, [openHarnessSettings]);
 
   const refreshToolsMeta = useCallback(async () => {
     const res = await apiFetch('/tools');
@@ -1056,7 +1069,6 @@ export function VibenessApp() {
     async (targetCwd?: string, targetHostId?: string, draft?: string) => {
       setCustomizeOpen(false);
       closePanel();
-      setShowHarnessGrid(false);
       const hid = targetHostId || activeHostIdRef.current || 'local';
       if (hid !== activeHostIdRef.current) {
         await switchActiveHost(hid, { selectThreadId: null });
@@ -1173,6 +1185,7 @@ export function VibenessApp() {
       });
       if (res.ok) {
         closePanel();
+        offeredSetup.current = false;
         await refreshProfiles();
         await refreshProviders(true);
         setActiveThreadId(null);
@@ -1199,6 +1212,7 @@ export function VibenessApp() {
       });
       if (res.ok) {
         const data = (await res.json()) as { profile?: VibenessProfile };
+        offeredSetup.current = false;
         await refreshProfiles();
         await refreshProviders(true);
         if (data.profile?.baseDir) {
@@ -1238,8 +1252,17 @@ export function VibenessApp() {
         setProfileMenuOpen(false);
       }
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      setProfileMenuOpen(false);
+    };
     document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
   }, [profileMenuOpen]);
 
   // Workspace shortcuts only apply to chats that have started.
@@ -1328,10 +1351,6 @@ export function VibenessApp() {
     if (providers.length > 0) setWizard('show');
   }, [wizard, onboardingDone, providers.length]);
 
-  const handleOpenProviderSetup = useCallback((pid: string) => {
-    setFocusedPage({ kind: 'harness', id: pid });
-  }, []);
-
   const handlePickWorkspaceFolder = useCallback(async () => {
     const res = await apiFetch('/pick-directory', {
       method: 'POST',
@@ -1403,13 +1422,13 @@ export function VibenessApp() {
     if (activeProfile?.color) setProfileColor(activeProfile.color);
   }, [activeProfile?.color]);
   const activeThread = threads.find((t) => t.id === activeThreadId) ?? null;
+  const branch = useGitBranch(activeHostId, cwd, isRunning, messages.length);
   const selectThread = (
     t: Pick<ThreadSummary, 'id' | 'cwd' | 'guestOrigin' | 'providerId'> & { hostId?: string },
   ) => {
     const targetHost = t.hostId || 'local';
     setCustomizeOpen(false);
     closePanel();
-    setShowHarnessGrid(false);
     setVisibleLimit(INITIAL_VISIBLE_MESSAGES);
     setProviderId(t.providerId);
     if (targetHost !== activeHostIdRef.current) {
@@ -1444,19 +1463,16 @@ export function VibenessApp() {
 
   const refreshHarnesses = useCallback(() => { void refreshProviders(true); }, [refreshProviders]);
 
-  const renderHarnesses = (selectedId: string | null) => (
+  const harnesses = (
     <HarnessesPage
       key={activeProfileId}
       profileName={activeProfile?.name || 'Personal'}
       activeProviderId={providerId}
-      selectedId={selectedId}
-      welcomeMode={showHarnessGrid}
-      onSelect={(id) => id ? handleOpenProviderSetup(id) : goBack()}
+      openId={openHarness}
+      onOpen={setOpenHarness}
       onUseHarness={(id) => {
         handleSelectProviderAndModel(id, null);
-        setCustomizeOpen(false);
-        setShowHarnessGrid(false);
-        goBack();
+        closeSettings();
       }}
       onRunInTerminal={openTerminal}
       onAddHarness={() => void addHarness()}
@@ -1479,9 +1495,7 @@ export function VibenessApp() {
     />
   );
 
-  const page = focusedPage?.kind === 'harness' ? (
-    renderHarnesses(focusedPage.id)
-  ) : focusedPage?.kind === 'profile' ? (
+  const page = focusedPage ? (
     <ProfileEditorPage
       mode={focusedPage.profile ? 'edit' : 'create'}
       initialProfile={focusedPage.profile}
@@ -1657,8 +1671,10 @@ export function VibenessApp() {
             {customizeOpen ? (
               <SettingsNavigation
                 section={customizeSection}
-                onSelect={setCustomizeSection}
-                onBack={() => setCustomizeOpen(false)}
+                onSelect={(section) => {
+                  setOpenHarness(null);
+                  setCustomizeSection(section);
+                }}
               />
             ) : (
               <>
@@ -1680,29 +1696,35 @@ export function VibenessApp() {
                 />
 
                 <ExtensionSlot slot="sidebar-bottom" />
-
-                <div className="vn-sidebar-footer">
-                  <button
-                    type="button"
-                    className="vn-update-btn"
-                    onClick={() => {
-                      setShowHarnessGrid(false);
-                      setCustomizeSection('design-system');
-                      closePanel();
-                      setCustomizeOpen(true);
-                    }}
-                  >
-                    <Settings size={13} />
-                    <span>Settings</span>
-                  </button>
-                </div>
               </>
             )}
+            {/* One button in one place: a second click goes back. */}
+            <div className="vn-sidebar-footer">
+              {customizeOpen ? (
+                <button type="button" className="vn-update-btn" title="Back to chats (Esc)" onClick={closeSettings}>
+                  <ArrowLeft size={13} />
+                  <span>Chats</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="vn-update-btn"
+                  onClick={() => {
+                    setCustomizeSection('design-system');
+                    closePanel();
+                    setCustomizeOpen(true);
+                  }}
+                >
+                  <Settings size={13} />
+                  <span>Settings</span>
+                </button>
+              )}
+            </div>
           </aside>
         )}
 
         {/* Main Chat + Tools Canvas */}
-        <main className="dt-shell vn-main" data-stage={isEmptySession ? 'welcome' : 'chat'}>
+        <main className="dt-shell vn-main" data-stage={isEmptySession && !customizeOpen ? 'welcome' : 'chat'}>
           <ExtensionSlot slot="chat-header" />
           {error && wizard !== 'show' && (
             <div className="dt-error-banner" data-kind={limitKind(error)} role="alert">
@@ -1751,7 +1773,7 @@ export function VibenessApp() {
               onFinish={(harnessId, tour) => {
                 void apiFetch('/onboarding', { method: 'POST' });
                 setWizard('hidden');
-                setShowHarnessGrid(false);
+                setCustomizeOpen(false);
                 setPanel(null);
                 if (harnessId !== providerId) handleSelectProviderAndModel(harnessId, null);
                 else {
@@ -1767,8 +1789,8 @@ export function VibenessApp() {
                 if (tour) setTimeout(() => setTourOpen(true), 450);
               }}
             />
-          ) : (customizeOpen ? customizeSection === 'harnesses' : showHarnessGrid) ? (
-            renderHarnesses(null)
+          ) : customizeOpen && customizeSection === 'harnesses' ? (
+            harnesses
           ) : customizeOpen && customizeSection !== 'harnesses' ? (
             <CustomizePage
               section={customizeSection}
@@ -1789,7 +1811,10 @@ export function VibenessApp() {
               }
               onAgentMerge={(repoRoot, prompt) => void handleCreateThread(repoRoot, undefined, prompt)}
             />
-          ) : isEmptySession ? (
+          ) : null}
+
+          {/* Behind the settings the chat keeps what was typed and where it was scrolled. */}
+          {wizard !== 'show' && <Activity mode={customizeOpen ? 'hidden' : 'visible'}>{isEmptySession ? (
             <div className="dt-welcome-stage">
               <div className="dt-welcome-inner">
                 <h1 className="dt-welcome-heading">Freedom.</h1>
@@ -1802,6 +1827,7 @@ export function VibenessApp() {
                   modHint={MOD_HINT}
                   isMac={IS_MAC}
                   cwd={cwd}
+                  branch={branch}
                   profileName={activeProfile?.name}
                   recentFolders={(() => {
                     const stored = recentDirsByHost[activeHostId] || [];
@@ -1826,7 +1852,6 @@ export function VibenessApp() {
                   }))}
                   onSelectHost={(hid) => void switchActiveHost(hid)}
                   onAddHost={() => {
-                    setShowHarnessGrid(false);
                     setLeftSidebarOpen(true);
                     setCustomizeSection('hosts');
                     setCustomizeOpen(true);
@@ -1864,7 +1889,7 @@ export function VibenessApp() {
                   onProviderChange={(id) => {
                     setProviderId(id);
                     const p = providers.find((x) => x.id === id);
-                    if (p && p.health !== 'ready') setShowHarnessGrid(true);
+                    if (p && p.health !== 'ready') openHarnessSettings(id);
                     void apiFetch('/provider', {
                       method: 'POST',
                       headers: { 'Content-Type': 'application/json' },
@@ -1874,7 +1899,7 @@ export function VibenessApp() {
                   onSelectProviderAndModel={handleSelectProviderAndModel}
                   onSignInInTerminal={handleSignInInTerminal}
                   threadId={activeThreadId}
-                  onOpenSetup={handleOpenProviderSetup}
+                  onOpenSetup={openHarnessSettings}
                   dockSlotTools={dockSlotTools}
                   aboveComposerTools={aboveComposerTools}
                   plusMenuTools={plusMenuTools}
@@ -1974,6 +1999,7 @@ export function VibenessApp() {
                   modHint={MOD_HINT}
                   isMac={IS_MAC}
                   cwd={cwd}
+                  branch={branch}
                   profileName={activeProfile?.name}
                   recentFolders={(() => {
                     const stored = recentDirsByHost[activeHostId] || [];
@@ -2028,7 +2054,7 @@ export function VibenessApp() {
                   onSelectProviderAndModel={handleSelectProviderAndModel}
                   onSignInInTerminal={handleSignInInTerminal}
                   threadId={activeThreadId}
-                  onOpenSetup={handleOpenProviderSetup}
+                  onOpenSetup={openHarnessSettings}
                   dockSlotTools={dockSlotTools}
                   aboveComposerTools={aboveComposerTools}
                   plusMenuTools={plusMenuTools}
@@ -2036,7 +2062,7 @@ export function VibenessApp() {
               </div>
             </ThreadPrimitive.Root>
             </SessionStatusContext.Provider>
-          )}
+          )}</Activity>}
 
           {tourOpen && <FeatureTour onClose={() => setTourOpen(false)} />}
           <ImageLightbox />

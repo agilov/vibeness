@@ -94,7 +94,7 @@ test('turning it off removes the hook and the sessions', async ({ app, claude, w
   await expect(toggle).toBeChecked();
   await toggle.click();
   await expect(toggle).not.toBeChecked();
-  await app.page.getByRole('button', { name: 'Back', exact: true }).click();
+  await app.page.getByRole('button', { name: 'Chats', exact: true }).click();
   await expect(app.threads.first()).toBeVisible();
   await expect(open(app)).toHaveCount(0);
   expect(existsSync(settings) && readFileSync(settings, 'utf8').includes('asyncRewake')).toBe(false);

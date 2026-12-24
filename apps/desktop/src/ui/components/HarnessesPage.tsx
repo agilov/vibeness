@@ -1,35 +1,29 @@
-import {
-  Check,
-  Copy,
-  Loader2,
-  Play,
-  Plus,
-  RefreshCw,
-  TerminalSquare,
-  Trash2,
-} from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronRight, Copy, FolderOpen, Plus, RefreshCw, TerminalSquare } from 'lucide-react';
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { CatalogHarnessSpec, CustomHarnessEntry } from '../../server/harnesses/store';
-import type { ProviderStatus } from '../../server/types';
+import type { ConfigFolder } from '../../server/profiles';
+import type { ProviderHealth, ProviderStatus } from '../../server/types';
 import { apiFetch } from '../api';
 import { LiveClaudeSwitch } from './LiveClaudeSwitch';
-import { Badge, Button, Card, Switch } from '@vibeness/ui/primitives';
+import { Badge, Button, Switch } from '@vibeness/ui/primitives';
 
 interface HarnessesApiResponse {
-  ok: boolean;
   active: ProviderStatus[];
   hiddenIds: string[];
   enabledCatalogIds: string[];
   custom: CustomHarnessEntry[];
   catalog: CatalogHarnessSpec[];
+  /** Null for a harness whose folder cannot be moved. */
+  configFolders: Record<string, ConfigFolder | null>;
+  homeDir: string;
 }
 
 interface HarnessesPageProps {
   profileName: string;
   activeProviderId: string;
-  welcomeMode: boolean;
-  selectedId: string | null;
-  onSelect: (id: string | null) => void;
+  /** The row that shows its settings. */
+  openId: string | null;
+  onOpen: (id: string | null) => void;
   onUseHarness: (providerId: string) => void;
   onRunInTerminal: (command: string) => void;
   onAddHarness: () => void;
@@ -37,6 +31,19 @@ interface HarnessesPageProps {
 }
 
 const BUILTIN_IDS = new Set(['claude', 'codex', 'agy']);
+
+const STATUS: Record<ProviderHealth, { text: string; tone: string }> = {
+  ready: { text: 'Connected', tone: 'ready' },
+  not_logged_in: { text: 'Sign in required', tone: 'warn' },
+  not_installed: { text: 'Not installed', tone: 'muted' },
+};
+
+/** The commands that leave an account; everything else signs out in its own way. */
+const SIGN_OUT: Record<string, string> = {
+  claude: 'claude auth logout',
+  codex: 'codex logout',
+  agy: 'agy logout',
+};
 
 export function HarnessTileGlyph({ id, size = 16 }: { id: string; size?: number }) {
   if (id === 'claude') {
@@ -77,28 +84,32 @@ export function HarnessTileGlyph({ id, size = 16 }: { id: string; size?: number 
   );
 }
 
-type UnifiedTile =
-  | { kind: 'active'; harness: ProviderStatus }
-  | { kind: 'catalog'; spec: CatalogHarnessSpec };
+async function post(route: string, body: object): Promise<Response> {
+  const res = await apiFetch(route, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const { error } = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(error ?? 'That did not work. Try again.');
+  }
+  return res;
+}
+
+const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 export function HarnessesPage({
   profileName,
   activeProviderId,
-  selectedId,
-  welcomeMode,
-  onSelect,
+  openId,
+  onOpen,
   onUseHarness,
   onRunInTerminal,
   onAddHarness,
   onChanged,
 }: HarnessesPageProps) {
   const [data, setData] = useState<HarnessesApiResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [enablingId, setEnablingId] = useState<string | null>(null);
-  const [installChoice, setInstallChoice] = useState<Record<string, string>>({});
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [testingId, setTestingId] = useState<string | null>(null);
-  const [testResults, setTestResults] = useState<Record<string, { ok: boolean; msg: string }>>({});
   const [error, setError] = useState<string | null>(null);
   const lastStatus = useRef<string | undefined>(undefined);
   const request = useRef(0);
@@ -116,9 +127,7 @@ export function HarnessesPage({
       setData(next);
       setError(null);
     } catch (err) {
-      if (id === request.current) setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      if (id === request.current) setLoading(false);
+      if (id === request.current) setError(messageOf(err));
     }
   }, [onChanged]);
 
@@ -127,463 +136,376 @@ export function HarnessesPage({
     return () => { request.current++; };
   }, [load]);
 
+  const open = data?.active.find((h) => h.id === openId);
+  const waiting = open !== undefined && open.health !== 'ready';
   useEffect(() => {
-    if (!selectedId) return;
+    if (!waiting) return;
     const timer = setInterval(() => void load(true), 4000);
     return () => clearInterval(timer);
-  }, [load, selectedId]);
+  }, [load, waiting]);
 
-  const activeList = data?.active ?? [];
-  const hiddenSet = new Set(data?.hiddenIds ?? []);
-  const enabledCatalogSet = new Set(data?.enabledCatalogIds ?? []);
-  const availableCatalog = (data?.catalog ?? []).filter((c) => !enabledCatalogSet.has(c.id));
+  // Whoever comes from a new chat lands on the open row, however long the table is.
+  const loaded = data !== null;
+  const openRow = useRef<HTMLTableRowElement>(null);
+  useEffect(() => {
+    if (loaded) openRow.current?.scrollIntoView({ block: 'nearest' });
+  }, [loaded, openId]);
 
-  const tiles: UnifiedTile[] = useMemo(
-    () => [
-      ...activeList.map((harness): UnifiedTile => ({ kind: 'active', harness })),
-      ...availableCatalog.map((spec): UnifiedTile => ({ kind: 'catalog', spec })),
-    ],
-    [activeList, availableCatalog],
-  );
-
-  const selectedTile = tiles.find((tile) =>
-    (tile.kind === 'active' ? tile.harness.id : tile.spec.id) === selectedId,
-  );
-
-  const handleEnableCatalog = async (id: string) => {
-    setEnablingId(id);
+  /** Changes something and shows the result; what went wrong is said above the table. */
+  const change = async (route: string, body: object) => {
     try {
-      const res = await apiFetch('/harnesses/enable', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id }),
-      });
-      if (res.ok) {
-        await load(true);
-      } else setError('Could not add this harness.');
-    } catch {
-      setError('Could not add this harness.');
-    } finally {
-      setEnablingId(null);
-    }
-  };
-
-  const handleToggleHidden = async (id: string, visible: boolean) => {
-    const res = await apiFetch('/harnesses/toggle-hidden', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, hidden: !visible }),
-    });
-    if (res.ok) {
-      await load(false);
+      await post(route, body);
+      await load(true);
       onChanged();
+    } catch (err) {
+      setError(messageOf(err));
     }
   };
 
-  const handleRemove = async (id: string) => {
-    const res = await apiFetch('/harnesses/remove', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id }),
-    });
-    if (res.ok) {
-      onChanged();
-      onSelect(null);
-    }
-  };
+  const enabled = new Set(data?.enabledCatalogIds);
+  const available = data?.catalog.filter((c) => !enabled.has(c.id)) ?? [];
 
-  const handleTest = async (id: string) => {
-    setTestingId(id);
-    setTestResults((prev) => ({ ...prev, [id]: { ok: true, msg: 'Testing ACP handshake…' } }));
-    try {
-      const res = await apiFetch('/harnesses/test', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id }),
-      });
-      const out = (await res.json()) as {
-        ok: boolean;
-        modelsCount?: number;
-        models?: string[];
-        error?: string;
-      };
-      if (out.ok) {
-        setTestResults((prev) => ({
-          ...prev,
-          [id]: {
-            ok: true,
-            msg:
-              out.modelsCount && out.modelsCount > 0
-                ? `Connected · ${out.modelsCount} models (${(out.models || []).slice(0, 3).join(', ')})`
-                : 'Connected via ACP',
-          },
-        }));
-      } else {
-        setTestResults((prev) => ({
-          ...prev,
-          [id]: { ok: false, msg: out.error || 'Connection failed' },
-        }));
-      }
-    } finally {
-      setTestingId(null);
-    }
-  };
-
-  const copyCommand = (id: string, cmd: string) => {
-    void navigator.clipboard?.writeText(cmd);
-    setCopiedId(id);
-    setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1500);
-  };
-
-  const renderSelectedPanel = () => {
-    if (!selectedTile) return null;
-
-    if (selectedTile.kind === 'catalog') {
-      const item = selectedTile.spec;
-      return (
-        <Card className="vn-hdetail-card">
-          <div className="vn-hcard-top">
-            <div className="vn-hcard-title-group">
-              <HarnessTileGlyph id={item.id} size={17} />
-              <span className="vn-hcard-name">{item.name}</span>
-              <Badge variant="outline">Available</Badge>
-            </div>
-          </div>
-
-          <div className="vn-hcard-sub">{item.subtitle}</div>
-          {item.id === 'pi' && (
-            <div className="vn-hcard-detail">
-              Pi is multi-provider: its models come from accounts connected via <code>pi</code> →{' '}
-              <code>/login</code> or shell API keys.
-            </div>
-          )}
-
-          <div className="vn-hcard-actions">
-            <Button
-              variant="primary"
-              size="sm"
-              disabled={enablingId === item.id}
-              onClick={() => void handleEnableCatalog(item.id)}
-            >
-              {enablingId === item.id ? (
-                <Loader2 size={12} className="vn-hm-spin" />
-              ) : (
-                <Plus size={12} />
-              )}
-              <span>Add {item.name}</span>
-            </Button>
-          </div>
-        </Card>
-      );
-    }
-
-    const h = selectedTile.harness;
-    const isHidden = hiddenSet.has(h.id);
-    const isBuiltin = BUILTIN_IDS.has(h.id);
-    const installOpts =
-      h.installOptions && h.installOptions.length > 0
-        ? h.installOptions
-        : [{ id: 'default', label: 'Install', command: h.installCommand }];
-    const selectedInstallId = installChoice[h.id] || installOpts[0].id;
-    const selectedInstall = installOpts.find((o) => o.id === selectedInstallId) ?? installOpts[0];
-    const testRes = testResults[h.id];
-
+  const row = (
+    { id, name, status, account, version }: {
+      id: string; name: string; status: { text: string; tone: string }; account?: string; version?: string;
+    },
+    visible: ReactNode,
+    settings: ReactNode,
+  ) => {
+    const isOpen = openId === id;
+    const toggle = () => onOpen(isOpen ? null : id);
     return (
-      <Card className="vn-hdetail-card">
-        <div className="vn-hcard-top">
-          <div className="vn-hcard-title-group">
-            <HarnessTileGlyph id={h.id} size={17} />
-            <span className="vn-hcard-name">{h.name}</span>
-            <Badge
-              variant={
-                h.health === 'ready'
-                  ? 'success'
-                  : h.health === 'not_logged_in'
-                    ? 'warning'
-                    : 'outline'
-              }
-            >
-              {h.health === 'ready'
-                ? h.accountLabel ? 'Connected · ' + h.accountLabel : 'Connected'
-                : h.health === 'not_logged_in'
-                  ? 'Sign in required'
-                  : 'Not installed'}
-            </Badge>
-            {h.id === activeProviderId && h.health === 'ready' && (
-              <Badge variant="accent">Active</Badge>
-            )}
-          </div>
-
-          <div className="vn-hcard-right">
-            {!isBuiltin && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => void handleRemove(h.id)}
-                title="Remove harness"
-              >
-                <Trash2 size={12} />
-              </Button>
-            )}
-            <div className="vn-hcard-toggle" title="Show in harness dropdown">
-              <span>Visible</span>
-              <Switch
-                checked={!isHidden}
-                onCheckedChange={(v) => void handleToggleHidden(h.id, v)}
-                aria-label={`Show ${h.name} in picker`}
-              />
-            </div>
-          </div>
-        </div>
-
-        <div className="vn-hcard-sub">
-          {h.subtitle}
-          {h.version && ` · ${h.version}`}
-        </div>
-
-        {h.id === 'pi' && (
-          <div className="vn-hcard-detail">
-            Pi is multi-provider: its models come from accounts connected via <code>pi</code> →{' '}
-            <code>/login</code> (Claude, ChatGPT, Copilot, Gemini) or shell API keys (
-            <code>ANTHROPIC_API_KEY</code>, <code>OPENAI_API_KEY</code>, <code>GEMINI_API_KEY</code>).
-          </div>
-        )}
-        {h.detail && h.health !== 'ready' && h.id !== 'pi' && (
-          <div className="vn-hcard-detail">{h.detail}</div>
-        )}
-
-        {/* Step-by-step setup guidance when not ready */}
-        {h.health !== 'ready' && (
-          <div className="vn-hcard-steps">
-            <div className="vn-hcard-step" data-done={h.installed} data-active={!h.installed}>
-              <span className="vn-step-num">{h.installed ? <Check size={11} /> : '1'}</span>
-              <span>Install {h.name} CLI</span>
-            </div>
-            <div className="vn-hcard-step" data-active={h.installed && !h.loggedIn}>
-              <span className="vn-step-num">2</span>
-              <span>
-                {h.id === 'pi'
-                  ? 'Open Pi in Terminal, type /login, and connect a provider'
-                  : `Sign in to ${h.name} for profile "${profileName}"`}
-              </span>
-            </div>
-            <div className="vn-hcard-step">
-              <span className="vn-step-num">3</span>
-              <span>Vibeness detects sign-in automatically — ready to chat</span>
-            </div>
-          </div>
-        )}
-
-        {/* Not installed */}
-        {h.health === 'not_installed' && selectedInstall?.command && (
-          <div className="vn-hcard-setup-box">
-            {installOpts.length > 1 && (
-              <div className="vn-ds-seg">
-                {installOpts.map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    className="vn-ds-seg-btn"
-                    data-active={opt.id === selectedInstall.id}
-                    onClick={() => setInstallChoice((prev) => ({ ...prev, [h.id]: opt.id }))}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            )}
-            <div className="vn-hcard-cmd-row">
-              <code>{selectedInstall.command}</code>
+      <Fragment key={id}>
+        <tr className="vn-hrow" data-open={isOpen} onClick={toggle}>
+          <td className="vn-hrow-logo"><HarnessTileGlyph id={id} size={16} /></td>
+          <td>
+            <span className="vn-hrow-name">
               <button
                 type="button"
-                className="vn-term-icon-btn"
-                onClick={() => copyCommand(h.id, selectedInstall.command)}
-                title="Copy command"
+                aria-expanded={isOpen}
+                aria-controls={isOpen ? `vn-harness-${id}` : undefined}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggle();
+                }}
               >
-                {copiedId === h.id ? <Check size={12} /> : <Copy size={12} />}
+                {name}
               </button>
-            </div>
-            <div className="vn-ds-demo-row">
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => onRunInTerminal(selectedInstall.command)}
-              >
-                <TerminalSquare size={12} />
-                <span>Install in Terminal</span>
-              </Button>
-            </div>
-          </div>
+              {id === activeProviderId && <Badge variant="accent">Active</Badge>}
+            </span>
+          </td>
+          <td>
+            <span className="vn-hrow-status" data-tone={status.tone}>{status.text}</span>
+          </td>
+          <td className="vn-hrow-account" title={account}>{account}</td>
+          <td className="vn-hrow-version" title={version}>{version}</td>
+          <td className="vn-hrow-visible" onClick={(e) => e.stopPropagation()}>{visible}</td>
+          <td className="vn-hrow-chevron"><ChevronRight size={14} aria-hidden="true" /></td>
+        </tr>
+        {isOpen && (
+          <tr className="vn-hrow-settings" id={`vn-harness-${id}`} ref={openRow}>
+            <td />
+            <td colSpan={6}>{settings}</td>
+          </tr>
         )}
-
-        {/* Not logged in */}
-        {h.health === 'not_logged_in' && (
-          <div className="vn-hcard-setup-box">
-            <div className="vn-hcard-cmd-row">
-              <code>{h.id === 'pi' ? 'pi   # then type /login inside Pi' : h.loginCommand}</code>
-              <button
-                type="button"
-                className="vn-term-icon-btn"
-                onClick={() => copyCommand(`${h.id}-login`, h.loginCommand)}
-                title="Copy login command"
-              >
-                {copiedId === `${h.id}-login` ? <Check size={12} /> : <Copy size={12} />}
-              </button>
-            </div>
-            <div className="vn-ds-demo-row">
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => onRunInTerminal(h.loginCommand)}
-              >
-                <TerminalSquare size={12} />
-                <span>{h.id === 'pi' ? 'Open Pi in Terminal' : 'Sign in in Terminal'}</span>
-              </Button>
-              <span className="vn-hcard-auto-hint">Waiting for sign-in… updates automatically</span>
-            </div>
-          </div>
-        )}
-
-        {/* Ready */}
-        {h.health === 'ready' && (
-          <div className="vn-hcard-actions">
-            {(h.id !== activeProviderId || welcomeMode) && (
-              <Button variant="primary" size="sm" onClick={() => onUseHarness(h.id)}>
-                <span>Use {h.name}</span>
-              </Button>
-            )}
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={testingId === h.id}
-              onClick={() => void handleTest(h.id)}
-            >
-              {testingId === h.id ? (
-                <Loader2 size={12} className="vn-hm-spin" />
-              ) : (
-                <Play size={12} />
-              )}
-              <span>Test &amp; refresh models</span>
-            </Button>
-          </div>
-        )}
-
-        {h.health === 'ready' && h.loginCommand && (
-          <details className="vn-hcard-detail">
-            <summary>Switch account</summary>
-            <p>
-              In the terminal for <strong>{profileName}</strong>, {' '}
-              {h.id === 'codex' ? (
-                <>run <code>codex logout</code>, then <code>codex login</code>.</>
-              ) : h.id === 'claude' ? (
-                <>run <code>claude auth logout</code>, then <code>claude auth login</code>.</>
-              ) : h.id === 'agy' ? (
-                <>run <code>agy logout</code>, then <code>agy login</code>.</>
-              ) : h.id === 'pi' ? (
-                <>open <code>pi</code>, then use <code>/logout</code> and <code>/login</code>.</>
-              ) : (
-                <>sign out in {h.name}, then run <code>{h.loginCommand}</code>.</>
-              )}{' '}
-              Choose the new account and start a new chat.
-            </p>
-            <Button variant="outline" size="sm" onClick={() => onRunInTerminal('')}>
-              <TerminalSquare size={12} /> Open terminal
-            </Button>
-          </details>
-        )}
-
-        {testRes && (
-          <div className="vn-hcard-test-res" data-ok={testRes.ok}>
-            {testRes.msg}
-          </div>
-        )}
-
-        {h.id === 'claude' && h.health === 'ready' && <LiveClaudeSwitch />}
-      </Card>
+      </Fragment>
     );
   };
 
   return (
     <div className="vn-harnesses-wrap">
       <div className="vn-harnesses-container">
-        {(!selectedId || error) && (
-          <div className="vn-harnesses-head">
-            {!selectedId && (
-              <div className="vn-harnesses-head-left">
-                <h1>Harnesses</h1>
-                <p className="vn-harnesses-sub">Connections for <strong>{profileName}</strong></p>
-              </div>
-            )}
-            {error ? (
-              <Button variant="ghost" size="sm" onClick={() => void load(true)} disabled={loading}>
-                <RefreshCw size={12} /> Refresh
-              </Button>
-            ) : (
-              <Button variant="primary" size="sm" onClick={onAddHarness}>
-                <Plus size={14} /> Add your own
-              </Button>
-            )}
+        <div className="vn-harnesses-head">
+          <div>
+            <h1>Harnesses</h1>
+            <p className="vn-harnesses-sub">Agents of the profile <strong>{profileName}</strong></p>
           </div>
+          <Button variant="outline" size="sm" onClick={onAddHarness}>
+            <Plus size={14} /> Add your own
+          </Button>
+        </div>
+        {error && (
+          <p className="vn-harnesses-error" role="alert">
+            <span>{error}</span>
+            <Button variant="ghost" size="sm" onClick={() => void load(true)}>
+              <RefreshCw size={12} /> Refresh
+            </Button>
+          </p>
         )}
-        {error && <p role="alert">{error}</p>}
-        {loading ? <p role="status">Loading harnesses…</p> : selectedId ? (
-          renderSelectedPanel() ?? (!error && <p role="status">This harness is no longer available.</p>)
-        ) : (
-          <div className="vn-htiles-grid" role="group" aria-label="Available harnesses">
-            {tiles.map((tile) => {
-              const id = tile.kind === 'active' ? tile.harness.id : tile.spec.id;
-              const name = tile.kind === 'active' ? tile.harness.name : tile.spec.name;
-              const isHidden = tile.kind === 'active' && hiddenSet.has(id);
-
-              let stateText = 'Add';
-              let stateTone: 'ready' | 'active' | 'warn' | 'muted' = 'muted';
-
-              if (tile.kind === 'active') {
-                const h = tile.harness;
-                if (h.health === 'ready') {
-                  if (h.id === activeProviderId) {
-                    stateText = 'Connected';
-                    stateTone = 'active';
-                  } else {
-                    stateText = 'Connected';
-                    stateTone = 'ready';
-                  }
-                } else if (h.health === 'not_logged_in') {
-                  stateText = 'Sign in';
-                  stateTone = 'warn';
-                } else {
-                  stateText = 'Install';
-                  stateTone = 'muted';
-                }
-              }
-
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  className="vn-htile"
-                  data-hidden={isHidden}
-                  onClick={() => onSelect(id)}
-                >
-                  <div className="vn-htile-top">
-                    <HarnessTileGlyph id={id} size={15} />
-                    <span className="vn-htile-name">{name}</span>
-                  </div>
-                  <div className="vn-htile-state" data-tone={stateTone}>
-                    {tile.kind === 'catalog' ? (
-                      <Plus size={10} />
-                    ) : (
-                      <span className="vn-htile-dot" aria-hidden="true" />
-                    )}
-                    <span>{stateText}</span>
-                    {isHidden && <span className="vn-htile-hidden-tag">· Hidden</span>}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+        {!data ? !error && <p className="vn-harnesses-sub" role="status">Loading harnesses…</p> : (
+          <table className="vn-htable" aria-label="Harnesses">
+            <thead>
+              <tr>
+                <th className="vn-hrow-logo" aria-label="Logo" />
+                <th>Name</th>
+                <th className="vn-hcol-status">Status</th>
+                <th className="vn-hrow-account">Account</th>
+                <th className="vn-hrow-version">Version</th>
+                <th className="vn-hrow-visible" title="Shown when you choose a harness for a chat">In menu</th>
+                <th className="vn-hrow-chevron" aria-label="Settings" />
+              </tr>
+            </thead>
+            <tbody>
+              {data.active.map((h) =>
+                row(
+                  { id: h.id, name: h.name, status: STATUS[h.health], account: h.accountLabel, version: h.version },
+                  <Switch
+                    checked={!data.hiddenIds.includes(h.id)}
+                    onCheckedChange={(on) => void change('/harnesses/toggle-hidden', { id: h.id, hidden: !on })}
+                    aria-label={`Show ${h.name} in the menu`}
+                  />,
+                  <HarnessSettings
+                    harness={h}
+                    active={h.id === activeProviderId}
+                    folder={data.configFolders[h.id] ?? null}
+                    homeDir={data.homeDir}
+                    onChange={change}
+                    onReload={() => load(true)}
+                    onUse={() => onUseHarness(h.id)}
+                    onRunInTerminal={onRunInTerminal}
+                  />,
+                ),
+              )}
+            </tbody>
+            {available.length > 0 && (
+              <tbody>
+                <tr className="vn-hgroup"><th colSpan={7} scope="rowgroup">More harnesses</th></tr>
+                {available.map((c) =>
+                  row(
+                    { id: c.id, name: c.name, status: { text: 'Not added', tone: 'muted' } },
+                    null,
+                    <NextStep text={c.subtitle}>
+                      <AddButton name={c.name} onAdd={() => change('/harnesses/enable', { id: c.id })} />
+                    </NextStep>,
+                  ),
+                )}
+              </tbody>
+            )}
+          </table>
         )}
       </div>
+    </div>
+  );
+}
+
+function AddButton({ name, onAdd }: { name: string; onAdd: () => Promise<void> }) {
+  const [adding, setAdding] = useState(false);
+  return (
+    <Button
+      variant="primary"
+      size="sm"
+      loading={adding}
+      onClick={() => {
+        setAdding(true);
+        void onAdd().finally(() => setAdding(false));
+      }}
+    >
+      Add {name}
+    </Button>
+  );
+}
+
+function NextStep({ text, children }: { text: string; children: ReactNode }) {
+  return (
+    <div className="vn-hstep">
+      <p>{text}</p>
+      {children}
+    </div>
+  );
+}
+
+function Command({ command }: { command: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <span className="vn-hcommand">
+      <code>{command}</code>
+      <button
+        type="button"
+        className="vn-term-icon-btn"
+        title="Copy command"
+        aria-label="Copy command"
+        onClick={() => {
+          void navigator.clipboard?.writeText(command);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1500);
+        }}
+      >
+        {copied ? <Check size={12} /> : <Copy size={12} />}
+      </button>
+    </span>
+  );
+}
+
+function Setting({ name, value, title, hint, children }: {
+  name: string;
+  value: ReactNode;
+  title?: string;
+  hint?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="vn-hsetting" role="group" aria-label={name}>
+      <span className="vn-hsetting-name">{name}</span>
+      <span className="vn-hsetting-value" title={title}>{value}</span>
+      <span className="vn-hsetting-actions">{children}</span>
+      {hint && <div className="vn-hsetting-hint">{hint}</div>}
+    </div>
+  );
+}
+
+function HarnessSettings({ harness: h, active, folder, homeDir, onChange, onReload, onUse, onRunInTerminal }: {
+  harness: ProviderStatus;
+  active: boolean;
+  folder: ConfigFolder | null;
+  homeDir: string;
+  onChange: (route: string, body: object) => Promise<void>;
+  onReload: () => Promise<void>;
+  onUse: () => void;
+  onRunInTerminal: (command: string) => void;
+}) {
+  const installs = h.installOptions?.length ? h.installOptions : [{ id: 'default', label: 'Install', command: h.installCommand }];
+  const [installId, setInstallId] = useState(installs[0].id);
+  const install = installs.find((o) => o.id === installId) ?? installs[0];
+  const [switching, setSwitching] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  const [test, setTest] = useState<{ running: boolean; ok: boolean; text: string } | null>(null);
+  const ready = h.health === 'ready';
+  const path = folder?.path;
+  const shownPath = path && homeDir && path.startsWith(homeDir + '/') ? `~${path.slice(homeDir.length)}` : path;
+
+  const chooseFolder = async () => {
+    setChoosing(true);
+    try {
+      const res = await post('/pick-directory', { defaultPath: path ?? undefined, hidden: true });
+      const picked = (await res.json()) as { ok: boolean; path?: string };
+      if (picked.ok && picked.path) await onChange('/harnesses/config-folder', { id: h.id, path: picked.path });
+    } catch {
+      // No dialog, no change.
+    } finally {
+      setChoosing(false);
+    }
+  };
+
+  const runTest = async () => {
+    setTest({ running: true, ok: true, text: 'Connecting…' });
+    try {
+      const out = (await (await post('/harnesses/test', { id: h.id })).json()) as {
+        ok: boolean; modelsCount?: number; error?: string;
+      };
+      const models = out.modelsCount ? `Works · ${out.modelsCount} models` : 'Works';
+      setTest({ running: false, ok: out.ok, text: out.ok ? models : out.error || 'Could not connect' });
+      if (out.ok) await onReload();
+    } catch (err) {
+      setTest({ running: false, ok: false, text: messageOf(err) });
+    }
+  };
+
+  return (
+    <div className="vn-hsettings">
+      {h.health === 'not_installed' && install.command && (
+        <NextStep text={`Install ${h.name}. The table notices when it is there.`}>
+          {installs.length > 1 && (
+            <div className="vn-ds-seg">
+              {installs.map((o) => (
+                <button
+                  key={o.id}
+                  type="button"
+                  className="vn-ds-seg-btn"
+                  data-active={o.id === install.id}
+                  onClick={() => setInstallId(o.id)}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
+          )}
+          <Command command={install.command} />
+          <Button variant="primary" size="sm" onClick={() => onRunInTerminal(install.command)}>
+            <TerminalSquare size={12} /> Install in Terminal
+          </Button>
+        </NextStep>
+      )}
+      {h.health === 'not_logged_in' && (
+        <NextStep
+          text={h.id === 'pi'
+            ? 'Open Pi, type /login and connect a provider. An API key in your shell works, too.'
+            : `Sign in to ${h.name}. The table notices when you are done.`}
+        >
+          <Command command={h.loginCommand} />
+          <Button variant="primary" size="sm" onClick={() => onRunInTerminal(h.loginCommand)}>
+            <TerminalSquare size={12} /> {h.id === 'pi' ? 'Open Pi in Terminal' : 'Sign in in Terminal'}
+          </Button>
+        </NextStep>
+      )}
+
+      {ready && h.loginCommand && (
+        <Setting
+          name="Account"
+          value={h.accountLabel ?? 'Signed in'}
+          title={h.accountLabel}
+          hint={switching && (
+            <>
+              In the terminal, {h.id === 'pi' ? (
+                <>open <code>pi</code> and use <code>/logout</code>, then <code>/login</code>.</>
+              ) : SIGN_OUT[h.id] ? (
+                <>run <code>{SIGN_OUT[h.id]}</code>, then <code>{h.loginCommand}</code>.</>
+              ) : (
+                <>sign out in {h.name}, then run <code>{h.loginCommand}</code>.</>
+              )}{' '}
+              New chats use the new account.{' '}
+              <Button variant="link" size="sm" onClick={() => onRunInTerminal('')}>Open terminal</Button>
+            </>
+          )}
+        >
+          <Button variant="outline" size="sm" aria-expanded={switching} onClick={() => setSwitching(!switching)}>
+            Switch account…
+          </Button>
+        </Setting>
+      )}
+      {folder && (
+        <Setting
+          name="Config folder"
+          value={shownPath ? <code>{shownPath}</code> : 'Default'}
+          title={path ?? undefined}
+          hint="Login, settings and history. Another folder can mean another account."
+        >
+          {folder.custom && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => void onChange('/harnesses/config-folder', { id: h.id, path: null })}
+            >
+              Reset to default
+            </Button>
+          )}
+          <Button variant="outline" size="sm" loading={choosing} onClick={() => void chooseFolder()}>
+            {!choosing && <FolderOpen size={12} />} Choose…
+          </Button>
+        </Setting>
+      )}
+      {ready && (
+        <Setting
+          name="Connection"
+          value={test ? <span role="status" data-ok={test.ok}>{test.text}</span> : h.subtitle}
+          title={test?.text}
+        >
+          <Button variant="outline" size="sm" loading={test?.running} onClick={() => void runTest()}>
+            Test &amp; refresh models
+          </Button>
+        </Setting>
+      )}
+      {h.id === 'claude' && ready && <LiveClaudeSwitch />}
+
+      {((ready && !active) || !BUILTIN_IDS.has(h.id)) && (
+        <div className="vn-hsettings-foot">
+          {ready && !active && <Button variant="primary" size="sm" onClick={onUse}>Use {h.name}</Button>}
+          {!BUILTIN_IDS.has(h.id) && (
+            <Button variant="ghost" size="sm" onClick={() => void onChange('/harnesses/remove', { id: h.id })}>
+              Remove
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
