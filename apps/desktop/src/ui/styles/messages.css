@@ -255,11 +255,12 @@
 
 .dt-markdown pre {
   margin: 12px 0;
-  padding: 14px 16px;
+  /* The scrollbar has its 10px at all times. If it came and went, WebKit would leave what follows in place. */
+  padding: 14px 16px 4px;
   border-radius: var(--radius-md);
   background: var(--bg-code);
   border: 1px solid var(--border);
-  overflow-x: auto;
+  overflow-x: scroll;
   font-size: var(--font-size-md);
   line-height: var(--leading-md);
 }
