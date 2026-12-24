@@ -1636,6 +1636,7 @@ export function VibenessApp() {
               aria-expanded={profileMenuOpen}
               onClick={() => setProfileMenuOpen((v) => !v)}
               title={`Switch profile (⌥Tab) · ${activeProfile?.name || 'Personal'}`}
+              aria-label={`Profile: ${activeProfile?.name || 'Personal'}`}
             >
               {activeProfile?.icon ? (
                 <span className="vn-profile-emoji" aria-hidden="true">
@@ -1647,8 +1648,6 @@ export function VibenessApp() {
                   style={{ background: activeProfile?.color || '#8b5cf6' }}
                 />
               )}
-              <span className="vn-profile-pill-name">{activeProfile?.name || 'Personal'}</span>
-              <ChevronDown size={12} className="vn-profile-pill-icon" />
             </button>
 
             {profileMenuOpen && (
@@ -1717,6 +1716,28 @@ export function VibenessApp() {
             )}
           </div>
 
+          <div className="vn-topbar-actions">
+            <button
+              type="button"
+              className="vn-topbar-icon-btn"
+              onClick={() => setSearchOpen(true)}
+              title={`Search (${IS_MAC ? '⌘K' : 'Ctrl+K'})`}
+              aria-label="Search"
+              aria-keyshortcuts={IS_MAC ? 'Meta+K' : 'Control+K'}
+            >
+              <Search size={15} />
+            </button>
+            <button
+              type="button"
+              className="vn-topbar-icon-btn vn-topbar-new-btn"
+              onClick={() => void handleCreateThread()}
+              title={`New chat (${IS_MAC ? '⌘N' : 'Ctrl+N'})`}
+              aria-label="New chat"
+              aria-keyshortcuts={IS_MAC ? 'Meta+N' : 'Control+N'}
+            >
+              <Plus size={15} />
+            </button>
+          </div>
         </div>
 
         <div className="vn-topbar-main" data-tauri-drag-region>
@@ -1765,19 +1786,6 @@ export function VibenessApp() {
               />
             ) : (
               <>
-                <div className="vn-sidebar-actions">
-                  <button type="button" aria-label="New chat" aria-keyshortcuts={IS_MAC ? 'Meta+N' : 'Control+N'} onClick={() => void handleCreateThread()}>
-                    <Plus size={16} />
-                    <span>New</span>
-                    <kbd aria-hidden="true">{IS_MAC ? '⌘N' : 'Ctrl+N'}</kbd>
-                  </button>
-                  <button type="button" aria-label="Search" aria-keyshortcuts={IS_MAC ? 'Meta+K' : 'Control+K'} onClick={() => setSearchOpen(true)}>
-                    <Search size={16} />
-                    <span>Search</span>
-                    <kbd aria-hidden="true">{IS_MAC ? '⌘K' : 'Ctrl+K'}</kbd>
-                  </button>
-                </div>
-
                 <ExtensionSlot slot="sidebar-top" />
 
                 <SidebarThreads

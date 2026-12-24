@@ -123,18 +123,6 @@
   color: var(--text-primary);
 }
 
-.vn-profile-pill-name {
-  flex: 1;
-  text-align: left;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.vn-profile-pill-icon {
-  color: var(--text-muted);
-}
-
 .vn-update-btn {
   display: flex;
   align-items: center;
@@ -328,7 +316,6 @@
   top: 1px;
 }
 
-/* Buttons keep their size; only the profile's name gives way. */
 .vn-topbar-left > .vn-topbar-icon-btn {
   flex-shrink: 0;
 }
@@ -386,20 +373,28 @@
 .vn-topbar-profile-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  width: 132px;
-  max-width: 100%;
+  justify-content: center;
+  width: var(--control-sm);
   height: var(--control-sm);
-  padding: 0 8px;
+  padding: 0;
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
   background: transparent;
-  color: var(--text-primary);
-  font-size: var(--font-size-md);
-  line-height: var(--leading-md);
-  font-weight: 500;
   cursor: pointer;
   transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.vn-topbar-profile-btn .vn-profile-dot {
+  width: 12px;
+  height: 12px;
+}
+
+/* At the right edge of the sidebar. */
+.vn-topbar-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 2px;
+  margin-left: auto;
 }
 
 .vn-topbar-profile-btn:hover,

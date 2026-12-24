@@ -1,14 +1,16 @@
+import type { Locator } from '@playwright/test';
 import { seedClaudeCliSession } from '@vibeness/testkit';
 import { expect, test, VibenessApp } from '../fixtures';
 
 const field = (app: VibenessApp) => app.page.getByRole('combobox', { name: 'Search chats and settings' });
 const results = (app: VibenessApp, group: string) => app.page.getByRole('group', { name: group }).getByRole('option');
 
-test('New and Search are lines of the sidebar, with shortcuts', async ({ app }) => {
+test('New and Search are at the right edge over the sidebar, with shortcuts', async ({ app }) => {
   const { page } = app;
-  const top = page.locator('.vn-topbar');
-  await expect(top.getByRole('button', { name: 'New chat' })).toHaveCount(0);
-  await expect(page.locator('.vn-sidebar')).toHaveCSS('width', '270px');
+  const plus = page.getByRole('button', { name: 'New chat' });
+  const right = async (l: Locator) => { const b = (await l.boundingBox())!; return b.x + b.width; };
+  expect(await right(plus)).toBe((await right(page.locator('.vn-sidebar'))) - 10);
+  expect(await right(page.getByRole('button', { name: 'Search', exact: true }))).toBeLessThan(await right(plus));
 
   await page.keyboard.press('ControlOrMeta+n');
   await expect(app.replies).toHaveCount(0);
@@ -80,12 +82,10 @@ test.describe('in a long chat', () => {
   });
 });
 
-test('a long profile name is cut off, and the button keeps its width', async ({ app, core, page }) => {
-  const button = page.locator('.vn-topbar-profile-btn');
-  const width = (await button.boundingBox())!.width;
-  await core.api('/profiles', { body: { name: 'A profile with a very long name indeed' } });
+test('the profile is an icon that tells its name', async ({ app, core, page }) => {
+  await core.api('/profiles', { body: { name: 'A profile with a very long name indeed', icon: '🦊' } });
   await app.reload();
-  await expect(button).toContainText('A profile with a very long');
-  expect((await button.boundingBox())!.width).toBe(width);
+  const button = page.getByRole('button', { name: 'Profile: A profile with a very long name indeed' });
+  await expect(button).toHaveText('🦊');
   await expect(button).toHaveAttribute('title', /very long name indeed/);
 });

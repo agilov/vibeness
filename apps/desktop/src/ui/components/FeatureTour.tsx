@@ -16,7 +16,7 @@ export const FEATURE_TOUR: TourStop[] = [
     body: 'Every chat lives here, grouped by project folder. Bring over sessions from the terminal in Settings → Import chats.',
   },
   {
-    target: '.vn-sidebar-actions',
+    target: '.vn-topbar-new-btn',
     title: 'New chat',
     body: 'Start a fresh session whenever you switch to another task. Older chats keep their history and agent.',
   },

@@ -3,9 +3,6 @@
 **Rule:** nothing in the sidebar sorts, groups or moves by itself. The user decides about every place.
 
 ```text
-+ New
-⌕ Search       ⌘K    see 8
-─────────
 Pinned chat          pinned: chats and groups
 ▾ Pinned group
 ─────────
