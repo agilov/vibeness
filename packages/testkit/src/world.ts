@@ -24,6 +24,8 @@ export interface WorldSettings {
   agentModels?: Array<{ modelId: string; name: string }>;
   /** Said by the agent as soon as a session starts, before anybody asked. */
   agentGreeting?: string;
+  /** Like Pi: an imported chat goes on as text in a new session. */
+  agentCannotFork?: boolean;
   /** When set, the agent exits on startup with this message on stderr. */
   agentStartError: string | null;
   /** Folder returned by the native folder dialog; null means "cancelled". */

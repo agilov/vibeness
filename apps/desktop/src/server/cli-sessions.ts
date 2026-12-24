@@ -10,7 +10,6 @@ import {
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { readVibenessMessages } from './live-claude.ts';
 import type {
   ChatMessage,
   ChatPart,
@@ -32,7 +31,7 @@ export interface ParsedCliTranscript {
 
 export interface ImportedSessionIndexEntry {
   threadId: string;
-  lastSyncedMtimeMs: number;
+  isCopy: boolean;
 }
 
 const MAX_FILES_PER_PROVIDER = 120;
@@ -196,7 +195,16 @@ function extractClaudeTextFromContent(content: unknown): {
   return { text: textChunks.join('\n').trim(), toolResults };
 }
 
-/** What the user wrote in Vibeness while the session was open in Claude Code. */
+const VIBENESS_MESSAGE = /<vibeness-message id="([\w-]+)">\n([\s\S]*?)\n<\/vibeness-message>/g;
+
+/** What the user wrote in Vibeness into a session open in Claude Code. Earlier versions could do that. */
+function readVibenessMessages(text: string): Array<{ id: string; text: string }> {
+  return [...text.matchAll(VIBENESS_MESSAGE)].map(([, id, body]) => ({
+    id,
+    text: body.replaceAll('<\\/vibeness-message', '</vibeness-message'),
+  }));
+}
+
 function pushVibenessMessages(messages: ChatMessage[], record: string, createdAt: number): boolean {
   const written = readVibenessMessages(record);
   for (const { id, text } of written) {
@@ -948,7 +956,7 @@ export function discoverCliSessions(
         origin,
         alreadyImported: Boolean(imported),
         importedThreadId: imported?.threadId,
-        hasNewCliActivity: Boolean(imported && f.mtimeMs > imported.lastSyncedMtimeMs + 500),
+        isCopy: imported?.isCopy,
       });
     }
   };

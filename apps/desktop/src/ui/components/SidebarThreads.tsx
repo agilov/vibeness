@@ -15,8 +15,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { OpenSession, ThreadSummary } from '../../server/types';
-import { localApiFetch } from '../api';
+import type { ThreadSummary } from '../../server/types';
 
 export interface MultiHostThreadSummary extends ThreadSummary {
   hostId?: string;
@@ -141,11 +140,9 @@ interface SidebarThreadsProps {
   activeThreadId: string | null;
   activeHostId?: string;
   hideSelection: boolean;
-  /** Open in Claude Code, not a chat here yet. */
-  openSessions?: OpenSession[];
-  onOpenSession?: (sessionId: string) => void;
   onSelectThread: (thread: MultiHostThreadSummary) => void;
   onCreateThread: (cwd?: string, hostId?: string) => void;
+  onMoveThread: (thread: MultiHostThreadSummary) => void;
   onRenameThread?: (threadId: string, title: string, hostId?: string) => void;
   onDeleteThread: (
     threadId: string,
@@ -166,10 +163,9 @@ export function SidebarThreads({
   activeThreadId,
   activeHostId = 'local',
   hideSelection,
-  openSessions = [],
-  onOpenSession,
   onSelectThread,
   onCreateThread,
+  onMoveThread,
   onRenameThread,
   onDeleteThread,
 }: SidebarThreadsProps) {
@@ -570,23 +566,6 @@ export function SidebarThreads({
 
       {/* Grouped threads list */}
       <div className="vn-threads-list">
-        {openSessions.length > 0 && (
-          <section className="vn-open-sessions" aria-label="Open in Claude Code">
-            <h3>Open in Claude Code</h3>
-            {openSessions.map((s) => (
-              <button
-                key={s.sessionId}
-                type="button"
-                title={`${s.title} · ${s.cwd}`}
-                onClick={() => onOpenSession?.(s.sessionId)}
-              >
-                {s.busy && <span className="vn-thread-live-dot" title="Running" />}
-                <span className="vn-thread-title">{s.title}</span>
-                <Plus size={13} />
-              </button>
-            ))}
-          </section>
-        )}
         {groups.map((group, gIdx) => {
           const isCollapsed = Boolean(collapsedGroups[group.key]);
 
@@ -697,11 +676,6 @@ export function SidebarThreads({
                       </div>
                       {!isRenaming && (
                         <div className="vn-thread-right-slot">
-                          {t.live && (
-                            <span className="vn-thread-remote-icon" title="Also open in Claude Code">
-                              <Link2 size={13} />
-                            </span>
-                          )}
                           {isRemote && (
                             <span
                               className="vn-thread-remote-icon"
@@ -769,23 +743,19 @@ export function SidebarThreads({
               <span>Rename</span>
             </button>
           )}
-          {threadMenu.thread.link && (threadMenu.thread.hostId ?? 'local') === 'local' && (
+          {/* Web DevTools runs on this machine, so it can only reach chats that are here, too. */}
+          {threadMenu.thread.movable && (threadMenu.thread.hostId ?? 'local') === 'local' && (
             <button
               type="button"
               className="vn-thread-menu-item"
-              title="Paste it into Web DevTools to continue this chat there"
+              title="Copies a link. Paste it into Web DevTools, and the chat moves there."
               onClick={() => {
-                void navigator.clipboard.writeText(threadMenu.thread.link!);
-                void localApiFetch('/threads/release', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ threadId: threadMenu.thread.id }),
-                });
+                onMoveThread(threadMenu.thread);
                 setThreadMenu(null);
               }}
             >
               <Link2 size={12} />
-              <span>Copy link</span>
+              <span>Move to Web DevTools</span>
             </button>
           )}
           <button
@@ -794,7 +764,8 @@ export function SidebarThreads({
             onClick={() => {
               const target = threadMenu.thread;
               setThreadMenu(null);
-              setAlsoDeleteFromHarness(true);
+              // The session of a copy without a message is the original.
+              setAlsoDeleteFromHarness(!target.copy?.pending);
               setConfirmDeleteThread(target);
             }}
           >
@@ -826,6 +797,9 @@ export function SidebarThreads({
               <p id="vn-del-desc" className="vn-confirm-desc">
                 Are you sure you want to delete <strong>“{confirmDeleteThread.title}”</strong>?
               </p>
+              {confirmDeleteThread.copy?.pending ? (
+                <p className="vn-confirm-note">The original stays where it is.</p>
+              ) : (
               <label className="vn-confirm-checkbox">
                 <input
                   type="checkbox"
@@ -844,6 +818,7 @@ export function SidebarThreads({
                   session file
                 </span>
               </label>
+              )}
               {alsoDeleteFromHarness &&
                 (confirmDeleteThread.providerId === 'claude' ||
                   confirmDeleteThread.providerId === 'codex') && (

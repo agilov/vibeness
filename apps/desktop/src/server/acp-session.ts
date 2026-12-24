@@ -34,7 +34,6 @@ import type {
   EffortOption,
   ElementContext,
   FileAttachment,
-  LiveLink,
   QueuedMessage,
   ModeOption,
   ModelOption,
@@ -56,6 +55,8 @@ export interface PersistedSessionState {
   usage: UsageInfo | null;
   messages: ChatMessage[];
   queue?: QueuedInput[];
+  /** See `AcpSessionManager.copyOf`. */
+  copyOf?: string;
 }
 
 interface MessageInput {
@@ -278,15 +279,6 @@ VIBENESS SELF-CUSTOMIZATION & EXTENSIONS ARCHITECTURE:
 2. Project-specific tools go in \`.vibeness/tools/<slug>.tool.tsx\` (never in \`.vibeness/devtools/\`, which belongs to the in-browser Web DevTools) using \`defineTool({ id, title, description, category, slot?, slotLabel?, onMenuAction?, render(ctx) })\`.
 3. When editing Vibeness core (\`apps/desktop/src/ui/\`, \`apps/desktop/src/server/\` or \`packages/*\`), always work on the user's \`custom\` git branch (never dirty \`main\`), run \`bun run typecheck\` to verify zero errors, and make small atomic commits (\`custom: ...\`) so upstream GitHub updates can be reviewed and merged cleanly.`;
 
-/** Cheap to compare, and changes with everything a transcript can add to a message. */
-function fingerprint(m: ChatMessage): string {
-  const size = m.parts.reduce(
-    (n, p) => n + (p.type === 'tool-call' ? (p.result === undefined ? 0 : 1 + String(p.result).length) : p.text.length),
-    0,
-  );
-  return `${m.id}|${m.status}|${m.parts.length}|${size}`;
-}
-
 /** What is known about the harnesses of the profile. */
 export interface HarnessInfoAccess {
   get(harness: string): HarnessInfo | null;
@@ -335,14 +327,15 @@ export class AcpSessionManager extends EventEmitter {
   /** Tells the end of the current turn from the late end of a stopped one. */
   private turn = 0;
   private lastPrompt: Promise<unknown> = Promise.resolve();
-  /** Set while Claude Code has this session open. It runs the agent then; this only shows the chat. */
-  private live: LiveLink | null = null;
-  /** Written here and not in the transcript of Claude Code yet. */
-  private undelivered: ChatMessage[] = [];
   private error: string | null = null;
   private shuttingDown = false;
   /** ACP sessionId to restore (persisted thread or crashed process) on next start */
   private resumeSessionId: string | null = null;
+  /** The session this chat was imported from. The first message continues a copy of it, never the session itself. */
+  private copyOf: string | null = null;
+  /** The user has a link that moves this chat elsewhere. Until then the agent must not hold on to the session. */
+  offered = false;
+  private chosenEffort: string | null = null;
   private replaying = false;
 
   constructor(
@@ -366,6 +359,7 @@ export class AcpSessionManager extends EventEmitter {
     this.getEnvOverrides = getEnvOverrides;
     if (restore) {
       this.resumeSessionId = restore.sessionId;
+      this.copyOf = restore.copyOf ?? null;
       this.queue = restore.queue ?? [];
       this.sessionTitle = restore.sessionTitle;
       if (restore.model) this.model = restore.model;
@@ -407,7 +401,7 @@ export class AcpSessionManager extends EventEmitter {
 
   /** Switch ACP provider (e.g. agy <-> claude <-> codex) for this thread */
   setProvider(providerId: string): void {
-    if (this.guest || this.live) return;
+    if (this.guest) return;
     const next = getAcpProvider(providerId);
     if (next.id === this.provider.id) return;
     this.turn++;
@@ -416,6 +410,9 @@ export class AcpSessionManager extends EventEmitter {
     this.provider = next;
     this.sessionId = null;
     this.resumeSessionId = null;
+    this.copyOf = null;
+    this.offered = false;
+    this.chosenEffort = null;
     this.initPromise = null;
     this.isRunning = false;
     this.status = 'idle';
@@ -448,6 +445,7 @@ export class AcpSessionManager extends EventEmitter {
       usage: this.usage,
       messages: this.messages,
       queue: this.queue.length > 0 ? this.queue : undefined,
+      copyOf: this.copyOf ?? undefined,
     };
   }
 
@@ -479,7 +477,6 @@ export class AcpSessionManager extends EventEmitter {
       error: this.error,
       messages: this.messages,
       pendingPermissions: Array.from(this.pendingPermissions.values()).map((p) => p.info),
-      live: this.live,
       queued: this.queued,
     };
   }
@@ -515,7 +512,6 @@ export class AcpSessionManager extends EventEmitter {
         usage: this.usage,
         error: this.error,
         pendingPermissions: Array.from(this.pendingPermissions.values()).map((p) => p.info),
-        live: this.live,
         queued: this.queued,
       },
     });
@@ -551,8 +547,8 @@ export class AcpSessionManager extends EventEmitter {
   }
 
   warmUp(): void {
-    // Without its folder a chat can still be read.
-    if (this.live || !existsSync(this.cwd)) return;
+    // Without its folder a chat can still be read. Looking at an imported one must not copy it yet.
+    if (!existsSync(this.cwd) || this.copyOf || this.offered) return;
     if (!this.sessionId && !this.initPromise && !this.shuttingDown) {
       const provider = this.provider;
       void this.ensureSession().catch((err) => {
@@ -646,13 +642,15 @@ export class AcpSessionManager extends EventEmitter {
               },
             };
 
-    const restoreId = this.resumeSessionId;
+    const { copyOf } = this;
+    const restoreId = copyOf ?? this.resumeSessionId;
     const opened = await openSession(agent, {
       clientName: 'vibecools',
       cwd: this.cwd,
       mcpServers,
       meta: sessionMeta,
       restoreId,
+      fork: copyOf !== null,
       // The messages are here already, saved with the chat.
       onReplay: (replaying) => (this.replaying = replaying),
     }).catch((err) => {
@@ -665,7 +663,8 @@ export class AcpSessionManager extends EventEmitter {
 
     this.sessionId = sid;
     this.resumeSessionId = sid;
-    this.emitEvent({ type: 'session_bound', data: { sessionId: sid } });
+    this.copyOf = null;
+    this.emitEvent({ type: 'session_bound', data: { sessionId: sid, textOnly: copyOf !== null && !opened.restored } });
 
     const offer = readModels(sessionRes);
     const configOptions = Array.isArray(sessionRes.configOptions) ? sessionRes.configOptions : [];
@@ -706,6 +705,12 @@ export class AcpSessionManager extends EventEmitter {
       this.effortConfigId = parsedEffort.configId;
       this.availableEfforts = parsedEffort.options;
       this.effort = parsedEffort.current || this.availableEfforts[0]?.id || null;
+      const chosen = this.chosenEffort;
+      if (chosen && chosen !== this.effort && this.availableEfforts.some((e) => e.id === chosen)) {
+        await agent
+          .request('session/set_config_option', { sessionId: sid, configId: parsedEffort.configId, value: chosen })
+          .then(() => (this.effort = chosen), () => {});
+      }
     } else {
       this.effortConfigId = null;
       this.availableEfforts = [];
@@ -1028,6 +1033,8 @@ export class AcpSessionManager extends EventEmitter {
       this.finalizeActiveAssistant('complete');
       this.emitStatus();
       this.sendNextQueued();
+      // Codex lets only one program have a session open, and the link may be used now.
+      if (this.offered && this.provider.id === 'codex') this.stopAgent();
     } catch (err) {
       if (turn !== this.turn) return;
       this.isRunning = false;
@@ -1040,7 +1047,7 @@ export class AcpSessionManager extends EventEmitter {
 
   /** A new handshake, without a prompt, leaves the conversation and running agent intact. */
   async refreshModels(): Promise<void> {
-    if (this.guest || this.live) throw new Error('Cannot refresh models in a shared chat.');
+    if (this.guest) throw new Error('Cannot refresh models in a shared chat.');
     const provider = this.provider;
     const probe = new AcpSessionManager(this.cwd, provider.id, undefined, undefined, this.getEnvOverrides);
     await probeModels(() => probe.ensureSession(), () => probe.dispose());
@@ -1066,7 +1073,7 @@ export class AcpSessionManager extends EventEmitter {
   }
 
   async setModel(modelId: string): Promise<void> {
-    if (!modelId || this.live) return;
+    if (!modelId) return;
     const previous = this.model;
     const previousUsage = this.usage;
     this.applyModel(modelId);
@@ -1087,8 +1094,9 @@ export class AcpSessionManager extends EventEmitter {
   }
 
   async setEffort(effortId: string): Promise<void> {
-    if (!effortId || this.live) return;
+    if (!effortId) return;
     this.effort = effortId;
+    this.chosenEffort = effortId;
     this.emitStatus();
     if (
       this.sessionId &&
@@ -1110,7 +1118,7 @@ export class AcpSessionManager extends EventEmitter {
 
   async setMode(modeId: string): Promise<void> {
     if (!modeId) return;
-    if (this.guest || this.live) {
+    if (this.guest) {
       this.emitStatus(); // the interface may already show the other mode
       return;
     }
@@ -1157,7 +1165,6 @@ export class AcpSessionManager extends EventEmitter {
   }
 
   cancel(): void {
-    if (this.live) return;
     // Reject any waiting permissions as cancelled
     for (const [reqId] of this.pendingPermissions) {
       this.respondPermission(reqId, undefined, true);
@@ -1174,101 +1181,30 @@ export class AcpSessionManager extends EventEmitter {
     this.emitStatus();
   }
 
-  /** Shows the messages of the transcript. Sends only what changed, the chat may be very long. */
-  syncExternalMessages(messages: ChatMessage[], title?: string | null): boolean {
-    if ((this.isRunning && !this.live) || messages.length === 0) return false;
-    if (title?.trim() && !this.sessionTitle) this.sessionTitle = title.trim();
-
-    const next = [...messages];
-    const known = new Set(next.map((m) => m.id));
-    this.undelivered = this.undelivered.filter((m) => !known.has(m.id));
-    const last = next.at(-1)!;
-    if (this.live && this.isRunning && last.role === 'assistant') next[next.length - 1] = { ...last, status: 'running' };
-    next.push(...this.undelivered);
-
-    const before = this.messages;
-    const changed = next.filter((m, i) => !before[i] || fingerprint(before[i]) !== fingerprint(m));
-    if (changed.length === 0 && next.length === before.length) return false;
-    this.messages = next;
-    // Same chat with news at the end, or another history, e.g. after rewinding.
-    if (before.length <= next.length && before.every((m, i) => m.id === next[i].id)) {
-      for (const message of changed) this.emitEvent({ type: 'message_upsert', data: message });
-    } else {
-      this.emitEvent({ type: 'snapshot', data: this.getSnapshot() });
-    }
-    return true;
+  get isCopy(): boolean {
+    return this.copyOf !== null;
   }
 
-  get liveLink(): LiveLink | null {
-    return this.live;
+  /** Shows the original of an imported chat as it is now. */
+  showOriginal(messages: ChatMessage[]): void {
+    if (!this.copyOf || this.isRunning || messages.length === 0) return;
+    this.messages = messages;
+    this.emitEvent({ type: 'snapshot', data: this.getSnapshot() });
   }
 
-  /**
-   * Hands the chat over to Claude Code, or takes it back with `null`. Two agents must never run one
-   * session: each would miss what the other did. Returns false while the agent here is working.
-   */
-  setLive(link: LiveLink | null, busy: boolean): boolean {
-    if (link && !this.live && (this.isRunning || this.initPromise)) return false;
-    const was = this.live;
-    if (link && !was) {
-      this.resumeSessionId = this.sessionId ?? this.resumeSessionId;
-      this.sessionId = null;
-      this.terminateProcess();
-      this.activeAssistantId = null;
-    }
-    const running = Boolean(link) && busy;
-    const same = was?.app === link?.app && was?.listening === link?.listening && this.isRunning === running;
-    if (same && Boolean(was) === Boolean(link)) return true;
-
-    this.live = link;
-    this.isRunning = running;
-    this.status = running ? 'running' : 'idle';
-    this.error = null;
-    if (!running) {
-      const answer = this.messages.find((m) => m.status === 'running');
-      if (answer) this.upsertMessage({ ...answer, status: 'complete' });
-    }
-    if (!link && this.undelivered.length > 0) {
-      const lost = this.undelivered.map((m) => m.id);
-      this.undelivered = [];
-      this.messages = this.messages.filter((m) => !lost.includes(m.id));
-      this.error = 'Claude Code was closed before it took your last message. Send it again.';
-      this.emitEvent({ type: 'snapshot', data: this.getSnapshot() });
-    }
-    this.emitStatus();
-    return true;
+  /** Makes sure that the session belongs to this chat alone, and returns its id. */
+  ownSession(): Promise<string> {
+    const { resumeSessionId } = this;
+    return resumeSessionId && !this.copyOf ? Promise.resolve(resumeSessionId) : this.ensureSession();
   }
 
   /** Ends the process of the agent. The chat goes on with the next message. */
   stopAgent(): void {
-    if (this.live || this.isRunning) return;
+    if (this.isRunning) return;
     this.resumeSessionId = this.sessionId ?? this.resumeSessionId;
     this.sessionId = null;
     this.terminateProcess();
     this.emitStatus();
-  }
-
-  /** Sends a message through `deliver`, which returns its id, and shows it at once. */
-  sendToLive(
-    input: { text: string; contexts: ElementContext[]; segments?: UserMessageSegment[]; attachments: FileAttachment[] },
-    deliver: (prompt: string) => string,
-  ): void {
-    const { promptBlocks, displayText } = buildAgentPrompt(input.text, input.contexts, input.segments, input.attachments);
-    const texts = promptBlocks.flatMap((b) => (b.type === 'text' && typeof b.text === 'string' ? [b.text] : []));
-    if (texts.length < promptBlocks.length) {
-      throw new Error('While this chat is open in Claude Code, only text can be sent from here. Add pictures there.');
-    }
-    const prompt = texts.join('\n\n').trim();
-    if (!prompt) return;
-    const message: ChatMessage = {
-      id: deliver(expandVibe(prompt, 'desktop')),
-      role: 'user',
-      createdAt: Date.now(),
-      parts: [{ type: 'text', text: displayText || prompt }],
-      status: 'complete',
-    };
-    this.undelivered.push(message);
-    this.upsertMessage(message);
   }
 
   reset(): void {
@@ -1280,6 +1216,7 @@ export class AcpSessionManager extends EventEmitter {
     this.pendingPermissions.clear();
     this.sessionId = null;
     this.resumeSessionId = null;
+    this.copyOf = null;
     this.sessionTitle = null;
     this.usage = null;
     this.isRunning = false;

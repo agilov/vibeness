@@ -16,12 +16,14 @@ import {
   Crosshair,
   FileCode,
   FileText,
+  Link2,
   Mic,
   Music,
   Pencil,
   Trash2,
   X,
 } from 'lucide-react';
+import { copyWhenReady } from '@vibeness/ui/clipboard';
 import {
   PICKER_CHANNEL_NAME,
   type ChatMessage,
@@ -676,6 +678,12 @@ export function DevToolsChatApp() {
             writeStoredThreadId(parsed.data.activeThreadId);
             setActiveThreadId(parsed.data.activeThreadId);
           }
+        } else if (parsed.type === 'moved') {
+          if (parsed.data.threadId === activeThreadIdRef.current) {
+            writeStoredThreadId(parsed.data.nextThreadId);
+            setActiveThreadId(parsed.data.nextThreadId);
+            setQueuedMessages([]);
+          }
         } else if (parsed.type === 'snapshot') {
           setProviderId(parsed.data.providerId);
           setCwd(parsed.data.cwd);
@@ -795,6 +803,27 @@ export function DevToolsChatApp() {
     setActiveThreadId(data.threadId);
     setQueuedMessages([]);
     requestAnimationFrame(() => composerRef.current?.focus());
+  }, []);
+
+  /** Copies a link that moves the chat to Vibeness, or takes it back. */
+  const offerThread = useCallback(async (threadId: string, offer: boolean) => {
+    const request = async () => {
+      const res = await apiFetch(offer ? '/threads/offer' : '/threads/withdraw', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ threadId }),
+      });
+      const data = (await res.json()) as { link?: string; threads?: ThreadSummary[]; error?: string };
+      if (!data.threads) throw new Error(data.error ?? 'Could not move this chat');
+      setThreads(data.threads);
+      return data.link ?? '';
+    };
+    setError(null);
+    try {
+      await (offer ? copyWhenReady(request()) : request());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
   }, []);
 
   const handleDeleteThread = useCallback(async (threadId: string) => {
@@ -1560,6 +1589,22 @@ export function DevToolsChatApp() {
                         className="dt-thread-row-actions"
                         onClick={(e) => e.stopPropagation()}
                       >
+                        {t.movable && (
+                          <button
+                            type="button"
+                            className="dt-thread-icon-btn"
+                            title="Move to Vibeness: copies a link to paste there"
+                            aria-label="Move to Vibeness"
+                            onClick={() => {
+                              setThreadsOpen(false);
+                              writeStoredThreadId(t.id);
+                              setActiveThreadId(t.id);
+                              void offerThread(t.id, true);
+                            }}
+                          >
+                            <Link2 size={12} />
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="dt-thread-icon-btn"
@@ -1891,9 +1936,24 @@ export function DevToolsChatApp() {
                 </details>
               )}
 
+              {activeThreadId && threads.find((t) => t.id === activeThreadId)?.offered && (
+                <div className="dt-offer-note" role="note">
+                  <Link2 size={13} />
+                  <span>Link copied. Paste it into the message field of Vibeness, and this chat moves there.</span>
+                  <button type="button" onClick={() => void offerThread(activeThreadId, false)}>
+                    Keep it here
+                  </button>
+                </div>
+              )}
+
               <RichChipComposer
                 ref={composerRef}
                 onOpenLink={(link) => void handleOpenLink(link)}
+                onMoveChat={
+                  activeThreadId && threads.find((t) => t.id === activeThreadId)?.movable
+                    ? () => void offerThread(activeThreadId, true)
+                    : undefined
+                }
                 layout="docked"
                 placeholder="Type / for commands"
                 isRunning={isRunning}

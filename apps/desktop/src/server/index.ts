@@ -6,6 +6,7 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { type ChatMove, ChatMoves, configFolder, loginFolders, ownLoginFolders } from '@vibeness/agent-core';
 import { AcpSessionManager } from './acp-session.ts';
 import {
   CliSyncStore,
@@ -18,10 +19,10 @@ import { ChatIndex, type ChatSource } from './chat-index.ts';
 import { MessageStream } from './message-stream.ts';
 import { Tasks } from './tasks.ts';
 import { VibenessMcp } from './vibeness-mcp.ts';
-import { LiveClaude, openClaudeSessions } from './live-claude.ts';
+import { removeLiveHook } from './remove-live-hook.ts';
 import { importableChats } from './import-list.ts';
 import { overlaps } from './scope.ts';
-import type { OpenSession, Task } from './types.ts';
+import type { Task } from './types.ts';
 import { describeMcpServer, readClaudeMcpServers } from './guest-session.ts';
 import { GuestChats, GuestStore } from './guests.ts';
 import {
@@ -380,6 +381,28 @@ function getCliSyncStore(profileId: string): CliSyncStore {
   return store;
 }
 
+// ─── Chats that move to Web DevTools and back ───
+const chatMoves = new ChatMoves(getVibenessHome());
+const ownerOf = (profileId: string) => `vibeness:${profileId}`;
+
+/** Another profile has another login, and the chat would not be found with it. */
+function assertLoginOf(move: ChatMove, profileId: string): void {
+  const folder = (id: string) =>
+    configFolder(move.providerId, { ...ownLoginFolders(), ...loginFolders(profileManager.resolveHarnessEnv(id, move.providerId)) });
+  const wanted = configFolder(move.providerId, move.env);
+  if (folder(profileId) === wanted) return;
+  const other = profileManager.list().profiles.find((p) => folder(p.id) === wanted);
+  throw new Error(
+    other
+      ? `This chat belongs to the profile “${other.name}”. Switch to it and paste the link again.`
+      : `No profile uses the config folder of this chat: ${wanted}. Choose it in Settings → Harnesses first.`,
+  );
+}
+
+setInterval(() => {
+  for (const registry of registriesByKey.values()) registry.lookAround();
+}, 1_000).unref();
+
 function getActiveRegistry(): ThreadRegistry {
   return getProfileRegistry(profileManager.getActiveProfile().id);
 }
@@ -403,6 +426,7 @@ function getProfileRegistry(key: string): ThreadRegistry {
         get: (harness) => harnessInfo.get(key, harness),
         save: (harness, offer) => void harnessInfo.save(key, harness, offer),
       },
+      { moves: chatMoves, owner: ownerOf(key) },
     );
     registriesByKey.set(key, reg);
   }
@@ -627,42 +651,14 @@ const checkQuietly = () => void checkHarnesses().catch(() => {});
 setTimeout(checkQuietly, 20_000).unref();
 setInterval(checkQuietly, HARNESS_CHECK_INTERVAL).unref();
 
-// ─── Chats that are open in Claude Code at the same time ───
-const liveClaude = new LiveClaude(getVibenessHome());
-let openSessions: OpenSession[] = [];
-const openSessionListeners = new Set<() => void>();
-
-function claudeConfigDir(): string {
-  const env = profileManager.resolveHarnessEnv(profileManager.getActiveProfile().id, 'claude');
-  return env.CLAUDE_CONFIG_DIR || process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
-}
-
-function followClaudeCode(): void {
-  const configDir = claudeConfigDir();
-  const registry = getActiveRegistry();
-  const enabled = liveClaude.isInstalled(configDir);
-  const open = new Map((enabled ? openClaudeSessions(configDir) : []).map((s) => [s.sessionId, s]));
-  for (const id of registry.followLive(open, (sessionId) => liveClaude.isListening(sessionId))) {
-    liveClaude.discard(id);
-  }
-
-  const known = registry.getImportedSessionIndex();
-  const next = [...open.values()]
-    .filter((s) => !known.has(`claude:${s.sessionId}`))
-    .filter((s) => resolveCliSessionFile('claude', s.sessionId, () => ({ CLAUDE_CONFIG_DIR: configDir })))
-    .map(({ sessionId, name, cwd, busy, app }) => ({ sessionId, title: name || path.basename(cwd), cwd, busy, app }));
-  if (JSON.stringify(next) === JSON.stringify(openSessions)) return;
-  openSessions = next;
-  for (const notify of openSessionListeners) notify();
-}
-
-setInterval(() => {
-  try {
-    followClaudeCode();
-  } catch {
-    // The files belong to Claude Code and may change under our hands. Next time.
-  }
-}, 700);
+removeLiveHook(
+  getVibenessHome(),
+  [
+    process.env.CLAUDE_CONFIG_DIR,
+    path.join(os.homedir(), '.claude'),
+    ...profileManager.list().profiles.map((p) => profileManager.resolveHarnessEnv(p.id, 'claude').CLAUDE_CONFIG_DIR),
+  ].filter((dir) => dir !== undefined),
+);
 
 function setCorsHeaders(req: IncomingMessage, res: ServerResponse) {
   const origin = req.headers.origin;
@@ -1367,7 +1363,7 @@ const server = http.createServer(async (req, res) => {
     // ─── Integrated Terminal (Bun native PTY) API ───
     // What a restart of the core would cut off.
     if (req.method === 'GET' && route === '/activity') {
-      const chats = [...registriesByKey.values()].flatMap((reg) => reg.listThreads()).filter((t) => t.isRunning && !t.live);
+      const chats = [...registriesByKey.values()].flatMap((reg) => reg.listThreads()).filter((t) => t.isRunning);
       sendJson(res, 200, { ok: true, chats: chats.map((t) => t.title), commands: terminalManager.running() });
       return;
     }
@@ -1714,14 +1710,15 @@ const server = http.createServer(async (req, res) => {
       const stream = parsed.searchParams.get('patches') === '1' ? new MessageStream(writeEvent) : null;
       const onEvent = (ev: ServerEvent) => (stream ? stream.event(ev) : writeEvent(ev));
       onEvent({ type: 'snapshot', data: thread.manager.getSnapshot() });
+      const onMoved = (data: { threadId: string; title: string; nextThreadId: string }) => {
+        if (data.threadId === thread.id) writeEvent({ type: 'moved', data });
+      };
+      threadRegistry.on('moved', onMoved);
       const onThreadsChanged = () =>
         writeEvent({
           type: 'threads',
           data: { threads: threadRegistry.listThreads(), activeThreadId: thread.id },
         });
-      const onOpenSessions = () => writeEvent({ type: 'open_sessions', data: { sessions: openSessions } });
-      onOpenSessions();
-      openSessionListeners.add(onOpenSessions);
       let lastTasks = '';
       const onTasks = () => {
         const list = getTasks().list();
@@ -1742,9 +1739,9 @@ const server = http.createServer(async (req, res) => {
       hb.unref();
       req.on('close', () => {
         clearInterval(hb);
-        openSessionListeners.delete(onOpenSessions);
         taskListeners.delete(onTasks);
         threadRegistry.off('threads_changed', onTasks);
+        threadRegistry.off('moved', onMoved);
         stream?.close();
         thread.manager.off('event', onEvent);
         threadRegistry.off('threads_changed', onThreadsChanged);
@@ -1798,12 +1795,27 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // The user copied the link of the chat to go on elsewhere. Codex lets only one program have a session open.
-    if (req.method === 'POST' && route === '/threads/release') {
-      const { threadId } = await readJsonBody<{ threadId?: string }>(req);
-      const manager = threadId ? threadRegistry.findThread(threadId)?.manager : undefined;
-      if (manager?.getSnapshot().providerId === 'codex') manager.stopAgent();
-      sendJson(res, 200, { ok: true });
+    // ─── Moving a chat to Web DevTools and back ───
+    if (req.method === 'POST' && ['/threads/offer', '/threads/withdraw', '/threads/open-link', '/threads/update-copy'].includes(route)) {
+      const { threadId = '', link = '' } = await readJsonBody<{ threadId?: string; link?: string }>(req);
+      try {
+        let answer: { link?: string; threadId?: string } = {};
+        if (route === '/threads/offer') {
+          if (getTasks().byThread(threadId)) throw new Error('This chat works on a task. Finish the task first.');
+          answer = { link: await threadRegistry.offer(threadId) };
+        } else if (route === '/threads/withdraw') {
+          threadRegistry.withdraw(threadId);
+        } else if (route === '/threads/update-copy') {
+          threadRegistry.updateCopy(threadId);
+        } else {
+          const move = chatMoves.find(link);
+          assertLoginOf(move, profileManager.getActiveProfile().id);
+          answer = { threadId: threadRegistry.take(move).id };
+        }
+        sendJson(res, 200, { ok: true, ...answer, threads: threadRegistry.listThreads() });
+      } catch (err) {
+        sendJson(res, 409, { ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
       return;
     }
 
@@ -1816,17 +1828,12 @@ const server = http.createServer(async (req, res) => {
       if (body.deleteFromHarness) {
         const target = threadRegistry.getThread(body.threadId);
         if (target && target.id === body.threadId) {
-          const snap = target.manager.getSnapshot();
-          const exported = target.manager.exportState();
-          const sid = exported.sessionId || snap.sessionId || null;
-          const activeProfile = profileManager.getActiveProfile();
-          const getEnv = (pid: string) => profileManager.resolveHarnessEnv(activeProfile.id, pid);
-          const filePath =
-            target.externalFilePath ||
-            (sid ? resolveCliSessionFile(snap.providerId, sid, getEnv) : null) ||
-            '';
-          if (filePath || sid) {
-            deleteCliSessionFile(snap.providerId, filePath, getEnv, sid);
+          // A copy that has no session yet has only its original, which is not ours to delete.
+          const { providerId = '', sessionId } = target.manager.exportState();
+          const { id } = profileManager.getActiveProfile();
+          const getEnv = (pid: string) => profileManager.resolveHarnessEnv(id, pid);
+          if (sessionId) {
+            deleteCliSessionFile(providerId, resolveCliSessionFile(providerId, sessionId, getEnv) ?? '', getEnv, sessionId);
           }
         }
       }
@@ -1835,7 +1842,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // ─── CLI Sessions Import & Sync API ───
+    // ─── Import of sessions of the harnesses ───
     if (req.method === 'GET' && route === '/cli-sessions') {
       sendJson(res, 200, { ok: true, sessions: discoverSessions() });
       return;
@@ -1856,7 +1863,7 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'POST' && route === '/cli-sessions/import') {
       const body = await readJsonBody<{
-        items?: Array<{ providerId: string; filePath: string }>;
+        items?: Array<{ providerId: string; filePath: string; again?: boolean }>;
       }>(req);
       const items = Array.isArray(body.items) ? body.items : [];
       const syncStore = getActiveCliSyncStore();
@@ -1869,60 +1876,11 @@ const server = http.createServer(async (req, res) => {
         const parsed = parseCliSessionTranscript(item.providerId, item.filePath);
         if (!parsed) continue;
         syncStore.undismiss(parsed.providerId, parsed.externalSessionId);
-        const rec = threadRegistry.importCliThread(parsed, item.filePath);
+        const rec = threadRegistry.importCliThread(parsed, item.filePath, item.again === true);
         importedThreadIds.push(rec.id);
       }
 
       sendJson(res, 200, { ok: true, importedThreadIds, threads: threadRegistry.listThreads() });
-      return;
-    }
-
-    if (req.method === 'POST' && route === '/cli-sessions/sync') {
-      const body = await readJsonBody<{ threadId?: string; fullScan?: boolean }>(req).catch(
-        () => ({} as { threadId?: string; fullScan?: boolean }),
-      );
-      const synced = body.threadId ? threadRegistry.syncThreadFromCli(body.threadId) : false;
-      // When switching threads, only sync that thread (sub-millisecond stat check) unless fullScan requested
-      if (body.threadId && body.fullScan === false) {
-        sendJson(res, 200, { ok: true, synced });
-        return;
-      }
-      sendJson(res, 200, { ok: true, synced, threads: threadRegistry.listThreads() });
-      return;
-    }
-
-    if (route === '/live-sessions' && req.method === 'GET') {
-      sendJson(res, 200, { ok: true, enabled: liveClaude.isInstalled(claudeConfigDir()), sessions: openSessions });
-      return;
-    }
-
-    if (route === '/live-sessions' && req.method === 'POST') {
-      const body = await readJsonBody<{ enabled?: boolean }>(req);
-      try {
-        liveClaude.setInstalled(claudeConfigDir(), body.enabled === true);
-        followClaudeCode();
-        sendJson(res, 200, { ok: true, enabled: body.enabled === true, sessions: openSessions });
-      } catch (err) {
-        sendJson(res, 409, { ok: false, error: err instanceof Error ? err.message : String(err) });
-      }
-      return;
-    }
-
-    if (route === '/live-sessions/open' && req.method === 'POST') {
-      const body = await readJsonBody<{ sessionId?: string }>(req);
-      const configDir = claudeConfigDir();
-      const known = openSessions.some((s) => s.sessionId === body.sessionId);
-      const file = known && resolveCliSessionFile('claude', body.sessionId!, () => ({ CLAUDE_CONFIG_DIR: configDir }));
-      const parsed = file ? parseCliSessionTranscript('claude', file) : null;
-      if (!file || !parsed) {
-        sendJson(res, 404, { ok: false, error: 'This session is not open in Claude Code any more.' });
-        return;
-      }
-      const title = openSessions.find((s) => s.sessionId === body.sessionId)!.title;
-      getActiveCliSyncStore().undismiss('claude', parsed.externalSessionId);
-      const rec = threadRegistry.importCliThread({ ...parsed, title }, file);
-      followClaudeCode();
-      sendJson(res, 200, { ok: true, threadId: rec.id, threads: threadRegistry.listThreads() });
       return;
     }
 
@@ -1937,26 +1895,10 @@ const server = http.createServer(async (req, res) => {
         now?: boolean;
       }>(req);
       const thread = threadRegistry.getThread(body.threadId);
-      const { sessionId } = thread.manager.exportState();
-      if (thread.manager.liveLink && sessionId) {
-        try {
-          thread.manager.sendToLive(
-            {
-              text: body.text ?? '',
-              contexts: Array.isArray(body.contexts) ? body.contexts : [],
-              segments: Array.isArray(body.segments) ? body.segments : undefined,
-              attachments: Array.isArray(body.attachments) ? body.attachments : [],
-            },
-            (prompt) => liveClaude.send(sessionId, prompt),
-          );
-          sendJson(res, 200, { ok: true, threadId: thread.id });
-        } catch (err) {
-          sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
-        }
-        return;
-      }
       try {
-        threadRegistry.catchUp(thread.id);
+        threadRegistry.dropMoved();
+        if (body.threadId && !threadRegistry.findThread(body.threadId)) throw new Error('This chat is not here any more.');
+        threadRegistry.assertReady(thread.id);
       } catch (err) {
         sendJson(res, 409, { ok: false, error: err instanceof Error ? err.message : String(err) });
         return;

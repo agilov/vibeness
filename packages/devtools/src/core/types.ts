@@ -241,9 +241,15 @@ export interface ThreadSummary {
   pendingPermissionCount: number;
   updatedAt: number;
   boundTabId: string | null;
+  /** The chat can be moved to Vibeness. */
+  movable: boolean;
+  /** Its link was copied and not used yet. */
+  offered: boolean;
 }
 
 export type ServerEvent =
+  /** The chat is in Vibeness now. */
+  | { type: 'moved'; data: { threadId: string; nextThreadId: string } }
   | { type: 'snapshot'; data: SessionSnapshot }
   | { type: 'threads'; data: { threads: ThreadSummary[]; activeThreadId: string } }
   | { type: 'session_bound'; data: { sessionId: string } }

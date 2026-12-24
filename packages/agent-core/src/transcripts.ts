@@ -1,37 +1,38 @@
 import { closeSync, fstatSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import type { ChatMessage } from './types.ts';
+import { configFolder } from './moves.ts';
 
 /**
- * Links to chats of the harnesses on this computer: `vibeness://chat/claude/<session id>`. Vibeness copies
- * them; pasted into the panel, one opens the same session here. The agent has all of it from the
+ * The files in which Claude Code and Codex keep their sessions. The agent has all of a session from the
  * harness itself; the messages read here are only what the user sees above.
  */
 
-export interface LinkedChat {
+export interface TranscriptMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  createdAt: number;
+  finishedAt: number;
+  parts: Array<{ type: 'text'; text: string }>;
+  status: 'complete';
+}
+
+export interface Transcript {
   providerId: string;
   sessionId: string;
   /** Where the session was started. The harness finds it only from there. */
   cwd: string;
   title: string | null;
-  messages: ChatMessage[];
+  messages: TranscriptMessage[];
   /** Another program is in the middle of an answer. */
   busy: boolean;
 }
 
-const LINK = /^vibeness:\/\/chat\/([a-z]+)\/([0-9a-zA-Z-]{8,64})$/;
 /** Transcripts grow to many megabytes. The beginning has the folder, the end what was said last. */
 const HEAD = 1 << 20;
 const TAIL = 6 << 20;
 const SHOWN = 60;
 /** No answer goes without a sign of life for longer; after that it was cut off. */
 const SILENCE = 10 * 60_000;
-
-export function parseChatLink(text: string): { providerId: string; sessionId: string } | null {
-  const match = LINK.exec(text.trim());
-  return match ? { providerId: match[1], sessionId: match[2] } : null;
-}
 
 type Entry = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -69,14 +70,14 @@ const subfolders = (dir: string): string[] => {
   }
 };
 
-function findTranscript(providerId: string, sessionId: string): string | null {
+function findTranscript(providerId: string, sessionId: string, login: Record<string, string>): string | null {
   if (providerId === 'claude') {
-    const root = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects');
+    const root = path.join(configFolder(providerId, login), 'projects');
     const files = subfolders(root).map((dir) => path.join(dir, `${sessionId}.jsonl`));
     return files.find((file) => statSync(file, { throwIfNoEntry: false })?.isFile()) ?? null;
   }
   if (providerId === 'codex') {
-    const root = path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'sessions');
+    const root = path.join(configFolder(providerId, login), 'sessions');
     // year / month / day
     for (const day of subfolders(root).flatMap(subfolders).flatMap(subfolders)) {
       const name = readdirSync(day).find((f) => f.endsWith(`${sessionId}.jsonl`));
@@ -100,8 +101,8 @@ function textOf(content: unknown): string {
 }
 
 /** Consecutive pieces of one answer become one message. */
-function toMessages(said: Array<{ role: 'user' | 'assistant'; text: string; at: number }>, sessionId: string): ChatMessage[] {
-  const messages: ChatMessage[] = [];
+function toMessages(said: Array<{ role: 'user' | 'assistant'; text: string; at: number }>, sessionId: string): TranscriptMessage[] {
+  const messages: TranscriptMessage[] = [];
   for (const { role, text, at } of said) {
     const last = messages.at(-1);
     if (role === 'assistant' && last?.role === 'assistant') {
@@ -117,8 +118,9 @@ function toMessages(said: Array<{ role: 'user' | 'assistant'; text: string; at: 
 const lastOf = (entries: Entry[], is: (e: Entry) => boolean) => [...entries].reverse().find(is);
 const timeOf = (entry: Entry) => Date.parse(entry.timestamp) || 0;
 
-export function readLinkedChat(providerId: string, sessionId: string): LinkedChat | null {
-  const file = findTranscript(providerId, sessionId);
+/** `login`: the folders of the login that the session belongs to; see `loginFolders`. */
+export function readTranscript(providerId: string, sessionId: string, login: Record<string, string>): Transcript | null {
+  const file = findTranscript(providerId, sessionId, login);
   if (!file) return null;
   const { head, tail, modified } = readEnds(file);
   const chat = providerId === 'claude' ? readClaude(head, tail, path.basename(path.dirname(file))) : readCodex(head, tail);

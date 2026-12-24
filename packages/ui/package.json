@@ -10,6 +10,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./primitives": "./src/primitives.tsx",
+    "./clipboard": "./src/clipboard.ts",
     "./colors": "./src/colors.ts",
     "./theme": "./src/theme.ts",
     "./styles.css": "./src/styles.css"

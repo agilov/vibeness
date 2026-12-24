@@ -2496,6 +2496,25 @@ body,
   opacity: 1;
 }
 
+.dt-offer-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.dt-offer-note button {
+  flex-shrink: 0;
+  margin-left: auto;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .dt-thread-icon-btn {
   display: inline-flex;
   align-items: center;

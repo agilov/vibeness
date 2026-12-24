@@ -576,6 +576,10 @@ export default function toggleWebDevtools(ctx) {
       };
 
       thread.manager.on('event', onEvent);
+      const onMoved = (data: { threadId: string; nextThreadId: string }) => {
+        if (data.threadId === thread.id) writeEvent({ type: 'moved', data });
+      };
+      threadRegistry.on('moved', onMoved);
       threadRegistry.on('threads_changed', onThreadsChanged);
 
       const heartbeat = setInterval(() => {
@@ -589,6 +593,7 @@ export default function toggleWebDevtools(ctx) {
         clearInterval(heartbeat);
         thread.manager.off('event', onEvent);
         threadRegistry.off('threads_changed', onThreadsChanged);
+        threadRegistry.off('moved', onMoved);
       });
       return true;
     }
@@ -625,6 +630,18 @@ export default function toggleWebDevtools(ctx) {
         sendJson(res, 200, { ok: true, threadId: opened.id, threads: threadRegistry.listThreads() });
       } catch (err) {
         sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
+      return true;
+    }
+
+    if (req.method === 'POST' && (route === '/threads/offer' || route === '/threads/withdraw')) {
+      try {
+        const { threadId = '' } = await readJsonBody<{ threadId?: string }>(req);
+        const link = route === '/threads/offer' ? threadRegistry.offer(threadId) : undefined;
+        if (!link) threadRegistry.withdraw(threadId);
+        sendJson(res, 200, { ok: true, link, threads: threadRegistry.listThreads() });
+      } catch (err) {
+        sendJson(res, 409, { ok: false, error: err instanceof Error ? err.message : String(err) });
       }
       return true;
     }
@@ -682,8 +699,9 @@ export default function toggleWebDevtools(ctx) {
           attachments?: FileAttachment[];
           tabId?: string;
         }>(req);
+        threadRegistry.dropMoved();
         const thread = threadRegistry.getThread(body.threadId);
-        threadRegistry.catchUp(thread.id);
+        if (body.threadId && thread.id !== body.threadId) throw new Error('This chat is not here any more.');
         if (body.tabId) {
           mcpServer.bindTab(body.tabId, thread.id);
           threadRegistry.setBoundTab(thread.id, body.tabId);

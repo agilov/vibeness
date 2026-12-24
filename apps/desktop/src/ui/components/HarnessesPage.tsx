@@ -4,7 +4,6 @@ import type { CatalogHarnessSpec, CustomHarnessEntry } from '../../server/harnes
 import type { ConfigFolder } from '../../server/profiles';
 import type { ProviderHealth, ProviderStatus } from '../../server/types';
 import { apiFetch } from '../api';
-import { LiveClaudeSwitch } from './LiveClaudeSwitch';
 import { Badge, Button, Switch } from '@vibeness/ui/primitives';
 
 interface HarnessesApiResponse {
@@ -494,7 +493,6 @@ function HarnessSettings({ harness: h, active, folder, homeDir, onChange, onRelo
           </Button>
         </Setting>
       )}
-      {h.id === 'claude' && ready && <LiveClaudeSwitch />}
 
       {((ready && !active) || !BUILTIN_IDS.has(h.id)) && (
         <div className="vn-hsettings-foot">

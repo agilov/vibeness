@@ -45,6 +45,7 @@ function toChat(s: CliSessionSummary, excerpt?: string): ImportableChat {
     updatedAt: s.updatedAt,
     filePath: s.filePath,
     threadId: s.importedThreadId ?? null,
+    copied: s.isCopy,
     excerpt,
   };
 }

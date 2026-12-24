@@ -2,24 +2,17 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { parseChatLink, readLinkedChat } from './chat-link';
+import { readTranscript } from './transcripts.ts';
 
 const ID = '8c2d22ef-5fd3-4f3d-b13c-0d0820b24281';
 let home: string;
-const before = { claude: process.env.CLAUDE_CONFIG_DIR, codex: process.env.CODEX_HOME };
+let login: Record<string, string>;
 
 beforeEach(() => {
-  home = mkdtempSync(path.join(tmpdir(), 'vibeness-link-'));
-  process.env.CLAUDE_CONFIG_DIR = path.join(home, 'claude');
-  process.env.CODEX_HOME = path.join(home, 'codex');
+  home = mkdtempSync(path.join(tmpdir(), 'vibeness-transcripts-'));
+  login = { CLAUDE_CONFIG_DIR: path.join(home, 'claude'), CODEX_HOME: path.join(home, 'codex') };
 });
-afterEach(() => {
-  rmSync(home, { recursive: true, force: true });
-  if (before.claude === undefined) delete process.env.CLAUDE_CONFIG_DIR;
-  else process.env.CLAUDE_CONFIG_DIR = before.claude;
-  if (before.codex === undefined) delete process.env.CODEX_HOME;
-  else process.env.CODEX_HOME = before.codex;
-});
+afterEach(() => rmSync(home, { recursive: true, force: true }));
 
 function write(file: string, entries: object[], ageMinutes = 0) {
   const full = path.join(home, file);
@@ -33,11 +26,11 @@ const said = (type: string, content: unknown, over: object = {}, stop_reason?: s
 });
 const claude = (entries: object[], ageMinutes?: number) => write(`claude/projects/-work-my-shop/${ID}.jsonl`, entries, ageMinutes);
 
-test('only links to chats', () => {
-  expect(parseChatLink(` vibeness://chat/claude/${ID}\n`)).toEqual({ providerId: 'claude', sessionId: ID });
-  expect(parseChatLink('vibeness://chat/claude/../../etc/passwd')).toBeNull();
-  expect(parseChatLink(`look: vibeness://chat/claude/${ID}`)).toBeNull();
-  expect(readLinkedChat('claude', ID)).toBeNull();
+test('looks only where the login keeps its sessions', () => {
+  expect(readTranscript('claude', ID, login)).toBeNull();
+  write(`home/.claude/projects/-work-my-shop/${ID}.jsonl`, [said('user', 'Hello')]);
+  expect(readTranscript('claude', ID, { HOME: path.join(home, 'home') })?.cwd).toBe('/work/my.shop/src');
+  expect(readTranscript('claude', ID, login)).toBeNull();
 });
 
 test('a chat of Claude Code, in the folder it was started in', () => {
@@ -49,7 +42,7 @@ test('a chat of Claude Code, in the folder it was started in', () => {
     said('assistant', [{ type: 'text', text: 'Done.' }], {}, 'end_turn'),
     { type: 'custom-title', customTitle: 'The cart' },
   ]);
-  const chat = readLinkedChat('claude', ID)!;
+  const chat = readTranscript('claude', ID, login)!;
   expect(chat).toMatchObject({ cwd: '/work/my.shop', title: 'The cart', busy: false });
   expect(chat.messages.map((m) => [m.role, m.parts.map((p) => (p.type === 'text' ? p.text : p.type))])).toEqual([
     ['user', ['Fix it']],
@@ -60,11 +53,11 @@ test('a chat of Claude Code, in the folder it was started in', () => {
 test('knows when the agent is still answering', () => {
   const open = [said('user', 'Go'), said('assistant', [{ type: 'tool_use', name: 'Bash' }], {}, 'tool_use')];
   claude(open);
-  expect(readLinkedChat('claude', ID)!.busy).toBe(true);
+  expect(readTranscript('claude', ID, login)!.busy).toBe(true);
   claude(open, 30); // Long ago: it was cut off.
-  expect(readLinkedChat('claude', ID)!.busy).toBe(false);
+  expect(readTranscript('claude', ID, login)!.busy).toBe(false);
   claude([...open, said('user', [{ type: 'text', text: '[Request interrupted by user]' }])]);
-  expect(readLinkedChat('claude', ID)!.busy).toBe(false);
+  expect(readTranscript('claude', ID, login)!.busy).toBe(false);
 });
 
 test('a chat of Codex', () => {
@@ -80,9 +73,9 @@ test('a chat of Codex', () => {
   ];
   const file = `codex/sessions/2026/12/23/rollout-2026-12-23T10-00-00-${ID}.jsonl`;
   write(file, entries);
-  expect(readLinkedChat('codex', ID)).toMatchObject({ cwd: '/work/shop', busy: true });
+  expect(readTranscript('codex', ID, login)).toMatchObject({ cwd: '/work/shop', busy: true });
   write(file, [...entries, turn('task_complete')]);
-  const chat = readLinkedChat('codex', ID)!;
+  const chat = readTranscript('codex', ID, login)!;
   expect(chat.busy).toBe(false);
   expect(chat.messages.map((m) => m.role)).toEqual(['user', 'assistant']);
 });

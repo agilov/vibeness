@@ -24,6 +24,7 @@
 }
 
 .vn-import-list li {
+  display: flex;
   border-bottom: 1px solid var(--border);
 }
 
@@ -31,7 +32,8 @@
   display: flex;
   align-items: baseline;
   gap: 10px;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   padding: 10px 8px;
   border: 0;
   background: transparent;
@@ -48,6 +50,21 @@
 
 .vn-import-row:disabled {
   cursor: default;
+}
+
+.vn-import-again {
+  flex-shrink: 0;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  cursor: pointer;
+}
+
+.vn-import-again:hover:not(:disabled) {
+  background: var(--bg-hover);
 }
 
 .vn-import-row > svg {
@@ -93,5 +110,6 @@
 }
 
 .vn-import-error {
+  white-space: pre-line;
   color: var(--danger);
 }

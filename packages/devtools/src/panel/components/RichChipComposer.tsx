@@ -19,6 +19,7 @@ import {
   Crosshair,
   FileCode,
   Folder,
+  Link2,
   Loader2,
   Mic,
   MicOff,
@@ -86,6 +87,8 @@ interface RichChipComposerProps {
   onSendNow?: (segments: UserMessageSegment[]) => Promise<void> | void;
   /** A link to a chat was pasted into the empty composer. */
   onOpenLink?: (link: string) => void;
+  /** Copies a link that moves this chat to Vibeness. Missing if it cannot be moved. */
+  onMoveChat?: () => void;
   onCancel: () => Promise<void> | void;
   onTogglePick: () => void;
   onCapturePageScreenshot?: () => void;
@@ -417,6 +420,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
       onQueue,
       onSendNow,
       onOpenLink,
+      onMoveChat,
       onCancel,
       onTogglePick,
       onCapturePageScreenshot,
@@ -1691,6 +1695,22 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
                   <span className="dt-menu-value">{activeModeLabel}</span>
                   <ChevronRight size={13} className="dt-menu-chevron" />
                 </button>
+
+                {onMoveChat && (
+                  <button
+                    type="button"
+                    className="dt-menu-item"
+                    role="menuitem"
+                    title="Copies a link. Paste it into Vibeness, and this chat moves there."
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onMoveChat();
+                    }}
+                  >
+                    <Link2 size={14} className="dt-menu-icon" />
+                    <span className="dt-menu-label">Move to Vibeness</span>
+                  </button>
+                )}
 
                 {plusMenuTools.length > 0 && (
                   <>

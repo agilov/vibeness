@@ -25,3 +25,13 @@ catches up with the other before a message.
 
 **Tests:** there and back, a link never pasted, the other side closed, a busy agent, pasting twice, an isolated
 profile.
+
+## As built
+- `packages/agent-core/src/moves.ts`: offers and claims in `<vibeness home>/moves`. A claim remembers all earlier
+  owners, so one that was closed for several moves still drops the chat.
+- An imported chat without a message is copied first: the original itself never moves.
+- "Keep it here" above the message field takes the offer back. Deleting the chat does, too.
+- Into Vibeness a chat goes only with the profile whose config folder it uses; otherwise the message names it.
+- A chat that works on a task cannot be moved.
+- Both sides need this version. A chat that an earlier version had opened in both places stays in both until it
+  is moved.

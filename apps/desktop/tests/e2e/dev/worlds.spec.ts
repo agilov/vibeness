@@ -136,7 +136,7 @@ test('restarts under an open page, which goes on without a reload', async ({ pag
   await expect(chat.locator('.dt-msg-assistant').last()).toContainText('Remember the core', { timeout: 15_000 });
 });
 
-test('a link continues a chat of the app in Web DevTools', async ({ page, devUrl }) => {
+test('a chat moves from the app to Web DevTools and back', async ({ page, devUrl }) => {
   test.setTimeout(60_000);
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: devUrl });
   await page.request.post(`${devUrl}/__world/use`, { data: { world: 'real' } });
@@ -148,12 +148,15 @@ test('a link continues a chat of the app in Web DevTools', async ({ page, devUrl
   const thread = page.locator('.vn-thread-item', { hasText: 'Add a discount code field' });
   await thread.hover();
   await thread.locator('.vn-thread-more-btn').click();
-  await page.getByRole('button', { name: 'Copy link' }).click();
+  await page.getByRole('button', { name: 'Move to Web DevTools' }).click();
+
+  await expect(page.getByText('Link copied.')).toBeVisible();
 
   const chat = devtools(page);
   const composer = chat.locator('.dt-composer-editor');
   await composer.click();
   await composer.press('ControlOrMeta+v');
+  await expect(thread).toHaveCount(0);
   await expect(chat.locator('.dt-msg-user').last()).toContainText('Add a discount code field');
   await expect(composer).toHaveText('');
   await composer.fill('Go on here');
@@ -179,11 +182,21 @@ test('a link continues a chat of the app in Web DevTools', async ({ page, devUrl
   await expect(chat.locator('.dt-msg-assistant').last()).toContainText('"ok": true');
   expect(await (await page.request.get(`${devUrl}/__world/settled`)).json()).toEqual({ code: 'current', detail: null });
 
+  // And back again.
+  await chat.getByRole('button', { name: 'Add context or options' }).click();
+  await chat.getByRole('menuitem', { name: 'Move to Vibeness' }).click();
+  await expect(chat.getByText('Link copied.')).toBeVisible();
+  const field = page.getByRole('textbox', { name: 'Chat message input' });
+  await field.click({ position: { x: 5, y: 5 } });
+  await field.press('ControlOrMeta+v');
+  await expect(thread).toHaveCount(1);
+  await expect(chat.getByText('Link copied.')).toBeHidden();
+
   // Nothing is lost when a link leads nowhere.
   await page.evaluate(() => navigator.clipboard.writeText('vibeness://chat/claude/00000000-0000-0000-0000-000000000000'));
   await composer.click();
   await composer.press('ControlOrMeta+v');
-  await expect(chat.getByText('This chat is not on this computer.')).toBeVisible();
+  await expect(chat.getByText('This chat is not on this computer.', { exact: false })).toBeVisible();
 });
 
 test('rejects world changes from other websites', async ({ request, devUrl }) => {

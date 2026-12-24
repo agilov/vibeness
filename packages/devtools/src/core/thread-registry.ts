@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { AcpSessionManager, type PersistedSessionState } from './acp-session.ts';
-import { parseChatLink, readLinkedChat } from './chat-link.ts';
+import { type ChatMove, ChatMoves, chatLink, ownLoginFolders, readTranscript } from '@vibeness/agent-core';
 import type { ServerEvent, SlashCommandOption, ThreadSummary } from './types.ts';
 
 interface PersistedThreadEntry {
@@ -11,8 +11,10 @@ interface PersistedThreadEntry {
   createdAt: number;
   updatedAt: number;
   customTitle: string | null;
-  /** For a chat opened from a link: its own folder. */
+  /** For a chat that was moved here: its own folder and login. */
   linkedCwd?: string;
+  login?: Record<string, string>;
+  linkedProviderId?: string;
   session: PersistedSessionState;
 }
 
@@ -32,6 +34,8 @@ export interface ThreadRecord {
   customTitle: string | null;
   manager: AcpSessionManager;
   linkedCwd?: string;
+  login?: Record<string, string>;
+  linkedProviderId?: string;
   lastSummaryKey: string;
 }
 
@@ -66,6 +70,10 @@ export class ThreadRegistry extends EventEmitter {
   private preferredProviderId: string | null = process.env.VIBENESS_TEST_AGENT ? 'mock' : null;
   private cachedCommands: SlashCommandOption[] = [];
   private saveTimer: NodeJS.Timeout | null = null;
+  private readonly moves = new ChatMoves();
+  /** This list of chats, as an owner; see `ChatMoves`. */
+  private readonly owner: string;
+  private readonly lookout: NodeJS.Timeout;
 
   constructor(
     cwd: string,
@@ -79,10 +87,14 @@ export class ThreadRegistry extends EventEmitter {
     // Tests share the project folder, so they keep chats only in a folder of their own.
     this.persistent = Boolean(storeDir) || !process.env.VIBENESS_TEST_AGENT;
     this.getBaseMcpUrl = getBaseMcpUrl;
+    this.owner = `devtools:${this.storePath}`;
     this.onThreadDisposed = onThreadDisposed;
     if (this.persistent) {
       this.loadFromDisk();
     }
+    this.dropMoved();
+    this.lookout = setInterval(() => this.dropMoved(), 1_000);
+    this.lookout.unref();
     if (this.threads.size === 0) {
       this.createThread();
     }
@@ -117,6 +129,8 @@ export class ThreadRegistry extends EventEmitter {
           customTitle: typeof entry.customTitle === 'string' ? entry.customTitle : null,
           boundTabId: null,
           linkedCwd: typeof entry.linkedCwd === 'string' ? entry.linkedCwd : undefined,
+          login: entry.login,
+          linkedProviderId: entry.linkedProviderId ?? entry.session.providerId,
           restore: entry.session,
         });
       }
@@ -167,6 +181,8 @@ export class ThreadRegistry extends EventEmitter {
           updatedAt: rec.updatedAt,
           customTitle: rec.customTitle,
           linkedCwd: rec.linkedCwd,
+          login: rec.login,
+          linkedProviderId: rec.linkedProviderId,
           session: { ...state, messages: slimMessages },
         });
       }
@@ -194,6 +210,8 @@ export class ThreadRegistry extends EventEmitter {
     boundTabId: string | null;
     fromThreadId?: string;
     linkedCwd?: string;
+    login?: Record<string, string>;
+    linkedProviderId?: string;
     restore?: PersistedSessionState;
   }): ThreadRecord {
     const { id } = params;
@@ -218,7 +236,9 @@ export class ThreadRegistry extends EventEmitter {
         return `${base}${sep}threadId=${encodeURIComponent(id)}`;
       },
       params.restore,
-      params.linkedCwd !== undefined,
+      params.linkedCwd !== undefined && params.linkedProviderId
+        ? { providerId: params.linkedProviderId, login: params.login ?? null }
+        : null,
     );
 
     if (!params.restore && source) {
@@ -238,9 +258,13 @@ export class ThreadRegistry extends EventEmitter {
       boundTabId: params.boundTabId,
       customTitle: params.customTitle,
       linkedCwd: params.linkedCwd,
+      login: params.login,
+      linkedProviderId: params.linkedProviderId,
       manager,
       lastSummaryKey: '',
     };
+    const session = this.sessionOf(rec);
+    manager.offered = session !== null && this.moves.isOffered(session, this.owner);
     rec.lastSummaryKey = this.summaryKey(this.buildSummary(rec));
 
     manager.on('event', (ev: ServerEvent) => {
@@ -269,37 +293,45 @@ export class ThreadRegistry extends EventEmitter {
     return rec;
   }
 
-  /** Opens the chat of a link, or finds it if it is here already. Throws with a reason for the user. */
+  private sessionOf(rec: ThreadRecord | undefined): Pick<ChatMove, 'providerId' | 'sessionId'> | null {
+    const { providerId, sessionId } = rec?.manager.exportState() ?? {};
+    return sessionId && (providerId === 'claude' || providerId === 'codex') ? { providerId, sessionId } : null;
+  }
+
+  private loginOf(rec: ThreadRecord): Record<string, string> {
+    return (rec.linkedProviderId === rec.manager.exportState().providerId && rec.login) || ownLoginFolders();
+  }
+
+  /** Takes over the chat of a link. Throws, and leaves it where it is, if it cannot go on here. */
   openLink(text: string, boundTabId?: string): ThreadRecord {
-    const link = parseChatLink(text);
-    if (!link) throw new Error('This is not a link to a chat.');
+    const move = this.moves.find(text);
     const known = [...this.threads.values()].find((rec) => {
-      const { providerId, sessionId } = rec.manager.exportState();
-      return providerId === link.providerId && sessionId === link.sessionId;
+      const session = this.sessionOf(rec);
+      return session?.providerId === move.providerId && session.sessionId === move.sessionId;
     });
-    if (known) {
-      this.catchUp(known.id);
-      return known;
-    }
-    if (link.providerId !== 'claude' && link.providerId !== 'codex') {
-      throw new Error('Only chats of Claude Code and Codex can be continued here.');
-    }
-    const chat = readLinkedChat(link.providerId, link.sessionId);
-    if (!chat) throw new Error('This chat is not on this computer.');
+    if (known && move.from === this.owner) return known;
+    const chat = readTranscript(move.providerId, move.sessionId, move.env);
+    if (!chat) throw new Error('The session of this chat is gone.');
     if (chat.busy) throw new Error('The agent is still answering in this chat. Paste the link again when it is done.');
     if (!existsSync(chat.cwd)) throw new Error(`The folder of this chat is gone: ${chat.cwd}`);
+    this.moves.claim(move, this.owner);
+    // Earlier versions could have one chat open in both places.
+    if (known) this.removeThread(known.id);
     const now = Date.now();
+    const title = move.title ?? chat.title;
     const rec = this.attachThread({
       id: `thr_${now.toString(36)}_${randomUUID().slice(0, 6)}`,
       createdAt: now,
       updatedAt: now,
-      customTitle: chat.title,
+      customTitle: title,
       boundTabId: boundTabId ?? null,
       linkedCwd: chat.cwd,
+      login: move.env,
+      linkedProviderId: move.providerId,
       restore: {
         providerId: chat.providerId,
         sessionId: chat.sessionId,
-        sessionTitle: chat.title,
+        sessionTitle: title,
         model: null,
         mode: null,
         usage: null,
@@ -312,22 +344,48 @@ export class ThreadRegistry extends EventEmitter {
     return rec;
   }
 
-  /**
-   * A linked chat may go on in Vibeness and come back. Brings in what was said there; without that the
-   * agent here would answer from an old memory of the session. Throws while the agent there is working.
-   */
-  catchUp(threadId: string): void {
+  private announce(rec: ThreadRecord): void {
+    rec.lastSummaryKey = this.summaryKey(this.buildSummary(rec));
+    this.emit('threads_changed');
+  }
+
+  /** Offers the chat to whoever gets the link. It stays here until the link is used. */
+  offer(threadId: string): string {
     const rec = this.threads.get(threadId);
-    if (!rec?.linkedCwd || rec.manager.getSnapshot().isRunning) return;
-    const { providerId, sessionId, messages } = rec.manager.exportState();
-    const chat = providerId && sessionId && readLinkedChat(providerId, sessionId);
-    if (!chat) return;
-    // Our own questions are older than our last answer.
-    const seen = Math.max(0, ...messages.map((m) => m.finishedAt ?? m.createdAt));
-    const first = chat.messages.findIndex((m) => m.role === 'user' && m.createdAt > seen);
-    if (first === -1) return;
-    if (chat.busy) throw new Error('The agent is still answering in this chat elsewhere. Wait until it is done.');
-    rec.manager.addFromElsewhere(chat.messages.slice(first));
+    const session = this.sessionOf(rec);
+    if (rec?.manager.getSnapshot().isRunning) throw new Error('Wait until the agent is done, or stop it first.');
+    const login = rec && this.loginOf(rec);
+    if (!rec || !session || !login || !readTranscript(session.providerId, session.sessionId, login)) {
+      throw new Error('This chat has no session to move.');
+    }
+    rec.manager.release();
+    this.moves.offer({ ...session, title: this.buildSummary(rec).title, env: login, from: this.owner });
+    rec.manager.offered = true;
+    this.announce(rec);
+    return chatLink(session.providerId, session.sessionId)!;
+  }
+
+  /** The user keeps the chat here after all. */
+  withdraw(threadId: string): void {
+    const rec = this.threads.get(threadId);
+    const session = this.sessionOf(rec);
+    if (!rec || !session) return;
+    this.moves.withdraw(session, this.owner);
+    rec.manager.offered = false;
+    this.announce(rec);
+  }
+
+  /** Drops the chats that somebody has taken over. */
+  dropMoved(): void {
+    for (const move of this.moves.claimedFrom(this.owner)) {
+      const rec = [...this.threads.values()].find((r) => {
+        const session = this.sessionOf(r);
+        return session?.providerId === move.providerId && session.sessionId === move.sessionId;
+      });
+      if (!rec) continue;
+      const { nextThreadId } = this.removeThread(rec.id);
+      this.emit('moved', { threadId: rec.id, nextThreadId });
+    }
   }
 
   private buildSummary(rec: ThreadRecord): ThreadSummary {
@@ -337,6 +395,8 @@ export class ThreadRegistry extends EventEmitter {
       title: deriveThreadTitle(rec.manager, rec.customTitle),
       status: snap.status,
       isRunning: snap.isRunning,
+      movable: snap.messages.length > 0 && ['claude', 'codex'].includes(snap.providerId ?? ''),
+      offered: rec.manager.offered,
       messageCount: snap.messages.length,
       pendingPermissionCount: snap.pendingPermissions.length,
       updatedAt: rec.updatedAt,
@@ -345,7 +405,7 @@ export class ThreadRegistry extends EventEmitter {
   }
 
   private summaryKey(s: ThreadSummary): string {
-    return `${s.title}|${s.status}|${s.isRunning}|${s.messageCount}|${s.pendingPermissionCount}|${s.boundTabId ?? ''}`;
+    return `${s.title}|${s.status}|${s.isRunning}|${s.messageCount}|${s.pendingPermissionCount}|${s.boundTabId ?? ''}|${s.movable}|${s.offered}`;
   }
 
   createThread(opts?: {
@@ -410,12 +470,15 @@ export class ThreadRegistry extends EventEmitter {
   }
 
   deleteThread(threadId: string): { nextThreadId: string } {
-    const rec = this.threads.get(threadId);
-    if (rec) {
-      rec.manager.dispose();
-      this.threads.delete(threadId);
-      this.onThreadDisposed?.(threadId);
-    }
+    const session = this.sessionOf(this.threads.get(threadId));
+    if (session) this.moves.withdraw(session, this.owner);
+    return this.removeThread(threadId);
+  }
+
+  /** Takes the chat out of the list. Its session stays where it is. */
+  private removeThread(threadId: string): { nextThreadId: string } {
+    this.threads.get(threadId)?.manager.dispose();
+    if (this.threads.delete(threadId)) this.onThreadDisposed?.(threadId);
 
     if (this.threads.size === 0) {
       const fresh = this.createThread();
@@ -454,6 +517,7 @@ export class ThreadRegistry extends EventEmitter {
     // Called for the signal and again for the exit. A second save would write the emptied list.
     if (this.disposed) return;
     this.disposed = true;
+    clearInterval(this.lookout);
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;

@@ -62,9 +62,9 @@ bun run shot --scenario mixed --click "Discount code field" --light --size 1000x
 
 ### Take a chat with you
 
-In the menu of a chat in Vibeness, choose **Copy link** and paste it into the empty message box of Web
-DevTools. The same session goes on there, in its own folder, and can be picked up in Vibeness again: whoever
-gets the next message first reads what was said elsewhere. Claude Code and Codex only, one place at a time.
+In the menu of a chat in Vibeness, choose **Move to Web DevTools**. It copies a link; paste that into the empty
+message box of Web DevTools. The same session goes on there, in its own folder and with its own login, and
+leaves Vibeness. Back again: **+** → **Move to Vibeness**. Claude Code and Codex only.
 
 ### Changing the app while it runs
 
@@ -122,10 +122,3 @@ test('asks to sign in', async ({ app, world }) => {
 `startRelay()` runs the real relay from `apps/relay` on a free port. `GuestClient` is a website with a
 guest link that can also misbehave: claim another origin or send any tunnel message. When you add
 something a website may do, add an attempt to misuse it to `tests/e2e/app/websites.spec.ts`.
-
-## Sessions open in Claude Code
-
-`new ClaudeCodeSession(world, title)` is a session a person has open in Claude Code next to Vibeness. It
-keeps a transcript, is listed among the open sessions and runs the hooks from its settings, like the real
-one. See `tests/e2e/app/live.spec.ts`. The formats it copies are not documented by Claude Code: after a
-big update, check them against a real session.

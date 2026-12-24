@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { type ChatMove, type ChatMoves, chatLink, configFolder, loginFolders, ownLoginFolders, readTranscript } from '@vibeness/agent-core';
 import { AcpSessionManager, type HarnessInfoAccess, type PersistedSessionState } from './acp-session.ts';
 import {
   type ImportedSessionIndexEntry,
@@ -9,9 +10,33 @@ import {
   parseCliSessionTranscript,
   resolveCliSessionFile,
 } from './cli-sessions.ts';
-import type { OpenClaudeSession } from './live-claude.ts';
 import type { GuestLimits } from './guest-session.ts';
-import type { ChatMessage, ServerEvent, ThreadSummary } from './types.ts';
+import type { ChatCopy, ChatMessage, ServerEvent, ThreadSummary } from './types.ts';
+
+/** Where an imported chat comes from. It stays there: this chat is a copy. */
+interface CopyOrigin {
+  providerId: string;
+  sessionId: string;
+  filePath: string;
+  /** The original as it is shown here. Unknown for chats of earlier versions. */
+  mtimeMs: number;
+  last?: string;
+  textOnly?: boolean;
+}
+
+const HARNESS_NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', pi: 'Pi' };
+const nameOf = (providerId: string) => HARNESS_NAMES[providerId] ?? providerId;
+const ACTIVE_MS = 10 * 60_000;
+
+/** Changes with everything that is said in a chat. */
+function endOf(messages: ChatMessage[]): string {
+  const last = messages.at(-1);
+  const size = (last?.parts ?? []).reduce(
+    (n, p) => n + (p.type === 'tool-call' ? (p.result === undefined ? 0 : 1 + String(p.result).length) : p.text.length),
+    0,
+  );
+  return `${messages.length}|${last?.id}|${last?.parts.length}|${size}`;
+}
 
 /** The website a chat belongs to; see `guests.ts`. */
 export interface ThreadGuest {
@@ -27,6 +52,8 @@ interface PersistedThreadEntry {
   customTitle: string | null;
   cwd?: string;
   source?: 'vibeness' | 'cli';
+  origin?: CopyOrigin;
+  /** Until 0.1 an imported chat went on in the session itself, in this file. */
   externalFilePath?: string;
   lastSyncedMtimeMs?: number;
   guest?: ThreadGuest;
@@ -48,13 +75,11 @@ export interface ThreadRecord {
   boundTabId: string | null;
   customTitle: string | null;
   source?: 'vibeness' | 'cli';
-  externalFilePath?: string;
-  lastSyncedMtimeMs?: number;
+  origin?: CopyOrigin;
+  originChanged: boolean;
   guest?: ThreadGuest;
   manager: AcpSessionManager;
   lastSummaryKey: string;
-  /** Until when the agent running here knows what was said in the session. */
-  agentKnowsUntil?: number;
   wasRunning: boolean;
   wasPending: number;
 }
@@ -78,9 +103,28 @@ function deriveThreadTitle(manager: AcpSessionManager, customTitle: string | nul
   return 'New chat';
 }
 
-function linkTo(manager: AcpSessionManager): string | undefined {
-  const { providerId, sessionId } = manager.exportState();
-  return sessionId && (providerId === 'claude' || providerId === 'codex') ? `vibeness://chat/${providerId}/${sessionId}` : undefined;
+/** Earlier versions let an imported chat and its harness write into one session. From now on it is a copy. */
+function readOrigin(entry: PersistedThreadEntry): { origin?: CopyOrigin; restore: PersistedSessionState } {
+  const { origin, externalFilePath, session } = entry;
+  if (origin || entry.source !== 'cli' || !externalFilePath || !session.sessionId || !session.providerId) return { origin, restore: session };
+  // With another file the user has switched the harness, and the session is our own.
+  if (!path.basename(externalFilePath).includes(session.sessionId)) return { restore: session };
+  return {
+    origin: {
+      providerId: session.providerId,
+      sessionId: session.sessionId,
+      filePath: externalFilePath,
+      mtimeMs: Math.max(entry.lastSyncedMtimeMs ?? 0, entry.updatedAt ?? 0),
+    },
+    restore: { ...session, sessionId: null, copyOf: session.sessionId },
+  };
+}
+
+/** Chats can be moved between Vibeness and Web DevTools; see `ChatMoves`. */
+export interface MoveAccess {
+  moves: ChatMoves;
+  /** This list of chats, as an owner. */
+  owner: string;
 }
 
 export class ThreadRegistry extends EventEmitter {
@@ -98,6 +142,7 @@ export class ThreadRegistry extends EventEmitter {
   private lastActiveThreadId: string | null = null;
   private preferredProviderId: string | null = null;
   private readonly info?: HarnessInfoAccess;
+  private readonly moving?: MoveAccess;
   private disposed = false;
   private saveTimer: NodeJS.Timeout | null = null;
 
@@ -113,9 +158,11 @@ export class ThreadRegistry extends EventEmitter {
       externalSessionId: string | null;
     }) => void,
     info?: HarnessInfoAccess,
+    moving?: MoveAccess,
   ) {
     super();
     this.info = info;
+    this.moving = moving;
     this.cwd = cwd;
     this.storePath = storePath || path.join(cwd, '.vibeness-threads.json');
     this.getMcpUrl = getMcpUrl;
@@ -123,6 +170,7 @@ export class ThreadRegistry extends EventEmitter {
     this.onThreadDeleted = onThreadDeleted;
     this.getEnvOverrides = getEnvOverrides;
     this.loadFromDisk();
+    this.dropMoved();
     if (this.threads.size === 0) {
       this.createThread();
     }
@@ -138,25 +186,11 @@ export class ThreadRegistry extends EventEmitter {
       if (typeof parsed.preferredProviderId === 'string' && parsed.preferredProviderId.trim()) {
         this.preferredProviderId = parsed.preferredProviderId.trim();
       }
-      // Deduplicate persisted threads that point to the same external JSONL file
-      const seenExternalFiles = new Set<string>();
-      const sortedEntries = [...parsed.threads].sort(
-        (a, b) => (b?.updatedAt ?? 0) - (a?.updatedAt ?? 0),
-      );
-      let removedDuplicates = false;
-
-      for (const entry of sortedEntries) {
+      for (const entry of parsed.threads) {
         if (!entry || typeof entry.id !== 'string' || !entry.session) continue;
         // Skip empty unstarted threads when restoring across restarts
         if (!entry.session.sessionId && (!entry.session.messages || entry.session.messages.length === 0)) {
           continue;
-        }
-        if (entry.externalFilePath) {
-          if (seenExternalFiles.has(entry.externalFilePath)) {
-            removedDuplicates = true;
-            continue;
-          }
-          seenExternalFiles.add(entry.externalFilePath);
         }
         this.attachThread({
           id: entry.id,
@@ -166,15 +200,9 @@ export class ThreadRegistry extends EventEmitter {
           customTitle: typeof entry.customTitle === 'string' ? entry.customTitle : null,
           boundTabId: null,
           source: entry.source,
-          externalFilePath: entry.externalFilePath,
-          lastSyncedMtimeMs: entry.lastSyncedMtimeMs,
           guest: entry.guest,
-          restore: entry.session,
+          ...readOrigin(entry),
         });
-      }
-
-      if (removedDuplicates) {
-        this.scheduleSave();
       }
 
       if (parsed.lastActiveThreadId && this.threads.has(parsed.lastActiveThreadId)) {
@@ -223,8 +251,7 @@ export class ThreadRegistry extends EventEmitter {
           customTitle: rec.customTitle,
           cwd: rec.cwd,
           source: rec.source,
-          externalFilePath: rec.externalFilePath,
-          lastSyncedMtimeMs: rec.lastSyncedMtimeMs,
+          origin: rec.origin,
           guest: rec.guest,
           session: { ...state, messages: slimMessages },
         });
@@ -253,8 +280,7 @@ export class ThreadRegistry extends EventEmitter {
     boundTabId: string | null;
     fromThreadId?: string;
     source?: 'vibeness' | 'cli';
-    externalFilePath?: string;
-    lastSyncedMtimeMs?: number;
+    origin?: CopyOrigin;
     guest?: ThreadGuest;
     restore?: PersistedSessionState;
   }): ThreadRecord {
@@ -298,21 +324,23 @@ export class ThreadRegistry extends EventEmitter {
       boundTabId: params.boundTabId,
       customTitle: params.customTitle,
       source: params.source ?? 'vibeness',
-      externalFilePath: params.externalFilePath,
-      lastSyncedMtimeMs: params.lastSyncedMtimeMs,
+      origin: params.origin,
+      originChanged: false,
       guest: params.guest,
       manager,
       lastSummaryKey: '',
       wasRunning: false,
       wasPending: 0,
     };
+    const { providerId, sessionId } = manager.exportState();
+    manager.offered = Boolean(sessionId && this.moving?.moves.isOffered({ providerId: providerId!, sessionId }, this.moving.owner));
     const summary = this.buildSummary(rec);
     rec.lastSummaryKey = this.summaryKey(summary);
     rec.wasRunning = summary.isRunning;
     rec.wasPending = summary.pendingPermissionCount;
 
     manager.on('event', (ev: ServerEvent) => {
-      if (ev.type === 'session_bound') rec.agentKnowsUntil = Date.now();
+      if (ev.type === 'session_bound' && ev.data.textOnly && rec.origin) rec.origin = { ...rec.origin, textOnly: true };
       if (ev.type === 'session_bound' || ev.type === 'message_upsert') {
         this.scheduleSave();
       }
@@ -326,7 +354,6 @@ export class ThreadRegistry extends EventEmitter {
           const finished = rec.wasRunning && !nextSummary.isRunning;
           const asks = nextSummary.pendingPermissionCount > rec.wasPending;
           if (finished || asks) rec.updatedAt = Date.now();
-          if (finished) rec.agentKnowsUntil = Date.now();
           rec.wasRunning = nextSummary.isRunning;
           rec.wasPending = nextSummary.pendingPermissionCount;
           if (!rec.guest) this.lastActiveThreadId = rec.id;
@@ -356,13 +383,27 @@ export class ThreadRegistry extends EventEmitter {
       boundTabId: rec.boundTabId,
       source: rec.source ?? 'vibeness',
       guestOrigin: rec.guest?.origin,
-      live: rec.manager.liveLink,
-      link: rec.guest ? undefined : linkTo(rec.manager),
+      movable: !rec.guest && snap.messages.length > 0 && ['claude', 'codex'].includes(snap.providerId ?? ''),
+      offered: rec.manager.offered,
+      copy: this.copyState(rec),
+    };
+  }
+
+  private copyState({ origin, originChanged, manager }: ThreadRecord): ChatCopy | undefined {
+    if (!origin) return undefined;
+    const pending = manager.isCopy;
+    const modified = pending ? (statSync(origin.filePath, { throwIfNoEntry: false })?.mtimeMs ?? 0) : 0;
+    return {
+      from: origin.providerId,
+      pending,
+      changed: pending && originChanged,
+      active: Date.now() - modified < ACTIVE_MS,
+      textOnly: origin.textOnly === true,
     };
   }
 
   private summaryKey(s: ThreadSummary): string {
-    return `${s.title}|${s.status}|${s.isRunning}|${s.messageCount}|${s.pendingPermissionCount}|${s.cwd}|${s.providerId}|${s.boundTabId ?? ''}|${s.live ? `${s.live.app}${s.live.listening}` : ''}|${s.link ?? ''}`;
+    return `${s.title}|${s.status}|${s.isRunning}|${s.messageCount}|${s.pendingPermissionCount}|${s.cwd}|${s.providerId}|${s.boundTabId ?? ''}|${s.movable}|${s.offered}|${JSON.stringify(s.copy)}`;
   }
 
   createThread(opts?: {
@@ -439,18 +480,17 @@ export class ThreadRegistry extends EventEmitter {
   deleteThread(threadId: string): { nextThreadId: string } {
     const rec = this.threads.get(threadId);
     if (rec) {
-      const snap = rec.manager.getSnapshot();
-      const exported = rec.manager.exportState();
-      const externalSessionId = exported.sessionId || snap.sessionId || null;
-      rec.manager.dispose();
-      this.threads.delete(threadId);
-      this.onThreadDisposed?.(threadId);
-      this.onThreadDeleted?.({
-        threadId,
-        providerId: snap.providerId,
-        externalSessionId,
-      });
+      const { providerId, sessionId } = rec.manager.exportState();
+      if (sessionId) this.moving?.moves.withdraw({ providerId: providerId!, sessionId }, this.moving.owner);
+      this.onThreadDeleted?.({ threadId, providerId: providerId!, externalSessionId: sessionId });
     }
+    return this.removeThread(threadId);
+  }
+
+  /** Takes the chat out of the list. Its session stays where it is. */
+  private removeThread(threadId: string): { nextThreadId: string } {
+    this.threads.get(threadId)?.manager.dispose();
+    if (this.threads.delete(threadId)) this.onThreadDisposed?.(threadId);
 
     if (this.threads.size === 0) {
       const fresh = this.createThread();
@@ -477,61 +517,40 @@ export class ThreadRegistry extends EventEmitter {
     this.scheduleSave();
   }
 
+  /** Which chat here a session of a harness belongs to, or was copied to last. */
   getImportedSessionIndex(): Map<string, ImportedSessionIndexEntry> {
     const map = new Map<string, ImportedSessionIndexEntry>();
-    for (const rec of this.threads.values()) {
-      const exported = rec.manager.exportState();
-      const entry: ImportedSessionIndexEntry = {
-        threadId: rec.id,
-        lastSyncedMtimeMs: rec.lastSyncedMtimeMs ?? rec.updatedAt,
-      };
-      if (exported.sessionId) {
-        map.set(`${exported.providerId}:${exported.sessionId}`, entry);
-      }
-      // Also index by JSONL filename stem (handles forked Claude sessions where inner sessionId !== filename)
-      if (rec.externalFilePath) {
-        const stem = path.basename(rec.externalFilePath).replace(/\.jsonl$/i, '');
-        if (stem) {
-          map.set(`${exported.providerId}:${stem}`, entry);
-        }
-      }
+    const records = [...this.threads.values()].sort((a, b) => a.createdAt - b.createdAt);
+    for (const { id, origin } of records) {
+      if (origin) map.set(`${origin.providerId}:${origin.sessionId}`, { threadId: id, isCopy: true });
+    }
+    for (const rec of records) {
+      const { providerId, sessionId } = rec.manager.exportState();
+      if (sessionId) map.set(`${providerId}:${sessionId}`, { threadId: rec.id, isCopy: false });
     }
     return map;
   }
 
-  importCliThread(transcript: ParsedCliTranscript, filePath: string): ThreadRecord {
-    const existing = Array.from(this.threads.values()).find((r) => {
-      if (r.externalFilePath && r.externalFilePath === filePath) return true;
-      const st = r.manager.exportState();
-      return st.providerId === transcript.providerId && st.sessionId === transcript.externalSessionId;
-    });
-    if (existing) {
-      existing.externalFilePath = filePath;
-      if (transcript.mtimeMs > (existing.lastSyncedMtimeMs ?? 0)) {
-        existing.manager.syncExternalMessages(transcript.messages, transcript.title);
-        existing.lastSyncedMtimeMs = transcript.mtimeMs;
-        existing.updatedAt = Math.max(existing.updatedAt, transcript.updatedAt);
-        existing.lastSummaryKey = this.summaryKey(this.buildSummary(existing));
-        this.emit('threads_changed');
-        this.scheduleSave();
-      }
-      return existing;
-    }
+  /** Opens a session of a harness as a copy, or the chat that is here already, unless `again`. */
+  importCliThread(transcript: ParsedCliTranscript, filePath: string, again = false): ThreadRecord {
+    const { providerId, externalSessionId: sessionId } = transcript;
+    const known = this.getImportedSessionIndex().get(`${providerId}:${sessionId}`);
+    if (known && !(again && known.isCopy)) return this.threads.get(known.threadId)!;
 
-    const id = `thr_cli_${Date.now().toString(36)}_${randomUUID().slice(0, 6)}`;
     const rec = this.attachThread({
-      id,
-      createdAt: transcript.createdAt,
+      id: `thr_cli_${Date.now().toString(36)}_${randomUUID().slice(0, 6)}`,
+      // The copy is made now; its place in the list is that of the conversation.
+      createdAt: Date.now(),
       updatedAt: transcript.updatedAt,
       cwd: transcript.cwd || this.cwd,
       customTitle: null,
       boundTabId: null,
       source: 'cli',
-      externalFilePath: filePath,
-      lastSyncedMtimeMs: transcript.mtimeMs,
+      origin: { providerId, sessionId, filePath, mtimeMs: transcript.mtimeMs, last: endOf(transcript.messages) },
       restore: {
-        providerId: transcript.providerId,
-        sessionId: transcript.externalSessionId,
+        providerId,
+        sessionId: null,
+        copyOf: sessionId,
         sessionTitle: transcript.title,
         model: transcript.model,
         mode: 'default',
@@ -544,93 +563,153 @@ export class ThreadRegistry extends EventEmitter {
     return rec;
   }
 
-  syncThreadFromCli(threadId: string): boolean {
-    const rec = this.threads.get(threadId);
-    if (!rec) return false;
-    const snap = rec.manager.getSnapshot();
-    const live = Boolean(rec.manager.liveLink);
-    if (snap.isRunning && !live) return false;
+  private announce(rec: ThreadRecord): void {
+    const key = this.summaryKey(this.buildSummary(rec));
+    if (key === rec.lastSummaryKey) return;
+    rec.lastSummaryKey = key;
+    this.emit('threads_changed');
+  }
 
-    const exported = rec.manager.exportState();
-    const sessionId = exported.sessionId || snap.sessionId;
-    if (!sessionId) return false;
-
-    const filePath =
-      (rec.externalFilePath && existsSync(rec.externalFilePath) ? rec.externalFilePath : null) ||
-      resolveCliSessionFile(snap.providerId, sessionId, this.getEnvOverrides);
-    if (!filePath) return false;
-
-    try {
-      const st = statSync(filePath);
-      if (live ? st.mtimeMs === rec.lastSyncedMtimeMs : st.mtimeMs <= (rec.lastSyncedMtimeMs ?? 0) + 500) {
-        return false;
-      }
-      const parsed = parseCliSessionTranscript(snap.providerId, filePath);
-      if (!parsed) return false;
-      rec.externalFilePath = filePath;
-      rec.lastSyncedMtimeMs = parsed.mtimeMs;
-      const changed = rec.manager.syncExternalMessages(parsed.messages, parsed.title);
-      if (changed) {
-        // An open chat moves up when its agent has finished, like any other.
-        if (!live) rec.updatedAt = Math.max(rec.updatedAt, parsed.updatedAt);
-        rec.lastSummaryKey = this.summaryKey(this.buildSummary(rec));
-        this.emit('threads_changed');
-        this.scheduleSave();
-      }
-      return changed;
-    } catch {
-      return false;
+  /** Looks whether the original of a copy has gone on. Changes nothing but the sign for it. */
+  private lookAtOriginal(rec: ThreadRecord): void {
+    const { origin } = rec;
+    if (!origin || rec.originChanged || !rec.manager.isCopy) return;
+    const modified = statSync(origin.filePath, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+    if (modified > origin.mtimeMs) {
+      const now = parseCliSessionTranscript(origin.providerId, origin.filePath)?.messages ?? [];
+      const known = origin.mtimeMs;
+      rec.originChanged = origin.last ? endOf(now) !== origin.last : now.some((m) => m.role === 'user' && m.createdAt > known);
+      if (!rec.originChanged) rec.origin = { ...origin, mtimeMs: modified };
     }
+    this.announce(rec);
+  }
+
+  /** Shows the original of a copy as it is now. Only until the first message makes the copy a chat of its own. */
+  updateCopy(threadId: string): void {
+    const rec = this.threads.get(threadId);
+    if (!rec?.origin || !rec.manager.isCopy) throw new Error('This chat is on its own already.');
+    const parsed = parseCliSessionTranscript(rec.origin.providerId, rec.origin.filePath);
+    if (!parsed) throw new Error('The original is gone.');
+    rec.origin = { ...rec.origin, mtimeMs: parsed.mtimeMs, last: endOf(parsed.messages) };
+    rec.originChanged = false;
+    rec.manager.showOriginal(parsed.messages);
+    this.announce(rec);
+    this.scheduleSave();
+  }
+
+  private loginOf(providerId: string): Record<string, string> {
+    return { ...ownLoginFolders(), ...loginFolders(this.getEnvOverrides?.(providerId) ?? {}) };
   }
 
   /**
-   * Call before a message. If somebody has gone on with the session elsewhere, such as in Web DevTools, the
-   * agent here has an old memory of it: it starts again and reads all of it. Throws while that agent works.
+   * Call before the session of a chat is used. The agent would copy all of the original, so what is shown here
+   * has to be all of it, too. Throws with a reason for the user.
    */
-  catchUp(threadId: string): void {
+  assertReady(threadId: string): void {
     const rec = this.threads.get(threadId);
-    if (!rec?.agentKnowsUntil || rec.guest || rec.manager.liveLink || rec.manager.getSnapshot().isRunning) return;
-    const { providerId, sessionId } = rec.manager.exportState();
-    const file = providerId && sessionId && resolveCliSessionFile(providerId, sessionId, this.getEnvOverrides);
-    // Our own questions are older than the end of our last answer.
-    const known = rec.agentKnowsUntil;
-    if (!providerId || !file) return;
-    const modified = statSync(file).mtimeMs;
-    if (modified <= known) return;
-    const parsed = parseCliSessionTranscript(providerId, file);
-    if (!parsed?.messages.some((m) => m.role === 'user' && m.createdAt > known)) return;
-    const last = parsed.messages.at(-1)!;
-    const unfinished = last.role === 'user' || last.parts.at(-1)?.type === 'tool-call';
-    if (unfinished && Date.now() - modified < 10 * 60_000) {
-      throw new Error('The agent is still answering in this chat elsewhere, such as in Web DevTools. Wait until it is done.');
+    if (!rec?.origin || !rec.manager.isCopy || rec.manager.getSnapshot().isRunning) return;
+    const { providerId, sessionId } = rec.origin;
+    this.lookAtOriginal(rec);
+    if (readTranscript(providerId, sessionId, this.loginOf(providerId))?.busy) {
+      throw new Error(`The agent is still answering in the original of this chat, in ${nameOf(providerId)}. Wait until it is done.`);
     }
-    rec.manager.stopAgent();
-    this.syncThreadFromCli(threadId);
+    if (rec.originChanged) throw new Error(`The original has gone on in ${nameOf(providerId)}. Update this copy first.`);
   }
 
-  /**
-   * Follows the sessions that are open in Claude Code now. Reads the transcript of a chat only while
-   * somebody looks at it, and once more when its agent has finished.
-   */
-  followLive(open: Map<string, OpenClaudeSession>, isListening: (sessionId: string) => boolean): string[] {
-    const closed: string[] = [];
+  // ─── Moving a chat ───
+
+  /** Offers the chat to whoever gets the link. It stays here until the link is used. */
+  async offer(threadId: string): Promise<string> {
+    const rec = this.threads.get(threadId);
+    if (!rec || !this.moving || !this.buildSummary(rec).movable) throw new Error('This chat cannot be moved.');
+    const { manager } = rec;
+    const busy = () => {
+      if (manager.getSnapshot().isRunning) throw new Error('Wait until the agent is done, or stop it first.');
+    };
+    busy();
+    this.assertReady(threadId);
+    const sessionId = await manager.ownSession();
+    busy();
+    const providerId = manager.exportState().providerId as ChatMove['providerId'];
+    const link = chatLink(providerId, sessionId);
+    if (!link || !readTranscript(providerId, sessionId, this.loginOf(providerId))) throw new Error('This chat has no session to move.');
+    manager.stopAgent();
+    this.moving.moves.offer({ providerId, sessionId, title: this.buildSummary(rec).title, env: this.loginOf(providerId), from: this.moving.owner });
+    manager.offered = true;
+    this.announce(rec);
+    return link;
+  }
+
+  /** The user keeps the chat here after all. */
+  withdraw(threadId: string): void {
+    const rec = this.threads.get(threadId);
+    const { providerId, sessionId } = rec?.manager.exportState() ?? {};
+    if (!rec || !providerId || !sessionId) return;
+    this.moving?.moves.withdraw({ providerId, sessionId }, this.moving.owner);
+    rec.manager.offered = false;
+    this.announce(rec);
+  }
+
+  /** Takes over the chat of an offer. Throws, and leaves it where it is, if it cannot go on here. */
+  take(move: ChatMove): ThreadRecord {
+    if (!this.moving) throw new Error('This chat cannot be moved.');
+    const own = this.getImportedSessionIndex().get(`${move.providerId}:${move.sessionId}`);
+    if (move.from === this.moving.owner && own) return this.threads.get(own.threadId)!;
+    const file = resolveCliSessionFile(move.providerId, move.sessionId, () => ({
+      [move.providerId === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME']: configFolder(move.providerId, move.env),
+    }));
+    const parsed = file && parseCliSessionTranscript(move.providerId, file);
+    if (!parsed) throw new Error('The session of this chat is gone.');
+    if (readTranscript(move.providerId, move.sessionId, move.env)?.busy) {
+      throw new Error('The agent is still answering in this chat. Paste the link again when it is done.');
+    }
+    if (!existsSync(parsed.cwd)) throw new Error(`The folder of this chat is gone: ${parsed.cwd}`);
+    this.moving.moves.claim(move, this.moving.owner);
+    const rec = this.attachThread({
+      id: `thr_${Date.now().toString(36)}_${randomUUID().slice(0, 6)}`,
+      createdAt: parsed.createdAt,
+      updatedAt: Date.now(),
+      cwd: parsed.cwd,
+      customTitle: move.title,
+      boundTabId: null,
+      restore: {
+        providerId: move.providerId,
+        sessionId: move.sessionId,
+        sessionTitle: parsed.title,
+        model: parsed.model,
+        mode: 'default',
+        usage: null,
+        messages: parsed.messages,
+      },
+    });
+    this.lastActiveThreadId = rec.id;
+    this.emit('threads_changed');
+    this.scheduleSave();
+    return rec;
+  }
+
+  /** Drops the chats that somebody has taken over. */
+  dropMoved(): void {
+    if (!this.moving) return;
+    for (const move of this.moving.moves.claimedFrom(this.moving.owner)) {
+      const rec = [...this.threads.values()].find((r) => {
+        const { providerId, sessionId } = r.manager.exportState();
+        return !r.guest && providerId === move.providerId && sessionId === move.sessionId;
+      });
+      if (!rec) continue;
+      const { title } = this.buildSummary(rec);
+      const { nextThreadId } = this.removeThread(rec.id);
+      this.emit('moved', { threadId: rec.id, title, nextThreadId });
+    }
+  }
+
+  /** What other programs did in the meantime. Cheap: files are only read after they have changed. */
+  lookAround(): void {
+    this.dropMoved();
     for (const rec of this.threads.values()) {
-      if (rec.guest) continue;
-      const wasLive = rec.manager.liveLink !== null;
-      const wasRunning = rec.wasRunning;
-      const { providerId, sessionId } = rec.manager.exportState();
-      if (providerId !== 'claude' || !sessionId) continue;
-      const session = open.get(sessionId);
-      if (!session && !wasLive) continue;
-
-      const visible = rec.manager.listenerCount('event') > 1; // the first listener is this registry
-      const finished = wasLive && wasRunning && !session?.busy;
-      if (visible || finished) this.syncThreadFromCli(rec.id);
-      const link = session ? { app: session.app, listening: isListening(sessionId) } : null;
-      rec.manager.setLive(link, session?.busy ?? false);
-      if (!session) closed.push(sessionId);
+      // Only chats somebody looks at. The first listener is this registry.
+      if (rec.manager.isCopy && rec.manager.listenerCount('event') > 1) this.lookAtOriginal(rec);
     }
-    return closed;
   }
 
   /** The user's chats with their messages, for the search. Chats of websites stay out of it. */
@@ -638,8 +717,9 @@ export class ThreadRegistry extends EventEmitter {
     return Array.from(this.threads.values())
       .filter((rec) => !rec.guest)
       .map((rec) => {
-        const { sessionId, messages } = rec.manager.exportState();
-        return { summary: this.buildSummary(rec), sessionId, messages };
+        const { sessionId, copyOf, messages } = rec.manager.exportState();
+        // Until it goes its own way, a copy and its original are one conversation.
+        return { summary: this.buildSummary(rec), sessionId: sessionId ?? copyOf ?? null, messages };
       });
   }
 

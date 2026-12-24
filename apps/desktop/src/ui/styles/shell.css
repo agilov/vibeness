@@ -753,7 +753,9 @@
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
+.vn-guest-note button,
 .vn-guest-banner button {
+  flex-shrink: 0;
   margin-left: auto;
   border: 0;
   background: none;

@@ -1,4 +1,6 @@
 import { seedClaudeCliSession } from '@vibeness/testkit';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { expect, test, VibenessApp } from '../fixtures';
 
 test('opens saved chats', async ({ app }) => {
@@ -88,6 +90,48 @@ test('imports a chat from the terminal', async ({ app, world }) => {
   await expect(rows.filter({ hasText: 'Add a discount code field' })).toContainText('In sidebar');
 });
 
+test('an imported chat is a copy that the user updates by hand', async ({ app, world }) => {
+  const id = seedClaudeCliSession(world, 'Rename the shop', 'Renamed.', 30);
+  const projects = path.join(world.home, '.claude/projects');
+  const filePath = path.join(projects, readdirSync(projects).find((folder) => existsSync(path.join(projects, folder, `${id}.jsonl`)))!, `${id}.jsonl`);
+  const original = readFileSync(filePath, 'utf8');
+  await app.customize('Import chats');
+  const row = app.page.locator('.vn-import-row', { hasText: 'Rename the shop' });
+  await row.click();
+  const note = app.page.locator('.vn-guest-note');
+  await expect(note).toContainText('Copy from Claude Code. What you write here does not get into the original.');
+
+  // The original goes on in the terminal.
+  const more = original.replaceAll('Rename the shop', 'And the logo').replaceAll('Renamed.', 'New logo.').replaceAll(/"uuid":"/g, '"uuid":"x');
+  writeFileSync(filePath, original + more);
+  await expect(note).toContainText('The original has gone on since.');
+  await expect(app.replies.last()).toContainText('Renamed.');
+  await app.send('Go on');
+  await expect(app.page.getByRole('alert')).toContainText('Update this copy first');
+  await note.getByRole('button', { name: 'Update' }).click();
+  await expect(app.replies.last()).toContainText('New logo.');
+  await expect(app.page.getByRole('alert')).toBeHidden();
+  // The message was not lost.
+  await expect(app.composer).toHaveText('Go on');
+  await app.composer.press('Enter');
+  await expect(app.replies.last()).toContainText('Go on');
+  await expect(note).toBeHidden();
+  expect(readFileSync(filePath, 'utf8')).toBe(original + more);
+
+  // Found again, there can be another copy.
+  await app.customize('Import chats');
+  await app.page.getByRole('searchbox', { name: 'Search chats' }).fill('Rename the shop');
+  await app.page.locator('li', { has: row }).getByRole('button', { name: 'Import again' }).click();
+  await expect(note).toContainText('Copy from Claude Code');
+  await expect(app.thread('Rename the shop')).toHaveCount(2);
+});
+
+test('says why the chats of another machine cannot be read', async ({ app }) => {
+  await app.page.route('**/cli-sessions/find*', (route) => route.fulfill({ status: 404, json: { error: 'Not found' } }));
+  await app.customize('Import chats');
+  await expect(app.page.getByRole('alert')).toContainText('its version of Vibeness is too old');
+});
+
 test.describe('with the settings of an older version', () => {
   test('never takes sessions from the terminal by itself', async ({ world, launch, page }) => {
     world.writeHomeFile(
@@ -98,7 +142,9 @@ test.describe('with the settings of an older version', () => {
     const core = await launch();
     const app = new VibenessApp(page);
     await app.open(core.url);
-    await core.api('/cli-sessions/sync', { body: {} });
+    await expect(app.thread('Fix checkout total')).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.reload();
     await expect(app.thread('Fix checkout total')).toBeVisible();
     await expect(app.thread('Started in the terminal')).toHaveCount(0);
   });

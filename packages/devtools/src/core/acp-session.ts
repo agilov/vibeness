@@ -13,6 +13,7 @@ import {
   readPermissionOptions,
   readPlan,
   readUsage,
+  withLogin,
   type AgentExit,
 } from '@vibeness/agent-core';
 import { randomUUID } from 'node:crypto';
@@ -329,6 +330,8 @@ export class AcpSessionManager extends EventEmitter {
   /** ACP sessionId to restore (persisted thread or crashed process) on next start */
   private resumeSessionId: string | null = null;
   private replaying = false;
+  /** The user has a link that moves this chat to Vibeness. */
+  offered = false;
   /** The agent does not know what was said before. */
   private needsHandoff = false;
   /** Tells the end of the current turn from the late end of a stopped one. */
@@ -340,8 +343,8 @@ export class AcpSessionManager extends EventEmitter {
     providerId?: string,
     getMcpServerUrl?: () => string | null,
     restore?: PersistedSessionState,
-    /** Opened from a link: the agent must continue this session, never quietly start another. */
-    private readonly linked = false,
+    /** Moved here: the agent must continue this session with this login, never quietly start another. */
+    private readonly linked: { providerId: string; login: Record<string, string> | null } | null = null,
   ) {
     super();
     this.cwd = cwd;
@@ -375,6 +378,7 @@ export class AcpSessionManager extends EventEmitter {
     this.provider = next;
     this.sessionId = null;
     this.resumeSessionId = null;
+    this.offered = false;
     this.initPromise = null;
     this.isRunning = false;
     this.status = 'idle';
@@ -492,7 +496,7 @@ export class AcpSessionManager extends EventEmitter {
   }
 
   warmUp(): void {
-    if (this.mustShare) return;
+    if (this.offered) return;
     if (!this.sessionId && !this.initPromise && !this.shuttingDown) {
       const provider = this.provider;
       void this.ensureSession().catch((err) => {
@@ -502,6 +506,12 @@ export class AcpSessionManager extends EventEmitter {
         this.emitStatus();
       });
     }
+  }
+
+  /** The environment of the agent. A chat that was moved here keeps its login, but not for another harness. */
+  private get env(): NodeJS.ProcessEnv {
+    const { linked } = this;
+    return linked?.login && linked.providerId === this.provider.id ? withLogin(process.env, linked.login) : { ...process.env };
   }
 
   private ensureSession(): Promise<string> {
@@ -525,7 +535,7 @@ export class AcpSessionManager extends EventEmitter {
     this.error = null;
     this.emitStatus();
 
-    const env = { ...process.env };
+    const { env } = this;
     delete env.CLAUDECODE;
     if (this.provider.id === 'claude' && !env.CLAUDE_CODE_EXECUTABLE) {
       const claudeBin = findBinaryInPath('claude');
@@ -583,7 +593,7 @@ export class AcpSessionManager extends EventEmitter {
       mcpServers,
       meta: sessionMeta,
       restoreId,
-      mustRestore: this.linked,
+      mustRestore: this.linked?.providerId === this.provider.id,
       // The messages are here already, saved with the chat.
       onReplay: (replaying) => (this.replaying = replaying),
     }).catch((err) => {
@@ -877,7 +887,8 @@ export class AcpSessionManager extends EventEmitter {
         this.emitStatus();
       }
     } finally {
-      if (this.mustShare && !this.isRunning) this.release();
+      // Codex lets only one program have a session open, and the link may be used now.
+      if (this.offered && this.provider.id === 'codex' && !this.isRunning) this.release();
     }
     const changes = await compare(await before, await takeSnapshot(this.cwd)).catch(() => undefined);
     const answer = this.messages.find((m) => m.id === assistantMsg.id);
@@ -887,7 +898,7 @@ export class AcpSessionManager extends EventEmitter {
   /** A new handshake, without a prompt, leaves the conversation and running agent intact. */
   async refreshModels(): Promise<void> {
     const provider = this.provider;
-    const probe = new AcpSessionManager(this.cwd, provider.id);
+    const probe = new AcpSessionManager(this.cwd, provider.id, undefined, undefined, this.linked);
     await probeModels(() => probe.ensureSession(), () => probe.dispose());
     if (this.shuttingDown || this.provider !== provider) return;
     if (!probe.receivedModels) throw new Error('The harness returned no models.');
@@ -1014,23 +1025,11 @@ export class AcpSessionManager extends EventEmitter {
     if (message) this.upsertMessage({ ...message, changes });
   }
 
-  /** Codex lets only one program have a session open. A linked one is held only for an answer. */
-  private get mustShare(): boolean {
-    return this.linked && this.provider.id === 'codex';
-  }
-
   /** Ends the process of the agent. The next message starts it again in the same session. */
-  private release(): void {
+  release(): void {
     this.resumeSessionId = this.sessionId ?? this.resumeSessionId;
     this.sessionId = null;
     this.terminateProcess();
-  }
-
-  /** Takes over what was said in this session elsewhere. The agent reads it from there with the next message. */
-  addFromElsewhere(messages: ChatMessage[]): void {
-    this.release();
-    this.messages = [...this.messages, ...messages];
-    this.emitEvent({ type: 'snapshot', data: this.getSnapshot() });
   }
 
   private terminateProcess(): void {

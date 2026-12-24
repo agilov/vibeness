@@ -6,7 +6,8 @@
  * send `[help]` to list them. In a fake world it also follows `settings.json`, which can be
  * changed while the agent is running.
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 
@@ -383,6 +384,8 @@ async function runPrompt(id, params) {
       sendUpdate(sessionId, {
         sessionUpdate: 'agent_message_chunk',
         content: { type: 'text', text: JSON.stringify({
+            id: sessionId,
+            forkOf: state.forkOf ?? null,
             mode: state.mode,
             options: state.options,
             args: process.argv.slice(3),
@@ -539,6 +542,17 @@ async function runPrompt(id, params) {
   }
 }
 
+/** Copies the transcript of Claude Code, if there is one, as the real adapter does. */
+function forkSession(source) {
+  const id = randomUUID();
+  const root = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(process.env.HOME ?? '', '.claude'), 'projects');
+  for (const folder of existsSync(root) ? readdirSync(root) : []) {
+    const file = path.join(root, folder, `${source}.jsonl`);
+    if (existsSync(file)) writeFileSync(path.join(root, folder, `${id}.jsonl`), readFileSync(file, 'utf8').replaceAll(source, id));
+  }
+  return id;
+}
+
 function handleMessage(msg) {
   // Response to an outgoing request (e.g. session/request_permission)
   if (msg.id !== undefined && !msg.method) {
@@ -558,7 +572,7 @@ function handleMessage(msg) {
       protocolVersion: 1,
       agentCapabilities: {
         loadSession: true,
-        sessionCapabilities: { resume: true, load: true },
+        sessionCapabilities: { resume: true, load: true, ...(worldSettings().agentCannotFork ? {} : { fork: {} }) },
       },
       agentInfo: { name: 'mock-acp-agent', version: '1.0.0' },
     });
@@ -566,16 +580,18 @@ function handleMessage(msg) {
   }
 
   // Harnesses delete old sessions; one with such an id is always gone.
-  if (String(params.sessionId).startsWith('gone') && /^session\/(resume|load)$/.test(method)) {
+  if (String(params.sessionId).startsWith('gone') && /^session\/(resume|load|fork)$/.test(method)) {
     sendError(id, -32000, 'Session not found');
     return;
   }
 
-  if (method === 'session/new' || method === 'session/resume' || method === 'session/load') {
+  if (/^session\/(new|resume|load|fork)$/.test(method)) {
     const sid =
       (method === 'session/resume' || method === 'session/load') && typeof params.sessionId === 'string'
         ? params.sessionId
-        : `mock_sess_${nextSessionCounter++}`;
+        : method === 'session/fork'
+          ? forkSession(params.sessionId)
+          : `mock_sess_${nextSessionCounter++}`;
     const mcpServers = Array.isArray(params.mcpServers) ? params.mcpServers : [];
     const mcpUrl = mcpServers[0]?.url || null;
     const prev = sessions.get(sid);
@@ -586,6 +602,7 @@ function handleMessage(msg) {
       mcpUrl,
       cancelled: false,
     };
+    if (method === 'session/fork') state.forkOf = params.sessionId;
     state.cwd = typeof params.cwd === 'string' ? params.cwd : process.cwd();
     state.mcpUrl = mcpUrl || state.mcpUrl;
     state.mcpServers = mcpServers;

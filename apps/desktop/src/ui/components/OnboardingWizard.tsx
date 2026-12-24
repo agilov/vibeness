@@ -522,8 +522,8 @@ function ImportStep({
       <header className="vn-onb-head vn-onb-head-left">
         <h1>Bring your {harness.name} sessions</h1>
         <p>
-          Imported sessions show up in the sidebar and stay in sync: continue them here or in the terminal,
-          whichever is at hand.
+          They show up in the sidebar as copies: what you write here does not get into the originals, and the other
+          way round.
         </p>
       </header>
 

@@ -261,7 +261,6 @@ export interface SessionSnapshot {
   error: string | null;
   messages: ChatMessage[];
   pendingPermissions: PendingPermission[];
-  live?: LiveLink | null;
   queued?: QueuedMessage[];
   /** Messages before `messages`, which has only the end of a long chat. See `/messages`. */
   earlier?: number;
@@ -310,26 +309,25 @@ export interface ThreadSummary {
   source?: 'vibeness' | 'cli';
   /** Set for chats held by a website, e.g. `https://example.com` */
   guestOrigin?: string;
-  /** Opens the same session in Web DevTools; see its `chat-link.ts`. */
-  link?: string;
-  /** The chat is open in Claude Code right now, which runs it. */
-  live?: LiveLink | null;
+  /** The chat can be moved to Web DevTools. */
+  movable?: boolean;
+  /** Its link was copied and not used yet. */
+  offered?: boolean;
+  copy?: ChatCopy;
 }
 
-/** A chat that Claude Code has open at the same time. */
-export interface LiveLink {
-  app: 'terminal' | 'desktop';
-  /** Whether Claude Code takes messages from Vibeness. */
-  listening: boolean;
-}
-
-/** A session open in Claude Code that is not a chat of Vibeness yet. */
-export interface OpenSession {
-  sessionId: string;
-  title: string;
-  cwd: string;
-  busy: boolean;
-  app: 'terminal' | 'desktop';
+/** An imported chat: a copy of a session of a harness. */
+export interface ChatCopy {
+  /** The harness it was imported from. */
+  from: string;
+  /** Nothing was written here yet, so the session is not copied and the original can still be shown anew. */
+  pending: boolean;
+  /** The original has gone on since. Only known while `pending`. */
+  changed: boolean;
+  /** The original was used a moment ago. */
+  active: boolean;
+  /** The harness cannot copy a session: its agent has got the text of the chat instead. */
+  textOnly: boolean;
 }
 
 export interface CliSessionSummary {
@@ -344,7 +342,8 @@ export interface CliSessionSummary {
   origin?: 'cli' | 'gui';
   alreadyImported: boolean;
   importedThreadId?: string;
-  hasNewCliActivity?: boolean;
+  /** That chat is a copy, so there can be another one. */
+  isCopy?: boolean;
 }
 
 /** A chat of a harness, for the import page. */
@@ -357,6 +356,8 @@ export interface ImportableChat {
   filePath: string;
   /** The chat in Vibeness, if it is there already. */
   threadId: string | null;
+  /** The chat in Vibeness is a copy, so there can be another one. */
+  copied?: boolean;
   /** Where a search found something. */
   excerpt?: string;
 }
@@ -364,7 +365,9 @@ export interface ImportableChat {
 export type ServerEvent =
   | { type: 'snapshot'; data: SessionSnapshot }
   | { type: 'threads'; data: { threads: ThreadSummary[]; activeThreadId: string } }
-  | { type: 'session_bound'; data: { sessionId: string } }
+  | { type: 'session_bound'; data: { sessionId: string; textOnly?: boolean } }
+  /** The chat is in Web DevTools now. */
+  | { type: 'moved'; data: { threadId: string; title: string; nextThreadId: string } }
   | { type: 'message_upsert'; data: ChatMessage }
   | { type: 'message_patch'; data: MessagePatch }
   | {
@@ -389,11 +392,9 @@ export type ServerEvent =
         usage: UsageInfo | null;
         error: string | null;
         pendingPermissions: PendingPermission[];
-        live?: LiveLink | null;
         queued?: QueuedMessage[];
       };
     }
-  | { type: 'open_sessions'; data: { sessions: OpenSession[] } }
   | { type: 'tasks'; data: { tasks: TaskView[] } };
 
 export type PickerMessage =

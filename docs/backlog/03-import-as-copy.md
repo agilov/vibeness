@@ -32,3 +32,11 @@ Say the reason: old version, no connection, or timeout. Chats of the other machi
 
 **Tests:** both sides go on, Update before the first message, deleting a copy, a harness without fork, an old
 host, and a session started in a terminal that must not appear after focus or restart.
+
+## As built
+- Forking is `session/fork` of ACP. Checked with the real adapters on a made-up session: Claude Code (0.119.2) and
+  Codex (2.17.0) make a new file and leave the original as it was. Pi does not offer it and gets the text.
+- A fork always takes all of the original. So the first message is refused, and kept in the field, while the
+  original has news that are not shown here, or its agent is still answering.
+- Import page: a click opens the copy that is there already; "Import again" makes another.
+- Not verified: the reason for the error with a real old host. The page now names it.

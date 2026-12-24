@@ -9,7 +9,7 @@ import {
   type ThreadMessageLike,
 } from '@assistant-ui/react';
 import { patchMessage } from '../server/message-patch';
-import type { LiveLink, OpenSession, QueuedMessage } from '../server/types';
+import type { QueuedMessage } from '../server/types';
 import {
   ArrowDown,
   ArrowLeft,
@@ -18,7 +18,6 @@ import {
   ChevronRight,
   Globe,
   Settings,
-  Link2,
   ListTodo,
   PanelLeft,
   PanelRight,
@@ -68,6 +67,7 @@ import type {
 } from '../server/types';
 import { apiFetch, hostApiFetch, hostSubscribeSse, localApiFetch } from './api';
 import { hostTransport, type HostRuntimeStatus } from './host-transport';
+import { copyWhenReady } from '@vibeness/ui/clipboard';
 import { setProfileColor } from '@vibeness/ui/theme';
 import { ExtensionSlot } from './extensions';
 import { ActivityGroup } from './components/ActivityGroup';
@@ -86,6 +86,7 @@ import {
   RichChipComposer,
   type RichChipComposerHandle,
 } from './components/RichChipComposer';
+import { ChatNote } from './components/ChatNote';
 import { CustomizePage, SettingsNavigation, type CustomizeSection } from './components/CustomizePage';
 import { HarnessesPage } from './components/HarnessesPage';
 import { SidebarThreads, type MultiHostThreadSummary } from './components/SidebarThreads';
@@ -427,9 +428,7 @@ export function VibenessApp() {
   const [pendingTerminalCmd, setPendingTerminalCmd] = useState<{ id: number; command: string } | null>(null);
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
   const [customizeOpen, setCustomizeOpen] = useState(false);
-  const [live, setLive] = useState<LiveLink | null>(null);
   const [queued, setQueued] = useState<QueuedMessage[]>([]);
-  const [openSessions, setOpenSessions] = useState<OpenSession[]>([]);
   const [tasks, setTasks] = useState<TaskView[]>([]);
   const tasksRef = useRef(tasks);
   tasksRef.current = tasks;
@@ -642,7 +641,6 @@ export function VibenessApp() {
       setAvailableModes(snap.availableModes);
       setAvailableCommands(snap.availableCommands);
       setUsage(snap.usage);
-      setLive(snap.live ?? null);
       setQueued(snap.queued ?? []);
       if (snap.providerId) setProviderId(snap.providerId);
       if (snap.cwd) {
@@ -899,8 +897,8 @@ export function VibenessApp() {
                 });
               }
             }
-          } else if (parsed.type === 'open_sessions') {
-            setOpenSessions(parsed.data.sessions);
+          } else if (parsed.type === 'moved') {
+            if (parsed.data.threadId === activeThreadIdRef.current) setActiveThreadId(parsed.data.nextThreadId);
           } else if (parsed.type === 'tasks') {
             setTasks(parsed.data.tasks);
           } else if (parsed.type === 'message_upsert' || parsed.type === 'message_patch') {
@@ -933,7 +931,6 @@ export function VibenessApp() {
             setAvailableModes(parsed.data.availableModes);
             setAvailableCommands(parsed.data.availableCommands);
             setUsage(parsed.data.usage);
-            setLive(parsed.data.live ?? null);
             setQueued(parsed.data.queued ?? []);
             setPendingPermissions(parsed.data.pendingPermissions);
             maybeApplyPreferredMode(
@@ -1002,58 +999,7 @@ export function VibenessApp() {
     });
   }, []);
 
-  const syncCliSessions = useCallback(
-    async (threadId?: string | null, withList = true) => {
-      try {
-        const hid = activeHostIdRef.current || 'local';
-        const res = await hostApiFetch(hid, '/cli-sessions/sync', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ threadId: threadId || undefined, fullScan: withList }),
-        });
-        if (res.ok) {
-          const data = (await res.json()) as {
-            threads?: ThreadSummary[];
-          };
-          if (Array.isArray(data.threads) && data.threads.length > 0) {
-            setThreads(data.threads);
-            const hostKey = hid === 'local' ? '__local__' : hid;
-            setRemoteThreadsByHost((prev) => ({ ...prev, [hostKey]: data.threads! }));
-          }
-        }
-      } catch {
-        // ignore cli sync errors
-      }
-    },
-    [],
-  );
-
-  useEffect(() => {
-    void syncCliSessions(activeThreadIdRef.current);
-    const onFocus = () => {
-      void syncCliSessions(activeThreadIdRef.current);
-    };
-    window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
-  }, [activeProfileId, syncCliSessions]);
-
   const selectThreadRef = useRef<(t: ThreadSummary) => void>(() => {});
-  const openLiveSession = useCallback(async (sessionId: string) => {
-    const res = await apiFetch('/live-sessions/open', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId }),
-    });
-    const data = (await res.json()) as { threadId?: string; threads?: ThreadSummary[]; error?: string };
-    const thread = data.threads?.find((t) => t.id === data.threadId);
-    if (!data.threads || !thread) {
-      setError(data.error ?? 'Could not open the session');
-      return;
-    }
-    setThreads(data.threads);
-    selectThreadRef.current(thread);
-  }, []);
-
   /** A chat that the core has just made: our list may not have it yet. */
   const openNewThread = useCallback(async (threadId: string) => {
     const res = await apiFetch('/threads');
@@ -1064,6 +1010,35 @@ export function VibenessApp() {
     const onHost: MultiHostThreadSummary = { ...thread, hostId: activeHostIdRef.current };
     selectThreadRef.current(onHost);
   }, []);
+
+  /** Something about one chat that changes the list. Throws with a reason for the user. */
+  const changeThread = useCallback(async (route: string, body: { threadId?: string; link?: string }) => {
+    const res = await apiFetch(route, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const data = (await res.json().catch(() => ({}))) as { threads?: ThreadSummary[]; threadId?: string; link?: string; error?: string };
+    if (!res.ok || !data.threads) throw new Error(data.error ?? `Request failed (${res.status})`);
+    setThreads(data.threads);
+    return data;
+  }, []);
+  const showFailure = (err: unknown) => setError(err instanceof Error ? err.message : String(err));
+
+  const moveToDevtools = (thread: MultiHostThreadSummary) => {
+    selectThreadRef.current(thread);
+    setError(null);
+    copyWhenReady(changeThread('/threads/offer', { threadId: thread.id }).then((data) => data.link!)).catch(showFailure);
+  };
+
+  /** A chat of Web DevTools comes over. */
+  const openLink = (link: string) => {
+    setError(null);
+    changeThread('/threads/open-link', { link }).then((data) => {
+      const thread = data.threads!.find((t) => t.id === data.threadId);
+      if (thread) selectThreadRef.current({ ...thread, hostId: activeHostIdRef.current } as MultiHostThreadSummary);
+    }, showFailure);
+  };
 
   const handleCreateThread = useCallback(
     async (targetCwd?: string, targetHostId?: string, draft?: string) => {
@@ -1140,7 +1115,6 @@ export function VibenessApp() {
         if (hid === activeHostIdRef.current) {
           setThreads(data.threads);
           setActiveThreadId(data.nextThreadId);
-          void syncCliSessions(data.nextThreadId);
         } else {
           setRemoteThreadsByHost((prev) => ({
             ...prev,
@@ -1149,7 +1123,7 @@ export function VibenessApp() {
         }
       }
     },
-    [syncCliSessions],
+    [],
   );
 
   const handleSwitchWorkspace = useCallback(
@@ -1444,7 +1418,6 @@ export function VibenessApp() {
       if (folder && folder !== cwd && !t.guestOrigin) {
         void handleSwitchWorkspace(folder);
       }
-      void syncCliSessions(t.id, false);
     }
   };
   selectThreadRef.current = selectThread;
@@ -1682,8 +1655,6 @@ export function VibenessApp() {
 
                 <SidebarThreads
                   threads={combinedThreads}
-                  openSessions={openSessions}
-                  onOpenSession={(sessionId) => void openLiveSession(sessionId)}
                   activeThreadId={activeThreadId}
                   activeHostId={activeHostId}
                   hideSelection={!isChat}
@@ -1693,6 +1664,7 @@ export function VibenessApp() {
                   }
                   onRenameThread={(id, title, hostId) => void handleRenameThread(id, title, hostId)}
                   onDeleteThread={(id, opts) => void handleDeleteThread(id, opts)}
+                  onMoveThread={moveToDevtools}
                 />
 
                 <ExtensionSlot slot="sidebar-bottom" />
@@ -1869,6 +1841,7 @@ export function VibenessApp() {
                   availableCommands={availableCommands}
                   usage={usage}
                   onSend={sendSegments}
+                  onOpenLink={openLink}
                   onCancel={handleCancel}
                   onModeChange={handleModeChange}
                   onModelChange={(modelId) =>
@@ -1939,15 +1912,12 @@ export function VibenessApp() {
                     </span>
                   </div>
                 )}
-                {live && (
-                  <div className="vn-guest-note" role="note">
-                    <Link2 size={13} />
-                    <span>
-                      {live.listening || isRunning
-                        ? 'Also open in Claude Code. Messages go both ways.'
-                        : 'Also open in Claude Code. Send one message there, and this chat can write to it, too.'}
-                    </span>
-                  </div>
+                {activeThread && (
+                  <ChatNote
+                    thread={activeThread}
+                    onUpdate={() => void changeThread('/threads/update-copy', { threadId: activeThread.id }).then(() => setError(null), showFailure)}
+                    onKeep={() => void changeThread('/threads/withdraw', { threadId: activeThread.id }).catch(showFailure)}
+                  />
                 )}
                 {pendingPermissions.map((perm) => (
                   <PermissionCard
@@ -1992,7 +1962,6 @@ export function VibenessApp() {
                   layout="docked"
                   onQueue={(segments) => void sendSegments(segments)}
                   onSendNow={(segments) => sendSegments(segments, [], true)}
-                  live={live !== null}
                   placeholder="Type / for commands"
                   isRunning={isRunning}
                   picking={false}
@@ -2034,6 +2003,7 @@ export function VibenessApp() {
                   availableCommands={availableCommands}
                   usage={usage}
                   onSend={sendSegments}
+                  onOpenLink={openLink}
                   onCancel={handleCancel}
                   onModeChange={handleModeChange}
                   onModelChange={(modelId) =>

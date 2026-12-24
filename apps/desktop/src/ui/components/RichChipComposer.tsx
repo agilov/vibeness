@@ -97,10 +97,10 @@ interface RichChipComposerProps {
     segments: UserMessageSegment[],
     attachments: FileAttachment[],
   ) => Promise<void> | void;
+  /** A link to a chat was pasted into the empty field. */
+  onOpenLink?: (link: string) => void;
   onQueue?: (segments: UserMessageSegment[]) => void;
   onSendNow?: (segments: UserMessageSegment[]) => Promise<void> | void;
-  /** The chat is open in Claude Code, which takes messages at any time and owns the settings. */
-  live?: boolean;
   onCancel: () => Promise<void> | void;
   onTogglePick?: () => void;
   onCapturePageScreenshot?: () => void;
@@ -438,9 +438,9 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
       availableCommands,
       usage,
       onSend,
+      onOpenLink,
       onQueue,
       onSendNow,
-      live = false,
       onCancel,
       onTogglePick,
       onCapturePageScreenshot,
@@ -1209,7 +1209,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
         if (!nonEmpty) return;
 
         clear();
-        if (isRunning && !live) {
+        if (isRunning) {
           if (forceSendNow && onSendNow) {
             await onSendNow(segments);
           } else if (onQueue) {
@@ -1219,7 +1219,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
         }
         await onSend(segments, []);
       },
-      [isRunning, live, serializeSegments, clear, onSend, onQueue, onSendNow],
+      [isRunning, serializeSegments, clear, onSend, onQueue, onSendNow],
     );
 
     const commandsList = withVibe(availableCommands.length > 0 ? availableCommands : FALLBACK_COMMANDS);
@@ -1547,6 +1547,10 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
         e.preventDefault();
         const text = e.clipboardData.getData('text/plain');
         if (!text) return;
+        if (onOpenLink && /^\s*vibeness:\/\/chat\/\S+\s*$/.test(text) && !e.currentTarget.textContent?.trim()) {
+          onOpenLink(text.trim());
+          return;
+        }
         const sel = window.getSelection();
         if (!sel || sel.rangeCount === 0) return;
         const range = sel.getRangeAt(0);
@@ -1556,7 +1560,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
         placeCaretAfter(textNode);
         recomputeHasContent();
       },
-      [addFilesAtCursor, placeCaretAfter, recomputeHasContent, saveSelection],
+      [addFilesAtCursor, onOpenLink, placeCaretAfter, recomputeHasContent, saveSelection],
     );
 
     const handleContainerDragOver = useCallback((e: React.DragEvent<HTMLDivElement>) => {
@@ -1992,14 +1996,14 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
             className="dt-send-btn"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => void handleSubmit(false)}
-            title={isRunning && !live ? 'Queue message (Enter)' : 'Send message (Enter)'}
-            aria-label={isRunning && !live ? 'Queue message' : 'Send message'}
+            title={isRunning ? 'Queue message (Enter)' : 'Send message (Enter)'}
+            aria-label={isRunning ? 'Queue message' : 'Send message'}
           >
             <ArrowUp size={15} strokeWidth={2.25} />
           </button>
         )}
 
-        {isRunning && !live && (
+        {isRunning && (
           <button
             type="button"
             className="dt-mic-btn dt-stop-pill"
@@ -2013,9 +2017,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
       </div>
     );
 
-    const activePlaceholder = live
-      ? 'Write to this session in Claude Code'
-      : isRunning
+    const activePlaceholder = isRunning
       ? isMac
         ? 'Enter to queue · ⌘↵ to send now'
         : 'Enter to queue · Ctrl↵ to send now'
@@ -2682,7 +2684,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
             </div>
           </div>
 
-          <div className="dt-footer-right" hidden={live}>
+          <div className="dt-footer-right">
             {/* Unified Harness + Permission Mode + Model Picker */}
             <HarnessModelPicker
               profileName={profileName}
