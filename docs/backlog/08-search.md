@@ -1,10 +1,10 @@
 # 8. Search over the profile
 
-**Wanted:** a button with a magnifier left of the profile. It searches all chats of the profile and the
+**Wanted:** a line "Search" at the top of the sidebar, as in the Claude app. It searches all chats of the profile and the
 settings. The search of the agents (`chat-index.ts`) exists; people get the same one.
 
 ## The window
-- Opens over the app, also with a keyboard shortcut (⌘K, if free). Arrows, Enter, Escape. Results while typing.
+- Opens over the app, also with a keyboard shortcut (⌘K, Ctrl+K elsewhere), which works with a hidden sidebar, too. Arrows, Enter, Escape. Results while typing.
 - Empty: the last chats.
 - **Chats:** title, project, harness, time, and up to two excerpts with the words marked and who said them:
   the same hits in the same order an agent gets from `search_chats`.
@@ -22,13 +22,18 @@ settings. The search of the agents (`chat-index.ts`) exists; people get the same
   do not get into the sidebar by being found ([3](03-import-as-copy.md)).
 - It does not need the switch that lets agents read chats: nothing leaves the machine, and no journal is kept.
 
-## Room at the top
-Order: sidebar, search, profile, new chat. The button of the profile gets a fixed width, and a long name is cut
-off, with the whole name on hover.
-
-With the buttons of the macOS window there are only about 45px left for the name at the default width of 244px,
-and less at the minimum of 200px. A fixed width alone does not solve that. Proposal: about 72px for the
-profile and a wider sidebar in the macOS window, about 270px, also as its minimum (**to confirm**).
+## Place in the sidebar
+```text
++ New
+⌕ Search            ⌘K
+```
+- Two full-width lines above the chats: icon, word, and the shortcut in a quieter colour at the right. They stay
+  in place while the list scrolls.
+- The button for a new chat leaves the top bar, and no magnifier is added there. What remains is the button of
+  the sidebar and the profile.
+- The profile button gets a fixed width; a long name is cut off, with the whole name on hover.
+- The sidebar is about 270px wide by default instead of 244px. A width the user has set stays.
+- With a hidden sidebar a new chat still has to be one click away.
 
 **Tests:** a word form, a hit in an old message of a long chat, a setting by its Russian name, another profile, an
 offline host, a long profile name at the smallest width.

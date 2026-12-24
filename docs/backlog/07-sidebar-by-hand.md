@@ -3,7 +3,9 @@
 **Rule:** nothing in the sidebar sorts, groups or moves by itself. The user decides about every place.
 
 ```text
-[▣][▣][▣]            shortcuts
++ New
+⌕ Search       ⌘K    see 8
+─────────
 Pinned chat          pinned: chats and groups
 ▾ Pinned group
 ─────────
@@ -26,12 +28,6 @@ New chat             the rest: chats and groups
 - A chat pinned from a group leaves it. Unpinned, it goes back there, or to the top of the rest if the group
   is gone.
 
-## Shortcuts
-- A chat can become a tile at the top, as in the browser Dia. It has to get an icon of our set (lucide), and
-  no two tiles have the same: icons in use cannot be chosen.
-- The title shows on hover. The tile shows when the agent works or waits for the user. Tiles can be dragged.
-- The chat also keeps its place in the list: a shortcut is another way to it (**to confirm**).
-
 ## What follows from the rule
 - A new or imported chat appears at the top of the rest and stays there until it is moved.
 - Chats no longer rise when an agent has finished, so the line itself has to say it: working, waiting for
@@ -45,10 +41,12 @@ New chat             the rest: chats and groups
   other machines can be arranged, too, and keep their place while the machine is offline.
 - An unknown id is ignored, a chat without a place goes to the top. A broken file costs the order, never a chat.
 - Two windows: the last change wins, and the other one is told.
-- Everything also works without dragging, from the menu: "Move to…", "Pin", "Make shortcut…", up and down.
+- Everything also works without dragging, from the menu: "Move to…", "Pin", up and down.
 - While dragging: a line where it will land, a folded group opens after a moment, the list scrolls at its
   edges, Escape cancels.
 - Subagents ([6](06-subagents.md)) stay below their chat and do not count as a level.
 
-**Tests:** all moves between lists, the fourth level, pin and unpin, icons in use, deleting a group, a restart,
+**Tests:** all moves between lists, the fourth level, pin and unpin, deleting a group, a restart,
 an offline host, a new chat, keyboard only.
+
+**Not now:** chats as tiles with an icon at the top (as in Dia). The user dropped it on Dec 24, 2026.
