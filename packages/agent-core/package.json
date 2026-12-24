@@ -1,0 +1,22 @@
+{
+  "name": "@vibeness/agent-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Runs an ACP agent: its process, JSON-RPC, session handshake and events. Shared by the desktop app and Web DevTools.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test src"
+  },
+  "dependencies": {
+    "@vibeness/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.2.13",
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.3"
+  }
+}

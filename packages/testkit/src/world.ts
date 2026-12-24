@@ -22,6 +22,8 @@ export interface WorldSettings {
   /** Extra delay before every streamed chunk. */
   agentDelayMs: number;
   agentModels?: Array<{ modelId: string; name: string }>;
+  /** Said by the agent as soon as a session starts, before anybody asked. */
+  agentGreeting?: string;
   /** When set, the agent exits on startup with this message on stderr. */
   agentStartError: string | null;
   /** Folder returned by the native folder dialog; null means "cancelled". */

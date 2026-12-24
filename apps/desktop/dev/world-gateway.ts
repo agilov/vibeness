@@ -72,7 +72,7 @@ export class WorldGateway {
 
   listen(port: number): number {
     this.stopWatching = watchFolders(
-      [path.join(DESKTOP_ROOT, 'src/server'), path.join(REPO_ROOT, 'packages/protocol/src')],
+      [path.join(DESKTOP_ROOT, 'src/server'), ...['protocol', 'agent-core'].map((p) => path.join(REPO_ROOT, 'packages', p, 'src'))],
       () => {
         this.arriving = Promise.all([...this.cores.values()].map((core) => core.changed()));
         this.touched = false;

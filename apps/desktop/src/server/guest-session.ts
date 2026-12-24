@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { findBinaryInPath } from './providers.ts';
+import { findBinaryInPath } from '@vibeness/agent-core';
 
 export type GuestAgentId = 'claude' | 'codex' | 'agy';
 

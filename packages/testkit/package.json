@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Fake worlds for Vibeness: sandboxed HOME, scriptable agent CLIs and ready-made scenarios for tests and manual development.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./session-scenarios": "./src/session-scenarios.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

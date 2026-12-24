@@ -26,6 +26,8 @@ const HELP = {
   '[work N M]': 'make N tool calls with long output, then stream M words, one by one',
   '[error]': 'fail the turn with a protocol error',
   '[crash]': 'exit in the middle of the answer',
+  '[late]': 'answer until stopped, and say something more after that',
+  '[stop REASON]': 'end the turn with this ACP stop reason',
   '[write FILE TEXT]': 'write a file in the folder of the chat',
   '[vibeness TOOL {"json":1}]': 'call a tool of the Vibeness MCP and repeat its answer',
   '[mcp:snapshot] [mcp:tabs] [mcp:history] [mcp:click SELECTOR]': 'call the live page MCP',
@@ -205,6 +207,22 @@ async function runPrompt(id, params) {
       await delay(50);
       console.error('Fake agent crashed on request');
       process.exit(1);
+    }
+
+    if (text.includes('[late]')) {
+      say(sessionId, 'Early words.');
+      while (!state.cancelled) await delay(10);
+      await delay(150);
+      say(sessionId, 'Late words.');
+      await delay(50);
+      sendResult(id, { stopReason: 'cancelled' });
+      return;
+    }
+
+    const stop = text.match(/\[stop (\w+)\]/);
+    if (stop) {
+      sendResult(id, { stopReason: stop[1] });
+      return;
     }
 
     if (text.includes('[thinking]')) {
@@ -547,6 +565,12 @@ function handleMessage(msg) {
     return;
   }
 
+  // Harnesses delete old sessions; one with such an id is always gone.
+  if (String(params.sessionId).startsWith('gone') && /^session\/(resume|load)$/.test(method)) {
+    sendError(id, -32000, 'Session not found');
+    return;
+  }
+
   if (method === 'session/new' || method === 'session/resume' || method === 'session/load') {
     const sid =
       (method === 'session/resume' || method === 'session/load') && typeof params.sessionId === 'string'
@@ -579,6 +603,9 @@ function handleMessage(msg) {
         availableModes: MODES,
       },
     });
+
+    const { agentGreeting } = worldSettings();
+    if (agentGreeting) say(sid, agentGreeting);
 
     // Push slash commands shortly after session creation
     setTimeout(() => {

@@ -1,6 +1,21 @@
 import { harnessProcessEnv } from './profiles.ts';
-import { checkPromptResult, expandVibe, modelRequest, probeModels, readModels, rpcError } from '@vibeness/protocol/acp';
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { checkPromptResult, expandVibe, modelRequest, probeModels, readModels } from '@vibeness/protocol/acp';
+import {
+  AgentConnection,
+  allowingOption,
+  applyUpdate,
+  describeEarlierChat,
+  describePermission,
+  findBinaryInPath,
+  isSessionInfo,
+  openSession,
+  permissionOutcome,
+  readCommands,
+  readPermissionOptions,
+  readPlan,
+  readUsage,
+  type AgentExit,
+} from '@vibeness/agent-core';
 import type { HarnessInfo, HarnessOffer } from './harness-info.ts';
 import { isVibenessToolCall, VIBENESS_MCP } from './vibeness-tools.ts';
 import { randomUUID } from 'node:crypto';
@@ -13,7 +28,7 @@ import {
 } from './harnesses/registry.ts';
 import { guestMode, guestSetup, isSiteToolCall, type GuestLimits } from './guest-session.ts';
 import type { CapabilitiesSource, RawAcpConfigOption } from './harnesses/types.ts';
-import { findBinaryInPath, getAcpProvider, type AcpProviderSpec } from './providers.ts';
+import { getAcpProvider, type AcpProviderSpec } from './providers.ts';
 import type {
   ChatMessage,
   EffortOption,
@@ -24,13 +39,10 @@ import type {
   ModeOption,
   ModelOption,
   PendingPermission,
-  PermissionOption,
-  PlanEntry,
   ServerEvent,
   SessionSnapshot,
   SessionStatus,
   SlashCommandOption,
-  ToolDiff,
   UsageInfo,
   UserMessageSegment,
 } from './types.ts';
@@ -61,20 +73,6 @@ const DEFAULT_MODES: ModeOption[] = [
   { id: 'auto', name: 'Auto', description: 'Approve edits and safe commands; ask before irreversible actions.' },
   { id: 'plan', name: 'Plan', description: 'Plan carefully before executing a task.' },
 ];
-
-interface JsonRpcMessage {
-  jsonrpc?: string;
-  id?: string | number;
-  method?: string;
-  params?: Record<string, unknown>;
-  result?: Record<string, unknown>;
-  error?: { code?: number; message?: string; data?: unknown };
-}
-
-interface PendingRpcCall {
-  resolve: (value: Record<string, unknown>) => void;
-  reject: (err: Error) => void;
-}
 
 interface PendingPermissionEntry {
   rpcId: string | number;
@@ -270,53 +268,6 @@ function buildAgentPrompt(
   };
 }
 
-function extractToolOutput(
-  rawOutput: unknown,
-  content: unknown,
-): { result: unknown; diffs: ToolDiff[] } {
-  const diffs: ToolDiff[] = [];
-  const textParts: string[] = [];
-
-  if (Array.isArray(content)) {
-    for (const item of content) {
-      if (!item || typeof item !== 'object') continue;
-      const rec = item as Record<string, unknown>;
-      if (rec.type === 'diff' && typeof rec.path === 'string') {
-        diffs.push({
-          path: rec.path,
-          oldText: typeof rec.oldText === 'string' ? rec.oldText : null,
-          newText: typeof rec.newText === 'string' ? rec.newText : null,
-        });
-      } else if (rec.type === 'content' && rec.content && typeof rec.content === 'object') {
-        const inner = rec.content as Record<string, unknown>;
-        if (inner.type === 'text' && typeof inner.text === 'string') {
-          textParts.push(inner.text);
-        }
-      } else if (rec.type === 'text' && typeof rec.text === 'string') {
-        textParts.push(rec.text);
-      }
-    }
-  }
-
-  if (rawOutput !== undefined) {
-    if (
-      rawOutput &&
-      typeof rawOutput === 'object' &&
-      'output' in (rawOutput as Record<string, unknown>) &&
-      typeof (rawOutput as Record<string, unknown>).output === 'string'
-    ) {
-      return { result: (rawOutput as Record<string, unknown>).output, diffs };
-    }
-    return { result: rawOutput, diffs };
-  }
-
-  if (textParts.length > 0) {
-    return { result: textParts.join('\n'), diffs };
-  }
-
-  return { result: diffs.length > 0 ? `Updated ${diffs.length} file(s)` : undefined, diffs };
-}
-
 const DEVTOOLS_SYSTEM_PROMPT = `You are running inside Vibeness ("Not a harness. Freedom."), a self-customizable Tauri + Bun AI workspace.
 
 VIBENESS SELF-CUSTOMIZATION & EXTENSIONS ARCHITECTURE:
@@ -353,15 +304,12 @@ export class AcpSessionManager extends EventEmitter {
   private readonly getMcpServerUrl?: () => string | null;
   private readonly getEnvOverrides?: (providerId: string) => Record<string, string>;
 
-  private proc: ChildProcessWithoutNullStreams | null = null;
+  private agent: AgentConnection | null = null;
   private initPromise: Promise<string> | null = null;
-  private stdoutBuffer = '';
-  private nextRpcId = 1;
-  private pendingRpc = new Map<number, PendingRpcCall>();
   private pendingPermissions = new Map<string, PendingPermissionEntry>();
 
   private messages: ChatMessage[] = [];
-  private needsContextHandoff = false;
+  private needsHandoff = false;
   private activeAssistantId: string | null = null;
   private sessionId: string | null = null;
   private sessionTitle: string | null = null;
@@ -395,7 +343,7 @@ export class AcpSessionManager extends EventEmitter {
   private shuttingDown = false;
   /** ACP sessionId to restore (persisted thread or crashed process) on next start */
   private resumeSessionId: string | null = null;
-  private suppressReplay = false;
+  private replaying = false;
 
   constructor(
     cwd: string,
@@ -462,16 +410,9 @@ export class AcpSessionManager extends EventEmitter {
     if (this.guest || this.live) return;
     const next = getAcpProvider(providerId);
     if (next.id === this.provider.id) return;
-    const oldProc = this.proc;
-    this.proc = null;
-    if (oldProc) {
-      try {
-        oldProc.kill('SIGTERM');
-      } catch {
-        // ignore
-      }
-    }
-    this.rejectAllPending(new Error('Provider switched'));
+    this.turn++;
+    this.terminateProcess();
+    this.finalizeActiveAssistant('complete');
     this.provider = next;
     this.sessionId = null;
     this.resumeSessionId = null;
@@ -479,7 +420,6 @@ export class AcpSessionManager extends EventEmitter {
     this.isRunning = false;
     this.status = 'idle';
     this.error = null;
-    this.stdoutBuffer = '';
     this.availableModels = [];
     this.capabilitiesSource = 'none';
     this.model = null;
@@ -491,7 +431,6 @@ export class AcpSessionManager extends EventEmitter {
     this.availableEfforts = [];
     this.effortConfigId = null;
     this.availableCommands = [];
-    this.pendingPermissions.clear();
     this.availableModes = [];
     this.showKnownOffer();
     this.emitEvent({ type: 'snapshot', data: this.getSnapshot() });
@@ -599,22 +538,6 @@ export class AcpSessionManager extends EventEmitter {
     return this.messages.find((m) => m.id === this.activeAssistantId) ?? null;
   }
 
-  private ensureActiveAssistant(): ChatMessage {
-    const existing = this.getActiveAssistant();
-    if (existing) return existing;
-
-    const created: ChatMessage = {
-      id: `asst_${randomUUID()}`,
-      role: 'assistant',
-      createdAt: Date.now(),
-      parts: [],
-      status: 'running',
-    };
-    this.activeAssistantId = created.id;
-    this.upsertMessage(created);
-    return created;
-  }
-
   private finalizeActiveAssistant(finalStatus: 'complete' | 'error'): void {
     const active = this.getActiveAssistant();
     if (!active) return;
@@ -627,38 +550,13 @@ export class AcpSessionManager extends EventEmitter {
     this.activeAssistantId = null;
   }
 
-  private sendRaw(payload: Record<string, unknown>): void {
-    if (!this.proc || this.proc.killed || this.proc.exitCode !== null) {
-      throw new Error(`${this.provider.label} ACP process is not running`);
-    }
-    this.proc.stdin.write(`${JSON.stringify(payload)}\n`);
-  }
-
-  private sendRpcRequest(
-    method: string,
-    params: Record<string, unknown>,
-  ): Promise<Record<string, unknown>> {
-    const id = this.nextRpcId++;
-    return new Promise((resolve, reject) => {
-      this.pendingRpc.set(id, { resolve, reject });
-      try {
-        this.sendRaw({ jsonrpc: '2.0', id, method, params });
-      } catch (err) {
-        this.pendingRpc.delete(id);
-        reject(err instanceof Error ? err : new Error(String(err)));
-      }
-    });
-  }
-
-  private sendRpcNotification(method: string, params: Record<string, unknown>): void {
-    this.sendRaw({ jsonrpc: '2.0', method, params });
-  }
-
   warmUp(): void {
     // Without its folder a chat can still be read.
     if (this.live || !existsSync(this.cwd)) return;
     if (!this.sessionId && !this.initPromise && !this.shuttingDown) {
+      const provider = this.provider;
       void this.ensureSession().catch((err) => {
+        if (provider !== this.provider || this.shuttingDown) return;
         this.status = 'error';
         this.error = err instanceof Error ? err.message : String(err);
         this.emitStatus();
@@ -670,17 +568,18 @@ export class AcpSessionManager extends EventEmitter {
     if (!existsSync(this.cwd)) {
       return Promise.reject(new Error(`The folder of this chat is gone, so it can only be read: ${this.cwd}`));
     }
-    if (this.sessionId && this.proc && !this.proc.killed && this.proc.exitCode === null) {
+    if (this.sessionId && this.agent?.alive) {
       return Promise.resolve(this.sessionId);
     }
     if (this.initPromise) {
       return this.initPromise;
     }
 
-    this.initPromise = this.startAndInitialize().finally(() => {
-      this.initPromise = null;
+    const starting = this.startAndInitialize().finally(() => {
+      if (this.initPromise === starting) this.initPromise = null;
     });
-    return this.initPromise;
+    this.initPromise = starting;
+    return starting;
   }
 
   private async startAndInitialize(): Promise<string> {
@@ -701,108 +600,25 @@ export class AcpSessionManager extends EventEmitter {
 
     const guest = this.guest ? guestSetup(this.provider.id, this.guest, this.cwd, env) : null;
     Object.assign(env, guest?.env);
-    const child = spawn(this.provider.command, [...this.provider.args, ...(guest?.args ?? [])], {
-      cwd: this.cwd,
-      stdio: ['pipe', 'pipe', 'pipe'],
-      env,
-    });
-
-    this.proc = child;
-    this.stdoutBuffer = '';
-
-    child.stdout.setEncoding('utf8');
-    child.stdout.on('data', (chunk: string) => {
-      if (this.proc !== child) return;
-      this.stdoutBuffer += chunk;
-      let newlineIdx = this.stdoutBuffer.indexOf('\n');
-      while (newlineIdx !== -1) {
-        const line = this.stdoutBuffer.slice(0, newlineIdx).trim();
-        this.stdoutBuffer = this.stdoutBuffer.slice(newlineIdx + 1);
-        if (line) {
-          this.handleStdoutLine(line);
-        }
-        newlineIdx = this.stdoutBuffer.indexOf('\n');
-      }
-    });
-
-    let stderr = '';
-    child.stderr.setEncoding('utf8');
-    child.stderr.on('data', (chunk: string) => {
-      stderr = (stderr + chunk).slice(-4000);
-    });
-
-    child.on('error', (err) => {
-      if (this.proc !== child) return;
-      this.rejectAllPending(new Error(`Failed to start ${this.provider.command}: ${err.message}`));
-      this.proc = null;
-      this.isRunning = false;
-      this.status = 'error';
-      this.error = `Failed to start ${this.provider.command}: ${err.message}`;
-      this.finalizeActiveAssistant('error');
-      this.emitStatus();
-    });
-
-    child.on('exit', (code, signal) => {
-      if (this.proc !== child) return;
-      this.proc = null;
-      const pending = [...this.pendingRpc.values()];
-      this.pendingRpc.clear();
-      // The last lines of stderr, usually the reason, may arrive after the exit event.
-      let handled = false;
-      const once = () => {
-        if (handled) return;
-        handled = true;
-        onExit(pending, code, signal);
-      };
-      if (child.stderr.readableEnded) once();
-      else {
-        child.stderr.once('end', once);
-        setTimeout(once, 250).unref();
-      }
-    });
-
-    const onExit = (
-      pending: PendingRpcCall[],
-      code: number | null,
-      signal: NodeJS.Signals | null,
-    ) => {
-      const stderrTail = stderr.trim();
-      const reason = `${this.provider.id} exited (${code ?? signal})${stderrTail ? `: ${stderrTail}` : ''}`;
-      for (const call of pending) call.reject(new Error(reason));
-      // A new agent was started, or the provider was switched, in the meantime.
-      if (this.proc) return;
-      this.pendingPermissions.clear();
-      if (this.shuttingDown) return;
-
-      const wasRunning = this.isRunning;
-      this.isRunning = false;
-
-      if (code !== 0 && code !== null && signal !== 'SIGINT' && signal !== 'SIGTERM') {
-        this.status = 'error';
-        this.error = reason;
-        if (wasRunning) this.finalizeActiveAssistant('error');
-      } else {
-        this.status = 'idle';
-        if (wasRunning) this.finalizeActiveAssistant('complete');
-      }
-      this.emitStatus();
-    };
-
-    // 1. ACP initialize handshake
-    const initRes = await this.sendRpcRequest('initialize', {
-      protocolVersion: 1,
-      clientCapabilities: {
-        fs: { readTextFile: false, writeTextFile: false },
-        terminal: false,
+    const agent: AgentConnection = new AgentConnection(
+      {
+        name: this.provider.id,
+        command: this.provider.command,
+        args: [...this.provider.args, ...(guest?.args ?? [])],
+        cwd: this.cwd,
+        env,
       },
-      clientInfo: { name: 'vibecools', version: '0.0.1' },
-    });
-    const agentCaps = (initRes.agentCapabilities ?? {}) as Record<string, unknown>;
-    const sessionCaps = (agentCaps.sessionCapabilities ?? {}) as Record<string, unknown>;
-    const canResume = Boolean(sessionCaps.resume);
-    const canLoad = Boolean(agentCaps.loadSession || sessionCaps.load);
+      {
+        onUpdate: (update) => {
+          if (this.agent !== agent || (this.replaying && !isSessionInfo(update))) return;
+          this.handleSessionUpdate(update);
+        },
+        onPermission: (rpcId, params) => this.handlePermissionRequest(agent, rpcId, params),
+        onExit: (exit) => this.handleExit(agent, exit),
+      },
+    );
+    this.agent = agent;
 
-    // 2. Create (or restore) the ACP session in the Vite project root + attach the MCP server of Vibeness
     const mcpUrl = guest ? null : this.getMcpServerUrl?.();
     const mcpServers = guest
       ? guest.mcpServers
@@ -830,54 +646,22 @@ export class AcpSessionManager extends EventEmitter {
               },
             };
 
-    let sessionRes: Record<string, unknown> | null = null;
-    let sid: string | null = null;
-
-    // Restore agent context for a persisted thread (or after the ACP process crashed):
-    // prefer session/resume (no replay), fall back to session/load (replay is suppressed
-    // because our UI history is already persisted), and finally to a fresh session/new.
     const restoreId = this.resumeSessionId;
-    if (restoreId && (canResume || canLoad)) {
-      const attempts: Array<'session/resume' | 'session/load'> = [];
-      if (canResume) attempts.push('session/resume');
-      if (canLoad) attempts.push('session/load');
-      for (const method of attempts) {
-        try {
-          this.suppressReplay = method === 'session/load';
-          sessionRes = await this.sendRpcRequest(method, {
-            sessionId: restoreId,
-            cwd: this.cwd,
-            mcpServers,
-            _meta: sessionMeta,
-          });
-          sid = typeof sessionRes.sessionId === 'string' ? sessionRes.sessionId : restoreId;
-          break;
-        } catch {
-          sessionRes = null;
-        } finally {
-          this.suppressReplay = false;
-        }
-      }
-    }
-
-    if (!sid || !sessionRes) {
-      // Native resume/load failed or unsupported — fall back to a fresh session
-      // and carry over prior conversation history on the first outgoing prompt.
-      if (restoreId && this.messages.length > 0) {
-        this.needsContextHandoff = true;
-      }
-      sessionRes = await this.sendRpcRequest('session/new', {
-        cwd: this.cwd,
-        mcpServers,
-        _meta: sessionMeta,
-      });
-      sid = typeof sessionRes.sessionId === 'string' ? sessionRes.sessionId : null;
-      if (!sid) {
-        throw new Error('ACP session/new did not return a sessionId');
-      }
-    } else {
-      this.needsContextHandoff = false;
-    }
+    const opened = await openSession(agent, {
+      clientName: 'vibecools',
+      cwd: this.cwd,
+      mcpServers,
+      meta: sessionMeta,
+      restoreId,
+      // The messages are here already, saved with the chat.
+      onReplay: (replaying) => (this.replaying = replaying),
+    }).catch((err) => {
+      if (this.agent === agent) this.terminateProcess();
+      throw err;
+    });
+    const sessionRes = opened.response;
+    const sid = opened.sessionId;
+    this.needsHandoff = Boolean(restoreId) && !opened.restored;
 
     this.sessionId = sid;
     this.resumeSessionId = sid;
@@ -903,7 +687,7 @@ export class AcpSessionManager extends EventEmitter {
       if (targetModel && targetModel !== agentModel) {
         try {
           const request = modelRequest(sid, targetModel, this.modelConfigId);
-          await this.sendRpcRequest(request.method, request.params);
+          await agent.request(request.method, request.params);
           this.applyModel(targetModel);
         } catch {
           this.applyModel(agentModel ?? targetModel);
@@ -967,7 +751,7 @@ export class AcpSessionManager extends EventEmitter {
           this.availableModes.find((m) => /accept/i.test(m.id))?.id ?? agentMode;
         if (permissiveNative !== agentMode) {
           try {
-            await this.sendRpcRequest('session/set_mode', {
+            await agent.request('session/set_mode', {
               sessionId: sid,
               modeId: permissiveNative,
             });
@@ -977,7 +761,7 @@ export class AcpSessionManager extends EventEmitter {
         }
       } else if (this.mode && this.mode !== agentMode) {
         try {
-          await this.sendRpcRequest('session/set_mode', {
+          await agent.request('session/set_mode', {
             sessionId: sid,
             modeId: this.mode,
           });
@@ -1000,80 +784,28 @@ export class AcpSessionManager extends EventEmitter {
     return sid;
   }
 
-  private rejectAllPending(err: Error): void {
-    for (const pending of this.pendingRpc.values()) {
-      pending.reject(err);
-    }
-    this.pendingRpc.clear();
-  }
+  private handleExit(agent: AgentConnection, exit: AgentExit): void {
+    // A new agent was started, or the provider was switched, in the meantime.
+    if (this.agent !== agent) return;
+    this.agent = null;
+    this.pendingPermissions.clear();
 
-  private handleStdoutLine(line: string): void {
-    let msg: JsonRpcMessage;
-    try {
-      msg = JSON.parse(line) as JsonRpcMessage;
-    } catch {
-      return;
-    }
-
-    // Response to our outgoing JSON-RPC request
-    if (msg.id !== undefined && !msg.method) {
-      const idNum = typeof msg.id === 'number' ? msg.id : Number(msg.id);
-      const pending = this.pendingRpc.get(idNum);
-      if (pending) {
-        this.pendingRpc.delete(idNum);
-        if (msg.error) {
-          pending.reject(new Error(rpcError(msg.error)));
-        } else {
-          pending.resolve(msg.result ?? {});
-        }
-      }
-      return;
-    }
-
-    // Incoming JSON-RPC request from agent: session/request_permission
-    if (msg.method === 'session/request_permission' && msg.id !== undefined) {
-      this.handlePermissionRequest(msg.id, msg.params ?? {});
-      return;
-    }
-
-    // Incoming JSON-RPC notification: session/update
-    if (msg.method === 'session/update' && msg.params) {
-      const update = msg.params.update as Record<string, unknown> | undefined;
-      if (update) {
-        // While session/load replays history we keep metadata updates but skip
-        // message/tool replay: the UI transcript is already restored from disk.
-        if (this.suppressReplay) {
-          const k = update.sessionUpdate;
-          if (
-            k !== 'available_commands_update' &&
-            k !== 'current_mode_update' &&
-            k !== 'session_info_update' &&
-            k !== 'usage_update'
-          ) {
-            return;
-          }
-        }
-        this.handleSessionUpdate(update);
-      }
-    }
+    const wasRunning = this.isRunning;
+    this.isRunning = false;
+    this.status = exit.failed ? 'error' : 'idle';
+    if (exit.failed) this.error = exit.reason;
+    if (wasRunning) this.finalizeActiveAssistant(exit.failed ? 'error' : 'complete');
+    this.emitStatus();
   }
 
   private handlePermissionRequest(
+    agent: AgentConnection,
     rpcId: string | number,
     params: Record<string, unknown>,
   ): void {
     const toolCall = (params.toolCall ?? {}) as Record<string, unknown>;
-    const rawOptions = Array.isArray(params.options) ? params.options : [];
-    const options: PermissionOption[] = rawOptions
-      .filter((o): o is Record<string, unknown> => Boolean(o && typeof o === 'object'))
-      .map((o) => ({
-        optionId: String(o.optionId ?? ''),
-        name: String(o.name ?? o.optionId ?? 'Allow'),
-        kind: typeof o.kind === 'string' ? o.kind : undefined,
-      }))
-      .filter((o) => o.optionId.length > 0 && !(this.guest && o.kind === 'allow_always'));
+    const options = readPermissionOptions(params).filter((o) => !(this.guest && o.kind === 'allow_always'));
 
-    const rawInput = toolCall.rawInput ?? toolCall.args;
     // The user has allowed these in the profile, and they only read.
     const isOwnTool = isVibenessToolCall(this.provider.id, toolCall);
 
@@ -1081,62 +813,18 @@ export class AcpSessionManager extends EventEmitter {
       // Nobody is asked: the site's own tools may run, and anything else may not.
       const answer = isSiteToolCall(this.provider.id, toolCall) ? 'allow_once' : 'reject_once';
       const option = options.find((o) => o.kind === answer);
-      this.sendRaw({
-        jsonrpc: '2.0',
-        id: rpcId,
-        result: {
-          outcome: option ? { outcome: 'selected', optionId: option.optionId } : { outcome: 'cancelled' },
-        },
-      });
+      agent.respond(rpcId, permissionOutcome(option?.optionId));
       return;
     }
 
     // Auto-approve built-in local MCP tools or all requests when Vibeness Auto mode is active
     if (!this.guest && (isOwnTool || this.mode === 'vibeness_auto')) {
-      const preferred =
-        options.find((o) => o.kind === 'allow_always') ??
-        options.find((o) => o.kind === 'allow_once') ??
-        options.find((o) => /allow|approve/i.test(o.name)) ??
-        options[0];
-      try {
-        this.sendRaw({
-          jsonrpc: '2.0',
-          id: rpcId,
-          result: {
-            outcome: {
-              outcome: 'selected',
-              optionId: preferred?.optionId || 'allow_once',
-            },
-          },
-        });
-      } catch {
-        // ignore if process exited
-      }
+      agent.respond(rpcId, permissionOutcome(allowingOption(options)));
       return;
     }
 
-    const requestId = `perm_${rpcId}_${randomUUID().slice(0, 6)}`;
-    const info: PendingPermission = {
-      requestId,
-      toolCallId: typeof toolCall.toolCallId === 'string' ? toolCall.toolCallId : undefined,
-      title:
-        typeof toolCall.title === 'string' && toolCall.title.trim()
-          ? toolCall.title
-          : typeof toolCall.name === 'string'
-            ? toolCall.name
-            : 'Permission requested',
-      kind: typeof toolCall.kind === 'string' ? toolCall.kind : undefined,
-      rawInput,
-      options:
-        options.length > 0
-          ? options
-          : [
-              { optionId: 'allow_once', name: 'Allow once', kind: 'allow_once' },
-              { optionId: 'reject_once', name: 'Deny', kind: 'reject_once' },
-            ],
-    };
-
-    this.pendingPermissions.set(requestId, { rpcId, info });
+    const info = describePermission(rpcId, toolCall, options);
+    this.pendingPermissions.set(info.requestId, { rpcId, info });
     this.status = 'waiting_permission';
     this.emitStatus();
   }
@@ -1146,20 +834,7 @@ export class AcpSessionManager extends EventEmitter {
     if (!entry) return false;
     this.pendingPermissions.delete(requestId);
 
-    const outcome =
-      cancelled || !optionId
-        ? { outcome: 'cancelled' }
-        : { outcome: 'selected', optionId };
-
-    try {
-      this.sendRaw({
-        jsonrpc: '2.0',
-        id: entry.rpcId,
-        result: { outcome },
-      });
-    } catch {
-      // ignore if process already exited
-    }
+    this.agent?.respond(entry.rpcId, permissionOutcome(cancelled ? undefined : optionId));
 
     this.status =
       this.pendingPermissions.size > 0
@@ -1188,24 +863,7 @@ export class AcpSessionManager extends EventEmitter {
     }
 
     if (kind === 'available_commands_update') {
-      const rawCmds = Array.isArray(update.availableCommands) ? update.availableCommands : [];
-      const acpCmds = rawCmds
-        .filter((c): c is Record<string, unknown> => Boolean(c && typeof c === 'object'))
-        .map((c) => {
-          const inputObj =
-            c.input && typeof c.input === 'object' ? (c.input as Record<string, unknown>) : null;
-          const inputHint =
-            inputObj && typeof inputObj.hint === 'string' && inputObj.hint.trim()
-              ? inputObj.hint.trim()
-              : undefined;
-          return {
-            name: String(c.name ?? ''),
-            description: typeof c.description === 'string' ? c.description : undefined,
-            inputHint,
-          };
-        })
-        .filter((c) => c.name.length > 0);
-      this.availableCommands = acpCmds;
+      this.availableCommands = readCommands(update);
       this.rememberOffer();
       this.emitStatus();
       return;
@@ -1213,9 +871,9 @@ export class AcpSessionManager extends EventEmitter {
 
     if (kind === 'current_mode_update') {
       if (typeof update.currentModeId === 'string') {
-        if (this.guest && update.currentModeId !== guestMode(this.provider.id) && this.sessionId) {
+        if (this.guest && update.currentModeId !== guestMode(this.provider.id) && this.sessionId && this.agent) {
           // The agent left the mode by itself, e.g. after a plan: bring it back.
-          this.sendRpcRequest('session/set_mode', {
+          this.agent.request('session/set_mode', {
             sessionId: this.sessionId,
             modeId: guestMode(this.provider.id),
           }).catch(() => this.cancel());
@@ -1236,127 +894,23 @@ export class AcpSessionManager extends EventEmitter {
     }
 
     if (kind === 'usage_update') {
-      if (typeof update.used === 'number' && typeof update.size === 'number' && update.size > 0 && update.used >= 0) {
-        this.usage = { used: update.used, size: update.size };
+      const usage = readUsage(update);
+      if (usage) {
+        this.usage = usage;
         this.emitStatus();
       }
       return;
     }
 
-    // Ignore unsolicited assistant output emitted during session/new warm-up
-    // (e.g. pi-acp sends a startup version/skills banner before any user prompt).
-    if (
-      !this.activeAssistantId &&
-      this.status !== 'running' &&
-      this.status !== 'waiting_permission'
-    ) {
-      return;
-    }
-
+    // Nobody asked for the rest: a greeting of the agent, or the late end of a stopped answer.
+    const active = this.getActiveAssistant();
+    if (!active) return;
     if (kind === 'plan') {
-      const rawEntries = Array.isArray(update.entries) ? update.entries : [];
-      const entries: PlanEntry[] = rawEntries
-        .filter((e): e is Record<string, unknown> => Boolean(e && typeof e === 'object'))
-        .map((e) => ({
-          content: typeof e.content === 'string' ? e.content : String(e.content ?? ''),
-          priority: typeof e.priority === 'string' ? e.priority : undefined,
-          status: typeof e.status === 'string' ? e.status : 'pending',
-        }))
-        .filter((e) => e.content.trim().length > 0);
-      const active = this.ensureActiveAssistant();
-      this.upsertMessage({ ...active, plan: entries });
+      this.upsertMessage({ ...active, plan: readPlan(update) });
       return;
     }
-
-    if (kind === 'agent_message_chunk') {
-      const content = update.content as { type?: string; text?: string } | undefined;
-      if (content?.type === 'text' && content.text) {
-        const active = this.ensureActiveAssistant();
-        const parts = [...active.parts];
-        const last = parts[parts.length - 1];
-        if (last && last.type === 'text') {
-          parts[parts.length - 1] = { ...last, text: last.text + content.text };
-        } else {
-          parts.push({ type: 'text', text: content.text });
-        }
-        this.upsertMessage({ ...active, parts });
-      }
-      return;
-    }
-
-    if (kind === 'agent_thought_chunk') {
-      const content = update.content as { type?: string; text?: string } | undefined;
-      if (content?.type === 'text' && content.text) {
-        const active = this.ensureActiveAssistant();
-        const parts = [...active.parts];
-        const last = parts[parts.length - 1];
-        if (last && last.type === 'reasoning') {
-          parts[parts.length - 1] = { ...last, text: last.text + content.text };
-        } else {
-          parts.push({ type: 'reasoning', text: content.text });
-        }
-        this.upsertMessage({ ...active, parts });
-      }
-      return;
-    }
-
-    if (kind === 'tool_call' || kind === 'tool_call_update') {
-      const active = this.ensureActiveAssistant();
-      const parts = [...active.parts];
-      const toolCallId =
-        typeof update.toolCallId === 'string' ? update.toolCallId : `tool_${randomUUID()}`;
-      const toolName =
-        typeof update.name === 'string'
-          ? update.name
-          : typeof update.title === 'string'
-            ? update.title
-            : 'tool';
-      const title = typeof update.title === 'string' ? update.title : undefined;
-      const toolKind = typeof update.kind === 'string' ? update.kind : undefined;
-      const rawArgs = (update.rawInput ?? update.args) as Record<string, unknown> | undefined;
-      const statusStr = typeof update.status === 'string' ? update.status : '';
-      const isFailed = statusStr === 'failed' || statusStr === 'error';
-      const isCompleted = statusStr === 'completed' || isFailed;
-
-      const { result, diffs } = extractToolOutput(update.rawOutput, update.content);
-
-      const existingIdx = parts.findIndex(
-        (p) => p.type === 'tool-call' && p.toolCallId === toolCallId,
-      );
-
-      if (existingIdx !== -1 && parts[existingIdx].type === 'tool-call') {
-        const prev = parts[existingIdx];
-        const nextArgs =
-          rawArgs && Object.keys(rawArgs).length > 0 ? rawArgs : prev.args;
-        parts[existingIdx] = {
-          ...prev,
-          toolName: typeof update.name === 'string' ? update.name : prev.toolName,
-          title: title ?? prev.title,
-          kind: toolKind ?? prev.kind,
-          args: nextArgs,
-          argsText: JSON.stringify(nextArgs, null, 2),
-          result: result !== undefined ? result : isCompleted ? '(completed)' : prev.result,
-          diffs: diffs.length > 0 ? diffs : prev.diffs,
-          isError: isFailed || prev.isError,
-        };
-      } else {
-        const args = rawArgs && typeof rawArgs === 'object' ? rawArgs : {};
-        parts.push({
-          type: 'tool-call',
-          toolCallId,
-          toolName,
-          title,
-          kind: toolKind,
-          args,
-          argsText: JSON.stringify(args, null, 2),
-          result: result !== undefined ? result : isCompleted ? '(completed)' : undefined,
-          diffs: diffs.length > 0 ? diffs : undefined,
-          isError: isFailed,
-        });
-      }
-
-      this.upsertMessage({ ...active, parts });
-    }
+    const parts = applyUpdate(active.parts, update);
+    if (parts) this.upsertMessage({ ...active, parts });
   }
 
   private get queued(): QueuedMessage[] {
@@ -1444,23 +998,23 @@ export class AcpSessionManager extends EventEmitter {
 
     try {
       const sid = await this.ensureSession();
-      if (turn !== this.turn) return;
+      if (turn !== this.turn || !this.agent) return;
       this.status = 'running';
       this.emitStatus();
 
       let outgoingBlocks = promptBlocks;
-      if (this.needsContextHandoff) {
-        this.needsContextHandoff = false;
+      if (this.needsHandoff) {
+        this.needsHandoff = false;
         const prior = this.messages.filter(
           (m) => m.id !== userMsg.id && m.id !== assistantMsg.id,
         );
-        const handoff = this.buildContextHandoffText(prior);
+        const handoff = describeEarlierChat(prior);
         if (handoff) {
           outgoingBlocks = [{ type: 'text', text: handoff }, ...promptBlocks];
         }
       }
 
-      const prompt = this.sendRpcRequest('session/prompt', {
+      const prompt = this.agent.request('session/prompt', {
         sessionId: sid,
         prompt: outgoingBlocks,
       });
@@ -1517,10 +1071,10 @@ export class AcpSessionManager extends EventEmitter {
     const previousUsage = this.usage;
     this.applyModel(modelId);
     this.emitStatus();
-    if (this.sessionId && this.proc && !this.proc.killed && this.proc.exitCode === null) {
+    if (this.sessionId && this.agent?.alive) {
       try {
         const request = modelRequest(this.sessionId, modelId, this.modelConfigId);
-        await this.sendRpcRequest(request.method, request.params);
+        await this.agent.request(request.method, request.params);
       } catch (err) {
         if (this.model === modelId) {
           this.model = previous;
@@ -1539,12 +1093,10 @@ export class AcpSessionManager extends EventEmitter {
     if (
       this.sessionId &&
       this.effortConfigId &&
-      this.proc &&
-      !this.proc.killed &&
-      this.proc.exitCode === null
+      this.agent?.alive
     ) {
       try {
-        await this.sendRpcRequest('session/set_config_option', {
+        await this.agent.request('session/set_config_option', {
           sessionId: this.sessionId,
           configId: this.effortConfigId,
           value: effortId,
@@ -1575,11 +1127,11 @@ export class AcpSessionManager extends EventEmitter {
           pending.info.options[0];
         this.respondPermission(reqId, preferred?.optionId, false);
       }
-      if (this.sessionId && this.proc && !this.proc.killed && this.proc.exitCode === null) {
+      if (this.sessionId && this.agent?.alive) {
         const permissiveNative = this.availableModes.find((m) => /accept/i.test(m.id))?.id;
         if (permissiveNative) {
           try {
-            await this.sendRpcRequest('session/set_mode', {
+            await this.agent.request('session/set_mode', {
               sessionId: this.sessionId,
               modeId: permissiveNative,
             });
@@ -1591,9 +1143,9 @@ export class AcpSessionManager extends EventEmitter {
       return;
     }
 
-    if (this.sessionId && this.proc && !this.proc.killed && this.proc.exitCode === null) {
+    if (this.sessionId && this.agent?.alive) {
       try {
-        await this.sendRpcRequest('session/set_mode', {
+        await this.agent.request('session/set_mode', {
           sessionId: this.sessionId,
           modeId,
         });
@@ -1611,12 +1163,8 @@ export class AcpSessionManager extends EventEmitter {
       this.respondPermission(reqId, undefined, true);
     }
 
-    if (this.sessionId && this.proc && !this.proc.killed && this.proc.exitCode === null) {
-      try {
-        this.sendRpcNotification('session/cancel', { sessionId: this.sessionId });
-      } catch {
-        // ignore
-      }
+    if (this.sessionId && this.agent?.alive) {
+      this.agent.notify('session/cancel', { sessionId: this.sessionId });
     }
 
     this.turn++;
@@ -1624,37 +1172,6 @@ export class AcpSessionManager extends EventEmitter {
     this.status = 'idle';
     this.finalizeActiveAssistant('complete');
     this.emitStatus();
-  }
-
-  private buildContextHandoffText(priorMessages: ChatMessage[]): string {
-    if (priorMessages.length === 0) return '';
-    const recent = priorMessages.slice(-14);
-    const lines: string[] = [];
-    let totalChars = 0;
-    const MAX_CHARS = 12_000;
-
-    for (const m of recent) {
-      const text = m.parts
-        .map((p) => (p.type === 'text' ? p.text.trim() : ''))
-        .filter(Boolean)
-        .join('\n')
-        .trim();
-      if (!text) continue;
-      const clipped = text.length > 1600 ? `${text.slice(0, 1599)}…` : text;
-      const entry = `${m.role === 'user' ? 'User' : 'Assistant'}: ${clipped}`;
-      if (totalChars + entry.length > MAX_CHARS && lines.length > 0) break;
-      lines.push(entry);
-      totalChars += entry.length;
-    }
-
-    if (lines.length === 0) return '';
-    return [
-      '[Context handoff: This conversation was imported/resumed from a previous local session whose native session could not be resumed directly. Continue naturally using the prior transcript below.]',
-      '',
-      ...lines,
-      '',
-      '[End of prior transcript — respond to the user message that follows.]',
-    ].join('\n');
   }
 
   /** Shows the messages of the transcript. Sends only what changed, the chat may be very long. */
@@ -1755,6 +1272,7 @@ export class AcpSessionManager extends EventEmitter {
   }
 
   reset(): void {
+    this.turn++;
     this.terminateProcess();
     this.queue = [];
     this.messages = [];
@@ -1771,35 +1289,10 @@ export class AcpSessionManager extends EventEmitter {
   }
 
   private terminateProcess(): void {
-    const child = this.proc;
-    this.proc = null;
-    this.rejectAllPending(new Error('Session terminated'));
+    const { agent } = this;
+    this.agent = null;
     this.pendingPermissions.clear();
-
-    if (!child || child.killed || child.exitCode !== null) return;
-
-    try {
-      child.stdin.end();
-    } catch {
-      // ignore
-    }
-
-    try {
-      child.kill('SIGTERM');
-    } catch {
-      // ignore
-    }
-
-    const timer = setTimeout(() => {
-      if (child.exitCode === null && !child.killed) {
-        try {
-          child.kill('SIGKILL');
-        } catch {
-          // ignore
-        }
-      }
-    }, 2500);
-    timer.unref();
+    agent?.close();
   }
 
   dispose(): void {

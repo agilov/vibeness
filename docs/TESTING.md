@@ -73,7 +73,7 @@ You can work on Vibeness from inside `bun run dev` or `bun run tauri:dev` all da
 | Changed | What happens |
 | --- | --- |
 | `apps/desktop/src/ui`, `packages/ui` | The page updates at once. |
-| `apps/desktop/src/server`, `packages/protocol` | The core restarts as soon as no agent and no terminal command is running in the app. |
+| `apps/desktop/src/server`, `packages/protocol`, `packages/agent-core` | The core restarts as soon as no agent and no terminal command is running in the app. |
 | `apps/desktop/src-tauri` | `tauri dev` builds and opens the window again. Chats go on. |
 | `vite.config.ts`, `apps/desktop/dev/vite-worlds.ts`, `packages/devtools` (after its build) | Nothing, until `bun run world restart ui`. This ends the turn of the Web DevTools agent. |
 | `apps/desktop/scripts`, the rest of `apps/desktop/dev`, `packages/testkit` | Nothing, until you start `bun run dev` again. |
@@ -113,6 +113,8 @@ test('asks to sign in', async ({ app, world }) => {
 - New starting state: add it to `packages/testkit/src/scenarios.ts`. Tests, the World tool and the
   CLI pick it up.
 - New agent behaviour: add a marker to `packages/testkit/src/fake-agent.mjs`.
+- Anything an agent can do to a chat, such as crashing or going on after Stop: add it to
+  `packages/testkit/src/session-scenarios.ts`. The desktop and Web DevTools both run it.
 - New selector: add it to `VibenessApp` in `apps/desktop/tests/e2e/fixtures.ts`.
 
 ## Websites and the relay
