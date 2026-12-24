@@ -852,6 +852,19 @@ export default function toggleWebDevtools(ctx) {
       return true;
     }
 
+    if (req.method === 'POST' && route === '/providers/probe') {
+      try {
+        const body = await readJsonBody<{ threadId?: string }>(req);
+        const thread = threadRegistry.getThread(body.threadId);
+        if (thread.id !== body.threadId) throw new Error('Chat not found.');
+        await thread.manager.refreshModels();
+        sendJson(res, 200, { ok: true });
+      } catch (err) {
+        sendJson(res, 502, { ok: false, error: err instanceof Error ? err.message : 'Could not refresh models.' });
+      }
+      return true;
+    }
+
     if (req.method === 'POST' && route === '/warmup') {
       const body = await readJsonBody<{ threadId?: string }>(req).catch(
         () => ({}) as { threadId?: string },

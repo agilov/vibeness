@@ -137,6 +137,7 @@ test('a website can be limited to chosen MCP servers', async ({ app, core, relay
   const thread = (await core.api<{ threads: Array<{ guestOrigin?: string; cwd: string }> }>('/threads')).threads.find((t) => t.guestOrigin)!;
   expect(thread.cwd.startsWith(world.vibenessHome)).toBe(true);
   // Looking at the chat does not move the user into that empty folder.
+  await app.page.getByRole('button', { name: 'Chats', exact: true }).click();
   await app.threads.first().click();
   await expect(app.page.getByRole('note')).toBeVisible();
   expect((await core.api<{ cwd: string }>('/workspace')).cwd).toBe(world.workspace);
@@ -169,7 +170,7 @@ test('a website cannot reach anything but its chat', async ({ core, connect }) =
   expect(site.inbox.filter((m) => m.t === 'http_res' || m.t === 'sse_event')).toEqual([]);
   expect((await core.api<{ sessions: unknown[] }>('/terminal')).sessions).toEqual([]);
 
-  expect(await site.request('send', '/vibeness-create a tool')).toMatchObject({ ok: false });
+  expect(await site.request('send', '/vibe a tool')).toMatchObject({ ok: false });
   expect(await site.request('send', 'x'.repeat(20_001))).toMatchObject({ ok: false });
   // The user's own chats are neither shown nor changed.
   expect(site.messages.size).toBe(0);

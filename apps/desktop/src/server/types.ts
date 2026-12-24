@@ -98,6 +98,7 @@ export interface ChatMessage {
   segments?: UserMessageSegment[];
   attachments?: FileAttachment[];
   status?: 'running' | 'complete' | 'error';
+  failure?: string;
 }
 
 export interface PermissionOption {

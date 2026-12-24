@@ -9,8 +9,7 @@ const TOUR = [
   'Tell the agent what to do',
   'Agent and model',
   'Project folder',
-  'Built-in terminal',
-  'Tools and Customize',
+  'Tools and Settings',
 ];
 
 const heading = (page: Page, name: string) => page.getByRole('heading', { name });

@@ -14,9 +14,34 @@ export default defineTool({
 });
 `;
 
+test('right sidebar is available only in a started chat', async ({ app, page }) => {
+  const toggle = page.getByRole('button', { name: 'Toggle right sidebar' });
+  const sidebar = page.getByRole('complementary', { name: 'Right sidebar' });
+  await app.newChat();
+  await expect(toggle).toBeHidden();
+  await page.keyboard.press('Control+Backquote');
+  await expect(app.terminal).toBeHidden();
+  await app.send('First message');
+  await expect(app.replies.last()).toContainText('First message');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(sidebar).toBeHidden();
+  await app.openPanel('Tools');
+  await expect(sidebar).toHaveAttribute('data-panel', 'tools');
+  await page.getByRole('button', { name: 'Choose panel' }).click();
+  await page.getByRole('button', { name: 'Terminal', exact: true }).click();
+  await expect(app.terminal).toBeVisible();
+  await toggle.click();
+  await expect(sidebar).toBeHidden();
+  await page.keyboard.press('ControlOrMeta+j');
+  await expect(app.terminal).toBeVisible();
+  await app.newChat();
+  await expect(sidebar).toBeHidden();
+  await expect(toggle).toBeHidden();
+});
+
 test('shows a tool as soon as it is written and deletes it', async ({ app, core, world }) => {
   await core.api('/tools/trust', { body: {} });
-  await app.page.getByRole('button', { name: 'Tools', exact: true }).click();
+  await app.openPanel('Tools');
   const file = world.writeWorkspaceFile('.vibeness/tools/greeter.tool.tsx', TOOL);
   await core.api('/tools/trust', { body: {} });
   await expect(app.page.getByText('Hello from a tool')).toBeVisible();
@@ -35,8 +60,9 @@ test('never lists Web DevTools tools', async ({ core, world }) => {
 });
 
 test('runs the terminal inside the sandbox', async ({ app, world }) => {
-  await app.page.getByRole('button', { name: 'Toggle terminal' }).click();
+  await app.openPanel('Terminal');
   await expect(app.terminal).toBeVisible();
+  await expect(app.terminal.getByTitle(/^New terminal in/)).toBeInViewport({ ratio: 1 });
   await expect(app.terminal.locator('.xterm-rows')).toContainText('$'); // the prompt
   await app.terminal.locator('.xterm').click();
   await app.page.keyboard.type('env > "$HOME/env.txt"; pwd > "$HOME/terminal.txt"\n');

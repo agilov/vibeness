@@ -85,6 +85,12 @@ switch (command) {
   case 'agy':
     if (args[0] === 'acp') {
       await import('./fake-agent.mjs');
+    } else if (line === 'login --status') {
+      process.exit(existsSync(agyDir) ? 0 : 1);
+    } else if (line === 'logout') {
+      rmSync(agyDir, { recursive: true, force: true });
+    } else if (line === '--version') {
+      console.log('agy 1.0.0 (fake)');
     } else {
       mkdirSync(agyDir, { recursive: true });
       console.log('Signed in (fake Antigravity)');

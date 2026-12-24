@@ -34,7 +34,7 @@ Every web project accumulates bespoke debugging chores: switching themes, mockin
 
 **Vibeness Web DevTools** turns your Vite dev server into a **programmable control deck** powered by your local AI coding agent:
 
-- **Agent-crafted `.vibeness/devtools/` tools** — Ask in chat (*"make a tool to switch user plans"* or `/vibeness-create`) and the agent writes a typed `.tool.tsx` (+ optional `.server.ts` Node action) that hot-reloads straight into your Tools deck with zero page reload.
+- **Agent-crafted `.vibeness/devtools/` tools** — Ask in chat (*"make a tool to switch user plans"* or `/vibe`) and the agent writes a typed `.tool.tsx` (+ optional `.server.ts` Node action) that hot-reloads straight into your Tools deck with zero page reload.
 - **Local vs. Shared by design** — `.vibeness/devtools/local/` is gitignored for personal hacks; `.vibeness/devtools/shared/` is committed for the whole team. Flip any tool between `local` and `shared` in one click.
 - **Built-in Live Page MCP (`vite-page`)** — Your agent sees the exact tab you're looking at, reads DOM/console errors, captures clean screenshots (excluding DevTools overlays), and drives a visible animated cursor across your app — no external headless browser needed.
 - **Isolated, Dockable & Crash-Proof** — Runs inside an isolated `iframe` outside your app's `#root`, surviving React crashes and `⌘R` reloads. Dock it left/right (squeezing page content cleanly) or float it; fold into a compact crystal (`⌘.` / `Ctrl+.` / `Esc` / double-click header). Zero React peer dependency — works in React, Vue, Svelte, Solid, and Vanilla projects via the pre-built standalone panel.

@@ -106,14 +106,16 @@ export const WALKS: Record<string, Walk> = {
       await page.keyboard.press('Escape');
       await page.locator('.vn-confirm-dialog').getByRole('button', { name: /Cancel/ }).click({ timeout: 500 }).catch(() => {});
 
+      await page.getByRole('button', { name: 'Toggle right sidebar' }).click();
+      await at('right sidebar');
       await page.getByRole('button', { name: 'Tools', exact: true }).click();
       await expect(page.getByText('Customer plan').first()).toBeVisible();
       await at('tools');
-      await page.getByRole('button', { name: 'Tools', exact: true }).click();
-      await page.getByRole('button', { name: 'Toggle terminal' }).click();
+      await page.getByRole('button', { name: 'Choose panel' }).click();
+      await page.getByRole('button', { name: 'Terminal', exact: true }).click();
       await expect(app.terminal.locator('.xterm-rows')).toContainText('$');
       await at('terminal');
-      await page.getByRole('button', { name: 'Toggle terminal' }).click();
+      await page.getByRole('button', { name: 'Toggle right sidebar' }).click();
     },
   },
 
@@ -125,8 +127,17 @@ export const WALKS: Record<string, Walk> = {
       await page.getByRole('menuitem').first().hover();
       await page.getByTitle(/^Edit /).first().dispatchEvent('click');
       await at('profile');
-      await page.getByRole('button', { name: 'Customize' }).click();
+      await page.getByRole('button', { name: 'Back', exact: true }).click();
+      await page.getByRole('button', { name: 'Settings' }).click();
       await at('design system');
+      await page.getByRole('button', { name: 'Harnesses', exact: true }).click();
+      const tiles = page.getByRole('group', { name: 'Available harnesses' });
+      await expect(tiles).toBeVisible();
+      await at('harness grid');
+      await tiles.getByRole('button', { name: /Codex/ }).click();
+      await page.getByText('Switch account').click();
+      await at('harness account');
+      await page.keyboard.press('Escape');
       await page.getByRole('button', { name: 'Remote Hosts' }).click();
       await at('remote hosts');
       await page.getByRole('button', { name: 'Import chats' }).click();
@@ -145,7 +156,7 @@ export const WALKS: Record<string, Walk> = {
       const { page } = app;
       world.writeWorkspaceFile('src/cart.ts', 'export const total = 1;');
       world.commitWorkspace();
-      await page.getByRole('button', { name: /^Tasks/ }).click();
+      await app.openPanel('Tasks');
       await at('no tasks');
       await page.getByRole('button', { name: 'New task' }).click();
       await page.getByLabel(/^Title/).fill('Round the total');

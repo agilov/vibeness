@@ -7,7 +7,7 @@ const read = (world: World, file: string) => readFileSync(path.join(world.worksp
 const git = (world: World, ...args: string[]) => world.git(world.workspace, ...args).trim();
 const tool = (name: string, args: object) => `[vibeness ${name} ${JSON.stringify(args)}]`;
 
-const openTasks = (app: VibenessApp) => app.page.getByRole('button', { name: /^Tasks/ }).click();
+const openTasks = (app: VibenessApp) => app.openPanel('Tasks');
 const row = (app: VibenessApp, title: string) => app.page.locator('.vn-task').filter({ hasText: title });
 
 async function addTask(app: VibenessApp, title: string, brief: string, scope = '') {

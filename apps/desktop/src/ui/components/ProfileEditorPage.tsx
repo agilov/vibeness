@@ -1,10 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, FolderOpen, Plus, TerminalSquare, Trash2 } from 'lucide-react';
-import type {
-  HarnessAuthMode,
-  HarnessProfileConfig,
-  VibenessProfile,
-} from '../../server/profiles';
+import { FolderOpen, Plus, TerminalSquare, Trash2 } from 'lucide-react';
+import type { VibenessProfile } from '../../server/profiles';
 import { apiFetch } from '../api';
 
 const PRESET_COLORS = ['#8b5cf6', '#38bdf8', '#34d399', '#f59e0b', '#f472b6', '#fb7185'];
@@ -162,7 +158,6 @@ interface ProfileEditorPageProps {
   mode: 'create' | 'edit';
   initialProfile?: VibenessProfile | null;
   profiles: VibenessProfile[];
-  onCancel: () => void;
   onSave: (input: {
     profileId?: string;
     name: string;
@@ -170,11 +165,6 @@ interface ProfileEditorPageProps {
     icon?: string;
     baseDir: string;
     agentAccess: { chats: boolean };
-    harnesses: {
-      claude: HarnessProfileConfig;
-      codex: HarnessProfileConfig;
-      agy: HarnessProfileConfig;
-    };
   }) => Promise<void>;
   onDelete?: (profileId: string) => Promise<void>;
   onOpenTerminal?: (profileId: string) => void;
@@ -184,7 +174,6 @@ export function ProfileEditorPage({
   mode,
   initialProfile,
   profiles,
-  onCancel,
   onSave,
   onDelete,
   onOpenTerminal,
@@ -199,12 +188,6 @@ export function ProfileEditorPage({
   const [pickingDir, setPickingDir] = useState(false);
   const [readChats, setReadChats] = useState(initialProfile?.agentAccess?.chats === true);
 
-  const [claudeCfg, setClaudeCfg] = useState<HarnessProfileConfig>(
-    initialProfile?.harnesses.claude ?? { mode: 'isolated', shareSystemConfig: true },
-  );
-  const [codexCfg, setCodexCfg] = useState<HarnessProfileConfig>(
-    initialProfile?.harnesses.codex ?? { mode: 'isolated', shareSystemConfig: true },
-  );
   const [saving, setSaving] = useState(false);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -212,7 +195,6 @@ export function ProfileEditorPage({
     nameInputRef.current?.focus();
   }, []);
 
-  const otherProfiles = profiles.filter((p) => p.id !== initialProfile?.id);
   const isCustomColor = !PRESET_COLORS.includes(color.toLowerCase());
   const slugHint =
     name
@@ -220,18 +202,6 @@ export function ProfileEditorPage({
       .replace(/[^a-zA-Z0-9_-]+/g, '-')
       .replace(/^-|-$/g, '') || 'NewProfile';
 
-  const encodeHarnessValue = (cfg: HarnessProfileConfig): string =>
-    cfg.mode === 'inherit' ? `inherit:${cfg.inheritFromProfileId || 'default'}` : cfg.mode;
-
-  const decodeHarnessValue = (val: string, prev: HarnessProfileConfig): HarnessProfileConfig => {
-    if (val.startsWith('inherit:')) {
-      return { mode: 'inherit', inheritFromProfileId: val.slice('inherit:'.length) };
-    }
-    if (val === 'isolated') {
-      return { mode: 'isolated', shareSystemConfig: prev.shareSystemConfig ?? true };
-    }
-    return { mode: val as HarnessAuthMode };
-  };
 
   const handleChooseFolder = async () => {
     setPickingDir(true);
@@ -264,11 +234,6 @@ export function ProfileEditorPage({
         icon: icon.trim(),
         baseDir: baseDir.trim(),
         agentAccess: { chats: readChats },
-        harnesses: {
-          claude: claudeCfg,
-          codex: codexCfg,
-          agy: { mode: 'system' },
-        },
       });
     } finally {
       setSaving(false);
@@ -279,10 +244,6 @@ export function ProfileEditorPage({
     <div className="vn-page-wrap">
       <form className="vn-page-card" onSubmit={(e) => void handleSubmit(e)}>
         <div className="vn-page-head">
-          <button type="button" className="vc-back-btn" onClick={onCancel}>
-            <ArrowLeft size={13} />
-            <span>Back</span>
-          </button>
           <h1>{mode === 'create' ? 'New profile' : 'Edit profile'}</h1>
         </div>
 
@@ -405,90 +366,6 @@ export function ProfileEditorPage({
           </span>
         </div>
 
-        {/* 4. Clean 3-row Harnesses table with symlink sharing */}
-        <div className="vn-field">
-          <span>Harnesses</span>
-          <div className="vn-harness-table">
-            <div className="vn-harness-group">
-              <div className="vn-harness-tr">
-                <span className="vn-harness-label">Claude Code</span>
-                <select
-                  className="vn-harness-select"
-                  value={encodeHarnessValue(claudeCfg)}
-                  onChange={(e) => setClaudeCfg(decodeHarnessValue(e.target.value, claudeCfg))}
-                >
-                  <option value="system">System default (~/.claude)</option>
-                  <option value="isolated">Own account (isolated vault)</option>
-                  {otherProfiles.map((op) => (
-                    <option key={op.id} value={`inherit:${op.id}`}>
-                      Inherit from {op.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {claudeCfg.mode === 'isolated' && (
-                <label className="vn-harness-subrow">
-                  <input
-                    type="checkbox"
-                    checked={claudeCfg.shareSystemConfig !== false}
-                    onChange={(e) =>
-                      setClaudeCfg({ ...claudeCfg, shareSystemConfig: e.target.checked })
-                    }
-                  />
-                  <span>
-                    Symlink skills, agents &amp; settings from <code>~/.claude</code> (isolate login
-                    &amp; history only)
-                  </span>
-                </label>
-              )}
-            </div>
-
-            <div className="vn-harness-group">
-              <div className="vn-harness-tr">
-                <span className="vn-harness-label">Codex</span>
-                <select
-                  className="vn-harness-select"
-                  value={encodeHarnessValue(codexCfg)}
-                  onChange={(e) => setCodexCfg(decodeHarnessValue(e.target.value, codexCfg))}
-                >
-                  <option value="system">System default (~/.codex)</option>
-                  <option value="isolated">Own account (isolated vault)</option>
-                  {otherProfiles.map((op) => (
-                    <option key={op.id} value={`inherit:${op.id}`}>
-                      Inherit from {op.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {codexCfg.mode === 'isolated' && (
-                <label className="vn-harness-subrow">
-                  <input
-                    type="checkbox"
-                    checked={codexCfg.shareSystemConfig !== false}
-                    onChange={(e) =>
-                      setCodexCfg({ ...codexCfg, shareSystemConfig: e.target.checked })
-                    }
-                  />
-                  <span>
-                    Symlink skills &amp; config from <code>~/.codex</code> (isolate login &amp;
-                    sessions only)
-                  </span>
-                </label>
-              )}
-            </div>
-
-            <div className="vn-harness-tr">
-              <span className="vn-harness-label">Antigravity</span>
-              <span
-                className="vn-harness-shared-pill"
-                title="Antigravity (agy) stores OAuth in macOS Keychain. Isolated accounts require a container or GCP ADC."
-              >
-                System Keychain · Container for isolation
-              </span>
-            </div>
-          </div>
-        </div>
-
         <div className="vn-field">
           <span>Agents</span>
           <label className="vn-agent-access">
@@ -533,9 +410,6 @@ export function ProfileEditorPage({
           </div>
 
           <div className="vn-form-actions">
-            <button type="button" className="vc-btn" data-size="md" onClick={onCancel}>
-              Cancel
-            </button>
             <button
               type="submit"
               className="vc-btn"

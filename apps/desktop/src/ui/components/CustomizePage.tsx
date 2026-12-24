@@ -68,7 +68,7 @@ import {
 } from '@vibeness/ui/theme';
 
 interface CustomizePageProps {
-  initialSection?: CustomizeSection;
+  section: Exclude<CustomizeSection, 'harnesses'>;
   profiles?: VibenessProfile[];
   activeProfileId?: string;
   remoteHosts?: RemoteHostConfig[];
@@ -76,15 +76,53 @@ interface CustomizePageProps {
   hostStatuses?: Record<string, HostRuntimeStatus>;
   onHostsChanged?: () => Promise<void> | void;
   onOpenImported?: ImportPageProps['onOpen'];
-  onBack: () => void;
   onCustomizeApp: (repoRoot: string, prompt?: string) => void;
   onAgentMerge: (repoRoot: string, prompt: string) => void;
 }
 
-export type CustomizeSection = 'design-system' | 'hosts' | 'import-sessions' | 'git-updates';
+export type CustomizeSection = 'design-system' | 'hosts' | 'import-sessions' | 'git-updates' | 'harnesses';
+
+export function SettingsNavigation({ section, onSelect, onBack }: {
+  section: CustomizeSection;
+  onSelect: (section: CustomizeSection) => void;
+  onBack: () => void;
+}) {
+  const items: Array<{ id: CustomizeSection; label: string; icon: typeof Palette }> = [
+    { id: 'harnesses', label: 'Harnesses', icon: Terminal },
+    { id: 'design-system', label: 'Design System', icon: Palette },
+    { id: 'hosts', label: 'Remote Hosts', icon: Server },
+    { id: 'import-sessions', label: 'Import chats', icon: Import },
+    { id: 'git-updates', label: 'Git & Updates', icon: GitBranch },
+  ];
+  return (
+    <div className="vn-settings-navigation">
+      <div className="vn-settings-navigation-head">
+        <button type="button" className="vc-back-btn" onClick={onBack}>
+          <ArrowLeft size={14} /> Chats
+        </button>
+        <span>Settings</span>
+      </div>
+      <nav className="vn-customize-menu" aria-label="Settings">
+        {items.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            className="vn-customize-menu-item"
+            data-active={section === id}
+            aria-current={section === id ? 'page' : undefined}
+            onClick={() => onSelect(id)}
+          >
+            <Icon size={14} />
+            <span>{label}</span>
+          </button>
+        ))}
+      </nav>
+    </div>
+  );
+}
 
 export function CustomizePage({
-  initialSection = 'design-system',
+  section,
   profiles = [],
   activeProfileId = 'default',
   remoteHosts = [],
@@ -92,11 +130,9 @@ export function CustomizePage({
   hostStatuses = {},
   onHostsChanged = () => {},
   onOpenImported = () => {},
-  onBack,
   onCustomizeApp,
   onAgentMerge,
 }: CustomizePageProps) {
-  const [section, setSection] = useState<CustomizeSection>(initialSection);
   const look = useAppearance();
 
   // Interactive showcase demo state
@@ -173,60 +209,7 @@ export function CustomizePage({
 
   return (
     <div className="vn-customize-shell">
-      {/* Unified Header above both menu and content */}
-      <div className="vn-customize-topbar">
-        <button type="button" className="vc-back-btn" onClick={onBack}>
-          <ArrowLeft size={13} />
-          <span>Back</span>
-        </button>
-        <h1 className="vn-customize-nav-title">Customize</h1>
-      </div>
-
-      <div className="vn-customize-body">
-      {/* Left Settings Navigation Menu */}
-      <aside className="vn-customize-nav" aria-label="Customize settings menu">
-        <nav className="vn-customize-menu">
-          <button
-            type="button"
-            className="vn-customize-menu-item"
-            data-active={section === 'design-system'}
-            onClick={() => setSection('design-system')}
-          >
-            <Palette size={14} />
-            <span>Design System</span>
-          </button>
-          <button
-            type="button"
-            className="vn-customize-menu-item"
-            data-active={section === 'hosts'}
-            onClick={() => setSection('hosts')}
-          >
-            <Server size={14} />
-            <span>Remote Hosts</span>
-          </button>
-          <button
-            type="button"
-            className="vn-customize-menu-item"
-            data-active={section === 'import-sessions'}
-            onClick={() => setSection('import-sessions')}
-          >
-            <Import size={14} />
-            <span>Import chats</span>
-          </button>
-          <button
-            type="button"
-            className="vn-customize-menu-item"
-            data-active={section === 'git-updates'}
-            onClick={() => setSection('git-updates')}
-          >
-            <GitBranch size={14} />
-            <span>Git &amp; Updates</span>
-          </button>
-        </nav>
-      </aside>
-
-      {/* Right Scrollable Content */}
-      <div className="vn-customize-content">
+      <div className="vn-customize-content" key={section}>
         {section === 'hosts' ? (
           <HostsPage
             profiles={profiles}
@@ -614,7 +597,7 @@ export function CustomizePage({
                       value: 'item-1',
                       title: 'How does profile isolation work?',
                       content:
-                        'Isolated profiles store credentials in a hidden vault while symlinking your system skills and settings.',
+                        'Each new profile starts with separate harness logins. Sign in again to use the same account.',
                     },
                     {
                       value: 'item-2',
@@ -725,7 +708,7 @@ export function CustomizePage({
                         <FileCode size={11} />
                         <span>src/server/profiles.ts</span>
                       </span>{' '}
-                      to isolate credentials in a vault and symlink shared skills.
+                      to keep credentials separate for each profile.
                     </div>
                   </div>
                 </div>
@@ -753,9 +736,7 @@ export function CustomizePage({
                       <span>Thought for 2.4s</span>
                     </summary>
                     <p>
-                      Checking whether symlinking <code>skills/</code> and <code>settings.json</code>{' '}
-                      preserves live edits from the system CLI while keeping <code>.credentials.json</code>{' '}
-                      and <code>projects/</code> isolated per profile.
+                      Checking that the terminal and the chat use the same profile directory.
                     </p>
                   </details>
                 </div>
@@ -944,7 +925,6 @@ export function CustomizePage({
             </Card>
           </div>
         )}
-      </div>
       </div>
     </div>
   );

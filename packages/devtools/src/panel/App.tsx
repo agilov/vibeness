@@ -1,3 +1,4 @@
+import { limitKind } from '@vibeness/protocol/acp';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AssistantRuntimeProvider,
@@ -123,6 +124,7 @@ function toThreadMessageLike(msg: ChatMessage): ThreadMessageLike {
         segments: msg.segments,
         attachments: msg.attachments,
         rawParts: msg.parts,
+        failure: msg.failure,
         plan: msg.plan,
         changes: msg.changes,
         startedAt: msg.createdAt,
@@ -326,6 +328,7 @@ function AssistantMessage({ status, threadId }: { status: SessionStatus; threadI
     (s) => s.message.metadata?.custom?.plan as PlanEntry[] | undefined,
   );
 
+  const failure = useAuiState((s) => s.message.metadata?.custom?.failure as string | undefined);
   const parts = rawParts ?? EMPTY_PARTS;
   const chunks = useMemo(() => groupAssistantParts(parts), [parts]);
   const hasAnyActivity = chunks.some((c) => c.kind === 'activity');
@@ -366,6 +369,7 @@ function AssistantMessage({ status, threadId }: { status: SessionStatus; threadI
           );
         })}
 
+        {failure && <div className="dt-error-banner" data-kind={limitKind(failure)}>{failure}</div>}
         {isRunning && !hasAnyActivity && !hasAnyText && !(plan && plan.length > 0) && (
           <div className="dt-activity-standalone">
             <span className="dt-activity-dots" aria-hidden="true">
@@ -1300,6 +1304,21 @@ export function DevToolsChatApp() {
     }
   }, [setupFromPicker, providers, providerId, activeProviderStatus, handleProviderChange]);
 
+  const handleRefreshModels = useCallback(async () => {
+    const threadId = activeThreadIdRef.current;
+    if (!threadId) return;
+    try {
+      const res = await apiFetch('/providers/probe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ threadId }),
+      });
+      if (!res.ok) throw new Error((await res.json()).error || 'Could not refresh models.');
+    } catch (err) {
+      if (threadId === activeThreadIdRef.current) setError(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
+
   const handleWarmup = useCallback(() => {
     if (needsProviderOnboarding) return;
     void apiFetch('/warmup', {
@@ -1313,7 +1332,7 @@ export function DevToolsChatApp() {
   useEffect(() => {
     if (needsProviderOnboarding || activeProviderStatus?.health !== 'ready') return;
     handleWarmup();
-  }, [providerId, activeProviderStatus?.health, needsProviderOnboarding, handleWarmup]);
+  }, [activeThreadId, providerId, activeProviderStatus?.health, needsProviderOnboarding, handleWarmup]);
 
   const handleQueue = useCallback((segments: UserMessageSegment[]) => {
     setQueuedMessages((prev) => [
@@ -1368,12 +1387,12 @@ export function DevToolsChatApp() {
     const wasRunning = prevRunningRef.current;
     prevRunningRef.current = isRunning;
 
-    if (wasRunning && !isRunning && queuedMessages.length > 0) {
+    if (wasRunning && !isRunning && !error && status === 'idle' && queuedMessages.length > 0) {
       const [next, ...rest] = queuedMessages;
       setQueuedMessages(rest);
       void sendSegments(next.segments, []);
     }
-  }, [isRunning, queuedMessages, sendSegments]);
+  }, [isRunning, queuedMessages, sendSegments, status, error]);
 
   const AssistantMessageWithStatus = useCallback(
     () => <AssistantMessage status={status} threadId={activeThreadId} />,
@@ -1397,7 +1416,7 @@ export function DevToolsChatApp() {
     setActiveView('chat');
     setHasNewTool(false);
     requestAnimationFrame(() => {
-      composerRef.current?.loadSegments([{ type: 'text', text: '/vibeness-create ' }]);
+      composerRef.current?.loadSegments([{ type: 'text', text: '/vibe Create a tool: ' }]);
     });
   }, []);
 
@@ -1616,8 +1635,8 @@ export function DevToolsChatApp() {
         )}
 
         {error && (() => {
-          const isRateLimit = /(429|rate.?limit|quota|overloaded|limit reached|usage limit|too many requests|credit|capacity)/i.test(error);
-          const isContextLimit = /(context.?length|too many tokens|prompt is too long|max.?tokens|context window)/i.test(error);
+          const isRateLimit = limitKind(error) === 'limit';
+          const isContextLimit = limitKind(error) === 'context';
           const isAuthErr = !isRateLimit && !isContextLimit && /(auth|login|sign in|unauthoriz|ENOENT|not found|exited)/i.test(error);
           const readyAlt = providers.find((p) => p.health === 'ready' && p.id !== providerId && p.id !== 'mock');
           const lastUserMsg = [...messages].reverse().find((m) => m.role === 'user');
@@ -1776,6 +1795,7 @@ export function DevToolsChatApp() {
                 onModelChange={handleModelChange}
                 onEffortChange={(id) => void handleEffortChange(id)}
                 onProviderChange={(id) => void handleProviderChange(id)}
+                onRefreshModels={handleRefreshModels}
                 onWarmup={handleWarmup}
                 toolsOpen={activeView === 'tools'}
                 toolsCount={allTools.length}
@@ -1901,6 +1921,7 @@ export function DevToolsChatApp() {
                 onModeChange={handleModeChange}
                 onModelChange={handleModelChange}
                 onEffortChange={(id) => void handleEffortChange(id)}
+                onRefreshModels={handleRefreshModels}
                 onWarmup={handleWarmup}
                 toolsOpen={activeView === 'tools'}
                 toolsCount={allTools.length}

@@ -90,6 +90,7 @@ test.describe('with chats of every harness', () => {
 
   test('the theme does not follow the harness', async ({ app }) => {
     await chooseTheme(app, 'Codex');
+    await app.page.getByRole('button', { name: 'Chats', exact: true }).click();
     for (const [title, answer] of [
       ['Round the checkout total', 'needs tests'],
       ['Discount code field', '12 tests'],
@@ -122,12 +123,15 @@ test('colours do not fade when the theme changes', async ({ app }) => {
 
 test('the open terminal takes the colours of the theme', async ({ app }) => {
   const { page } = app;
-  await page.getByRole('button', { name: 'Toggle terminal' }).click();
+  await app.openPanel('Terminal');
   await expect(app.terminal.locator('.xterm-rows')).toContainText('$');
   const background = () =>
     app.terminal.locator('.xterm-scrollable-element').evaluate((el) => getComputedStyle(el).backgroundColor);
   await expect.poll(background).toBe('rgb(11, 11, 16)');
   await chooseTheme(app, 'Claude');
+  await expect(app.terminal).toBeHidden();
+  await page.getByRole('button', { name: 'Chats', exact: true }).click();
+  await app.openPanel('Terminal');
   await expect.poll(background).toBe('rgb(15, 15, 15)');
 });
 

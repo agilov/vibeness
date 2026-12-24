@@ -266,53 +266,21 @@
   line-height: var(--leading-md);
 }
 
-.vn-customize-topbar {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 16px 24px 12px;
-  flex-shrink: 0;
-}
-
-.vn-customize-topbar .vn-customize-nav-title {
-  margin: 0;
-}
-
-.vn-customize-body {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  overflow: hidden;
-}
-
-.vn-customize-nav {
-  position: relative;
-  width: 204px;
-  flex-shrink: 0;
-  padding: 16px 12px;
+.vn-settings-navigation {
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
-.vn-customize-nav::after {
-  content: '';
-  position: absolute;
-  top: 14px;
-  bottom: 18px;
-  right: 0;
-  width: 1px;
-  pointer-events: none;
-  opacity: var(--line-opacity);
-  background: linear-gradient(180deg, var(--line-tip) 0%, var(--border) 10%, var(--border) 90%, var(--line-tip) 100%);
-}
-
-.vn-customize-nav-title {
-  font-size: var(--font-size-xl);
-  line-height: var(--leading-xl);
+.vn-settings-navigation-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px;
+  font-size: var(--font-size-md);
+  line-height: var(--leading-md);
   font-weight: 600;
-  letter-spacing: -0.02em;
-  color: var(--text-primary);
 }
 
 .vn-customize-menu {

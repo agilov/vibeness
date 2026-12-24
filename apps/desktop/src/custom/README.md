@@ -7,7 +7,7 @@ Transpiled on the fly by the embedded `Bun.Transpiler` and hot-reloaded via SSE.
 
 Supported slots:
 - `sidebar-top` — right below the Profile switcher
-- `sidebar-bottom` — above Customize & Updates in the sidebar footer
+- `sidebar-bottom` — above Settings in the sidebar footer
 - `chat-header` — top strip inside the chat canvas
 
 ```tsx

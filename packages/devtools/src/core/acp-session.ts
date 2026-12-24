@@ -1,3 +1,4 @@
+import { checkPromptResult, expandVibe, modelRequest, probeModels, readModels, rpcError, readEffort } from '@vibeness/protocol/acp';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { compare, takeSnapshot, toggleChanges } from './changes.ts';
@@ -33,18 +34,6 @@ export interface PersistedSessionState {
   usage: UsageInfo | null;
   messages: ChatMessage[];
 }
-
-const DEFAULT_MODELS: ModelOption[] = [
-  { modelId: 'gemini-4-neon-high', name: 'Gemini Neon (High)' },
-  { modelId: 'gemini-4-neon-medium', name: 'Gemini Neon (Medium)' },
-  { modelId: 'gemini-4-neon-low', name: 'Gemini Neon (Low)' },
-  { modelId: 'gemini-4-carbon-high', name: 'Gemini Carbon (High)' },
-  { modelId: 'gemini-4-carbon-medium', name: 'Gemini Carbon (Medium)' },
-  { modelId: 'gemini-4-hydrogen-medium', name: 'Gemini Hydrogen (Medium)' },
-  { modelId: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' },
-  { modelId: 'claude-opus-5-5-medium', name: 'Claude Opus 5.5 (Medium)' },
-  { modelId: 'claude-sonnet-5-5-medium', name: 'Claude Sonnet 5.5 (Medium)' },
-];
 
 const DEFAULT_MODES: ModeOption[] = [
   { id: 'default', name: 'Default', description: 'Ask before edits and commands.' },
@@ -322,7 +311,7 @@ Available "vite-page" MCP tools:
 - web_devtools_get_history: inspect recent Vibeness Web DevTools tool invocations (client & server actions) in this session.
 
 WEB DEVTOOLS TOOLS AUTHORING:
-When the user uses /vibeness-create or asks to create a dev tool/panel widget (e.g. theme switcher, user/subscription switcher, mock data seeder, state inspector) — unless it is ambiguous whether they mean a business-logic entity in their app, in which case ask briefly to clarify — create a tool tool:
+When the user asks to create a dev tool/panel widget (e.g. theme switcher, user/subscription switcher, mock data seeder, state inspector) — unless it is ambiguous whether they mean a business-logic entity in their app, in which case ask briefly to clarify — create a tool:
 1. Default location: \`.vibeness/devtools/local/<slug>.tool.tsx\` (gitignored). Only put in \`.vibeness/devtools/shared/\` if the user asks to share/commit it.
 2. If server/Node logic is needed (files, DB, API, env), ALSO create \`.vibeness/devtools/<scope>/<slug>.server.ts\` exporting named async functions: \`export async function myAction(payload, { root, env }) { ... }\`.
 3. Client file format:
@@ -375,9 +364,10 @@ export class AcpSessionManager extends EventEmitter {
   private activeAssistantId: string | null = null;
   private sessionId: string | null = null;
   private sessionTitle: string | null = null;
-  private model: string | null = process.env.AGENT_MODEL || 'gemini-4-neon-high';
-  private availableModels: ModelOption[] = DEFAULT_MODELS;
-  private usesConfigOptionModel = false;
+  private model: string | null = null;
+  private availableModels: ModelOption[] = [];
+  private modelConfigId: string | null = null;
+  private receivedModels = false;
   private effort: string | null = null;
   private availableEfforts: EffortOption[] = [];
   private effortConfigId: string | null = null;
@@ -448,7 +438,9 @@ export class AcpSessionManager extends EventEmitter {
     this.stderrBuffer = '';
     this.availableModels = [...next.defaultModels];
     this.model = next.defaultModels[0]?.modelId || null;
-    this.usesConfigOptionModel = false;
+    this.modelConfigId = null;
+    this.receivedModels = false;
+    this.usage = null;
     this.effort = null;
     this.availableEfforts = [];
     this.effortConfigId = null;
@@ -562,6 +554,7 @@ export class AcpSessionManager extends EventEmitter {
       ...active,
       finishedAt: Date.now(),
       status: finalStatus,
+      failure: finalStatus === 'error' ? this.error ?? undefined : undefined,
     });
     this.activeAssistantId = null;
   }
@@ -602,8 +595,12 @@ export class AcpSessionManager extends EventEmitter {
   warmUp(): void {
     if (this.mustShare) return;
     if (!this.sessionId && !this.initPromise && !this.shuttingDown) {
-      void this.ensureSession().catch(() => {
-        // Error is surfaced via emitStatus if startup fails
+      const provider = this.provider;
+      void this.ensureSession().catch((err) => {
+        if (provider !== this.provider || this.shuttingDown) return;
+        this.status = 'error';
+        this.error = err instanceof Error ? err.message : String(err);
+        this.emitStatus();
       });
     }
   }
@@ -624,6 +621,7 @@ export class AcpSessionManager extends EventEmitter {
 
   private async startAndInitialize(): Promise<string> {
     this.status = 'starting';
+    this.receivedModels = false;
     this.error = null;
     this.emitStatus();
 
@@ -681,7 +679,8 @@ export class AcpSessionManager extends EventEmitter {
     child.on('exit', (code, signal) => {
       if (this.proc !== child) return;
       this.proc = null;
-      this.rejectAllPending(new Error(`${this.provider.id} ACP exited (${code ?? signal})`));
+      this.sessionId = null;
+      this.rejectAllPending(new Error(`${this.provider.id} ACP exited (${code ?? signal}): ${this.stderrBuffer.trim()}`));
       this.pendingPermissions.clear();
       if (this.shuttingDown) return;
 
@@ -792,46 +791,13 @@ export class AcpSessionManager extends EventEmitter {
     this.resumeSessionId = sid;
     this.emitEvent({ type: 'session_bound', data: { sessionId: sid } });
 
-    // Extract available models from either legacy `sessionRes.models` (agy, codex)
-    // or ACP `sessionRes.configOptions` (category === 'model', used by claude-agent-acp)
-    const modelsObj = sessionRes.models as
-      | { currentModelId?: string; availableModels?: ModelOption[] }
-      | undefined;
-    const configOptions = Array.isArray(sessionRes.configOptions)
-      ? (sessionRes.configOptions as Array<Record<string, unknown>>)
-      : [];
-    const modelConfigOpt = configOptions.find(
-      (c) => c && (c.category === 'model' || c.id === 'model') && Array.isArray(c.options),
-    );
-
-    let extractedModels: ModelOption[] = [];
-    let agentModel: string | null = null;
-
-    if (modelsObj && Array.isArray(modelsObj.availableModels) && modelsObj.availableModels.length > 0) {
-      this.usesConfigOptionModel = false;
-      extractedModels = modelsObj.availableModels.filter(
-        (m) => m && typeof m.modelId === 'string' && typeof m.name === 'string',
-      );
-      agentModel =
-        typeof modelsObj.currentModelId === 'string' && modelsObj.currentModelId.trim()
-          ? modelsObj.currentModelId.trim()
-          : null;
-    } else if (modelConfigOpt && Array.isArray(modelConfigOpt.options)) {
-      this.usesConfigOptionModel = true;
-      extractedModels = (modelConfigOpt.options as Array<Record<string, unknown>>)
-        .filter((o) => o && typeof o.value === 'string' && typeof o.name === 'string')
-        .map((o) => ({
-          modelId: String(o.value),
-          name: String(o.name),
-        }));
-      agentModel =
-        typeof modelConfigOpt.currentValue === 'string' && modelConfigOpt.currentValue.trim()
-          ? modelConfigOpt.currentValue.trim()
-          : null;
-    }
-
-    if (extractedModels.length > 0) {
-      this.availableModels = extractedModels;
+    const offer = readModels(sessionRes);
+    const configOptions = Array.isArray(sessionRes.configOptions) ? sessionRes.configOptions : [];
+    if (offer) {
+      this.receivedModels = true;
+      this.modelConfigId = offer.configId;
+      const agentModel = offer.current;
+      this.availableModels = offer.models;
       const isAvailable = (id: string | null): id is string =>
         Boolean(id && this.availableModels.some((m) => m.modelId === id));
 
@@ -843,48 +809,23 @@ export class AcpSessionManager extends EventEmitter {
 
       if (targetModel && targetModel !== agentModel) {
         try {
-          if (this.usesConfigOptionModel) {
-            await this.sendRpcRequest('session/set_config_option', {
-              sessionId: sid,
-              configId: 'model',
-              value: targetModel,
-            });
-          } else {
-            await this.sendRpcRequest('session/set_model', {
-              sessionId: sid,
-              modelId: targetModel,
-            });
-          }
-          this.model = targetModel;
+          const request = modelRequest(sid, targetModel, this.modelConfigId);
+          await this.sendRpcRequest(request.method, request.params);
+          this.applyModel(targetModel);
         } catch {
-          this.model = agentModel ?? targetModel;
+          this.applyModel(agentModel ?? targetModel);
         }
       } else if (targetModel) {
-        this.model = targetModel;
+        this.applyModel(targetModel);
       }
     }
 
-    // Extract separate ACP effort/thought_level configOption (used by Claude Code;
-    // Codex & Antigravity already encode effort inside each modelId variant)
-    const effortConfigOpt = configOptions.find(
-      (c) =>
-        c &&
-        (c.category === 'thought_level' || c.id === 'effort') &&
-        Array.isArray(c.options),
-    );
-    if (this.usesConfigOptionModel && effortConfigOpt && Array.isArray(effortConfigOpt.options)) {
-      this.effortConfigId = typeof effortConfigOpt.id === 'string' ? effortConfigOpt.id : 'effort';
-      this.availableEfforts = (effortConfigOpt.options as Array<Record<string, unknown>>)
-        .filter((o) => o && typeof o.value === 'string' && typeof o.name === 'string')
-        .map((o) => ({ id: String(o.value), name: String(o.name) }));
-      const agentEffort =
-        typeof effortConfigOpt.currentValue === 'string' ? effortConfigOpt.currentValue : null;
-      this.effort = agentEffort || this.availableEfforts[0]?.id || null;
-    } else {
-      this.effortConfigId = null;
-      this.availableEfforts = [];
-      this.effort = null;
-    }
+    const effort = readEffort(configOptions);
+    this.effortConfigId = effort?.configId ?? null;
+    // Don't show a second control for effort already encoded in model IDs.
+    this.availableEfforts = offer?.models.some((m) => /\((low|medium|high|xhigh|max)\)$/i.test(m.name))
+      ? [] : effort?.options ?? [];
+    this.effort = effort?.current ?? null;
 
     // Extract available modes & apply selected mode if different from agent default
     const modesObj = sessionRes.modes as
@@ -938,7 +879,7 @@ export class AcpSessionManager extends EventEmitter {
       if (pending) {
         this.pendingRpc.delete(idNum);
         if (msg.error) {
-          pending.reject(new Error(msg.error.message || `ACP error (${msg.error.code})`));
+          pending.reject(new Error(rpcError(msg.error)));
         } else {
           pending.resolve(msg.result ?? {});
         }
@@ -1081,6 +1022,18 @@ export class AcpSessionManager extends EventEmitter {
   private handleSessionUpdate(update: Record<string, unknown>): void {
     const kind = update.sessionUpdate;
 
+    if (kind === 'config_option_update') {
+      const offer = readModels(update);
+      // Never mix a legacy variant ID with a config selector for bare model IDs.
+      if (offer && (this.modelConfigId || !this.availableModels.length)) {
+        this.modelConfigId = offer.configId;
+        this.availableModels = offer.models;
+        if (offer.current) this.applyModel(offer.current);
+        this.emitStatus();
+      }
+      return;
+    }
+
     if (kind === 'available_commands_update') {
       const rawCmds = Array.isArray(update.availableCommands) ? update.availableCommands : [];
       const acpCmds = rawCmds
@@ -1099,15 +1052,7 @@ export class AcpSessionManager extends EventEmitter {
           };
         })
         .filter((c) => c.name.length > 0);
-      const builtinWebToolCmd: SlashCommandOption = {
-        name: 'vibeness-create',
-        description: 'Create a custom Vibeness Web DevTools dev tool in .vibeness/devtools/local/ for this project.',
-        inputHint: '<describe what the tool should do>',
-      };
-      this.availableCommands = [
-        builtinWebToolCmd,
-        ...acpCmds.filter((c) => c.name !== 'vibeness-create'),
-      ];
+      this.availableCommands = acpCmds;
       this.emitStatus();
       return;
     }
@@ -1129,7 +1074,7 @@ export class AcpSessionManager extends EventEmitter {
     }
 
     if (kind === 'usage_update') {
-      if (typeof update.used === 'number' && typeof update.size === 'number') {
+      if (typeof update.used === 'number' && typeof update.size === 'number' && update.size > 0 && update.used >= 0) {
         this.usage = { used: update.used, size: update.size };
         this.emitStatus();
       }
@@ -1260,10 +1205,7 @@ export class AcpSessionManager extends EventEmitter {
     const firstTextBlock = promptBlocks.find(
       (b) => b.type === 'text' && typeof b.text === 'string',
     ) as { type: 'text'; text: string } | undefined;
-    if (firstTextBlock && /^\s*\/vibeness-create\b/i.test(firstTextBlock.text)) {
-      const rest = firstTextBlock.text.replace(/^\s*\/vibeness-create\b\s*/i, '').trim();
-      firstTextBlock.text = `Create a new Web DevTools tool in .vibeness/devtools/local/ (with an optional .server.ts sibling if server-side logic is needed) following the Vibeness Web DevTools SDK rules in your system prompt. First check web_devtools_list to avoid duplicates.\n\nTool request: ${rest || 'Ask the user what tool they want to create.'}`;
-    }
+    if (firstTextBlock) firstTextBlock.text = expandVibe(firstTextBlock.text, 'devtools');
 
     const userMsg: ChatMessage = {
       id: `user_${randomUUID()}`,
@@ -1299,10 +1241,11 @@ export class AcpSessionManager extends EventEmitter {
       this.emitStatus();
 
       await before; // The agent must not be faster.
-      await this.sendRpcRequest('session/prompt', {
+      const result = await this.sendRpcRequest('session/prompt', {
         sessionId: sid,
         prompt: promptBlocks,
       });
+      checkPromptResult(result);
 
       this.isRunning = false;
       this.status = 'idle';
@@ -1322,25 +1265,44 @@ export class AcpSessionManager extends EventEmitter {
     if (changes && answer) this.upsertMessage({ ...answer, changes });
   }
 
+  /** A new handshake, without a prompt, leaves the conversation and running agent intact. */
+  async refreshModels(): Promise<void> {
+    const provider = this.provider;
+    const probe = new AcpSessionManager(this.cwd, provider.id);
+    await probeModels(() => probe.ensureSession(), () => probe.dispose());
+    if (this.shuttingDown || this.provider !== provider) return;
+    if (!probe.receivedModels) throw new Error('The harness returned no models.');
+    this.availableModels = probe.availableModels;
+    this.availableEfforts = probe.availableEfforts;
+    this.receivedModels = true;
+    if (!this.sessionId) {
+      this.modelConfigId = probe.modelConfigId;
+      this.effortConfigId = probe.effortConfigId;
+    }
+    this.emitStatus();
+  }
+
+  private applyModel(modelId: string): void {
+    // ACP reports usage for the current model, sometimes only after the next turn.
+    if (this.model !== modelId) this.usage = null;
+    this.model = modelId;
+  }
+
   async setModel(modelId: string): Promise<void> {
     if (!modelId) return;
-    this.model = modelId;
+    const previous = this.model;
+    const previousUsage = this.usage;
+    this.applyModel(modelId);
     this.emitStatus();
     if (this.sessionId && this.proc && !this.proc.killed && this.proc.exitCode === null) {
       try {
-        if (this.usesConfigOptionModel) {
-          await this.sendRpcRequest('session/set_config_option', {
-            sessionId: this.sessionId,
-            configId: 'model',
-            value: modelId,
-          });
-        } else {
-          await this.sendRpcRequest('session/set_model', {
-            sessionId: this.sessionId,
-            modelId,
-          });
-        }
+        const request = modelRequest(this.sessionId, modelId, this.modelConfigId);
+        await this.sendRpcRequest(request.method, request.params);
       } catch (err) {
+        if (this.model === modelId) {
+          this.model = previous;
+          this.usage = previousUsage;
+        }
         this.error = err instanceof Error ? err.message : String(err);
         this.emitStatus();
       }

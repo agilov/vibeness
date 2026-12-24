@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, Check, Copy, Loader2, Search, TerminalSquare } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { CliSessionSummary, ProviderStatus, ThreadSummary } from '../../server/types';
 import { apiFetch } from '../api';
 import { Button, Checkbox } from '@vibeness/ui/primitives';
@@ -30,6 +30,7 @@ export interface OnboardingWizardProps {
   preferredProviderId: string;
   onRefreshProviders: () => void;
   onRunInTerminal: (command: string) => void;
+  setupTerminal: ReactNode;
   onImported: (threads: ThreadSummary[]) => void;
   /** Called once at the end; `tour` is true when the person asked for the feature tour. */
   onFinish: (harnessId: string, tour: boolean) => void;
@@ -94,6 +95,7 @@ export function OnboardingWizard({
   preferredProviderId,
   onRefreshProviders,
   onRunInTerminal,
+  setupTerminal,
   onImported,
   onFinish,
 }: OnboardingWizardProps) {
@@ -365,6 +367,9 @@ export function OnboardingWizard({
             </>
           )}
         </div>
+        {step.id === 'setup' && setupTerminal && (
+          <div className="vn-setup-terminal">{setupTerminal}</div>
+        )}
       </div>
     </div>
   );

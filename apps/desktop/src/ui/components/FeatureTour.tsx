@@ -13,7 +13,7 @@ export const FEATURE_TOUR: TourStop[] = [
   {
     target: '.vn-sidebar',
     title: 'Your chats',
-    body: 'Every chat lives here, grouped by project folder. Bring over sessions from the terminal in Customize → Import Sessions.',
+    body: 'Every chat lives here, grouped by project folder. Bring over sessions from the terminal in Settings → Import chats.',
   },
   {
     target: '.vn-topbar-new-btn',
@@ -36,14 +36,9 @@ export const FEATURE_TOUR: TourStop[] = [
     body: 'The agent works in this folder. Switch to another project here, or to a remote machine you have paired.',
   },
   {
-    target: '[aria-label="Toggle terminal"]',
-    title: 'Built-in terminal',
-    body: 'A real terminal next to the chat, already in your project folder. Open it from here in any chat, or press Ctrl+` anywhere.',
-  },
-  {
     target: '.vn-sidebar-footer',
-    title: 'Tools and Customize',
-    body: 'Tools are small panels the agent builds for your project. Customize reshapes Vibeness itself: design, hosts, agents.',
+    title: 'Tools and Settings',
+    body: 'After your first message, open the top-right sidebar for tools, tasks and the terminal. In Settings, connect agents and manage hosts.',
   },
 ];
 

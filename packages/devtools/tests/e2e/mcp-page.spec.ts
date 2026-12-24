@@ -55,7 +55,9 @@ test.describe('Live-Page MCP Tools & Element Picker', () => {
 
     // …and where it is written, so nobody has to search for it.
     await expect(frame.locator('.dt-msg-assistant').last()).toContainText(/Source: \S+playground\/src\/App\.tsx:\d+/);
-    await expect(frame.locator('.dt-msg-user .dt-msg-inline-chip code').last()).toHaveText(/^App\.tsx:\d+$/);
+    const sent = frame.locator('.dt-msg-user .dt-element-chip').last();
+    await expect(sent).toHaveAttribute('title', /playground\/src\/App\.tsx:\d+/);
+    await expect(sent.locator('.dt-element-chip-where')).toHaveText(/^(App\.tsx)?:\d+$/);
   });
 
   test('tells the line of an element inside a component, and where that is used', async ({ page }) => {

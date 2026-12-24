@@ -220,17 +220,17 @@ export class HarnessesStore {
   }
 
   hasAuthFiles(spec: CatalogHarnessSpec, env?: Record<string, string>): boolean {
-    if (
+    if (!env?.HOME && (
       process.env.ANTHROPIC_API_KEY ||
       process.env.OPENAI_API_KEY ||
       process.env.GEMINI_API_KEY ||
       process.env.OPENROUTER_API_KEY
-    ) {
+    )) {
       return true;
     }
     const baseDir =
       (spec.isolationEnvVar && env?.[spec.isolationEnvVar]) ||
-      (spec.configDirName ? path.join(os.homedir(), spec.configDirName) : null);
+      (spec.configDirName ? path.join(env?.HOME ?? os.homedir(), spec.configDirName) : null);
     if (!baseDir || !existsSync(baseDir)) return false;
     if (!spec.authFiles || spec.authFiles.length === 0) return true;
     return spec.authFiles.some((f) => {

@@ -267,17 +267,6 @@ body[data-resizing='col'] .vn-topbar-left {
   transition: none;
 }
 
-.vn-sidebar-footer::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 4px;
-  right: 4px;
-  height: 1px;
-  pointer-events: none;
-  background: linear-gradient(90deg, var(--line-tip) 0%, var(--border) 15%, var(--border) 85%, var(--line-tip) 100%);
-}
-
 /* ─── Claude Code Desktop Style Sidebar Threads & Organize Menu ─── */
 
 .vn-thread-group {
@@ -474,13 +463,6 @@ body[data-resizing='col'] .vn-topbar-left {
 
 .vn-thread-warn-dot {
   background: var(--warning);
-}
-
-.vn-sidebar-footer-sep {
-  height: 1px;
-  margin: 2px 6px;
-  background: var(--border);
-  opacity: 0.65;
 }
 
 /* Clean Sidebar Search+Filter Toolbar (shown when >= 10 chats) & Remote Server Icon Slot */

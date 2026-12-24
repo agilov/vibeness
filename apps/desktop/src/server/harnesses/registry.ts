@@ -1,3 +1,4 @@
+import { readEffort as defaultParseEffortConfig } from '@vibeness/protocol/acp';
 import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -8,14 +9,7 @@ import type {
   NormalizedEffortChoice,
   NormalizedModelGroup,
 } from '../types.ts';
-import type {
-  HarnessPlugin,
-  ParsedEffortCapabilities,
-  RawAcpConfigOption,
-} from './types.ts';
-
-const EFFORT_CATEGORIES = new Set(['thought_level', 'reasoning_effort', 'effort']);
-const EFFORT_IDS = new Set(['effort', 'reasoning_effort', 'thought_level', 'thinking_level', 'effort_level']);
+import type { HarnessPlugin } from './types.ts';
 
 const TIER_RE =
   /\s*(?:\((Max|XHigh|Extra High|Extra|High|Medium|Low|Minimal|Default|Neon|Carbon)\)|\b(Max|XHigh|Extra High|High|Medium|Low|Minimal|Default))$/i;
@@ -218,34 +212,7 @@ export function normalizeProviderCapabilities(
   return defaultNormalizeCapabilities(rawModels, rawEfforts, family);
 }
 
-export function defaultParseEffortConfig(
-  configOptions: RawAcpConfigOption[],
-): ParsedEffortCapabilities | null {
-  const opt = configOptions.find(
-    (c) =>
-      c &&
-      Array.isArray(c.options) &&
-      c.options.length > 0 &&
-      ((typeof c.category === 'string' && EFFORT_CATEGORIES.has(c.category.toLowerCase())) ||
-        (typeof c.id === 'string' && EFFORT_IDS.has(c.id.toLowerCase()))),
-  );
-  if (!opt || !Array.isArray(opt.options)) return null;
-
-  const parsed = opt.options
-    .filter((o): o is { value: string; name?: string } => Boolean(o && typeof o.value === 'string'))
-    .map((o) => ({
-      id: o.value,
-      name: (typeof o.name === 'string' && o.name.trim()) || o.value,
-    }));
-
-  if (parsed.length === 0) return null;
-
-  return {
-    configId: typeof opt.id === 'string' ? opt.id : 'effort',
-    current: typeof opt.currentValue === 'string' ? opt.currentValue : parsed[0].id,
-    options: parsed,
-  };
-}
+export { defaultParseEffortConfig };
 
 export const BUILTIN_HARNESS_PLUGINS: HarnessPlugin[] = [
   {
@@ -257,14 +224,6 @@ export const BUILTIN_HARNESS_PLUGINS: HarnessPlugin[] = [
       kind: 'env-dir',
       envVar: 'CLAUDE_CONFIG_DIR',
       systemDirName: '.claude',
-      sharedSymlinks: [
-        { name: 'skills', kind: 'dir' },
-        { name: 'agents', kind: 'dir' },
-        { name: 'commands', kind: 'dir' },
-        { name: 'plugins', kind: 'dir' },
-        { name: 'settings.json', kind: 'file' },
-        { name: 'CLAUDE.md', kind: 'file' },
-      ],
     },
     installCommand: 'curl -fsSL https://claude.ai/install.sh | bash',
     installOptions: [
@@ -273,7 +232,7 @@ export const BUILTIN_HARNESS_PLUGINS: HarnessPlugin[] = [
       { id: 'npm', label: 'npm', command: 'npm install -g @anthropic-ai/claude-code' },
     ],
     adapterInstallCommand: 'npm install -g @agentclientprotocol/claude-agent-acp',
-    loginCommand: 'claude login',
+    loginCommand: 'claude auth login',
     docsUrl: 'https://docs.anthropic.com/en/docs/claude-code',
     parseEffortConfig: defaultParseEffortConfig,
   },
@@ -286,12 +245,6 @@ export const BUILTIN_HARNESS_PLUGINS: HarnessPlugin[] = [
       kind: 'env-dir',
       envVar: 'CODEX_HOME',
       systemDirName: '.codex',
-      sharedSymlinks: [
-        { name: 'skills', kind: 'dir' },
-        { name: 'config.toml', kind: 'file' },
-        { name: 'AGENTS.md', kind: 'file' },
-        { name: 'instructions.md', kind: 'file' },
-      ],
     },
     installCommand: 'npm install -g @openai/codex',
     installOptions: [

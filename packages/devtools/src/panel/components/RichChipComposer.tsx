@@ -1,3 +1,5 @@
+import { withVibe } from '@vibeness/protocol/acp';
+import { RotateCw } from 'lucide-react';
 import {
   forwardRef,
   useCallback,
@@ -92,6 +94,7 @@ interface RichChipComposerProps {
   onModelChange: (modelId: string) => void;
   onEffortChange?: (effortId: string) => void;
   onProviderChange?: (providerId: string) => void;
+  onRefreshModels: () => Promise<void>;
   onWarmup?: () => void;
   toolsOpen?: boolean;
   toolsCount?: number;
@@ -422,6 +425,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
       onModelChange,
       onEffortChange,
       onProviderChange,
+      onRefreshModels,
       onWarmup,
       toolsOpen = false,
       toolsCount = 0,
@@ -487,6 +491,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
     const [menuView, setMenuView] = useState<'main' | 'commands' | 'modes' | `tool:${string}`>('main');
     const [openDockToolId, setOpenDockToolId] = useState<string | null>(null);
     const dockChipsRef = useRef<HTMLDivElement | null>(null);
+    const [refreshing, setRefreshing] = useState(false);
     const [modelMenuOpen, setModelMenuOpen] = useState(false);
     const [showLegacyModels, setShowLegacyModels] = useState(false);
     const [expandedGroupBase, setExpandedGroupBase] = useState<string | null>(null);
@@ -1112,7 +1117,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
       [isRunning, serializeSegments, clear, onSend, onQueue, onSendNow],
     );
 
-    const commandsList = availableCommands.length > 0 ? availableCommands : FALLBACK_COMMANDS;
+    const commandsList = withVibe(availableCommands.length > 0 ? availableCommands : FALLBACK_COMMANDS);
 
     const filteredSlashCommands = (() => {
       if (!slashMatch) return [];
@@ -1249,7 +1254,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
         const argMatch = /^\/([^\s]+)\s+$/.exec(fullText);
         if (argMatch) {
           const cmdName = argMatch[1];
-          const found = availableCommands.find(
+          const found = commandsList.find(
             (c) => c.name.toLowerCase() === cmdName.toLowerCase() && c.inputHint,
           );
           setActiveCommandHint(
@@ -1559,7 +1564,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
       [addFilesAtCursor, placeCaretAfter, recomputeHasContent],
     );
 
-    const commands = availableCommands.length > 0 ? availableCommands : FALLBACK_COMMANDS;
+    const commands = commandsList;
     const activeModeObj = availableModes.find((m) => m.id === mode);
     const activeModeLabel = activeModeObj?.name ?? mode;
 
@@ -2511,7 +2516,21 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
                       data-dir="up"
                       role="menu"
                     >
-                      <div className="dt-model-popover-header">Model</div>
+                      <div className="dt-model-popover-header">
+                        Model
+                        <button
+                          type="button"
+                          className="dt-icon-btn"
+                          title="Refresh models"
+                          disabled={refreshing || isLoadingModels}
+                          onClick={async () => {
+                            setRefreshing(true);
+                            try { await onRefreshModels(); } finally { setRefreshing(false); }
+                          }}
+                        >
+                          <RotateCw size={12} className={refreshing ? 'dt-spin' : undefined} />
+                        </button>
+                      </div>
                       <div className="dt-model-list">
                         {primaryGroups.map(renderGroup)}
 
@@ -2573,7 +2592,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
                   title={
                     usage
                       ? `Context: ${formatTokens(usage.used)} / ${formatTokens(usage.size)} (${usagePct}%)`
-                      : 'Context window usage'
+                      : 'Context usage pending'
                   }
                   aria-label="Context usage"
                 >
@@ -2581,7 +2600,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
                     <span
                       className="dt-context-fill"
                       style={{
-                        width: usage && usage.used > 0 ? `${Math.max(22, usagePct)}%` : '22%',
+                        width: usagePct + '%',
                       }}
                     />
                   </span>
@@ -2595,7 +2614,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
                       <code>
                         {usage
                           ? `${formatTokens(usage.used)} / ${formatTokens(usage.size)} (${usagePct}%)`
-                          : '0 / 1M (0%)'}
+                          : 'Awaiting usage'}
                       </code>
                     </div>
                     <div className="dt-context-popover-row">

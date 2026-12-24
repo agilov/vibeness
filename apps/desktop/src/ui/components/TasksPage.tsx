@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronDown, ChevronRight, MessageSquare, Plus } from 'lucide-react';
+import { ChevronDown, ChevronRight, MessageSquare, Plus } from 'lucide-react';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { ProviderStatus, TaskReview, TaskView } from '../../server/types';
 import { apiFetch } from '../api';
@@ -18,7 +18,6 @@ interface TasksPageProps {
   onOpenChat: (threadId: string) => void;
   /** Whether the chat still exists. */
   hasChat: (threadId: string) => boolean;
-  onBack: () => void;
 }
 
 const nameOf = (folder: string) => folder.split('/').filter(Boolean).pop() ?? folder;
@@ -44,7 +43,7 @@ function statusOf(task: TaskView): string {
 }
 
 export function TasksPage(props: TasksPageProps) {
-  const { tasks, focusId, onBack } = props;
+  const { tasks, focusId } = props;
   const waiting = tasks.filter((t) => t.waitsForUser);
   const working = tasks.filter((t) => t.state === 'started' && !t.waitsForUser);
   const open = tasks.filter(isOpen);
@@ -77,18 +76,7 @@ export function TasksPage(props: TasksPageProps) {
     <div className="vn-harnesses-wrap">
       <div className="vn-harnesses-container">
         <div className="vn-harnesses-head">
-          <div className="vn-harnesses-head-left">
-            <Button variant="ghost" size="sm" onClick={onBack}>
-              <ArrowLeft size={13} />
-              <span>Back</span>
-            </Button>
-            <div>
-              <h1>Tasks</h1>
-              <p className="vn-harnesses-sub">
-                Each task gets its own chat and its own copy of the repository. Nothing reaches your branch until you merge it.
-              </p>
-            </div>
-          </div>
+          <h1>Tasks</h1>
           {!creating && (
             <Button variant="outline" size="sm" onClick={() => (setCreating(true), setOpened(null))}>
               <Plus size={13} />

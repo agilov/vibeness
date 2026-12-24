@@ -7,25 +7,40 @@ import {
   readFileSync,
   renameSync,
   rmSync,
-  symlinkSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export type HarnessAuthMode = 'system' | 'isolated' | 'inherit';
+interface HarnessProfileConfig {
+  mode: 'system' | 'isolated';
+}
 
-export interface HarnessProfileConfig {
-  mode: HarnessAuthMode;
-  inheritFromProfileId?: string;
-  /**
-   * Only applies when `mode === 'isolated'`.
-   * - `true` (default): symlink skills/agents/commands/settings/instructions from ~/.claude or ~/.codex
-   *   so user's existing harness setup works immediately, while auth & session history stay isolated.
-   * - `false`: completely clean sandbox.
-   */
-  shareSystemConfig?: boolean;
+// Existing system logins remain available. Old links to another profile become private.
+function storedLogin(config: HarnessProfileConfig | undefined, id: string): HarnessProfileConfig {
+  return { mode: config?.mode === 'system' || (!config && id === 'default') ? 'system' : 'isolated' };
+}
+
+/** Keep credentials out of child processes started for isolated logins. */
+export function harnessProcessEnv(overrides: Record<string, string> = {}) {
+  const env = { ...process.env };
+  if (overrides.HOME || overrides.CLAUDE_CONFIG_DIR) {
+    delete env.ANTHROPIC_API_KEY;
+    delete env.ANTHROPIC_AUTH_TOKEN;
+    delete env.CLAUDE_CODE_OAUTH_TOKEN;
+  }
+  if (overrides.HOME || overrides.CODEX_HOME) {
+    delete env.OPENAI_API_KEY;
+    delete env.CODEX_API_KEY;
+  }
+  if (overrides.HOME) {
+    delete env.GOOGLE_APPLICATION_CREDENTIALS;
+    delete env.GEMINI_API_KEY;
+    delete env.GOOGLE_API_KEY;
+    delete env.OPENROUTER_API_KEY;
+  }
+  return Object.assign(env, overrides);
 }
 
 export interface VibenessProfile {
@@ -136,9 +151,9 @@ export class ProfileManager {
             ...p,
             baseDir: p.baseDir || path.join(this.profilesRootDir, p.id),
             harnesses: {
-              claude: p.harnesses?.claude ?? { mode: 'system' },
-              codex: p.harnesses?.codex ?? { mode: 'system' },
-              agy: p.harnesses?.agy ?? { mode: 'system' },
+              claude: storedLogin(p.harnesses?.claude, p.id),
+              codex: storedLogin(p.harnesses?.codex, p.id),
+              agy: storedLogin(p.harnesses?.agy, p.id),
             },
           }));
           const activeId =
@@ -207,40 +222,6 @@ export class ProfileManager {
     return path.join(this.vaultRootDir, profileId, harness);
   }
 
-  private syncVaultSymlinks(
-    vaultDir: string,
-    systemDir: string,
-    items: Array<{ name: string; kind: 'file' | 'dir' }>,
-    shareSystemConfig: boolean,
-  ): void {
-    mkdirSync(vaultDir, { recursive: true });
-
-    for (const item of items) {
-      const targetPath = path.join(vaultDir, item.name);
-      const sourcePath = path.join(systemDir, item.name);
-      const existing = safeLstat(targetPath);
-
-      if (shareSystemConfig) {
-        if (!existing && existsSync(sourcePath)) {
-          try {
-            symlinkSync(sourcePath, targetPath, item.kind === 'dir' ? 'dir' : 'file');
-          } catch {
-            // ignore symlink errors (e.g. restricted fs)
-          }
-        }
-      } else {
-        // Clean sandbox: remove symlinks only, never touch local files
-        if (existing?.isSymbolicLink()) {
-          try {
-            unlinkSync(targetPath);
-          } catch {
-            // ignore
-          }
-        }
-      }
-    }
-  }
-
   private ensureProfileDirs(profile: VibenessProfile): void {
     try {
       mkdirSync(profile.baseDir, { recursive: true });
@@ -248,25 +229,7 @@ export class ProfileManager {
       // ignore fs errors
     }
 
-    if (profile.harnesses.claude.mode === 'isolated') {
-      const share = profile.harnesses.claude.shareSystemConfig !== false;
-      this.syncVaultSymlinks(
-        this.getVaultDir(profile.id, 'claude'),
-        path.join(os.homedir(), '.claude'),
-        CLAUDE_SHARED_ITEMS,
-        share,
-      );
-    }
-
-    if (profile.harnesses.codex.mode === 'isolated') {
-      const share = profile.harnesses.codex.shareSystemConfig !== false;
-      this.syncVaultSymlinks(
-        this.getVaultDir(profile.id, 'codex'),
-        path.join(os.homedir(), '.codex'),
-        CODEX_SHARED_ITEMS,
-        share,
-      );
-    }
+    this.profileEnvironment(profile);
   }
 
   /**
@@ -314,7 +277,6 @@ export class ProfileManager {
     baseDir?: string;
     defaultProviderId?: string;
     agentAccess?: VibenessProfile['agentAccess'];
-    harnesses?: Partial<VibenessProfile['harnesses']>;
   }): VibenessProfile {
     const cleanName = input.name.trim().slice(0, 40) || 'New Profile';
     const id = `prof_${randomUUID().slice(0, 8)}`;
@@ -336,9 +298,9 @@ export class ProfileManager {
       createdAt: Date.now(),
       agentAccess: { chats: input.agentAccess?.chats === true },
       harnesses: {
-        claude: input.harnesses?.claude ?? { mode: 'isolated', shareSystemConfig: true },
-        codex: input.harnesses?.codex ?? { mode: 'isolated', shareSystemConfig: true },
-        agy: input.harnesses?.agy ?? { mode: 'system' },
+        claude: { mode: 'isolated' },
+        codex: { mode: 'isolated' },
+        agy: { mode: 'isolated' },
       },
     };
 
@@ -359,7 +321,6 @@ export class ProfileManager {
       icon?: string;
       baseDir?: string;
       agentAccess?: VibenessProfile['agentAccess'];
-      harnesses?: Partial<VibenessProfile['harnesses']>;
     },
   ): VibenessProfile {
     const target = this.getProfile(profileId);
@@ -375,33 +336,6 @@ export class ProfileManager {
       icon: nextIcon,
       baseDir: input.baseDir?.trim() ? this.resolveUserPath(input.baseDir) : target.baseDir,
       agentAccess: input.agentAccess ? { chats: input.agentAccess.chats === true } : target.agentAccess,
-      harnesses: {
-        claude: input.harnesses?.claude ?? target.harnesses.claude,
-        codex: input.harnesses?.codex ?? target.harnesses.codex,
-        agy: input.harnesses?.agy ?? target.harnesses.agy,
-      },
-    };
-    this.ensureProfileDirs(updated);
-
-    const nextProfiles = this.store.profiles.map((p) => (p.id === profileId ? updated : p));
-    this.save({ ...this.store, profiles: nextProfiles });
-    return updated;
-  }
-
-  updateHarnessConfig(
-    profileId: string,
-    harnessId: 'claude' | 'codex' | 'agy',
-    config: HarnessProfileConfig,
-  ): VibenessProfile {
-    const target = this.getProfile(profileId);
-    if (!target) throw new Error(`Profile not found: ${profileId}`);
-
-    const updated: VibenessProfile = {
-      ...target,
-      harnesses: {
-        ...target.harnesses,
-        [harnessId]: config,
-      },
     };
     this.ensureProfileDirs(updated);
 
@@ -414,22 +348,8 @@ export class ProfileManager {
     if (profileId === 'default' || this.store.profiles.length <= 1) {
       throw new Error('Cannot delete the default profile');
     }
-    const nextProfiles = this.store.profiles
-      .filter((p) => p.id !== profileId)
-      .map((p) => {
-        const fix = (cfg: HarnessProfileConfig): HarnessProfileConfig =>
-          cfg.mode === 'inherit' && cfg.inheritFromProfileId === profileId
-            ? { mode: 'system' }
-            : cfg;
-        return {
-          ...p,
-          harnesses: {
-            claude: fix(p.harnesses.claude),
-            codex: fix(p.harnesses.codex),
-            agy: fix(p.harnesses.agy),
-          },
-        };
-      });
+    if (!this.getProfile(profileId)) throw new Error('Profile not found');
+    const nextProfiles = this.store.profiles.filter((p) => p.id !== profileId);
 
     const nextActive =
       this.store.activeProfileId === profileId ? nextProfiles[0].id : this.store.activeProfileId;
@@ -446,74 +366,50 @@ export class ProfileManager {
     return nextStore;
   }
 
-  /**
-   * Computes isolated or inherited environment variables for a given profile & harness.
-   * - `system`: returns `{}` -> harness uses native ~/.claude or ~/.codex directly.
-   * - `isolated`: points to Harness Vault (`~/.vibeness/profiles/<id>/{claude,codex}`),
-   *   syncing symlinks for shared skills/settings if `shareSystemConfig !== false`.
-   * - `inherit`: recursively resolves the parent profile's env.
-   */
-  resolveHarnessEnv(
-    profileId: string,
-    providerId: string,
-    visited = new Set<string>(),
-  ): Record<string, string> {
-    if (visited.has(profileId)) return {};
-    visited.add(profileId);
-
-    const profile = this.getProfile(profileId) ?? this.getActiveProfile();
-    if (!profile) return {};
-
-    if (providerId === 'claude') {
-      const cfg = profile.harnesses.claude;
-      if (cfg.mode === 'isolated') {
-        const dir = this.getVaultDir(profile.id, 'claude');
-        this.syncVaultSymlinks(
-          dir,
-          path.join(os.homedir(), '.claude'),
-          CLAUDE_SHARED_ITEMS,
-          cfg.shareSystemConfig !== false,
-        );
-        return { CLAUDE_CONFIG_DIR: dir };
-      }
-      if (cfg.mode === 'inherit' && cfg.inheritFromProfileId) {
-        return this.resolveHarnessEnv(cfg.inheritFromProfileId, 'claude', visited);
-      }
-      return {};
-    }
-
-    if (providerId === 'codex') {
-      const cfg = profile.harnesses.codex;
-      if (cfg.mode === 'isolated') {
-        const dir = this.getVaultDir(profile.id, 'codex');
-        this.syncVaultSymlinks(
-          dir,
-          path.join(os.homedir(), '.codex'),
-          CODEX_SHARED_ITEMS,
-          cfg.shareSystemConfig !== false,
-        );
-        return { CODEX_HOME: dir };
-      }
-      if (cfg.mode === 'inherit' && cfg.inheritFromProfileId) {
-        return this.resolveHarnessEnv(cfg.inheritFromProfileId, 'codex', visited);
-      }
-      return {};
-    }
-
-    return {};
+  resolveHarnessEnv(profileId: string, providerId: string): Record<string, string> {
+    const profile = this.getProfile(profileId);
+    if (!profile) throw new Error('Profile not found');
+    // In older profiles individual CLIs may still use their system login.
+    const key = providerId === 'claude' || providerId === 'codex' ? providerId : 'agy';
+    if (profile.harnesses[key].mode === 'system') return {};
+    return this.profileEnvironment(profile);
   }
 
-  /**
-   * Combined environment for an integrated terminal running inside a profile.
-   * Any `claude login`, `claude mcp add`, `codex login`, etc. will automatically
-   * target this profile's active vault or system config.
-   */
-  resolveProfileTerminalEnv(profileId: string): Record<string, string> {
-    const profile = this.getProfile(profileId) ?? this.getActiveProfile();
-    if (!profile) return {};
+  private profileEnvironment(profile: VibenessProfile): Record<string, string> {
+    const { claude, codex, agy } = profile.harnesses;
+    const env: Record<string, string> = {};
+    if (claude.mode === 'isolated') env.CLAUDE_CONFIG_DIR = this.getVaultDir(profile.id, 'claude');
+    if (codex.mode === 'isolated') env.CODEX_HOME = this.getVaultDir(profile.id, 'codex');
+    if (agy.mode === 'isolated') {
+      // Scope file-based logins for CLIs without a dedicated config variable as well.
+      const home = path.join(this.vaultRootDir, profile.id, 'home');
+      env.HOME = home;
+      env.USERPROFILE = home;
+      env.XDG_CONFIG_HOME = path.join(home, '.config');
+      env.XDG_DATA_HOME = path.join(home, '.local', 'share');
+      env.XDG_STATE_HOME = path.join(home, '.local', 'state');
+      env.XDG_CACHE_HOME = path.join(home, '.cache');
+      env.PI_CODING_AGENT_DIR = path.join(home, '.pi', 'agent');
+    }
+    for (const dir of [env.HOME, env.CLAUDE_CONFIG_DIR, env.CODEX_HOME]) {
+      if (dir) mkdirSync(dir, { recursive: true, mode: 0o700 });
+    }
+    return env;
+  }
+
+  providerEnvs(profileId: string) {
     return {
-      ...this.resolveHarnessEnv(profile.id, 'claude'),
-      ...this.resolveHarnessEnv(profile.id, 'codex'),
+      claude: this.resolveHarnessEnv(profileId, 'claude'),
+      codex: this.resolveHarnessEnv(profileId, 'codex'),
+      agy: this.resolveHarnessEnv(profileId, 'agy'),
+    };
+  }
+
+  resolveProfileTerminalEnv(profileId: string): Record<string, string> {
+    const profile = this.getProfile(profileId);
+    if (!profile) throw new Error('Profile not found');
+    return {
+      ...this.profileEnvironment(profile),
       VIBENESS_PROFILE: profile.name,
       VIBENESS_PROFILE_ID: profile.id,
     };

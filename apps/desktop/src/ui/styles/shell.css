@@ -280,6 +280,8 @@
 
 /* ─── Claude-Style Unified Top Bar & Collapsible Left / Right Sidebars ─── */
 .vn-app-shell {
+  --topbar-height: 36px;
+  --right-sidebar-width: clamp(320px, 34vw, 600px);
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -290,7 +292,7 @@
 }
 
 .vn-topbar {
-  height: 36px;
+  height: var(--topbar-height);
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -300,12 +302,28 @@
   background: var(--bg-sidebar);
 }
 
+/* Balance the Back bar so the content sits at the centre of the window. */
+.vn-focused-page > main {
+  min-height: 0;
+  overflow: auto;
+  padding-bottom: var(--topbar-height);
+}
+
+/* Auto margins collapse when the page needs to scroll, keeping its top reachable. */
+.vn-focused-page > main > * {
+  flex: none;
+  margin: auto;
+  width: 100%;
+  padding: 16px 24px;
+  overflow: visible;
+}
+
 /* Centred by the box, the controls read a pixel high: the line under the bar weighs the bottom.
    Moved by relative offset, not translate: a translate would make each control its own stacking
    context and trap the profile menu beneath the sidebar. */
 .vn-topbar-left > *,
 .vn-topbar-main > *,
-.vn-topbar-right > * {
+.vn-topbar-right > button {
   position: relative;
   top: 1px;
 }
@@ -327,6 +345,11 @@
 }
 
 /* Clear of the window's buttons, as far as the window says they reach (window-controls.ts). */
+:root {
+  --window-controls-inset-left: 0px;
+  --window-controls-inset-right: 0px;
+}
+
 :root[data-window-controls='left'] .vn-topbar-left {
   padding-left: calc(var(--window-controls-inset-left) + 16px);
 }
@@ -412,9 +435,23 @@
 .vn-topbar-right {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 10px;
+  height: 100%;
+  padding: 0 calc(10px + var(--window-controls-inset-right)) 0 10px;
   flex-shrink: 0;
+}
+
+.vn-topbar-right[data-open='true'] {
+  width: var(--right-sidebar-width);
+  justify-content: space-between;
+  border-left: 1px solid var(--border);
+}
+
+.vn-panel-toggle .vn-tasks-count {
+  position: absolute;
+  top: -2px;
+  right: -6px;
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-xs);
 }
 
 .vn-body {
@@ -425,14 +462,71 @@
 }
 
 .vn-right-sidebar {
-  width: 310px;
+  width: var(--right-sidebar-width);
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   position: relative;
-  border-left: none;
+  border-left: 1px solid var(--border);
   background: var(--bg-sidebar);
+}
+
+.vn-panel-choices {
+  display: flex;
+  flex-direction: column;
+  width: min(280px, 100% - 32px);
+  margin: auto;
+}
+
+.vn-panel-choices button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  height: var(--control-lg);
+  font-size: var(--font-size-xl);
+  line-height: var(--leading-xl);
+  color: var(--text-primary);
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  cursor: pointer;
+}
+
+.vn-panel-choices button:hover,
+.vn-panel-choices button:focus-visible {
+  background: var(--bg-hover);
+}
+
+.vn-panel-choices kbd {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-md);
+  line-height: var(--leading-md);
+}
+
+#vn-panel-picker {
+  position: fixed;
+  inset: var(--topbar-height) auto auto calc(100% - var(--right-sidebar-width) + 8px);
+  margin: 0;
+  width: 220px;
+  padding: 6px;
+  background: var(--bg-popover);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-popover);
+}
+
+#vn-panel-picker .vn-panel-choices {
+  width: 100%;
+}
+
+#vn-panel-picker button {
+  font-size: var(--font-size-md);
+  line-height: var(--leading-md);
+  height: var(--control-md);
 }
 
 /* ─── Soft Vibecools-style Fading Crosshair Layout Dividers ─── */
@@ -453,7 +547,7 @@
   );
 }
 
-.vn-topbar[data-focused='true']::after {
+.vn-topbar[data-quiet='true']::after {
   display: none;
 }
 
@@ -468,17 +562,6 @@
   background: linear-gradient(180deg, var(--line-tip) 0%, var(--border) 32%, var(--border) 100%);
 }
 
-.vn-right-sidebar::before {
-  content: '';
-  position: absolute;
-  top: 10px;
-  bottom: 14px;
-  left: 0;
-  width: 1px;
-  pointer-events: none;
-  background: linear-gradient(180deg, var(--line-tip) 0%, var(--border) 8%, var(--border) 90%, var(--line-tip) 100%);
-}
-
 /* ─── Profile Emoji / Icon Picker ─── */
 .vn-profile-emoji {
   font-size: var(--font-size-md);
@@ -490,12 +573,12 @@
   flex-shrink: 0;
 }
 
-/* ─── Focused Page Chrome ─── */
-.vn-topbar[data-focused='true'] {
+/* Hide the title divider on screens without a chat title. */
+.vn-topbar[data-quiet='true'] {
   background: transparent;
 }
 
-.vn-topbar[data-focused='true'] .vn-topbar-left[data-left-open='true'] {
+.vn-topbar[data-quiet='true'] .vn-topbar-left[data-left-open='true'] {
   background: var(--bg-sidebar);
 }
 
@@ -504,9 +587,7 @@
 /* ─── Design System Tokens Hooked Into App Shell ─── */
 .vn-topbar::after,
 .vn-topbar-left::after,
-.vn-sidebar::after,
-.vn-right-sidebar::before,
-.vn-sidebar-footer::before {
+.vn-sidebar::after {
   opacity: var(--line-opacity);
 }
 
@@ -731,4 +812,21 @@
 .vn-queue button:hover {
   background: var(--bg-hover);
   color: var(--text-primary);
+}
+
+@media (max-width: 960px) {
+  .vn-app-shell {
+    --right-sidebar-width: min(400px, 48vw);
+  }
+
+  .vn-body {
+    position: relative;
+  }
+
+  .vn-right-sidebar {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 8;
+    box-shadow: var(--shadow-md);
+  }
 }

@@ -70,6 +70,7 @@
     "remark-gfm": "^4.0.1"
   },
   "devDependencies": {
+    "@vibeness/protocol": "workspace:*",
     "@vibeness/testkit": "workspace:*",
     "@vibeness/ui": "workspace:*",
     "@playwright/test": "^1.66.1",

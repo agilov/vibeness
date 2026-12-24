@@ -1,6 +1,6 @@
 # Themes
 
-The whole app has one theme: Vibeness, Claude, Codex or Antigravity. The user chooses it in Customize →
+The whole app has one theme: Vibeness, Claude, Codex or Antigravity. The user chooses it in Settings →
 Design System. It does not depend on the harness of the chat on screen. A switch takes effect at once, and
 **nothing moves**: themes change colours, shapes and the font of answers, never sizes or spacing.
 

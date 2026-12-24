@@ -64,6 +64,12 @@ export class VibenessApp {
     return this.threads.filter({ hasText: title });
   }
 
+  async openPanel(name: 'Tasks' | 'Tools' | 'Terminal'): Promise<void> {
+    await this.page.getByRole('button', { name: 'Toggle right sidebar' }).click();
+    await this.page.getByRole('complementary', { name: 'Right sidebar' })
+      .getByRole('button', { name, exact: true }).click();
+  }
+
   async openHarnesses(): Promise<void> {
     await this.newChat();
     await this.page.getByTitle(/^Harness: /).click();
@@ -71,7 +77,7 @@ export class VibenessApp {
   }
 
   async customize(section: string): Promise<void> {
-    await this.page.getByRole('button', { name: 'Customize' }).click();
+    await this.page.getByRole('button', { name: 'Settings', exact: true }).click();
     await this.page.getByRole('button', { name: section }).click();
   }
 }

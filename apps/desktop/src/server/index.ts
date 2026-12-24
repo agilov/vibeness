@@ -42,7 +42,6 @@ import { HarnessInfoStore, readVersion, type HarnessInfo } from './harness-info.
 import {
   ProfileManager,
   getVibenessHome,
-  type HarnessProfileConfig,
   type VibenessProfile,
 } from './profiles.ts';
 import { CATALOG_HARNESSES } from './harnesses/store.ts';
@@ -108,7 +107,7 @@ if (process.argv[2] === 'pair') {
     console.log(`Vibeness Host Pairing (${identity.name} · ${identity.nodeId})`);
     console.log(`Transport: ${mode === 'relay' ? `E2EE Relay (${relayArg || identity.relayUrl})` : `Direct (${directArg || identity.directUrl})`}`);
     console.log('');
-    console.log('Paste this pairing token in Vibeness -> Customize -> Hosts -> Add Host:');
+    console.log('Paste this pairing token in Vibeness -> Settings -> Remote Hosts -> Add Host:');
     console.log('');
     console.log(token);
     console.log('');
@@ -606,10 +605,7 @@ const HARNESS_CHECK_INTERVAL = 2 * 3_600_000;
 /** Notices new versions, and starts a harness only then. See `needsProbe`. */
 async function checkHarnesses(): Promise<void> {
   const profileId = profileManager.getActiveProfile().id;
-  const env = {
-    claude: profileManager.resolveHarnessEnv(profileId, 'claude'),
-    codex: profileManager.resolveHarnessEnv(profileId, 'codex'),
-  };
+  const env = profileManager.providerEnvs(profileId);
   for (const provider of await detectProvidersStatus(false, env)) {
     if (provider.health !== 'ready') continue;
     const binary = CATALOG_HARNESSES.find((h) => h.id === provider.id)?.binary ?? provider.id;
@@ -1187,7 +1183,6 @@ const server = http.createServer(async (req, res) => {
           baseDir?: string;
           defaultProviderId?: string;
           agentAccess?: VibenessProfile['agentAccess'];
-          harnesses?: Partial<Record<'claude' | 'codex' | 'agy', HarnessProfileConfig>>;
         }>(req);
         const created = profileManager.createProfile({
           name: body.name || 'New Profile',
@@ -1196,7 +1191,6 @@ const server = http.createServer(async (req, res) => {
           baseDir: body.baseDir,
           defaultProviderId: body.defaultProviderId,
           agentAccess: body.agentAccess,
-          harnesses: body.harnesses,
         });
         sendJson(res, 200, {
           ok: true,
@@ -1219,7 +1213,6 @@ const server = http.createServer(async (req, res) => {
           icon?: string;
           baseDir?: string;
           agentAccess?: VibenessProfile['agentAccess'];
-          harnesses?: Partial<Record<'claude' | 'codex' | 'agy', HarnessProfileConfig>>;
         }>(req);
         if (!body.profileId) {
           sendJson(res, 400, { ok: false, error: 'Missing profileId' });
@@ -1231,7 +1224,6 @@ const server = http.createServer(async (req, res) => {
           icon: body.icon,
           baseDir: body.baseDir,
           agentAccess: body.agentAccess,
-          harnesses: body.harnesses,
         });
         sendJson(res, 200, {
           ok: true,
@@ -1259,34 +1251,6 @@ const server = http.createServer(async (req, res) => {
           ok: true,
           ...profileManager.list(),
           activeMeta: profileManager.getProfileMetadata(active.id),
-        });
-      } catch (err) {
-        sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
-      }
-      return;
-    }
-
-    if (req.method === 'POST' && route === '/profiles/harness') {
-      try {
-        const body = await readJsonBody<{
-          profileId?: string;
-          harnessId?: 'claude' | 'codex' | 'agy';
-          config?: HarnessProfileConfig;
-        }>(req);
-        if (!body.profileId || !body.harnessId || !body.config) {
-          sendJson(res, 400, { ok: false, error: 'Missing profileId, harnessId, or config' });
-          return;
-        }
-        const updated = profileManager.updateHarnessConfig(
-          body.profileId,
-          body.harnessId,
-          body.config,
-        );
-        sendJson(res, 200, {
-          ok: true,
-          profile: updated,
-          ...profileManager.list(),
-          activeMeta: profileManager.getProfileMetadata(profileManager.getActiveProfile().id),
         });
       } catch (err) {
         sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
@@ -2030,10 +1994,7 @@ const server = http.createServer(async (req, res) => {
       const parsed = new URL(req.url || '/', 'http://localhost');
       const refresh = parsed.searchParams.get('refresh') === '1';
       const activeProfile = profileManager.getActiveProfile();
-      const envByProvider = {
-        claude: profileManager.resolveHarnessEnv(activeProfile.id, 'claude'),
-        codex: profileManager.resolveHarnessEnv(activeProfile.id, 'codex'),
-      };
+      const envByProvider = profileManager.providerEnvs(activeProfile.id);
       const all = await detectProvidersStatus(refresh, envByProvider, true);
       const storeData = getHarnessesStore().getData();
       sendJson(res, 200, {
@@ -2172,12 +2133,9 @@ const server = http.createServer(async (req, res) => {
       const parsed = new URL(req.url || '/', 'http://localhost');
       const refresh = parsed.searchParams.get('refresh') === '1';
       const activeProfile = profileManager.getActiveProfile();
-      const envByProvider = {
-        claude: profileManager.resolveHarnessEnv(activeProfile.id, 'claude'),
-        codex: profileManager.resolveHarnessEnv(activeProfile.id, 'codex'),
-      };
+      const envByProvider = profileManager.providerEnvs(activeProfile.id);
       const providers = await detectProvidersStatus(refresh, envByProvider);
-      const recommendedId = await pickDefaultProviderId();
+      const recommendedId = pickDefaultProviderId(providers);
       sendJson(res, 200, {
         ok: true,
         providers,
@@ -2193,27 +2151,6 @@ const server = http.createServer(async (req, res) => {
       const activeProfile = profileManager.getActiveProfile();
       if (!providerId) {
         sendJson(res, 400, { ok: false, error: 'Missing providerId' });
-        return;
-      }
-      // Check active thread first ONLY if it already has live capabilities for this provider
-      const activeThread = threadRegistry.getDefaultThread();
-      const snap = activeThread.manager.getSnapshot();
-      if (
-        snap.providerId === providerId &&
-        snap.capabilitiesSource === 'live' &&
-        snap.availableModels.length > 0
-      ) {
-        const saved = harnessInfo.save(activeProfile.id, providerId, {
-          models: snap.availableModels,
-          efforts: snap.availableEfforts,
-        });
-        sendJson(res, 200, {
-          ok: true,
-          providerId,
-          cached: false,
-          ...saved,
-          normalizedModels: normalizeProviderCapabilities(providerId, saved.models, saved.efforts),
-        });
         return;
       }
       const cached = harnessInfo.get(activeProfile.id, providerId);
@@ -2233,36 +2170,26 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && route === '/providers/probe') {
-      const body = await readJsonBody<{ providerId?: string }>(req).catch(
-        () => ({} as { providerId?: string }),
-      );
-      const providerId = body.providerId || '';
+      const { providerId, threadId } = await readJsonBody<{ providerId?: string; threadId?: string }>(req);
       if (!providerId) {
         sendJson(res, 400, { ok: false, error: 'Missing providerId' });
         return;
       }
-      const activeProfile = profileManager.getActiveProfile();
-      const activeThread = threadRegistry.getDefaultThread();
-      const snap = activeThread.manager.getSnapshot();
-      if (
-        snap.providerId === providerId &&
-        snap.capabilitiesSource === 'live' &&
-        snap.availableModels.length > 0
-      ) {
-        const saved = harnessInfo.save(activeProfile.id, providerId, {
-          models: snap.availableModels,
-          efforts: snap.availableEfforts,
-        });
-        sendJson(res, 200, {
-          ok: true,
-          providerId,
-          ...saved,
-          normalizedModels: normalizeProviderCapabilities(providerId, saved.models, saved.efforts),
-        });
-        return;
+      const profileId = profileManager.getActiveProfile().id;
+      if (threadId) {
+        const thread = threadRegistry.findThread(threadId);
+        if (!thread || thread.manager.getSnapshot().providerId !== providerId) {
+          sendJson(res, 409, { ok: false, error: 'The active harness changed.' });
+          return;
+        }
+        try {
+          await thread.manager.refreshModels();
+        } catch (err) {
+          sendJson(res, 502, { ok: false, error: err instanceof Error ? err.message : 'Could not refresh models.' });
+          return;
+        }
       }
-
-      const result = await probeHarness(activeProfile.id, providerId);
+      const result = threadId ? harnessInfo.get(profileId, providerId) : await probeHarness(profileId, providerId);
       const probedModels = result?.models ?? [];
       const probedEfforts = result?.efforts ?? [];
       sendJson(res, 200, {

@@ -127,6 +127,7 @@ export interface HarnessModelPickerProps {
   onSelect: (providerId: string, modelId: string | null) => void;
   onEffortChange: (effortId: string) => void;
   onSignInInTerminal?: (providerId: string, loginCommand: string) => void;
+  threadId?: string | null;
   onOpenSetup?: (providerId: string) => void;
 }
 
@@ -144,6 +145,7 @@ export function HarnessModelPicker({
   onSelect,
   onEffortChange,
   onSignInInTerminal,
+  threadId,
   onOpenSetup,
 }: HarnessModelPickerProps) {
   const [harnessOpen, setHarnessOpen] = useState(false);
@@ -234,11 +236,13 @@ export function HarnessModelPicker({
     };
   }, [harnessOpen, modelOpen]);
 
+  const [probeError, setProbeError] = useState<string | null>(null);
   const probeProviderModels = useCallback(
     async (pid: string, force = false) => {
       const target = list.find((p) => p.id === pid);
       if (target && target.health !== 'ready') return;
 
+      setProbeError(null);
       if (!force) {
         try {
           const res = await apiFetch(`/providers/models?providerId=${encodeURIComponent(pid)}`);
@@ -277,7 +281,7 @@ export function HarnessModelPicker({
         const probeRes = await apiFetch('/providers/probe', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ providerId: pid }),
+          body: JSON.stringify({ providerId: pid, threadId: force ? threadId : undefined }),
         });
         if (probeRes.ok) {
           const probed = (await probeRes.json()) as {
@@ -293,19 +297,18 @@ export function HarnessModelPicker({
             },
           }));
         } else {
-          setCacheByProvider((prev) => ({
-            ...prev,
-            [pid]: { ...(prev[pid] || { groups: [], updatedAt: 0 }), probing: false },
-          }));
+          const data = await probeRes.json() as { error?: string };
+          throw new Error(data.error || 'Could not refresh models.');
         }
-      } catch {
+      } catch (err) {
+        setProbeError(err instanceof Error ? err.message : 'Could not refresh models.');
         setCacheByProvider((prev) => ({
           ...prev,
           [pid]: { ...(prev[pid] || { groups: [], updatedAt: 0 }), probing: false },
         }));
       }
     },
-    [list],
+    [list, threadId],
   );
 
   // Ensure models are fetched when opening the Model dropdown
@@ -573,6 +576,7 @@ export function HarnessModelPicker({
               </button>
             </div>
 
+            {probeError && <div className="dt-error-banner" role="alert">{probeError}</div>}
             {activeProviderObj?.health === 'not_logged_in' ? (
               <div className="vn-hm-setup-card">
                 <div className="vn-hm-setup-title">

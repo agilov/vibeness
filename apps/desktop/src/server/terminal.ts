@@ -1,3 +1,4 @@
+import { harnessProcessEnv } from './profiles.ts';
 import { randomUUID } from 'node:crypto';
 import type { ServerResponse } from 'node:http';
 import os from 'node:os';
@@ -99,11 +100,10 @@ export class TerminalManager {
     const spawnOpts = {
       cwd: info.cwd,
       env: {
-        ...process.env,
+        ...harnessProcessEnv(opts.env),
         TERM: 'xterm-256color',
         COLORTERM: 'truecolor',
         TERM_PROGRAM: 'Vibeness',
-        ...opts.env,
       },
       terminal: {
         cols,
@@ -124,7 +124,7 @@ export class TerminalManager {
 
     // Bun 1.3+ native PTY via `terminal` option (cast for @types/bun compatibility)
     const proc = Bun.spawn(
-      [shell, '-l'],
+      opts.env.HOME ? [shell] : [shell, '-l'],
       spawnOpts as unknown as Parameters<typeof Bun.spawn>[1],
     );
     const term = (proc as unknown as { terminal: BunTerminalHandle }).terminal;

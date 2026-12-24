@@ -1,3 +1,5 @@
+import { harnessProcessEnv } from './profiles.ts';
+import { checkPromptResult, expandVibe, modelRequest, probeModels, readModels, rpcError } from '@vibeness/protocol/acp';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import type { HarnessInfo, HarnessOffer } from './harness-info.ts';
 import { isVibenessToolCall, VIBENESS_MCP } from './vibeness-tools.ts';
@@ -52,18 +54,6 @@ interface MessageInput {
 }
 
 type QueuedInput = QueuedMessage & { input: MessageInput };
-
-const DEFAULT_MODELS: ModelOption[] = [
-  { modelId: 'gemini-4-neon-high', name: 'Gemini Neon (High)' },
-  { modelId: 'gemini-4-neon-medium', name: 'Gemini Neon (Medium)' },
-  { modelId: 'gemini-4-neon-low', name: 'Gemini Neon (Low)' },
-  { modelId: 'gemini-4-carbon-high', name: 'Gemini Carbon (High)' },
-  { modelId: 'gemini-4-carbon-medium', name: 'Gemini Carbon (Medium)' },
-  { modelId: 'gemini-4-hydrogen-medium', name: 'Gemini Hydrogen (Medium)' },
-  { modelId: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' },
-  { modelId: 'claude-opus-5-5-medium', name: 'Claude Opus 5.5 (Medium)' },
-  { modelId: 'claude-sonnet-5-5-medium', name: 'Claude Sonnet 5.5 (Medium)' },
-];
 
 const DEFAULT_MODES: ModeOption[] = [
   { id: 'default', name: 'Default', description: 'Ask before edits and commands.' },
@@ -378,7 +368,8 @@ export class AcpSessionManager extends EventEmitter {
   private model: string | null = process.env.AGENT_MODEL || null;
   private availableModels: ModelOption[] = [];
   private capabilitiesSource: CapabilitiesSource = 'none';
-  private usesConfigOptionModel = false;
+  private modelConfigId: string | null = null;
+  private receivedModels = false;
   private effort: string | null = null;
   private availableEfforts: EffortOption[] = [];
   private effortConfigId: string | null = null;
@@ -458,7 +449,7 @@ export class AcpSessionManager extends EventEmitter {
   private rememberOffer(): void {
     if (this.capabilitiesSource !== 'live') return;
     this.info?.save(this.provider.id, {
-      models: this.availableModels,
+      models: this.receivedModels ? this.availableModels : undefined,
       efforts: this.availableEfforts,
       modes: this.availableModes,
       commands: this.availableCommands,
@@ -493,7 +484,9 @@ export class AcpSessionManager extends EventEmitter {
     this.capabilitiesSource = 'none';
     this.model = null;
     this.agentModel = null;
-    this.usesConfigOptionModel = false;
+    this.modelConfigId = null;
+    this.receivedModels = false;
+    this.usage = null;
     this.effort = null;
     this.availableEfforts = [];
     this.effortConfigId = null;
@@ -629,6 +622,7 @@ export class AcpSessionManager extends EventEmitter {
       ...active,
       finishedAt: Date.now(),
       status: finalStatus,
+      failure: finalStatus === 'error' ? this.error ?? undefined : undefined,
     });
     this.activeAssistantId = null;
   }
@@ -691,11 +685,12 @@ export class AcpSessionManager extends EventEmitter {
 
   private async startAndInitialize(): Promise<string> {
     this.status = 'starting';
+    this.receivedModels = false;
     this.error = null;
     this.emitStatus();
 
     const profileEnv = this.getEnvOverrides ? this.getEnvOverrides(this.provider.id) : {};
-    const env = { ...process.env, ...profileEnv };
+    const env = harnessProcessEnv(profileEnv);
     delete env.CLAUDECODE;
     if (this.provider.id === 'claude' && !env.CLAUDE_CODE_EXECUTABLE) {
       const claudeBin = findBinaryInPath('claude');
@@ -888,46 +883,13 @@ export class AcpSessionManager extends EventEmitter {
     this.resumeSessionId = sid;
     this.emitEvent({ type: 'session_bound', data: { sessionId: sid } });
 
-    // Extract available models from either legacy `sessionRes.models` (agy, codex)
-    // or ACP `sessionRes.configOptions` (category === 'model', used by claude-agent-acp)
-    const modelsObj = sessionRes.models as
-      | { currentModelId?: string; availableModels?: ModelOption[] }
-      | undefined;
-    const configOptions = Array.isArray(sessionRes.configOptions)
-      ? (sessionRes.configOptions as Array<Record<string, unknown>>)
-      : [];
-    const modelConfigOpt = configOptions.find(
-      (c) => c && (c.category === 'model' || c.id === 'model') && Array.isArray(c.options),
-    );
-
-    let extractedModels: ModelOption[] = [];
-    let agentModel: string | null = null;
-
-    if (modelsObj && Array.isArray(modelsObj.availableModels) && modelsObj.availableModels.length > 0) {
-      this.usesConfigOptionModel = false;
-      extractedModels = modelsObj.availableModels.filter(
-        (m) => m && typeof m.modelId === 'string' && typeof m.name === 'string',
-      );
-      agentModel =
-        typeof modelsObj.currentModelId === 'string' && modelsObj.currentModelId.trim()
-          ? modelsObj.currentModelId.trim()
-          : null;
-    } else if (modelConfigOpt && Array.isArray(modelConfigOpt.options)) {
-      this.usesConfigOptionModel = true;
-      extractedModels = (modelConfigOpt.options as Array<Record<string, unknown>>)
-        .filter((o) => o && typeof o.value === 'string' && typeof o.name === 'string')
-        .map((o) => ({
-          modelId: String(o.value),
-          name: String(o.name),
-        }));
-      agentModel =
-        typeof modelConfigOpt.currentValue === 'string' && modelConfigOpt.currentValue.trim()
-          ? modelConfigOpt.currentValue.trim()
-          : null;
-    }
-
-    if (extractedModels.length > 0) {
-      this.availableModels = extractedModels;
+    const offer = readModels(sessionRes);
+    const configOptions = Array.isArray(sessionRes.configOptions) ? sessionRes.configOptions : [];
+    if (offer) {
+      this.receivedModels = true;
+      this.modelConfigId = offer.configId;
+      const agentModel = offer.current;
+      this.availableModels = offer.models;
       const isAvailable = (id: string | null): id is string =>
         Boolean(id && this.availableModels.some((m) => m.modelId === id));
 
@@ -940,24 +902,14 @@ export class AcpSessionManager extends EventEmitter {
       this.agentModel = agentModel ?? null;
       if (targetModel && targetModel !== agentModel) {
         try {
-          if (this.usesConfigOptionModel) {
-            await this.sendRpcRequest('session/set_config_option', {
-              sessionId: sid,
-              configId: 'model',
-              value: targetModel,
-            });
-          } else {
-            await this.sendRpcRequest('session/set_model', {
-              sessionId: sid,
-              modelId: targetModel,
-            });
-          }
-          this.model = targetModel;
+          const request = modelRequest(sid, targetModel, this.modelConfigId);
+          await this.sendRpcRequest(request.method, request.params);
+          this.applyModel(targetModel);
         } catch {
-          this.model = agentModel ?? targetModel;
+          this.applyModel(agentModel ?? targetModel);
         }
       } else if (targetModel) {
-        this.model = targetModel;
+        this.applyModel(targetModel);
       }
     }
 
@@ -1070,7 +1022,7 @@ export class AcpSessionManager extends EventEmitter {
       if (pending) {
         this.pendingRpc.delete(idNum);
         if (msg.error) {
-          pending.reject(new Error(msg.error.message || `ACP error (${msg.error.code})`));
+          pending.reject(new Error(rpcError(msg.error)));
         } else {
           pending.resolve(msg.result ?? {});
         }
@@ -1222,6 +1174,19 @@ export class AcpSessionManager extends EventEmitter {
   private handleSessionUpdate(update: Record<string, unknown>): void {
     const kind = update.sessionUpdate;
 
+    if (kind === 'config_option_update') {
+      const offer = readModels(update);
+      // Never mix a legacy variant ID with a config selector for bare model IDs.
+      if (offer && (this.modelConfigId || !this.availableModels.length)) {
+        this.modelConfigId = offer.configId;
+        this.availableModels = offer.models;
+        if (offer.current) this.applyModel(offer.current);
+        this.rememberOffer();
+        this.emitStatus();
+      }
+      return;
+    }
+
     if (kind === 'available_commands_update') {
       const rawCmds = Array.isArray(update.availableCommands) ? update.availableCommands : [];
       const acpCmds = rawCmds
@@ -1240,15 +1205,7 @@ export class AcpSessionManager extends EventEmitter {
           };
         })
         .filter((c) => c.name.length > 0);
-      const builtinVibecoolCmd: SlashCommandOption = {
-        name: 'vibeness-create',
-        description: 'Create a custom Vibeness tool in .vibeness/tools/ for this project.',
-        inputHint: '<describe what the tool should do>',
-      };
-      this.availableCommands = [
-        builtinVibecoolCmd,
-        ...acpCmds.filter((c) => c.name !== 'vibeness-create'),
-      ];
+      this.availableCommands = acpCmds;
       this.rememberOffer();
       this.emitStatus();
       return;
@@ -1279,7 +1236,7 @@ export class AcpSessionManager extends EventEmitter {
     }
 
     if (kind === 'usage_update') {
-      if (typeof update.used === 'number' && typeof update.size === 'number') {
+      if (typeof update.used === 'number' && typeof update.size === 'number' && update.size > 0 && update.used >= 0) {
         this.usage = { used: update.used, size: update.size };
         this.emitStatus();
       }
@@ -1452,10 +1409,7 @@ export class AcpSessionManager extends EventEmitter {
     const firstTextBlock = promptBlocks.find(
       (b) => b.type === 'text' && typeof b.text === 'string',
     ) as { type: 'text'; text: string } | undefined;
-    if (firstTextBlock && /^\s*\/vibeness-create\b/i.test(firstTextBlock.text)) {
-      const rest = firstTextBlock.text.replace(/^\s*\/vibeness-create\b\s*/i, '').trim();
-      firstTextBlock.text = `Create a new Vibeness tool in .vibeness/tools/ (with an optional .server.ts sibling if server-side logic is needed) following the Vibeness tool rules. First check existing tools to avoid duplicates.\n\nTool request: ${rest || 'Ask the user what tool they want to create.'}`;
-    }
+    if (firstTextBlock && !this.guest) firstTextBlock.text = expandVibe(firstTextBlock.text, 'desktop');
 
     const userMsg: ChatMessage = {
       id: `user_${randomUUID()}`,
@@ -1511,7 +1465,7 @@ export class AcpSessionManager extends EventEmitter {
         prompt: outgoingBlocks,
       });
       this.lastPrompt = prompt.catch(() => {});
-      await prompt;
+      checkPromptResult(await prompt);
       if (turn !== this.turn) return;
 
       this.isRunning = false;
@@ -1530,25 +1484,48 @@ export class AcpSessionManager extends EventEmitter {
     }
   }
 
+  /** A new handshake, without a prompt, leaves the conversation and running agent intact. */
+  async refreshModels(): Promise<void> {
+    if (this.guest || this.live) throw new Error('Cannot refresh models in a shared chat.');
+    const provider = this.provider;
+    const probe = new AcpSessionManager(this.cwd, provider.id, undefined, undefined, this.getEnvOverrides);
+    await probeModels(() => probe.ensureSession(), () => probe.dispose());
+    if (this.shuttingDown || this.provider !== provider) return;
+    if (!probe.receivedModels) throw new Error('The harness returned no models.');
+    this.availableModels = probe.availableModels;
+    this.availableEfforts = probe.availableEfforts;
+    this.receivedModels = true;
+    if (!this.sessionId) {
+      this.modelConfigId = probe.modelConfigId;
+      this.effortConfigId = probe.effortConfigId;
+    }
+    this.agentModel = probe.agentModel;
+    this.capabilitiesSource = 'live';
+    this.rememberOffer();
+    this.emitStatus();
+  }
+
+  private applyModel(modelId: string): void {
+    // ACP reports usage for the current model, sometimes only after the next turn.
+    if (this.model !== modelId) this.usage = null;
+    this.model = modelId;
+  }
+
   async setModel(modelId: string): Promise<void> {
     if (!modelId || this.live) return;
-    this.model = modelId;
+    const previous = this.model;
+    const previousUsage = this.usage;
+    this.applyModel(modelId);
     this.emitStatus();
     if (this.sessionId && this.proc && !this.proc.killed && this.proc.exitCode === null) {
       try {
-        if (this.usesConfigOptionModel) {
-          await this.sendRpcRequest('session/set_config_option', {
-            sessionId: this.sessionId,
-            configId: 'model',
-            value: modelId,
-          });
-        } else {
-          await this.sendRpcRequest('session/set_model', {
-            sessionId: this.sessionId,
-            modelId,
-          });
-        }
+        const request = modelRequest(this.sessionId, modelId, this.modelConfigId);
+        await this.sendRpcRequest(request.method, request.params);
       } catch (err) {
+        if (this.model === modelId) {
+          this.model = previous;
+          this.usage = previousUsage;
+        }
         this.error = err instanceof Error ? err.message : String(err);
         this.emitStatus();
       }
@@ -1767,7 +1744,7 @@ export class AcpSessionManager extends EventEmitter {
     const prompt = texts.join('\n\n').trim();
     if (!prompt) return;
     const message: ChatMessage = {
-      id: deliver(prompt),
+      id: deliver(expandVibe(prompt, 'desktop')),
       role: 'user',
       createdAt: Date.now(),
       parts: [{ type: 'text', text: displayText || prompt }],

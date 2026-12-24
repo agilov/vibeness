@@ -8,19 +8,12 @@ import type {
 export type HarnessBrandIcon = 'claude' | 'openai' | 'gemini' | 'custom';
 export type CapabilitiesSource = 'none' | 'cached' | 'live';
 
-export interface HarnessSymlinkItem {
-  name: string;
-  kind: 'file' | 'dir';
-}
-
 export interface HarnessIsolationSpec {
   kind: 'env-dir' | 'keychain-container';
   /** Environment variable pointing to the isolated config dir (e.g. CLAUDE_CONFIG_DIR, CODEX_HOME). */
   envVar?: string;
   /** Relative path under os.homedir() for the system default config (e.g. '.claude', '.codex'). */
   systemDirName?: string;
-  /** Non-secret items symlinked from systemDir into isolated vault when shareSystemConfig is enabled. */
-  sharedSymlinks?: HarnessSymlinkItem[];
   /** Human-readable notice shown when OS keychain or container isolation applies. */
   notice?: string;
 }

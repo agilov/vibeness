@@ -114,6 +114,7 @@ export interface ChatMessage {
   attachments?: FileAttachment[];
   changes?: TurnChanges;
   status?: 'running' | 'complete' | 'error';
+  failure?: string;
 }
 
 export interface PermissionOption {

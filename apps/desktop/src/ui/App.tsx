@@ -1,3 +1,4 @@
+import { limitKind } from '@vibeness/protocol/acp';
 import {
   AssistantRuntimeProvider,
   MessagePrimitive,
@@ -14,15 +15,15 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  GitBranch,
   Globe,
+  Settings,
   Link2,
   ListTodo,
   PanelLeft,
   PanelRight,
   Pencil,
   Plus,
-  TerminalSquare,
+  Terminal,
   Wrench,
   X,
 } from 'lucide-react';
@@ -40,7 +41,7 @@ import {
 } from 'react';
 import type { CSSProperties } from 'react';
 import type { ClientE2eeIdentity, RemoteHostConfig } from '../server/hosts';
-import type { HarnessProfileConfig, VibenessProfile } from '../server/profiles';
+import type { VibenessProfile } from '../server/profiles';
 import type {
   ChatMessage,
   ChatPart,
@@ -71,6 +72,7 @@ import { ActivityGroup } from './components/ActivityGroup';
 import { MarkdownText } from './components/MarkdownText';
 import { PermissionCard } from './components/PermissionCard';
 import { PlanCard } from './components/PlanCard';
+import { FocusedPage } from './components/FocusedPage';
 import { ProfileEditorPage } from './components/ProfileEditorPage';
 import { ProviderOnboarding } from './components/ProviderOnboarding';
 import { OnboardingWizard } from './components/OnboardingWizard';
@@ -80,7 +82,7 @@ import {
   RichChipComposer,
   type RichChipComposerHandle,
 } from './components/RichChipComposer';
-import { CustomizePage, type CustomizeSection } from './components/CustomizePage';
+import { CustomizePage, SettingsNavigation, type CustomizeSection } from './components/CustomizePage';
 import { HarnessesPage } from './components/HarnessesPage';
 import { SidebarThreads, type MultiHostThreadSummary } from './components/SidebarThreads';
 import { SidebarResizeHandle, useSidebarWidth } from './components/SidebarResizeHandle';
@@ -172,6 +174,7 @@ function toThreadMessageLike(msg: ChatMessage): ThreadMessageLike {
     metadata: {
       custom: {
         rawParts: msg.parts,
+        failure: msg.failure,
         startedAt: msg.createdAt,
         finishedAt: msg.finishedAt,
         plan: msg.plan,
@@ -281,6 +284,7 @@ const AssistantMessage = memo(function AssistantMessage() {
   const finishedAt = useAuiState((s) => s.message.metadata?.custom?.finishedAt as number | undefined);
   const plan = useAuiState((s) => s.message.metadata?.custom?.plan as PlanEntry[] | undefined);
 
+  const failure = useAuiState((s) => s.message.metadata?.custom?.failure as string | undefined);
   const parts = rawParts ?? EMPTY_PARTS;
   const chunks = useMemo(() => groupAssistantParts(parts), [parts]);
 
@@ -314,6 +318,7 @@ const AssistantMessage = memo(function AssistantMessage() {
             />
           ),
         )}
+        {failure && <div className="dt-error-banner" data-kind={limitKind(failure)}>{failure}</div>}
         {isRunning && chunks.length === 0 && !(plan && plan.length > 0) && (
           <div className="dt-activity-standalone">
             <span className="dt-activity-dots" aria-hidden="true">
@@ -372,17 +377,51 @@ function resolvePreferredMode(preferredId: string, available: ModeOption[]): str
   return semantic ? semantic.id : null;
 }
 
+type WorkspacePanel = 'tasks' | 'tools' | 'terminal';
+
+function PanelChoices({ onSelect, toolTitle }: {
+  onSelect: (id: WorkspacePanel) => void;
+  toolTitle?: string;
+}) {
+  return (
+    <nav className="vn-panel-choices" aria-label="Workspace">
+      <button type="button" onClick={() => onSelect('tools')} title={toolTitle}>
+        <Wrench size={16} /> Tools
+      </button>
+      <button type="button" onClick={() => onSelect('terminal')}>
+        <Terminal size={16} /> Terminal
+        <kbd aria-hidden="true">{IS_MAC ? '⌘ J' : 'Ctrl J'}</kbd>
+      </button>
+      <button type="button" onClick={() => onSelect('tasks')}>
+        <ListTodo size={16} /> Tasks
+      </button>
+    </nav>
+  );
+}
+
+type FocusedPageTarget =
+  | { kind: 'profile'; profile?: VibenessProfile }
+  | { kind: 'harness'; id: string };
+
 export function VibenessApp() {
   const [profiles, setProfiles] = useState<VibenessProfile[]>([]);
   const [activeProfileId, setActiveProfileId] = useState('default');
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
-  const [profilePage, setProfilePage] = useState<
-    null | { mode: 'create' } | { mode: 'edit'; profile: VibenessProfile }
-  >(null);
+  const [focusedPage, setFocusedPage] = useState<FocusedPageTarget | null>(null);
+  const [loginTerminalOpen, setLoginTerminalOpen] = useState(false);
+  const closeLoginTerminal = useCallback(() => setLoginTerminalOpen(false), []);
+  const goBack = useCallback(() => setFocusedPage(null), []);
   const [leftSidebarOpen, setLeftSidebarOpen] = useState(true);
   const [leftSidebarWidth, setLeftSidebarWidth] = useSidebarWidth();
-  const [rightSidebarOpen, setRightSidebarOpen] = useState(false);
-  const [terminalOpen, setTerminalOpen] = useState(false);
+  const [panel, setPanel] = useState<WorkspacePanel | 'menu' | null>(null);
+  const [taskFocus, setTaskFocus] = useState<string | null>(null);
+  const panelPicker = useRef<HTMLDivElement>(null);
+  const closePanel = useCallback(() => setPanel(null), []);
+  const selectPanel = (next: WorkspacePanel) => {
+    panelPicker.current?.hidePopover();
+    setTaskFocus(null);
+    setPanel(next);
+  };
   const [pendingTerminalCmd, setPendingTerminalCmd] = useState<{ id: number; command: string } | null>(null);
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
   const [customizeOpen, setCustomizeOpen] = useState(false);
@@ -390,8 +429,6 @@ export function VibenessApp() {
   const [queued, setQueued] = useState<QueuedMessage[]>([]);
   const [openSessions, setOpenSessions] = useState<OpenSession[]>([]);
   const [tasks, setTasks] = useState<TaskView[]>([]);
-  /** The page with the tasks, with this one opened. */
-  const [tasksPage, setTasksPage] = useState<{ focusId: string | null } | null>(null);
   const tasksRef = useRef(tasks);
   tasksRef.current = tasks;
   const [customizeSection, setCustomizeSection] = useState<CustomizeSection>('design-system');
@@ -463,14 +500,20 @@ export function VibenessApp() {
 
   const [providerId, setProviderId] = useState('claude');
   const [providers, setProviders] = useState<ProviderStatus[]>([]);
-  const [showOnboarding, setShowOnboarding] = useState(false);
-  const [setupFocusHarnessId, setSetupFocusHarnessId] = useState<string | null>(null);
+  const [showHarnessGrid, setShowHarnessGrid] = useState(false);
   // First-run wizard: shown once, to people with no chats yet.
   const [onboardingDone, setOnboardingDone] = useState<boolean | null>(null);
   const [wizard, setWizard] = useState<'unknown' | 'show' | 'hidden'>('unknown');
+  const isEmptySession = messages.length === 0;
+  const isChat = wizard !== 'show' && !showHarnessGrid && !customizeOpen && !isEmptySession;
+  const openTerminal = useCallback((command: string) => {
+    setPendingTerminalCmd(command ? { id: Date.now(), command } : null);
+    if (!focusedPage && (isChat || wizard === 'show')) setPanel('terminal');
+    else setLoginTerminalOpen(true);
+  }, [focusedPage, isChat, wizard]);
+
   const [tourOpen, setTourOpen] = useState(false);
 
-  const [toolsOpen, setToolsOpen] = useState(false);
   const [allTools, setAllTools] = useState<LoadedVibecool[]>(() => getLatestVibecools());
   const [toolSlots, setToolSlots] = useState<Record<string, VibecoolSlot>>({});
   const [highlightedToolId, setHighlightedToolId] = useState<string | null>(null);
@@ -481,6 +524,7 @@ export function VibenessApp() {
   } | null>(null);
   const [sessionEpoch, setSessionEpoch] = useState(0);
 
+  const [pendingDraft, setPendingDraft] = useState<{ threadId: string; text: string } | null>(null);
   const composerRef = useRef<RichChipComposerHandle>(null);
 
   const refreshProfiles = useCallback(async () => {
@@ -505,7 +549,7 @@ export function VibenessApp() {
     if (Array.isArray(data.providers)) {
       setProviders(data.providers);
       if (data.providers.length > 0 && data.providers.every((p) => p.health !== 'ready')) {
-        setShowOnboarding(true);
+        setShowHarnessGrid(true);
       }
     }
     if (data.preferredProviderId) setProviderId(data.preferredProviderId);
@@ -733,6 +777,7 @@ export function VibenessApp() {
       setNormalizedModels([]);
       setAvailableEfforts([]);
       setModel(null);
+      setUsage(null);
       setEffort(null);
       setError(null);
       if (opts?.selectThreadId !== undefined) {
@@ -1008,12 +1053,10 @@ export function VibenessApp() {
   }, []);
 
   const handleCreateThread = useCallback(
-    async (targetCwd?: string, targetHostId?: string) => {
-      setProfilePage(null);
+    async (targetCwd?: string, targetHostId?: string, draft?: string) => {
       setCustomizeOpen(false);
-      setTasksPage(null);
-      setToolsOpen(false);
-      setShowOnboarding(false);
+      closePanel();
+      setShowHarnessGrid(false);
       const hid = targetHostId || activeHostIdRef.current || 'local';
       if (hid !== activeHostIdRef.current) {
         await switchActiveHost(hid, { selectThreadId: null });
@@ -1030,12 +1073,21 @@ export function VibenessApp() {
         const data = (await res.json()) as { threadId: string; threads: ThreadSummary[] };
         setThreads(data.threads);
         setActiveThreadId(data.threadId);
+        if (draft) setPendingDraft({ threadId: data.threadId, text: draft });
         if (targetCwd) setCwd(targetCwd);
         requestAnimationFrame(() => composerRef.current?.focus());
       }
     },
-    [switchActiveHost],
+    [switchActiveHost, closePanel],
   );
+
+  const addHarness = async () => {
+    const host = activeHostIdRef.current;
+    const data = await hostApiFetch(host, '/self-update/status')
+      .then((res) => res.ok ? res.json() : null)
+      .catch(() => null);
+    await handleCreateThread(data?.status?.repoRoot, host, '/vibe Add a CLI harness to Vibeness: ');
+  };
 
   const handleRenameThread = useCallback(
     async (threadId: string, title: string, hostId?: string) => {
@@ -1120,13 +1172,14 @@ export function VibenessApp() {
         body: JSON.stringify({ profileId }),
       });
       if (res.ok) {
+        closePanel();
         await refreshProfiles();
         await refreshProviders(true);
         setActiveThreadId(null);
         setSessionEpoch((e) => e + 1);
       }
     },
-    [refreshProfiles, refreshProviders],
+    [refreshProfiles, refreshProviders, closePanel],
   );
 
   const handleSaveProfile = useCallback(
@@ -1137,11 +1190,6 @@ export function VibenessApp() {
       icon?: string;
       baseDir: string;
       agentAccess: { chats: boolean };
-      harnesses: {
-        claude: HarnessProfileConfig;
-        codex: HarnessProfileConfig;
-        agy: HarnessProfileConfig;
-      };
     }) => {
       const endpoint = input.profileId ? '/profiles/update' : '/profiles';
       const res = await apiFetch(endpoint, {
@@ -1156,12 +1204,12 @@ export function VibenessApp() {
         if (data.profile?.baseDir) {
           void handleSwitchWorkspace(data.profile.baseDir);
         }
-        setProfilePage(null);
+        goBack();
         setActiveThreadId(null);
         setSessionEpoch((e) => e + 1);
       }
     },
-    [refreshProfiles, refreshProviders, handleSwitchWorkspace],
+    [refreshProfiles, refreshProviders, handleSwitchWorkspace, goBack],
   );
 
   const handleDeleteProfile = useCallback(
@@ -1174,12 +1222,12 @@ export function VibenessApp() {
       if (res.ok) {
         await refreshProfiles();
         await refreshProviders(true);
-        setProfilePage(null);
+        goBack();
         setActiveThreadId(null);
         setSessionEpoch((e) => e + 1);
       }
     },
-    [refreshProfiles, refreshProviders],
+    [refreshProfiles, refreshProviders, goBack],
   );
 
   // Close profile dropdown on outside click
@@ -1194,12 +1242,14 @@ export function VibenessApp() {
     return () => document.removeEventListener('mousedown', onDown);
   }, [profileMenuOpen]);
 
-  // Global shortcuts: Option+Tab cycles profiles, Ctrl+` toggles integrated terminal, Esc closes Tools overlay
+  // Workspace shortcuts only apply to chats that have started.
   useEffect(() => {
+    if (focusedPage || loginTerminalOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && toolsOpen) {
+      if (isChat && e.key === 'Escape' && (panel === 'tools' || panel === 'menu') &&
+          !panelPicker.current?.matches(':popover-open')) {
         e.preventDefault();
-        setToolsOpen(false);
+        setPanel(null);
         return;
       }
       if (e.altKey && !e.ctrlKey && !e.metaKey && e.key === 'Tab' && profiles.length > 1) {
@@ -1209,19 +1259,25 @@ export function VibenessApp() {
         const step = e.shiftKey ? -1 : 1;
         const next = profiles[(idx + step + profiles.length) % profiles.length];
         if (next) void handleSelectProfile(next.id);
-      } else if (e.ctrlKey && e.key === '`') {
+      } else if (isChat && !e.shiftKey && !e.altKey && (
+        (e.ctrlKey && e.code === 'Backquote') ||
+        ((IS_MAC ? e.metaKey : e.ctrlKey) && e.code === 'KeyJ')
+      )) {
         e.preventDefault();
-        setTerminalOpen((v) => !v);
+        e.stopPropagation();
+        panelPicker.current?.hidePopover();
+        setPanel((current) => current === 'terminal' ? null : 'terminal');
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [profiles, activeProfileId, handleSelectProfile, toolsOpen]);
+  }, [profiles, activeProfileId, handleSelectProfile, panel, isChat, focusedPage, loginTerminalOpen]);
 
   const handleSelectProviderAndModel = useCallback(
     (nextProviderId: string, nextModelId: string | null) => {
       if (nextProviderId !== providerId) {
         setProviderId(nextProviderId);
+        setUsage(null);
         setModel(nextModelId);
         setAvailableModels([]);
         setNormalizedModels([]);
@@ -1254,8 +1310,7 @@ export function VibenessApp() {
 
   const handleSignInInTerminal = useCallback(
     (_pid: string, loginCommand: string) => {
-      setTerminalOpen(true);
-      setPendingTerminalCmd({ id: Date.now(), command: loginCommand });
+      openTerminal(loginCommand);
       // Poll provider status while user signs in
       let ticks = 0;
       const timer = setInterval(() => {
@@ -1264,7 +1319,7 @@ export function VibenessApp() {
         if (ticks >= 30) clearInterval(timer);
       }, 3000);
     },
-    [refreshProviders],
+    [refreshProviders, openTerminal],
   );
 
   useEffect(() => {
@@ -1274,8 +1329,7 @@ export function VibenessApp() {
   }, [wizard, onboardingDone, providers.length]);
 
   const handleOpenProviderSetup = useCallback((pid: string) => {
-    setSetupFocusHarnessId(pid);
-    setShowOnboarding(true);
+    setFocusedPage({ kind: 'harness', id: pid });
   }, []);
 
   const handlePickWorkspaceFolder = useCallback(async () => {
@@ -1343,7 +1397,6 @@ export function VibenessApp() {
     onCancel: handleCancel,
   });
 
-  type PageMode = 'focused' | 'chat';
   const activeProfile = profiles.find((p) => p.id === activeProfileId) ?? profiles[0];
 
   useLayoutEffect(() => {
@@ -1354,11 +1407,9 @@ export function VibenessApp() {
     t: Pick<ThreadSummary, 'id' | 'cwd' | 'guestOrigin' | 'providerId'> & { hostId?: string },
   ) => {
     const targetHost = t.hostId || 'local';
-    setProfilePage(null);
     setCustomizeOpen(false);
-    setTasksPage(null);
-    setToolsOpen(false);
-    setShowOnboarding(false);
+    closePanel();
+    setShowHarnessGrid(false);
     setVisibleLimit(INITIAL_VISIBLE_MESSAGES);
     setProviderId(t.providerId);
     if (targetHost !== activeHostIdRef.current) {
@@ -1383,288 +1434,278 @@ export function VibenessApp() {
   );
   const activeTask = tasks.find((t) => t.threadId === activeThreadId && t.state === 'started') ?? null;
   const waitingTasks = tasks.filter((t) => t.waitsForUser).length;
-  const isEmptySession = messages.length === 0;
-  const pageMode: PageMode =
-    wizard === 'show' || profilePage || showOnboarding || customizeOpen || tasksPage || isEmptySession
-      ? 'focused'
-      : 'chat';
-  const isFocusedPage = pageMode === 'focused';
+  useEffect(() => {
+    if (!pendingDraft || pendingDraft.threadId !== activeThreadId || !isEmptySession || !composerRef.current) return;
+    composerRef.current.loadSegments([{ type: 'text', text: pendingDraft.text }]);
+    setPendingDraft(null);
+  }, [pendingDraft, activeThreadId, isEmptySession]);
+
   const topbarTitle = activeThread?.title || 'New session';
 
-  const toolsPopoverNode = toolsOpen ? (
-    <ToolsPanel
-      onNewTool={() => {
-        setToolsOpen(false);
-        requestAnimationFrame(() =>
-          composerRef.current?.loadSegments([{ type: 'text', text: '/vibeness-create ' }]),
-        );
+  const refreshHarnesses = useCallback(() => { void refreshProviders(true); }, [refreshProviders]);
+
+  const renderHarnesses = (selectedId: string | null) => (
+    <HarnessesPage
+      key={activeProfileId}
+      profileName={activeProfile?.name || 'Personal'}
+      activeProviderId={providerId}
+      selectedId={selectedId}
+      welcomeMode={showHarnessGrid}
+      onSelect={(id) => id ? handleOpenProviderSetup(id) : goBack()}
+      onUseHarness={(id) => {
+        handleSelectProviderAndModel(id, null);
+        setCustomizeOpen(false);
+        setShowHarnessGrid(false);
+        goBack();
       }}
-      onEditTool={(meta: VibecoolMeta) => {
-        setToolsOpen(false);
-        requestAnimationFrame(() =>
-          composerRef.current?.loadSegments([
-            { type: 'text', text: `Edit tool ${meta.clientPath}: ` },
-          ]),
-        );
+      onRunInTerminal={openTerminal}
+      onAddHarness={() => void addHarness()}
+      onChanged={refreshHarnesses}
+    />
+  );
+
+  const terminal = (
+    <TerminalDrawer
+      key={activeHostId + ':' + activeProfileId}
+      focused={loginTerminalOpen}
+      hostId={activeHostId}
+      profileId={activeProfile?.id || 'default'}
+      profileName={activeProfile?.name || 'Personal'}
+      profileColor={activeProfile?.color || '#8b5cf6'}
+      cwd={cwd || activeProfile?.baseDir || ''}
+      pendingCommand={pendingTerminalCmd}
+      onPendingCommandConsumed={() => setPendingTerminalCmd(null)}
+      onClose={loginTerminalOpen ? closeLoginTerminal : closePanel}
+    />
+  );
+
+  const page = focusedPage?.kind === 'harness' ? (
+    renderHarnesses(focusedPage.id)
+  ) : focusedPage?.kind === 'profile' ? (
+    <ProfileEditorPage
+      mode={focusedPage.profile ? 'edit' : 'create'}
+      initialProfile={focusedPage.profile}
+      profiles={profiles}
+      onSave={handleSaveProfile}
+      onDelete={handleDeleteProfile}
+      onOpenTerminal={(pid) => {
+        void handleSelectProfile(pid).then(() => setLoginTerminalOpen(true));
       }}
-      onFixToolError={(meta, errText) => {
-        setToolsOpen(false);
-        void sendSegments([
-          { type: 'text', text: `Fix tool crash in ${meta.clientPath}:\n\n${errText}` },
-        ]);
-      }}
-      highlightedToolId={highlightedToolId}
-      onClearHighlight={() => setHighlightedToolId(null)}
-      onClose={() => setToolsOpen(false)}
-      slots={toolSlots}
-      onSlotChange={handleSlotChange}
     />
   ) : null;
 
-  return (
-    <AssistantRuntimeProvider runtime={runtime}>
-      <div
-        className="vn-app-shell"
-        style={{ '--left-sidebar-width': `${leftSidebarWidth}px` } as CSSProperties}
+  const workspace = (
+    <div
+      className="vn-app-shell"
+      style={{ '--left-sidebar-width': `${leftSidebarWidth}px` } as CSSProperties}
+    >
+      {/* Unified macOS-native Titlebar (Claude Desktop style) */}
+      <header
+        className="vn-topbar"
+        data-left-open={leftSidebarOpen}
+        data-quiet={!isChat}
+        data-tauri-drag-region
       >
-        {/* Unified macOS-native Titlebar (Claude Desktop style) */}
-        <header
-          className="vn-topbar"
-          data-left-open={leftSidebarOpen}
-          data-focused={isFocusedPage}
-          data-tauri-drag-region
-        >
-          <div className="vn-topbar-left" data-left-open={leftSidebarOpen}>
+        <div className="vn-topbar-left" data-left-open={leftSidebarOpen}>
+          <button
+            type="button"
+            className="vn-topbar-icon-btn"
+            data-active={leftSidebarOpen}
+            onClick={() => setLeftSidebarOpen((v) => !v)}
+            title="Toggle sidebar"
+            aria-label="Toggle sidebar"
+          >
+            <PanelLeft size={15} />
+          </button>
+
+          <div className="vn-profile-dropdown-wrap" ref={profileMenuRef}>
             <button
               type="button"
-              className="vn-topbar-icon-btn"
-              data-active={leftSidebarOpen}
-              onClick={() => setLeftSidebarOpen((v) => !v)}
-              title="Toggle sidebar"
-              aria-label="Toggle sidebar"
+              className="vn-topbar-profile-btn"
+              data-open={profileMenuOpen}
+              aria-expanded={profileMenuOpen}
+              onClick={() => setProfileMenuOpen((v) => !v)}
+              title="Switch profile (⌥Tab)"
             >
-              <PanelLeft size={15} />
-            </button>
-
-            <div className="vn-profile-dropdown-wrap" ref={profileMenuRef}>
-              <button
-                type="button"
-                className="vn-topbar-profile-btn"
-                data-open={profileMenuOpen}
-                aria-expanded={profileMenuOpen}
-                onClick={() => setProfileMenuOpen((v) => !v)}
-                title="Switch profile (⌥Tab)"
-              >
-                {activeProfile?.icon ? (
-                  <span className="vn-profile-emoji" aria-hidden="true">
-                    {activeProfile.icon}
-                  </span>
-                ) : (
-                  <span
-                    className="vn-profile-dot"
-                    style={{ background: activeProfile?.color || '#8b5cf6' }}
-                  />
-                )}
-                <span className="vn-profile-pill-name">{activeProfile?.name || 'Personal'}</span>
-                <ChevronDown size={12} className="vn-profile-pill-icon" />
-              </button>
-
-              {profileMenuOpen && (
-                <div className="vn-profile-dropdown vn-profile-dropdown-top" role="menu">
-                  <div className="vn-profile-dd-head">
-                    <span>Profiles</span>
-                    <kbd>⌥Tab</kbd>
-                  </div>
-                  {profiles.map((p) => {
-                    const isActive = p.id === activeProfileId;
-                    return (
-                      <div
-                        key={p.id}
-                        className="vn-profile-dd-item"
-                        data-active={isActive}
-                        role="menuitem"
-                        onClick={() => {
-                          setProfileMenuOpen(false);
-                          setProfilePage(null);
-                          setCustomizeOpen(false);
-                          setTasksPage(null);
-                          void handleSelectProfile(p.id);
-                        }}
-                      >
-                        <span className="vn-profile-dd-icon-slot" aria-hidden="true">
-                          {p.icon ? (
-                            <span className="vn-profile-emoji">{p.icon}</span>
-                          ) : (
-                            <span className="vn-profile-dot" style={{ background: p.color }} />
-                          )}
-                        </span>
-                        <span className="vn-profile-dd-name">{p.name}</span>
-                        <span className="vn-profile-dd-right">
-                          {isActive && <Check size={13} className="vn-profile-check" />}
-                          <button
-                            type="button"
-                            className="vc-icon-btn vn-profile-dd-edit"
-                            title={`Edit ${p.name}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setProfileMenuOpen(false);
-                              setCustomizeOpen(false);
-                              setTasksPage(null);
-                              setProfilePage({ mode: 'edit', profile: p });
-                            }}
-                          >
-                            <Pencil size={12} />
-                          </button>
-                        </span>
-                      </div>
-                    );
-                  })}
-                  <div className="vn-profile-dd-divider" />
-                  <button
-                    type="button"
-                    className="vn-profile-dd-create"
-                    role="menuitem"
-                    onClick={() => {
-                      setProfileMenuOpen(false);
-                      setCustomizeOpen(false);
-                      setTasksPage(null);
-                      setProfilePage({ mode: 'create' });
-                    }}
-                  >
-                    <span className="vn-profile-dd-icon-slot" aria-hidden="true">
-                      <Plus size={13} />
-                    </span>
-                    <span>Create profile</span>
-                  </button>
-                </div>
+              {activeProfile?.icon ? (
+                <span className="vn-profile-emoji" aria-hidden="true">
+                  {activeProfile.icon}
+                </span>
+              ) : (
+                <span
+                  className="vn-profile-dot"
+                  style={{ background: activeProfile?.color || '#8b5cf6' }}
+                />
               )}
-            </div>
-
-            <button
-              type="button"
-              className="vn-topbar-icon-btn vn-topbar-new-btn"
-              onClick={() => void handleCreateThread()}
-              title="New chat"
-              aria-label="New chat"
-            >
-              <Plus size={15} />
+              <span className="vn-profile-pill-name">{activeProfile?.name || 'Personal'}</span>
+              <ChevronDown size={12} className="vn-profile-pill-icon" />
             </button>
-          </div>
 
-          <div className="vn-topbar-main" data-tauri-drag-region>
-            {!isFocusedPage && (
-              <span className="vn-topbar-title" data-tauri-drag-region>
-                {topbarTitle}
-              </span>
+            {profileMenuOpen && (
+              <div className="vn-profile-dropdown vn-profile-dropdown-top" role="menu">
+                <div className="vn-profile-dd-head">
+                  <span>Profiles</span>
+                  <kbd>⌥Tab</kbd>
+                </div>
+                {profiles.map((p) => {
+                  const isActive = p.id === activeProfileId;
+                  return (
+                    <div
+                      key={p.id}
+                      className="vn-profile-dd-item"
+                      data-active={isActive}
+                      role="menuitem"
+                      onClick={() => {
+                        setProfileMenuOpen(false);
+                        setCustomizeOpen(false);
+                        closePanel();
+                        void handleSelectProfile(p.id);
+                      }}
+                    >
+                      <span className="vn-profile-dd-icon-slot" aria-hidden="true">
+                        {p.icon ? (
+                          <span className="vn-profile-emoji">{p.icon}</span>
+                        ) : (
+                          <span className="vn-profile-dot" style={{ background: p.color }} />
+                        )}
+                      </span>
+                      <span className="vn-profile-dd-name">{p.name}</span>
+                      <span className="vn-profile-dd-right">
+                        {isActive && <Check size={13} className="vn-profile-check" />}
+                        <button
+                          type="button"
+                          className="vc-icon-btn vn-profile-dd-edit"
+                          title={`Edit ${p.name}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setProfileMenuOpen(false);
+                            setFocusedPage({ kind: 'profile', profile: p });
+                          }}
+                        >
+                          <Pencil size={12} />
+                        </button>
+                      </span>
+                    </div>
+                  );
+                })}
+                <div className="vn-profile-dd-divider" />
+                <button
+                  type="button"
+                  className="vn-profile-dd-create"
+                  role="menuitem"
+                  onClick={() => {
+                    setProfileMenuOpen(false);
+                    setFocusedPage({ kind: 'profile' });
+                  }}
+                >
+                  <span className="vn-profile-dd-icon-slot" aria-hidden="true">
+                    <Plus size={13} />
+                  </span>
+                  <span>Create profile</span>
+                </button>
+              </div>
             )}
           </div>
 
-          {/* The tour starts on an empty chat and points at these controls. */}
-          {(!isFocusedPage || tourOpen) && (
-            <div className="vn-topbar-right">
-              <button
-                type="button"
-                className="vn-topbar-icon-btn"
-                data-active={terminalOpen}
-                onClick={() => setTerminalOpen((v) => !v)}
-                title="Toggle terminal (Ctrl+`)"
-                aria-label="Toggle terminal"
-              >
-                <TerminalSquare size={15} />
-              </button>
-              <button
-                type="button"
-                className="vn-topbar-icon-btn"
-                data-active={rightSidebarOpen}
-                onClick={() => setRightSidebarOpen((v) => !v)}
-                title="Toggle right panel"
-                aria-label="Toggle right panel"
-              >
-                <PanelRight size={15} />
-              </button>
-            </div>
+          <button
+            type="button"
+            className="vn-topbar-icon-btn vn-topbar-new-btn"
+            onClick={() => void handleCreateThread()}
+            title="New chat"
+            aria-label="New chat"
+          >
+            <Plus size={15} />
+          </button>
+        </div>
+
+        <div className="vn-topbar-main" data-tauri-drag-region>
+          {isChat && (
+            <span className="vn-topbar-title" data-tauri-drag-region>
+              {topbarTitle}
+            </span>
           )}
-        </header>
+        </div>
+        {isChat && (
+          <div className="vn-topbar-right" data-open={!!panel} data-tauri-drag-region>
+            {panel && (
+              <>
+                <button type="button" className="vn-topbar-icon-btn" title="Choose panel"
+                  aria-label="Choose panel" popoverTarget="vn-panel-picker">
+                  <Plus size={16} />
+                </button>
+                <div ref={panelPicker} id="vn-panel-picker" popover="auto">
+                  <PanelChoices onSelect={selectPanel} toolTitle={newToolToast?.title} />
+                </div>
+              </>
+            )}
+            <button type="button" className="vn-topbar-icon-btn vn-panel-toggle"
+              title={panel ? 'Hide right sidebar' : 'Show right sidebar'}
+              aria-label="Toggle right sidebar" aria-expanded={!!panel}
+              data-active={!!panel} onClick={() => setPanel(panel ? null : 'menu')}>
+              <PanelRight size={16} />
+              {waitingTasks > 0 && <span className="vn-tasks-count" title="Waiting for you">{waitingTasks}</span>}
+            </button>
+          </div>
+        )}
+      </header>
 
-        <div className="vn-body">
-          {/* Collapsible Left Sidebar */}
-          {leftSidebarOpen && wizard !== 'show' && (
-            <aside className="vn-sidebar">
-              <SidebarResizeHandle width={leftSidebarWidth} onChange={setLeftSidebarWidth} />
-              <ExtensionSlot slot="sidebar-top" />
-
-              <SidebarThreads
-                threads={combinedThreads}
-                openSessions={openSessions}
-                onOpenSession={(sessionId) => void openLiveSession(sessionId)}
-                activeThreadId={activeThreadId}
-                activeHostId={activeHostId}
-                focusedPageActive={isFocusedPage}
-                onSelectThread={selectThread}
-                onCreateThread={(targetCwd, targetHostId) =>
-                  void handleCreateThread(targetCwd, targetHostId)
-                }
-                onRenameThread={(id, title, hostId) => void handleRenameThread(id, title, hostId)}
-                onDeleteThread={(id, opts) => void handleDeleteThread(id, opts)}
+      <div className="vn-body">
+        {/* Collapsible Left Sidebar */}
+        {leftSidebarOpen && wizard !== 'show' && (
+          <aside className="vn-sidebar">
+            <SidebarResizeHandle width={leftSidebarWidth} onChange={setLeftSidebarWidth} />
+            {customizeOpen ? (
+              <SettingsNavigation
+                section={customizeSection}
+                onSelect={setCustomizeSection}
+                onBack={() => setCustomizeOpen(false)}
               />
+            ) : (
+              <>
+                <ExtensionSlot slot="sidebar-top" />
 
-              <ExtensionSlot slot="sidebar-bottom" />
+                <SidebarThreads
+                  threads={combinedThreads}
+                  openSessions={openSessions}
+                  onOpenSession={(sessionId) => void openLiveSession(sessionId)}
+                  activeThreadId={activeThreadId}
+                  activeHostId={activeHostId}
+                  hideSelection={!isChat}
+                  onSelectThread={selectThread}
+                  onCreateThread={(targetCwd, targetHostId) =>
+                    void handleCreateThread(targetCwd, targetHostId)
+                  }
+                  onRenameThread={(id, title, hostId) => void handleRenameThread(id, title, hostId)}
+                  onDeleteThread={(id, opts) => void handleDeleteThread(id, opts)}
+                />
 
-              <div className="vn-sidebar-footer">
-                <button
-                  type="button"
-                  className="vn-update-btn"
-                  data-active={tasksPage !== null}
-                  onClick={() => {
-                    const next = tasksPage ? null : { focusId: null };
-                    setProfilePage(null);
-                    setShowOnboarding(false);
-                    setCustomizeOpen(false);
-                    setTasksPage(next);
-                  }}
-                >
-                  <ListTodo size={13} />
-                  <span>Tasks</span>
-                  {waitingTasks > 0 && (
-                    <span className="vn-tasks-count" title="Waiting for you">
-                      {waitingTasks}
-                    </span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  className="vn-update-btn"
-                  data-active={rightSidebarOpen}
-                  onClick={() => setRightSidebarOpen((v) => !v)}
-                >
-                  <Wrench size={13} />
-                  <span>Tools</span>
-                </button>
-                <div className="vn-sidebar-footer-sep" aria-hidden="true" />
-                <button
-                  type="button"
-                  className="vn-update-btn"
-                  data-active={customizeOpen}
-                  onClick={() => {
-                    setProfilePage(null);
-                    setShowOnboarding(false);
-                    setCustomizeSection('design-system');
-                    setTasksPage(null);
-                    setCustomizeOpen((v) => !v);
-                  }}
-                >
-                  <GitBranch size={13} />
-                  <span>Customize</span>
-                </button>
-              </div>
-            </aside>
-          )}
+                <ExtensionSlot slot="sidebar-bottom" />
+
+                <div className="vn-sidebar-footer">
+                  <button
+                    type="button"
+                    className="vn-update-btn"
+                    onClick={() => {
+                      setShowHarnessGrid(false);
+                      setCustomizeSection('design-system');
+                      closePanel();
+                      setCustomizeOpen(true);
+                    }}
+                  >
+                    <Settings size={13} />
+                    <span>Settings</span>
+                  </button>
+                </div>
+              </>
+            )}
+          </aside>
+        )}
 
         {/* Main Chat + Tools Canvas */}
         <main className="dt-shell vn-main" data-stage={isEmptySession ? 'welcome' : 'chat'}>
           <ExtensionSlot slot="chat-header" />
           {error && wizard !== 'show' && (
-            <div className="dt-error-banner" role="alert">
+            <div className="dt-error-banner" data-kind={limitKind(error)} role="alert">
               <span className="dt-error-msg">{error}</span>
               <button type="button" className="dt-icon-btn" onClick={() => setError(null)}>
                 <X size={13} />
@@ -1684,11 +1725,11 @@ export function VibenessApp() {
             </div>
           )}
 
-          {activeTask?.waitsForUser && !activeTask.asks && !isFocusedPage && (
+          {activeTask?.waitsForUser && !activeTask.asks && isChat && (
             <div className="vn-guest-banner" role="status">
               <ListTodo size={14} />
               <span>This chat works on the task “{activeTask.title}”.</span>
-              <button type="button" onClick={() => setTasksPage({ focusId: activeTask.id })}>
+              <button type="button" onClick={() => { setTaskFocus(activeTask.id); setPanel('tasks'); }}>
                 Review changes
               </button>
             </div>
@@ -1700,10 +1741,8 @@ export function VibenessApp() {
               threads={threads}
               preferredProviderId={providerId}
               onRefreshProviders={() => void refreshProviders(true)}
-              onRunInTerminal={(command) => {
-                setTerminalOpen(true);
-                setPendingTerminalCmd({ id: Date.now(), command });
-              }}
+              onRunInTerminal={openTerminal}
+              setupTerminal={panel === 'terminal' ? terminal : null}
               onImported={(nextThreads) => {
                 if (nextThreads.length === 0) return;
                 setThreads(nextThreads);
@@ -1712,8 +1751,8 @@ export function VibenessApp() {
               onFinish={(harnessId, tour) => {
                 void apiFetch('/onboarding', { method: 'POST' });
                 setWizard('hidden');
-                setShowOnboarding(false);
-                setTerminalOpen(false);
+                setShowHarnessGrid(false);
+                setPanel(null);
                 if (harnessId !== providerId) handleSelectProviderAndModel(harnessId, null);
                 else {
                   // The session may have failed to start before any agent was set up: start it again.
@@ -1728,28 +1767,11 @@ export function VibenessApp() {
                 if (tour) setTimeout(() => setTourOpen(true), 450);
               }}
             />
-          ) : tasksPage ? (
-            <TasksPage
-              key={tasksPage.focusId ?? ''}
-              tasks={tasks}
-              providers={providers}
-              folder={tasks.find((t) => t.worktree && cwd.startsWith(t.worktree.dir))?.folder ?? cwd}
-              focusId={tasksPage.focusId}
-              onTasks={setTasks}
-              onClosed={(task) => {
-                if (task.worktree && cwd.startsWith(task.worktree.dir)) void handleSwitchWorkspace(task.folder);
-              }}
-              hasChat={(id) => threads.some((t) => t.id === id)}
-              onOpenChat={(id) => {
-                const thread = threads.find((t) => t.id === id);
-                if (thread) selectThread({ ...thread, hostId: activeHostId });
-                else void openNewThread(id);
-              }}
-              onBack={() => setTasksPage(null)}
-            />
-          ) : customizeOpen ? (
+          ) : (customizeOpen ? customizeSection === 'harnesses' : showHarnessGrid) ? (
+            renderHarnesses(null)
+          ) : customizeOpen && customizeSection !== 'harnesses' ? (
             <CustomizePage
-              initialSection={customizeSection}
+              section={customizeSection}
               profiles={profiles}
               activeProfileId={activeProfileId}
               remoteHosts={remoteHosts}
@@ -1762,77 +1784,10 @@ export function VibenessApp() {
                 const thread = nextThreads.find((t) => t.id === threadId);
                 if (thread) selectThread({ ...thread, hostId });
               }}
-              onBack={() => setCustomizeOpen(false)}
-              onCustomizeApp={(repoRoot, prompt) => {
-                setCustomizeOpen(false);
-                setTasksPage(null);
-                void handleSwitchWorkspace(repoRoot).then(() => {
-                  requestAnimationFrame(() =>
-                    composerRef.current?.loadSegments([
-                      {
-                        type: 'text',
-                        text:
-                          prompt ||
-                          'Customize Vibeness (UI is in apps/desktop/src/ui/, Bun core is in apps/desktop/src/server/, design system is in packages/ui/src/): ',
-                      },
-                    ]),
-                  );
-                });
-              }}
-              onAgentMerge={(repoRoot, prompt) => {
-                setCustomizeOpen(false);
-                setTasksPage(null);
-                void handleSwitchWorkspace(repoRoot).then(() => {
-                  requestAnimationFrame(() =>
-                    composerRef.current?.loadSegments([{ type: 'text', text: prompt }]),
-                  );
-                });
-              }}
-            />
-          ) : profilePage ? (
-            <ProfileEditorPage
-              mode={profilePage.mode}
-              initialProfile={profilePage.mode === 'edit' ? profilePage.profile : null}
-              profiles={profiles}
-              onCancel={() => setProfilePage(null)}
-              onSave={handleSaveProfile}
-              onDelete={handleDeleteProfile}
-              onOpenTerminal={(pid) => {
-                setProfilePage(null);
-                void handleSelectProfile(pid).then(() => {
-                  setTerminalOpen(true);
-                });
-              }}
-            />
-          ) : showOnboarding ? (
-            <HarnessesPage
-              profileName={activeProfile?.name || 'Personal'}
-              activeProviderId={providerId}
-              focusHarnessId={setupFocusHarnessId}
-              welcomeMode={providers.length > 0 && providers.every((p) => p.health !== 'ready')}
-              onBack={() => {
-                setShowOnboarding(false);
-                setSetupFocusHarnessId(null);
-                void refreshProviders(true);
-              }}
-              onUseHarness={(id) => {
-                void refreshProviders(true);
-                handleSelectProviderAndModel(id, null);
-                setShowOnboarding(false);
-                setSetupFocusHarnessId(null);
-              }}
-              onRunInTerminal={(command) => {
-                setTerminalOpen(true);
-                setPendingTerminalCmd({ id: Date.now(), command });
-              }}
-              onAskAgentAddHarness={(userRequest) => {
-                setShowOnboarding(false);
-                void handleCreateThread().then(() => {
-                  const fullPrompt = `Add support for a new CLI harness to Vibeness (see apps/desktop/src/server/harnesses/store.ts and apps/desktop/src/server/harnesses/registry.ts): ${userRequest}`;
-                  void sendSegments([{ type: 'text', text: fullPrompt }]);
-                });
-              }}
-              onChanged={() => void refreshProviders(true)}
+              onCustomizeApp={(repoRoot, prompt) =>
+                void handleCreateThread(repoRoot, undefined, '/vibe ' + (prompt || ''))
+              }
+              onAgentMerge={(repoRoot, prompt) => void handleCreateThread(repoRoot, undefined, prompt)}
             />
           ) : isEmptySession ? (
             <div className="dt-welcome-stage">
@@ -1871,8 +1826,8 @@ export function VibenessApp() {
                   }))}
                   onSelectHost={(hid) => void switchActiveHost(hid)}
                   onAddHost={() => {
-                    setProfilePage(null);
-                    setShowOnboarding(false);
+                    setShowHarnessGrid(false);
+                    setLeftSidebarOpen(true);
                     setCustomizeSection('hosts');
                     setCustomizeOpen(true);
                   }}
@@ -1909,7 +1864,7 @@ export function VibenessApp() {
                   onProviderChange={(id) => {
                     setProviderId(id);
                     const p = providers.find((x) => x.id === id);
-                    if (p && p.health !== 'ready') setShowOnboarding(true);
+                    if (p && p.health !== 'ready') setShowHarnessGrid(true);
                     void apiFetch('/provider', {
                       method: 'POST',
                       headers: { 'Content-Type': 'application/json' },
@@ -1918,12 +1873,8 @@ export function VibenessApp() {
                   }}
                   onSelectProviderAndModel={handleSelectProviderAndModel}
                   onSignInInTerminal={handleSignInInTerminal}
+                  threadId={activeThreadId}
                   onOpenSetup={handleOpenProviderSetup}
-                  toolsOpen={toolsOpen}
-                  toolsPopover={toolsPopoverNode}
-                  onCloseTools={() => setToolsOpen(false)}
-                  toolsCount={allTools.length}
-                  newToolToast={newToolToast}
                   dockSlotTools={dockSlotTools}
                   aboveComposerTools={aboveComposerTools}
                   plusMenuTools={plusMenuTools}
@@ -2076,12 +2027,8 @@ export function VibenessApp() {
                   }}
                   onSelectProviderAndModel={handleSelectProviderAndModel}
                   onSignInInTerminal={handleSignInInTerminal}
+                  threadId={activeThreadId}
                   onOpenSetup={handleOpenProviderSetup}
-                  toolsOpen={toolsOpen}
-                  toolsPopover={toolsPopoverNode}
-                  onCloseTools={() => setToolsOpen(false)}
-                  toolsCount={allTools.length}
-                  newToolToast={newToolToast}
                   dockSlotTools={dockSlotTools}
                   aboveComposerTools={aboveComposerTools}
                   plusMenuTools={plusMenuTools}
@@ -2093,57 +2040,59 @@ export function VibenessApp() {
 
           {tourOpen && <FeatureTour onClose={() => setTourOpen(false)} />}
           <ImageLightbox />
-          <TerminalDrawer
-            open={terminalOpen}
-            hostId={activeHostId}
-            hostName={
-              activeHostId === 'local'
-                ? 'This Machine'
-                : remoteHosts.find((h) => h.id === activeHostId)?.name || activeHostId
-            }
-            profileId={activeProfile?.id || 'default'}
-            profileName={activeProfile?.name || 'Personal'}
-            profileColor={activeProfile?.color || '#8b5cf6'}
-            cwd={cwd || activeProfile?.baseDir || ''}
-            pendingCommand={pendingTerminalCmd}
-            onPendingCommandConsumed={() => setPendingTerminalCmd(null)}
-            onClose={() => setTerminalOpen(false)}
-          />
         </main>
 
-        {/* Collapsible Right Sidebar (Live Tools Deck) */}
-        {rightSidebarOpen && (
-          <aside className="vn-right-sidebar">
-            <ToolsPanel
-              onNewTool={() => {
-                setProfilePage(null);
-                requestAnimationFrame(() =>
-                  composerRef.current?.loadSegments([{ type: 'text', text: '/vibeness-create ' }]),
-                );
-              }}
-              onEditTool={(meta: VibecoolMeta) => {
-                setProfilePage(null);
-                requestAnimationFrame(() =>
-                  composerRef.current?.loadSegments([
-                    { type: 'text', text: `Edit tool ${meta.clientPath}: ` },
-                  ]),
-                );
-              }}
-              onFixToolError={(meta, errText) => {
-                setProfilePage(null);
-                void sendSegments([
-                  { type: 'text', text: `Fix tool crash in ${meta.clientPath}:\n\n${errText}` },
-                ]);
-              }}
-              highlightedToolId={highlightedToolId}
-              onClearHighlight={() => setHighlightedToolId(null)}
-              slots={toolSlots}
-              onSlotChange={handleSlotChange}
-            />
+        {isChat && panel && (
+          <aside aria-label="Right sidebar" className="vn-right-sidebar" data-panel={panel}>
+            {panel === 'menu' && <PanelChoices onSelect={selectPanel} toolTitle={newToolToast?.title} />}
+            {panel === 'terminal' && terminal}
+            {panel === 'tasks' && (
+              <TasksPage
+                key={taskFocus ?? ''}
+                tasks={tasks}
+                providers={providers}
+                folder={tasks.find((t) => t.worktree && cwd.startsWith(t.worktree.dir))?.folder ?? cwd}
+                focusId={taskFocus}
+                onTasks={setTasks}
+                onClosed={(task) => {
+                  if (task.worktree && cwd.startsWith(task.worktree.dir)) void handleSwitchWorkspace(task.folder);
+                }}
+                hasChat={(id) => threads.some((t) => t.id === id)}
+                onOpenChat={(id) => {
+                  const thread = threads.find((t) => t.id === id);
+                  if (thread) selectThread({ ...thread, hostId: activeHostId });
+                  else void openNewThread(id);
+                }}
+              />
+            )}
+            {panel === 'tools' && (
+              <ToolsPanel
+                onNewTool={() => void handleCreateThread(cwd, undefined, '/vibe Create a tool: ')}
+                onEditTool={(meta) => void handleCreateThread(cwd, undefined, '/vibe Edit tool ' + meta.clientPath + ': ')}
+                onFixToolError={(meta, error) =>
+                  void handleCreateThread(cwd, undefined, '/vibe Fix tool ' + meta.clientPath + ': ' + error)
+                }
+                highlightedToolId={highlightedToolId}
+                onClearHighlight={() => setHighlightedToolId(null)}
+                slots={toolSlots}
+                onSlotChange={handleSlotChange}
+                onClose={closePanel}
+              />
+            )}
           </aside>
         )}
-        </div>
       </div>
+    </div>
+  );
+
+  return (
+    <AssistantRuntimeProvider runtime={runtime}>
+      <FocusedPage
+        page={loginTerminalOpen ? <div className="vn-login-terminal">{terminal}</div> : null}
+        onBack={closeLoginTerminal}
+      >
+        <FocusedPage page={page} onBack={goBack}>{workspace}</FocusedPage>
+      </FocusedPage>
     </AssistantRuntimeProvider>
   );
 }

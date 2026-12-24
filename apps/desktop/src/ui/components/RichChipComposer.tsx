@@ -1,3 +1,4 @@
+import { withVibe } from '@vibeness/protocol/acp';
 import {
   forwardRef,
   useCallback,
@@ -107,19 +108,12 @@ interface RichChipComposerProps {
   onProviderChange?: (providerId: string) => void;
   onSelectProviderAndModel?: (providerId: string, modelId: string | null) => void;
   onSignInInTerminal?: (providerId: string, loginCommand: string) => void;
+  threadId?: string | null;
   onOpenSetup?: (providerId: string) => void;
   onWarmup?: () => void;
-  toolsOpen?: boolean;
-  toolsPopover?: React.ReactNode;
-  onCloseTools?: () => void;
-  toolsCount?: number;
-  hasNewTool?: boolean;
-  newToolToast?: { toolId: string; title: string; description?: string } | null;
   dockSlotTools?: LoadedVibecool[];
   aboveComposerTools?: LoadedVibecool[];
   plusMenuTools?: LoadedVibecool[];
-  onOpenTools?: (toolId?: string) => void;
-  onPauseNewToolToast?: (paused: boolean) => void;
   onFixToolError?: (meta: LoadedVibecool['meta'], errorText: string) => void;
 }
 
@@ -453,19 +447,12 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
       onProviderChange,
       onSelectProviderAndModel,
       onSignInInTerminal,
+      threadId,
       onOpenSetup,
       onWarmup,
-      toolsOpen = false,
-      toolsPopover = null,
-      onCloseTools,
-      toolsCount = 0,
-      hasNewTool = false,
-      newToolToast = null,
       dockSlotTools = [],
       aboveComposerTools = [],
       plusMenuTools = [],
-      onOpenTools,
-      onPauseNewToolToast,
       onFixToolError,
     },
     ref,
@@ -564,7 +551,6 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
         setBrowseLoading(false);
       }
     }, []);
-    const toolsPopoverRef = useRef<HTMLDivElement | null>(null);
     const [openDockToolId, setOpenDockToolId] = useState<string | null>(null);
     const dockChipsRef = useRef<HTMLDivElement | null>(null);
     const [modelMenuOpen, setModelMenuOpen] = useState(false);
@@ -640,23 +626,6 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
       document.addEventListener('mousedown', onDown);
       return () => document.removeEventListener('mousedown', onDown);
     }, [footerModeOpen, footerHostOpen, footerFolderOpen]);
-
-    useEffect(() => {
-      if (!toolsOpen || !onCloseTools) return;
-      const onDown = (e: MouseEvent) => {
-        const target = e.target as Node;
-        if (
-          toolsPopoverRef.current &&
-          !toolsPopoverRef.current.contains(target) &&
-          dockChipsRef.current &&
-          !dockChipsRef.current.contains(target)
-        ) {
-          onCloseTools();
-        }
-      };
-      document.addEventListener('mousedown', onDown);
-      return () => document.removeEventListener('mousedown', onDown);
-    }, [toolsOpen, onCloseTools]);
 
     const recomputeHasContent = useCallback(() => {
       const el = editorRef.current;
@@ -1254,7 +1223,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
       [isRunning, live, serializeSegments, clear, onSend, onQueue, onSendNow],
     );
 
-    const commandsList = availableCommands.length > 0 ? availableCommands : FALLBACK_COMMANDS;
+    const commandsList = withVibe(availableCommands.length > 0 ? availableCommands : FALLBACK_COMMANDS);
 
     const filteredSlashCommands = (() => {
       if (!slashMatch) return [];
@@ -1391,7 +1360,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
         const argMatch = /^\/([^\s]+)\s+$/.exec(fullText);
         if (argMatch) {
           const cmdName = argMatch[1];
-          const found = availableCommands.find(
+          const found = commandsList.find(
             (c) => c.name.toLowerCase() === cmdName.toLowerCase() && c.inputHint,
           );
           setActiveCommandHint(
@@ -1697,7 +1666,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
       [addFilesAtCursor, placeCaretAfter, recomputeHasContent],
     );
 
-    const commands = availableCommands.length > 0 ? availableCommands : FALLBACK_COMMANDS;
+    const commands = commandsList;
     const activeModeObj = availableModes.find((m) => m.id === mode);
     const activeModeLabel = activeModeObj?.name ?? mode;
 
@@ -2291,53 +2260,9 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
           </div>
         )}
 
-        {onOpenTools && (
+        {dockSlotTools.length > 0 && (
           <div className="dt-welcome-tools-row vn-tools-anchor-row" data-layout={layout}>
-            {toolsOpen && toolsPopover && (
-              <div
-                ref={toolsPopoverRef}
-                className="vn-tools-anchored-popover"
-                role="dialog"
-                aria-label="Tools"
-              >
-                {toolsPopover}
-              </div>
-            )}
-
             <div className="dt-tools-strip" ref={dockChipsRef}>
-              <button
-                type="button"
-                className="dt-tools-btn"
-                data-testid="tools-btn"
-                data-open={toolsOpen}
-                data-new-tool-pulse={Boolean(newToolToast && !toolsOpen)}
-                aria-expanded={toolsOpen}
-                aria-label="Tools"
-                title="Open Vibeness tools"
-                onClick={() => onOpenTools(newToolToast?.toolId)}
-              >
-                <Wrench size={12} />
-                <span>Tools</span>
-                {toolsCount > 0 && <span className="dt-tools-count">{toolsCount}</span>}
-                {hasNewTool && !toolsOpen && <span className="dt-tools-dot" aria-hidden="true" />}
-              </button>
-
-              {newToolToast && !toolsOpen && (
-                <button
-                  type="button"
-                  className="vn-new-tool-inline-chip"
-                  data-testid="new-tool-toast"
-                  onMouseEnter={() => onPauseNewToolToast?.(true)}
-                  onMouseLeave={() => onPauseNewToolToast?.(false)}
-                  onClick={() => onOpenTools(newToolToast.toolId)}
-                  title={newToolToast.description || newToolToast.title}
-                >
-                  <span className="dt-new-tool-chip-dot" aria-hidden="true" />
-                  <span className="dt-new-tool-chip-name">{newToolToast.title}</span>
-                  <span className="dt-new-tool-chip-tag">New →</span>
-                </button>
-              )}
-
               {dockSlotTools.map((tool) => {
                 if (!tool.definition) return null;
                 const isOpen = openDockToolId === tool.meta.id;
@@ -2808,6 +2733,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
               }}
               onEffortChange={(effId) => onEffortChange?.(effId)}
               onSignInInTerminal={onSignInInTerminal}
+              threadId={threadId}
               onOpenSetup={onOpenSetup}
             />
 
@@ -2822,7 +2748,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
                   title={
                     usage
                       ? `Context: ${formatTokens(usage.used)} / ${formatTokens(usage.size)} (${usagePct}%)`
-                      : 'Context window usage'
+                      : 'Context usage pending'
                   }
                   aria-label="Context usage"
                 >
@@ -2830,7 +2756,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
                     <span
                       className="dt-context-fill"
                       style={{
-                        width: usage && usage.used > 0 ? `${Math.max(22, usagePct)}%` : '22%',
+                        width: usagePct + '%',
                       }}
                     />
                   </span>
@@ -2844,7 +2770,7 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
                       <code>
                         {usage
                           ? `${formatTokens(usage.used)} / ${formatTokens(usage.size)} (${usagePct}%)`
-                          : '0 / 1M (0%)'}
+                          : 'Awaiting usage'}
                       </code>
                     </div>
                     <div className="dt-context-popover-row">

@@ -6,6 +6,7 @@
   "description": "Isomorphic Vibeness wire protocol (pairing tokens, relay envelopes, WebCrypto E2EE).",
   "exports": {
     ".": "./src/index.ts",
+    "./acp": "./src/acp.ts",
     "./relay-protocol": "./src/relay-protocol.ts"
   },
   "scripts": {

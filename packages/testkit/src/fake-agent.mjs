@@ -43,7 +43,7 @@ if (agentStartError) {
   process.exit(1);
 }
 
-const MODELS = [
+const MODELS = worldSettings().agentModels ?? [
   { modelId: 'gemini-4-neon-high', name: 'Gemini Neon (High)' },
   { modelId: 'gemini-4-neon-medium', name: 'Gemini Neon (Medium)' },
   { modelId: 'gemini-4-neon-low', name: 'Gemini Neon (Low)' },
@@ -509,7 +509,7 @@ async function runPrompt(id, params) {
     sendUpdate(sessionId, {
       sessionUpdate: 'usage_update',
       used: 1200,
-      size: 128000,
+      size: state.model === 'gemini-4-carbon-high' ? 256000 : 128000,
     });
     sendResult(id, { stopReason: 'end_turn' });
   } catch (err) {

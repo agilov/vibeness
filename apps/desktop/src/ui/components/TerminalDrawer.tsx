@@ -9,9 +9,8 @@ import { apiFetch, apiSubscribeSse } from '../api';
 import type { SseSubscription } from '../host-transport';
 
 interface TerminalDrawerProps {
-  open: boolean;
+  focused: boolean;
   hostId?: string;
-  hostName?: string;
   profileId: string;
   profileName: string;
   profileColor: string;
@@ -52,9 +51,8 @@ function terminalTheme(): ITheme {
 }
 
 export function TerminalDrawer({
-  open,
+  focused,
   hostId = 'local',
-  hostName,
   profileId,
   profileName,
   profileColor,
@@ -65,7 +63,6 @@ export function TerminalDrawer({
 }: TerminalDrawerProps) {
   const [sessions, setSessions] = useState<TerminalSessionInfo[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [height, setHeight] = useState<number>(260);
   const [creating, setCreating] = useState(false);
 
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -108,20 +105,16 @@ export function TerminalDrawer({
   const createSessionRef = useRef(createSession);
   createSessionRef.current = createSession;
 
-  // Resolves to the session shown after opening; commands wait for it instead of starting their own.
-  const readyRef = useRef<Promise<string | null>>(Promise.resolve(null));
-
   // Sync existing sessions on open or host switch; auto-create one if none exist
   useEffect(() => {
-    if (!open) return;
     let cancelled = false;
-    readyRef.current = (async () => {
+    void (async () => {
       try {
         const res = await apiFetch('/terminal');
         if (!res.ok || cancelled) return null;
         const data = (await res.json()) as { ok: boolean; sessions: TerminalSessionInfo[] };
         if (cancelled) return null;
-        const list = data.sessions || [];
+        const list = (data.sessions || []).filter((session) => session.profileId === profileId);
         setSessions(list);
         if (list.length === 0) return (await createSessionRef.current())?.id ?? null;
         const shown = list.find((s) => s.id === activeIdRef.current) ?? list[list.length - 1];
@@ -134,12 +127,12 @@ export function TerminalDrawer({
     return () => {
       cancelled = true;
     };
-  }, [open, hostId]);
+  }, [hostId, profileId]);
 
   // Execute a pending command (e.g. from "Open terminal in profile") exactly once
   const lastCommandIdRef = useRef<number | null>(null);
   useEffect(() => {
-    if (!open || !pendingCommand || lastCommandIdRef.current === pendingCommand.id) return;
+    if (!activeId || !pendingCommand || lastCommandIdRef.current === pendingCommand.id) return;
     lastCommandIdRef.current = pendingCommand.id;
     const send = async (id: string) => {
       // Give a shell that has just started time to print its prompt.
@@ -152,19 +145,17 @@ export function TerminalDrawer({
       return res.ok;
     };
     void (async () => {
-      const ready = await readyRef.current;
-      const id = activeIdRef.current ?? ready;
-      if (!id || !(await send(id))) {
+      if (!(await send(activeId))) {
         const created = await createSessionRef.current();
         if (created) await send(created.id);
       }
       onPendingCommandConsumed?.();
     })();
-  }, [open, pendingCommand, onPendingCommandConsumed]);
+  }, [activeId, pendingCommand, onPendingCommandConsumed]);
 
   // Initialize xterm instance once when drawer opens
   useEffect(() => {
-    if (!open || !hostRef.current) return;
+    if (!hostRef.current) return;
     if (termRef.current) {
       requestAnimationFrame(() => {
         fitRef.current?.fit();
@@ -187,6 +178,8 @@ export function TerminalDrawer({
     const webLinksAddon = new WebLinksAddon();
     term.loadAddon(fitAddon);
     term.loadAddon(webLinksAddon);
+    // Let Escape reach the focused page's Back action during sign-in.
+    if (focused) term.attachCustomKeyEventHandler((event) => event.key !== 'Escape');
     term.open(hostRef.current);
 
     termRef.current = term;
@@ -249,11 +242,11 @@ export function TerminalDrawer({
       termRef.current = null;
       fitRef.current = null;
     };
-  }, [open]);
+  }, [focused]);
 
   // Connect SSE stream for active terminal session
   useEffect(() => {
-    if (!open || !activeId) return;
+    if (!activeId) return;
     esRef.current?.close();
     esRef.current = null;
 
@@ -304,7 +297,7 @@ export function TerminalDrawer({
       es.close();
       if (esRef.current === es) esRef.current = null;
     };
-  }, [open, activeId, hostId]);
+  }, [activeId, hostId]);
 
   const killSession = async (id: string) => {
     await apiFetch('/terminal/kill', {
@@ -321,34 +314,10 @@ export function TerminalDrawer({
     });
   };
 
-  const handleDragResize = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const startY = e.clientY;
-    const startH = height;
-    const onMove = (ev: PointerEvent) => {
-      const delta = startY - ev.clientY;
-      const clamped = Math.max(150, Math.min(window.innerHeight - 160, startH + delta));
-      setHeight(clamped);
-    };
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-  };
-
-  if (!open) return null;
-
   const activeSession = sessions.find((s) => s.id === activeId) ?? null;
 
   return (
-    <section className="vn-term-drawer" style={{ height }} aria-label="Integrated terminal">
-      <div
-        className="vn-term-resize-handle"
-        onPointerDown={handleDragResize}
-        title="Drag to resize terminal"
-      />
+    <section className="vn-term-drawer" aria-label="Integrated terminal">
       <div className="vn-term-bar">
         <div className="vn-term-tabs">
           <span className="vn-term-title">
@@ -389,6 +358,9 @@ export function TerminalDrawer({
               </button>
             </div>
           ))}
+        </div>
+
+        <div className="vn-term-actions">
           <button
             type="button"
             className="vn-term-icon-btn"
@@ -398,14 +370,6 @@ export function TerminalDrawer({
           >
             <Plus size={12} />
           </button>
-        </div>
-
-        <div className="vn-term-actions">
-          {activeSession && (
-            <span className="vn-term-env-pill" title={`Running with ${activeSession.profileName} profile environment`}>
-              env: {activeSession.profileName}
-            </span>
-          )}
           {activeSession && !activeSession.alive && (
             <button
               type="button"
@@ -420,7 +384,7 @@ export function TerminalDrawer({
             type="button"
             className="vn-term-icon-btn"
             onClick={onClose}
-            title="Hide terminal (Ctrl+`)"
+            title="Hide terminal"
           >
             <X size={13} />
           </button>

@@ -1,22 +1,19 @@
 import {
-  ArrowLeft,
-  ArrowUp,
   Check,
   Copy,
   Loader2,
   Play,
   Plus,
   RefreshCw,
-  Sparkles,
   TerminalSquare,
   Trash2,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CatalogHarnessSpec, CustomHarnessEntry } from '../../server/harnesses/store';
 import type { ProviderStatus } from '../../server/types';
 import { apiFetch } from '../api';
 import { LiveClaudeSwitch } from './LiveClaudeSwitch';
-import { Badge, Button, Card, Input, Switch } from '@vibeness/ui/primitives';
+import { Badge, Button, Card, Switch } from '@vibeness/ui/primitives';
 
 interface HarnessesApiResponse {
   ok: boolean;
@@ -30,14 +27,12 @@ interface HarnessesApiResponse {
 interface HarnessesPageProps {
   profileName: string;
   activeProviderId: string;
-  /** Optional harness id to pre-select when opening the page */
-  focusHarnessId?: string | null;
-  /** When true, hides the Back button (initial zero-harness setup) */
-  welcomeMode?: boolean;
-  onBack?: () => void;
+  welcomeMode: boolean;
+  selectedId: string | null;
+  onSelect: (id: string | null) => void;
   onUseHarness: (providerId: string) => void;
   onRunInTerminal: (command: string) => void;
-  onAskAgentAddHarness: (userRequest: string) => void;
+  onAddHarness: () => void;
   onChanged: () => void;
 }
 
@@ -89,63 +84,54 @@ type UnifiedTile =
 export function HarnessesPage({
   profileName,
   activeProviderId,
-  focusHarnessId = null,
-  welcomeMode = false,
-  onBack,
+  selectedId,
+  welcomeMode,
+  onSelect,
   onUseHarness,
   onRunInTerminal,
-  onAskAgentAddHarness,
+  onAddHarness,
   onChanged,
 }: HarnessesPageProps) {
   const [data, setData] = useState<HarnessesApiResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [selectedId, setSelectedId] = useState<string | null>(focusHarnessId || activeProviderId || null);
   const [enablingId, setEnablingId] = useState<string | null>(null);
   const [installChoice, setInstallChoice] = useState<Record<string, string>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [testingId, setTestingId] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<Record<string, { ok: boolean; msg: string }>>({});
-  const [agentPrompt, setAgentPrompt] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const lastStatus = useRef<string | undefined>(undefined);
+  const request = useRef(0);
 
-  useEffect(() => {
-    if (focusHarnessId) {
-      setSelectedId(focusHarnessId);
+  const load = useCallback(async (refresh = false) => {
+    const id = ++request.current;
+    try {
+      const res = await apiFetch(refresh ? '/harnesses?refresh=1' : '/harnesses');
+      if (!res.ok) throw new Error('Could not load harnesses.');
+      const next = await res.json() as HarnessesApiResponse;
+      if (id !== request.current) return;
+      const status = JSON.stringify(next.active.map((p) => [p.id, p.health, p.accountLabel]));
+      if (lastStatus.current && lastStatus.current !== status) onChanged();
+      lastStatus.current = status;
+      setData(next);
+      setError(null);
+    } catch (err) {
+      if (id === request.current) setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (id === request.current) setLoading(false);
     }
-  }, [focusHarnessId]);
-
-  const load = useCallback(
-    async (refresh = false, notifyParent = false) => {
-      try {
-        const res = await apiFetch(refresh ? '/harnesses?refresh=1' : '/harnesses');
-        if (res.ok) {
-          const json = (await res.json()) as HarnessesApiResponse;
-          setData((prev) => {
-            const prevSig = prev?.active.map((p) => `${p.id}:${p.health}`).join('|');
-            const nextSig = json.active.map((p) => `${p.id}:${p.health}`).join('|');
-            if (notifyParent && prevSig && prevSig !== nextSig) {
-              onChanged();
-            }
-            return json;
-          });
-        }
-      } finally {
-        setLoading(false);
-      }
-    },
-    [onChanged],
-  );
+  }, [onChanged]);
 
   useEffect(() => {
-    void load(true, false);
+    void load(true);
+    return () => { request.current++; };
   }, [load]);
 
-  // Live poll every 2.5s so installing/logging in via terminal updates status automatically
   useEffect(() => {
-    const timer = setInterval(() => {
-      void load(true, true);
-    }, 2500);
+    if (!selectedId) return;
+    const timer = setInterval(() => void load(true), 4000);
     return () => clearInterval(timer);
-  }, [load]);
+  }, [load, selectedId]);
 
   const activeList = data?.active ?? [];
   const hiddenSet = new Set(data?.hiddenIds ?? []);
@@ -160,14 +146,9 @@ export function HarnessesPage({
     [activeList, availableCatalog],
   );
 
-  const selectedTile = useMemo(() => {
-    if (tiles.length === 0) return null;
-    if (selectedId) {
-      const found = tiles.find((t) => (t.kind === 'active' ? t.harness.id : t.spec.id) === selectedId);
-      if (found) return found;
-    }
-    return tiles[0];
-  }, [tiles, selectedId]);
+  const selectedTile = tiles.find((tile) =>
+    (tile.kind === 'active' ? tile.harness.id : tile.spec.id) === selectedId,
+  );
 
   const handleEnableCatalog = async (id: string) => {
     setEnablingId(id);
@@ -178,10 +159,10 @@ export function HarnessesPage({
         body: JSON.stringify({ id }),
       });
       if (res.ok) {
-        setSelectedId(id);
         await load(true);
-        onChanged();
-      }
+      } else setError('Could not add this harness.');
+    } catch {
+      setError('Could not add this harness.');
     } finally {
       setEnablingId(null);
     }
@@ -206,8 +187,8 @@ export function HarnessesPage({
       body: JSON.stringify({ id }),
     });
     if (res.ok) {
-      await load(true);
       onChanged();
+      onSelect(null);
     }
   };
 
@@ -246,14 +227,6 @@ export function HarnessesPage({
     } finally {
       setTestingId(null);
     }
-  };
-
-  const handleAskAgentSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const text = agentPrompt.trim();
-    if (!text) return;
-    setAgentPrompt('');
-    onAskAgentAddHarness(text);
   };
 
   const copyCommand = (id: string, cmd: string) => {
@@ -331,7 +304,7 @@ export function HarnessesPage({
               }
             >
               {h.health === 'ready'
-                ? h.accountLabel || 'Ready'
+                ? h.accountLabel ? 'Connected · ' + h.accountLabel : 'Connected'
                 : h.health === 'not_logged_in'
                   ? 'Sign in required'
                   : 'Not installed'}
@@ -474,7 +447,7 @@ export function HarnessesPage({
         {/* Ready */}
         {h.health === 'ready' && (
           <div className="vn-hcard-actions">
-            {h.id !== activeProviderId && (
+            {(h.id !== activeProviderId || welcomeMode) && (
               <Button variant="primary" size="sm" onClick={() => onUseHarness(h.id)}>
                 <span>Use {h.name}</span>
               </Button>
@@ -492,15 +465,31 @@ export function HarnessesPage({
               )}
               <span>Test &amp; refresh models</span>
             </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => onRunInTerminal(h.loginCommand)}
-            >
-              <TerminalSquare size={12} />
-              <span>{h.id === 'pi' ? 'Providers (pi /login)' : 'Terminal'}</span>
-            </Button>
           </div>
+        )}
+
+        {h.health === 'ready' && h.loginCommand && (
+          <details className="vn-hcard-detail">
+            <summary>Switch account</summary>
+            <p>
+              In the terminal for <strong>{profileName}</strong>, {' '}
+              {h.id === 'codex' ? (
+                <>run <code>codex logout</code>, then <code>codex login</code>.</>
+              ) : h.id === 'claude' ? (
+                <>run <code>claude auth logout</code>, then <code>claude auth login</code>.</>
+              ) : h.id === 'agy' ? (
+                <>run <code>agy logout</code>, then <code>agy login</code>.</>
+              ) : h.id === 'pi' ? (
+                <>open <code>pi</code>, then use <code>/logout</code> and <code>/login</code>.</>
+              ) : (
+                <>sign out in {h.name}, then run <code>{h.loginCommand}</code>.</>
+              )}{' '}
+              Choose the new account and start a new chat.
+            </p>
+            <Button variant="outline" size="sm" onClick={() => onRunInTerminal('')}>
+              <TerminalSquare size={12} /> Open terminal
+            </Button>
+          </details>
         )}
 
         {testRes && (
@@ -517,120 +506,83 @@ export function HarnessesPage({
   return (
     <div className="vn-harnesses-wrap">
       <div className="vn-harnesses-container">
-        <div className="vn-harnesses-head">
-          <div className="vn-harnesses-head-left">
-            {!welcomeMode && onBack && (
-              <button type="button" className="vc-back-btn" onClick={onBack}>
-                <ArrowLeft size={13} />
-                <span>Back</span>
-              </button>
+        {(!selectedId || error) && (
+          <div className="vn-harnesses-head">
+            {!selectedId && (
+              <div className="vn-harnesses-head-left">
+                <h1>Harnesses</h1>
+                <p className="vn-harnesses-sub">Connections for <strong>{profileName}</strong></p>
+              </div>
             )}
-            <div>
-              <h1>{welcomeMode ? 'Set up a local CLI harness' : 'Harnesses'}</h1>
-              <p className="vn-harnesses-sub">
-                Select a harness to configure for profile <strong>{profileName}</strong>.
-              </p>
-            </div>
-          </div>
-          <Button variant="ghost" size="sm" onClick={() => void load(true)} disabled={loading}>
-            <RefreshCw size={12} className={loading ? 'vn-hm-spin' : undefined} />
-            <span>Refresh</span>
-          </Button>
-        </div>
-
-        {/* ─── 1. Compact Harness Tiles Grid ─── */}
-        <div className="vn-htiles-grid" role="listbox" aria-label="Available harnesses">
-          {tiles.map((tile) => {
-            const id = tile.kind === 'active' ? tile.harness.id : tile.spec.id;
-            const name = tile.kind === 'active' ? tile.harness.name : tile.spec.name;
-            const isSelected =
-              selectedTile !== null &&
-              (selectedTile.kind === 'active' ? selectedTile.harness.id : selectedTile.spec.id) === id;
-            const isHidden = tile.kind === 'active' && hiddenSet.has(id);
-
-            let stateText = 'Add';
-            let stateTone: 'ready' | 'active' | 'warn' | 'muted' = 'muted';
-
-            if (tile.kind === 'active') {
-              const h = tile.harness;
-              if (h.health === 'ready') {
-                if (h.id === activeProviderId) {
-                  stateText = 'Active';
-                  stateTone = 'active';
-                } else {
-                  stateText = 'Ready';
-                  stateTone = 'ready';
-                }
-              } else if (h.health === 'not_logged_in') {
-                stateText = 'Sign in';
-                stateTone = 'warn';
-              } else {
-                stateText = 'Install';
-                stateTone = 'muted';
-              }
-            }
-
-            return (
-              <button
-                key={id}
-                type="button"
-                role="option"
-                aria-selected={isSelected}
-                className="vn-htile"
-                data-selected={isSelected}
-                data-hidden={isHidden}
-                onClick={() => setSelectedId(id)}
-              >
-                <div className="vn-htile-top">
-                  <HarnessTileGlyph id={id} size={15} />
-                  <span className="vn-htile-name">{name}</span>
-                </div>
-                <div className="vn-htile-state" data-tone={stateTone}>
-                  {tile.kind === 'catalog' ? (
-                    <Plus size={10} />
-                  ) : (
-                    <span className="vn-htile-dot" aria-hidden="true" />
-                  )}
-                  <span>{stateText}</span>
-                  {isHidden && <span className="vn-htile-hidden-tag">· Hidden</span>}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* ─── 2. Single Selected Harness Configuration Panel ─── */}
-        {renderSelectedPanel()}
-
-        {/* ─── 3. Add any other harness via AI agent ─── */}
-        <section className="vn-ds-section">
-          <div className="vn-ds-section-head">
-            <h3>Add another harness</h3>
-            <span>Tell your agent which CLI harness to integrate</span>
-          </div>
-          <form className="dt-composer dt-composer-docked vn-agent-add-box" onSubmit={handleAskAgentSubmit}>
-            <span className="dt-xhair dt-xhair-top" aria-hidden="true" />
-            <span className="dt-xhair dt-xhair-bottom" aria-hidden="true" />
-            <div className="vn-composer-single-row">
-              <Sparkles size={14} className="vn-ds-accent-icon" style={{ marginTop: 0 }} />
-              <Input
-                className="vn-agent-add-input"
-                value={agentPrompt}
-                onChange={(e) => setAgentPrompt(e.target.value)}
-                placeholder="Tell your agent which harness to add (e.g. Aider, Cursor CLI, or a custom local agent)…"
-              />
-              <Button
-                type="submit"
-                variant="primary"
-                size="icon"
-                disabled={!agentPrompt.trim()}
-                title="Ask agent to add this harness"
-              >
-                <ArrowUp size={14} />
+            {error ? (
+              <Button variant="ghost" size="sm" onClick={() => void load(true)} disabled={loading}>
+                <RefreshCw size={12} /> Refresh
               </Button>
-            </div>
-          </form>
-        </section>
+            ) : (
+              <Button variant="primary" size="sm" onClick={onAddHarness}>
+                <Plus size={14} /> Add your own
+              </Button>
+            )}
+          </div>
+        )}
+        {error && <p role="alert">{error}</p>}
+        {loading ? <p role="status">Loading harnesses…</p> : selectedId ? (
+          renderSelectedPanel() ?? (!error && <p role="status">This harness is no longer available.</p>)
+        ) : (
+          <div className="vn-htiles-grid" role="group" aria-label="Available harnesses">
+            {tiles.map((tile) => {
+              const id = tile.kind === 'active' ? tile.harness.id : tile.spec.id;
+              const name = tile.kind === 'active' ? tile.harness.name : tile.spec.name;
+              const isHidden = tile.kind === 'active' && hiddenSet.has(id);
+
+              let stateText = 'Add';
+              let stateTone: 'ready' | 'active' | 'warn' | 'muted' = 'muted';
+
+              if (tile.kind === 'active') {
+                const h = tile.harness;
+                if (h.health === 'ready') {
+                  if (h.id === activeProviderId) {
+                    stateText = 'Connected';
+                    stateTone = 'active';
+                  } else {
+                    stateText = 'Connected';
+                    stateTone = 'ready';
+                  }
+                } else if (h.health === 'not_logged_in') {
+                  stateText = 'Sign in';
+                  stateTone = 'warn';
+                } else {
+                  stateText = 'Install';
+                  stateTone = 'muted';
+                }
+              }
+
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className="vn-htile"
+                  data-hidden={isHidden}
+                  onClick={() => onSelect(id)}
+                >
+                  <div className="vn-htile-top">
+                    <HarnessTileGlyph id={id} size={15} />
+                    <span className="vn-htile-name">{name}</span>
+                  </div>
+                  <div className="vn-htile-state" data-tone={stateTone}>
+                    {tile.kind === 'catalog' ? (
+                      <Plus size={10} />
+                    ) : (
+                      <span className="vn-htile-dot" aria-hidden="true" />
+                    )}
+                    <span>{stateText}</span>
+                    {isHidden && <span className="vn-htile-hidden-tag">· Hidden</span>}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

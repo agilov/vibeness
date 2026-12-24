@@ -19,6 +19,7 @@ async function connect(app: VibenessApp) {
   await expect(toggle).not.toBeChecked();
   await toggle.click();
   await expect(toggle).toBeChecked();
+  await app.page.keyboard.press('Escape');
 }
 
 const open = (app: VibenessApp) => app.page.getByRole('region', { name: 'Open in Claude Code' });
@@ -88,7 +89,13 @@ test('turning it off removes the hook and the sessions', async ({ app, claude, w
   const settings = path.join(world.home, '.claude/settings.json');
   expect(readFileSync(settings, 'utf8')).toContain('asyncRewake');
   await expect(open(app)).toBeVisible();
-  await app.page.getByRole('switch', { name: 'Chat with open Claude Code sessions' }).click();
+  await app.openHarnesses();
+  const toggle = app.page.getByRole('switch', { name: 'Chat with open Claude Code sessions' });
+  await expect(toggle).toBeChecked();
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  await app.page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(app.threads.first()).toBeVisible();
   await expect(open(app)).toHaveCount(0);
   expect(existsSync(settings) && readFileSync(settings, 'utf8').includes('asyncRewake')).toBe(false);
 });

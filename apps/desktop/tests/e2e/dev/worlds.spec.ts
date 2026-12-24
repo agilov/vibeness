@@ -141,7 +141,7 @@ test('a link continues a chat of the app in Web DevTools', async ({ page, devUrl
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: devUrl });
   await page.request.post(`${devUrl}/__world/use`, { data: { world: 'real' } });
   await openDevtools(page, devUrl);
-  await page.getByRole('button', { name: 'Customize' }).click();
+  await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('button', { name: 'Import chats' }).click();
   // Its middle is under the panel.
   await page.locator('.vn-import-title', { hasText: 'Add a discount code field' }).click({ position: { x: 5, y: 5 } });

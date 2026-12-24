@@ -140,7 +140,7 @@ interface SidebarThreadsProps {
   threads: MultiHostThreadSummary[];
   activeThreadId: string | null;
   activeHostId?: string;
-  focusedPageActive: boolean;
+  hideSelection: boolean;
   /** Open in Claude Code, not a chat here yet. */
   openSessions?: OpenSession[];
   onOpenSession?: (sessionId: string) => void;
@@ -165,7 +165,7 @@ export function SidebarThreads({
   threads,
   activeThreadId,
   activeHostId = 'local',
-  focusedPageActive,
+  hideSelection,
   openSessions = [],
   onOpenSession,
   onSelectThread,
@@ -632,7 +632,7 @@ export function SidebarThreads({
                   const tHostId = t.hostId || 'local';
                   const compositeKey = `${tHostId}:${t.id}`;
                   const isActive =
-                    t.id === activeThreadId && tHostId === activeHostId && !focusedPageActive;
+                    t.id === activeThreadId && tHostId === activeHostId && !hideSelection;
                   const isMenuTarget =
                     threadMenu?.thread.id === t.id &&
                     (threadMenu?.thread.hostId || 'local') === tHostId;

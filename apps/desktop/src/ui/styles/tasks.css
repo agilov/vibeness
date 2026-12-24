@@ -129,7 +129,7 @@
 }
 
 .vn-task-field-row > :last-child {
-  flex: 0 0 180px;
+  flex: 1;
 }
 
 .vn-task-summary {
@@ -288,4 +288,22 @@
   color: var(--accent-text);
   font-variant-numeric: tabular-nums;
   text-align: center;
+}
+
+.vn-right-sidebar .vn-harnesses-wrap {
+  padding: 12px 14px 24px;
+}
+
+.vn-right-sidebar .vn-harnesses-container {
+  gap: 16px;
+}
+
+.vn-right-sidebar .vn-harnesses-head {
+  align-items: center;
+}
+
+.vn-right-sidebar .vn-harnesses-head h1 {
+  font-size: var(--font-size-lg);
+  line-height: var(--leading-lg);
+  margin: 0;
 }

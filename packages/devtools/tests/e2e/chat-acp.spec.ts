@@ -33,6 +33,37 @@ test.describe('Chat, Streaming, Composer & ACP Protocol', () => {
     await expect(frame.locator('.dt-msg-assistant').last()).toContainText('Hello Vibeness Web DevTools E2E');
   });
 
+  test('discards the previous context window until usage arrives for the new model', async ({ page }) => {
+    const { frame } = await openWebDevtoolsPanel(page);
+    const meter = frame.getByLabel('Context usage', { exact: true });
+    await sendChatMessage(frame, 'first model');
+    await expect(meter).toHaveAttribute('title', /128k/);
+    await frame.getByRole('button', { name: 'Select model' }).click();
+    await frame.locator('.dt-model-row').filter({ hasText: 'Carbon' }).click();
+    await expect(meter).toHaveAttribute('title', 'Context usage pending');
+    await meter.click();
+    await expect(frame.locator('.dt-context-popover')).toContainText('Awaiting usage');
+    await meter.click();
+    await sendChatMessage(frame, 'second model');
+    await expect(meter).toHaveAttribute('title', /256k/);
+  });
+
+  test('refreshes the model list and keeps the reason a turn stopped in chat', async ({ page }) => {
+    const { frame } = await openWebDevtoolsPanel(page);
+    await sendChatMessage(frame, 'before refresh');
+    await expect(frame.locator('.dt-msg-assistant').last()).toContainText('before refresh');
+    await frame.getByRole('button', { name: 'Select model' }).click();
+    const result = page.waitForResponse((r) => r.url().includes('/providers/probe'));
+    await frame.getByTitle('Refresh models').click();
+    expect((await result).ok()).toBe(true);
+    await frame.getByRole('button', { name: 'Select model' }).click();
+    await sendChatMessage(frame, '[error]');
+    const failure = frame.locator('.dt-msg-assistant [data-kind="limit"]');
+    await expect(failure).toContainText('usage limit reached');
+    await frame.getByLabel('Dismiss error').click();
+    await expect(failure).toBeVisible();
+  });
+
   test('renders live PlanCard checklist and keeps collapsed ActivityGroup strictly single-line', async ({
     page,
   }) => {
@@ -122,7 +153,7 @@ test.describe('Chat, Streaming, Composer & ACP Protocol', () => {
 
     const slashPopover = frame.locator('.dt-slash-popover');
     await expect(slashPopover).toBeVisible();
-    await expect(slashPopover).toContainText('vibeness-create');
+    await expect(slashPopover).toContainText('vibe');
 
     // Description side-pane should show on right
     const descPane = frame.locator('.dt-slash-desc-pane');

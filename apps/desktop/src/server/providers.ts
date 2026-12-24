@@ -8,7 +8,7 @@ import {
   type CatalogHarnessSpec,
   type CustomHarnessEntry,
 } from './harnesses/store.ts';
-import { getVibenessHome } from './profiles.ts';
+import { getVibenessHome, harnessProcessEnv } from './profiles.ts';
 import type { InstallOption, ModelOption, ProviderStatus } from './types.ts';
 
 let harnessesStoreSingleton: HarnessesStore | null = null;
@@ -247,7 +247,7 @@ function buildProviders(): Record<string, AcpProviderSpec> {
       defaultModels: AGY_DEFAULT_MODELS,
       installCommand: agyInstall[0].command,
       installOptions: agyInstall,
-      loginCommand: 'agy',
+      loginCommand: 'agy login',
       docsUrl: 'https://antigravity.google',
     },
     claude: {
@@ -331,7 +331,7 @@ function execFileText(
   envOverrides?: Record<string, string>,
 ): Promise<{ ok: boolean; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    const env = { ...process.env, ...(envOverrides || {}) };
+    const env = harnessProcessEnv(envOverrides);
     delete env.CLAUDECODE;
     execFile(command, args, { timeout: timeoutMs, env }, (err, stdout, stderr) => {
       resolve({
@@ -343,22 +343,14 @@ function execFileText(
   });
 }
 
-function formatEnvPrefixedCmd(cmd: string, envOverrides?: Record<string, string>): string {
-  if (!envOverrides) return cmd;
-  const entries = Object.entries(envOverrides).filter(([, v]) => Boolean(v));
-  if (entries.length === 0) return cmd;
-  const prefix = entries.map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(' ');
-  return `${prefix} ${cmd}`;
-}
-
 async function detectClaudeStatus(
   spec: AcpProviderSpec,
   envOverrides?: Record<string, string>,
 ): Promise<ProviderStatus> {
-  const loginCommand = formatEnvPrefixedCmd(spec.loginCommand, envOverrides);
+  const loginCommand = spec.loginCommand;
   const claudeBin = findBinaryInPath('claude');
   const adapterInstalled = Boolean(process.env.CLAUDE_ACP_BIN || findBinaryInPath('claude-agent-acp'));
-  const hasApiKey = Boolean(process.env.ANTHROPIC_API_KEY && process.env.ANTHROPIC_API_KEY.trim());
+  const hasApiKey = Boolean(harnessProcessEnv(envOverrides).ANTHROPIC_API_KEY?.trim());
 
   if (!claudeBin && !adapterInstalled && !hasApiKey) {
     return {
@@ -401,8 +393,10 @@ async function detectClaudeStatus(
           detail = 'Run `claude auth login` in your terminal to sign in.';
         }
       } catch {
-        // Older Claude CLI without JSON auth status — check ~/.claude existence
-        if (existsSync(path.join(os.homedir(), '.claude', '.credentials.json')) || existsSync(path.join(os.homedir(), '.claude.json'))) {
+        // Older CLI without JSON status. Never check a different profile's login.
+        const dir = envOverrides?.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude');
+        if (existsSync(path.join(dir, '.credentials.json')) ||
+            (!envOverrides?.CLAUDE_CONFIG_DIR && existsSync(path.join(os.homedir(), '.claude.json')))) {
           loggedIn = true;
         }
       }
@@ -430,10 +424,10 @@ async function detectCodexStatus(
   spec: AcpProviderSpec,
   envOverrides?: Record<string, string>,
 ): Promise<ProviderStatus> {
-  const loginCommand = formatEnvPrefixedCmd(spec.loginCommand, envOverrides);
+  const loginCommand = spec.loginCommand;
   const codexBin = findBinaryInPath('codex');
   const adapterInstalled = Boolean(process.env.CODEX_ACP_BIN || findBinaryInPath('codex-acp'));
-  const hasApiKey = Boolean(process.env.OPENAI_API_KEY && process.env.OPENAI_API_KEY.trim());
+  const hasApiKey = Boolean(harnessProcessEnv(envOverrides).OPENAI_API_KEY?.trim());
 
   if (!codexBin && !adapterInstalled && !hasApiKey) {
     return {
@@ -487,7 +481,7 @@ async function detectCodexStatus(
   };
 }
 
-async function detectAgyStatus(spec: AcpProviderSpec): Promise<ProviderStatus> {
+async function detectAgyStatus(spec: AcpProviderSpec, env?: Record<string, string>): Promise<ProviderStatus> {
   const agyBin = process.env.AGY_BIN
     ? (existsSync(process.env.AGY_BIN) ? process.env.AGY_BIN : null)
     : findBinaryInPath('agy');
@@ -508,21 +502,20 @@ async function detectAgyStatus(spec: AcpProviderSpec): Promise<ProviderStatus> {
     };
   }
 
-  // Check if Antigravity local state directory exists as a lightweight sign-in heuristic
-  const agyDir = path.join(os.homedir(), '.gemini', 'antigravity');
-  const hasLocalConfig = existsSync(agyDir);
+  // Starting the CLI can create its config directory even before sign-in.
+  const signedIn = (await execFileText(agyBin, ['login', '--status'], 3000, env)).ok;
 
   return {
     id: 'agy',
     name: spec.label,
     subtitle: spec.subtitle,
-    health: hasLocalConfig ? 'ready' : 'not_logged_in',
+    health: signedIn ? 'ready' : 'not_logged_in',
     installed: true,
-    loggedIn: hasLocalConfig,
+    loggedIn: signedIn,
     installCommand: spec.installCommand,
     loginCommand: spec.loginCommand,
     docsUrl: spec.docsUrl,
-    detail: hasLocalConfig ? undefined : 'Run `agy` in your terminal to sign in.',
+    detail: signedIn ? undefined : 'Run `agy` in your terminal to sign in.',
   };
 }
 
@@ -606,7 +599,7 @@ export async function detectProvidersStatus(
 
   const providers = buildProviders();
   const [agy, claude, codex] = await Promise.all([
-    detectAgyStatus(providers.agy),
+    detectAgyStatus(providers.agy, envByProvider?.agy),
     detectClaudeStatus(providers.claude, envByProvider?.claude),
     detectCodexStatus(providers.codex, envByProvider?.codex),
   ]);
@@ -615,7 +608,7 @@ export async function detectProvidersStatus(
   for (const cid of storeData.enabledCatalogIds) {
     const spec = CATALOG_HARNESSES.find((c) => c.id === cid);
     if (spec) {
-      catalogStatuses.push(detectCatalogStatus(spec, envByProvider?.[cid]));
+      catalogStatuses.push(detectCatalogStatus(spec, envByProvider?.[cid] ?? envByProvider?.agy));
     }
   }
 
@@ -635,9 +628,8 @@ export async function detectProvidersStatus(
  * Picks the best initial provider ID:
  * respects explicit AGENT_PROVIDER env, otherwise prefers the first ready provider.
  */
-export async function pickDefaultProviderId(): Promise<string> {
+export function pickDefaultProviderId(statuses: ProviderStatus[]): string {
   if (process.env.AGENT_PROVIDER) return process.env.AGENT_PROVIDER;
-  const statuses = await detectProvidersStatus();
   const ready = statuses.find((s) => s.health === 'ready');
   return ready?.id ?? statuses[0]?.id ?? 'claude';
 }
