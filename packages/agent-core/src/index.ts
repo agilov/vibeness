@@ -1,5 +1,6 @@
 export * from './binaries.ts';
 export * from './connection.ts';
+export * from './devtools-chats.ts';
 export * from './handoff.ts';
 export * from './moves.ts';
 export * from './open-session.ts';

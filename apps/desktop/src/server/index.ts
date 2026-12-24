@@ -6,7 +6,7 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { type ChatMove, ChatMoves, configFolder, loginFolders, ownLoginFolders } from '@vibeness/agent-core';
+import { type ChatMove, ChatMoves, configFolder, DevtoolsChats, loginFolders, ownLoginFolders } from '@vibeness/agent-core';
 import { AcpSessionManager } from './acp-session.ts';
 import {
   CliSyncStore,
@@ -57,7 +57,7 @@ import { createSessionToken, verifyLocalRequest } from './security.ts';
 import { SelfUpdateManager } from './self-update.ts';
 import { resolveSourceLayout } from './source-layout.ts';
 import { TerminalManager } from './terminal.ts';
-import { ThreadRegistry } from './thread-registry.ts';
+import { OriginalChanged, ThreadRegistry } from './thread-registry.ts';
 import {
   API_BASE,
   type ElementContext,
@@ -383,6 +383,7 @@ function getCliSyncStore(profileId: string): CliSyncStore {
 
 // ─── Chats that move to Web DevTools and back ───
 const chatMoves = new ChatMoves(getVibenessHome());
+const devtoolsChats = new DevtoolsChats(getVibenessHome());
 const ownerOf = (profileId: string) => `vibeness:${profileId}`;
 
 /** Another profile has another login, and the chat would not be found with it. */
@@ -426,7 +427,7 @@ function getProfileRegistry(key: string): ThreadRegistry {
         get: (harness) => harnessInfo.get(key, harness),
         save: (harness, offer) => void harnessInfo.save(key, harness, offer),
       },
-      { moves: chatMoves, owner: ownerOf(key) },
+      { moves: chatMoves, devtools: devtoolsChats, owner: ownerOf(key) },
     );
     registriesByKey.set(key, reg);
   }
@@ -585,7 +586,7 @@ function discoverSessions() {
   return discoverCliSessions(
     (providerId) => profileManager.resolveHarnessEnv(id, providerId),
     getActiveRegistry().getImportedSessionIndex(),
-  );
+  ).map((s) => ({ ...s, inDevtools: devtoolsChats.has(s.providerId, s.externalSessionId) }));
 }
 
 // ─── What the harnesses offer ───
@@ -1844,7 +1845,7 @@ const server = http.createServer(async (req, res) => {
 
     // ─── Import of sessions of the harnesses ───
     if (req.method === 'GET' && route === '/cli-sessions') {
-      sendJson(res, 200, { ok: true, sessions: discoverSessions() });
+      sendJson(res, 200, { ok: true, sessions: discoverSessions().filter((s) => !s.inDevtools) });
       return;
     }
 
@@ -1875,6 +1876,9 @@ const server = http.createServer(async (req, res) => {
         }
         const parsed = parseCliSessionTranscript(item.providerId, item.filePath);
         if (!parsed) continue;
+        // A copy that is here already can still be opened.
+        const isHere = threadRegistry.getImportedSessionIndex().has(`${parsed.providerId}:${parsed.externalSessionId}`);
+        if (devtoolsChats.has(parsed.providerId, parsed.externalSessionId) && (item.again || !isHere)) continue;
         syncStore.undismiss(parsed.providerId, parsed.externalSessionId);
         const rec = threadRegistry.importCliThread(parsed, item.filePath, item.again === true);
         importedThreadIds.push(rec.id);
@@ -1893,14 +1897,17 @@ const server = http.createServer(async (req, res) => {
         attachments?: FileAttachment[];
         /** Stop the agent for this message instead of queueing it. */
         now?: boolean;
+        /** Bring in the news from the original of a copy first. */
+        update?: boolean;
       }>(req);
       const thread = threadRegistry.getThread(body.threadId);
       try {
         threadRegistry.dropMoved();
         if (body.threadId && !threadRegistry.findThread(body.threadId)) throw new Error('This chat is not here any more.');
+        if (body.update && thread.manager.isCopy) threadRegistry.updateCopy(thread.id);
         threadRegistry.assertReady(thread.id);
       } catch (err) {
-        sendJson(res, 409, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        sendJson(res, 409, { ok: false, changed: err instanceof OriginalChanged, error: err instanceof Error ? err.message : String(err) });
         return;
       }
       thread.manager.submit(

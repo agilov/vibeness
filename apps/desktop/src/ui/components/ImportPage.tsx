@@ -135,7 +135,7 @@ export function ImportPage({ hosts, onOpen }: ImportPageProps) {
         <ul className="vn-import-list" aria-label={shown.query ? 'Found chats' : 'Recent chats'}>
           {shown.rows.map((row) => (
             <li key={`${row.hostId}:${row.filePath}`}>
-              <button type="button" className="vn-import-row" disabled={opening !== null} onClick={() => void open(row)}>
+              <button type="button" className="vn-import-row" disabled={opening !== null || (row.inDevtools && !row.threadId)} onClick={() => void open(row)}>
                 <HarnessTileGlyph id={row.providerId} size={14} />
                 <span className="vn-import-text">
                   <span className="vn-import-title">{row.title}</span>
@@ -143,11 +143,12 @@ export function ImportPage({ hosts, onOpen }: ImportPageProps) {
                 </span>
                 <span className="vn-import-meta">
                   {row.threadId && 'In sidebar · '}
+                  {row.inDevtools && <span title="Choose + → Move to Vibeness there to continue it here">In Web DevTools · </span>}
                   {hosts.length > 1 && `${row.hostName} · `}
                   <span title={row.cwd}>{row.cwd.split('/').filter(Boolean).pop()}</span> · {ago(row.updatedAt)}
                 </span>
               </button>
-              {row.copied && (
+              {row.copied && !row.inDevtools && (
                 <button
                   type="button"
                   className="vn-import-again"

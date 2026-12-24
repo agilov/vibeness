@@ -1,3 +1,4 @@
+import { DevtoolsChats } from '@vibeness/agent-core';
 import { seedClaudeCliSession } from '@vibeness/testkit';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -107,13 +108,12 @@ test('an imported chat is a copy that the user updates by hand', async ({ app, w
   await expect(note).toContainText('The original has gone on since.');
   await expect(app.replies.last()).toContainText('Renamed.');
   await app.send('Go on');
-  await expect(app.page.getByRole('alert')).toContainText('Update this copy first');
-  await note.getByRole('button', { name: 'Update' }).click();
-  await expect(app.replies.last()).toContainText('New logo.');
-  await expect(app.page.getByRole('alert')).toBeHidden();
-  // The message was not lost.
+  // The message is not lost, and one click updates the copy and sends it.
+  await expect(note).toContainText('your message was not sent yet');
   await expect(app.composer).toHaveText('Go on');
-  await app.composer.press('Enter');
+  await note.getByRole('button', { name: 'Update and send' }).click();
+  await expect(app.page.getByText('New logo.')).toBeVisible();
+  await expect(app.composer).toHaveText('');
   await expect(app.replies.last()).toContainText('Go on');
   await expect(note).toBeHidden();
   expect(readFileSync(filePath, 'utf8')).toBe(original + more);
@@ -124,6 +124,19 @@ test('an imported chat is a copy that the user updates by hand', async ({ app, w
   await app.page.locator('li', { has: row }).getByRole('button', { name: 'Import again' }).click();
   await expect(note).toContainText('Copy from Claude Code');
   await expect(app.thread('Rename the shop')).toHaveCount(2);
+});
+
+test('chats of Web DevTools are not offered for import', async ({ app, world }) => {
+  const id = seedClaudeCliSession(world, 'Made in the browser', 'Done.', 5);
+  const store = world.writeHomeFile('site/chats.json', '{}');
+  new DevtoolsChats(world.vibenessHome).save(store, [`claude:${id}`]);
+  await app.customize('Import chats');
+  const row = app.page.locator('.vn-import-row', { hasText: 'Made in the browser' });
+  await expect(app.page.locator('.vn-import-row').first()).toBeVisible();
+  await expect(row).toHaveCount(0);
+  await app.page.getByRole('searchbox', { name: 'Search chats' }).fill('browser');
+  await expect(row).toContainText('In Web DevTools');
+  await expect(row).toBeDisabled();
 });
 
 test('says why the chats of another machine cannot be read', async ({ app }) => {

@@ -17,7 +17,7 @@ export function importableChats(
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) {
     return sessions
-      .filter((s) => !s.alreadyImported && !isDismissed(s))
+      .filter((s) => !s.alreadyImported && !s.inDevtools && !isDismissed(s))
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .slice(0, RECENT)
       .map((s) => toChat(s));
@@ -46,6 +46,7 @@ function toChat(s: CliSessionSummary, excerpt?: string): ImportableChat {
     filePath: s.filePath,
     threadId: s.importedThreadId ?? null,
     copied: s.isCopy,
+    inDevtools: s.inDevtools,
     excerpt,
   };
 }

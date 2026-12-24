@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { type ChatMove, type ChatMoves, chatLink, configFolder, loginFolders, ownLoginFolders, readTranscript } from '@vibeness/agent-core';
+import { type ChatMove, type ChatMoves, type DevtoolsChats, chatLink, configFolder, loginFolders, ownLoginFolders, readTranscript } from '@vibeness/agent-core';
 import { AcpSessionManager, type HarnessInfoAccess, type PersistedSessionState } from './acp-session.ts';
 import {
   type ImportedSessionIndexEntry,
@@ -123,9 +123,13 @@ function readOrigin(entry: PersistedThreadEntry): { origin?: CopyOrigin; restore
 /** Chats can be moved between Vibeness and Web DevTools; see `ChatMoves`. */
 export interface MoveAccess {
   moves: ChatMoves;
+  devtools: DevtoolsChats;
   /** This list of chats, as an owner. */
   owner: string;
 }
+
+/** The user has to see what was said in the original before a message can follow it. */
+export class OriginalChanged extends Error {}
 
 export class ThreadRegistry extends EventEmitter {
   private readonly cwd: string;
@@ -389,12 +393,17 @@ export class ThreadRegistry extends EventEmitter {
     };
   }
 
+  private isInDevtools({ providerId, sessionId }: CopyOrigin): boolean {
+    return this.moving?.devtools.has(providerId, sessionId) ?? false;
+  }
+
   private copyState({ origin, originChanged, manager }: ThreadRecord): ChatCopy | undefined {
     if (!origin) return undefined;
     const pending = manager.isCopy;
     const modified = pending ? (statSync(origin.filePath, { throwIfNoEntry: false })?.mtimeMs ?? 0) : 0;
     return {
       from: origin.providerId,
+      fromDevtools: this.isInDevtools(origin),
       pending,
       changed: pending && originChanged,
       active: Date.now() - modified < ACTIVE_MS,
@@ -609,11 +618,12 @@ export class ThreadRegistry extends EventEmitter {
     const rec = this.threads.get(threadId);
     if (!rec?.origin || !rec.manager.isCopy || rec.manager.getSnapshot().isRunning) return;
     const { providerId, sessionId } = rec.origin;
+    const place = this.isInDevtools(rec.origin) ? 'Web DevTools' : nameOf(providerId);
     this.lookAtOriginal(rec);
     if (readTranscript(providerId, sessionId, this.loginOf(providerId))?.busy) {
-      throw new Error(`The agent is still answering in the original of this chat, in ${nameOf(providerId)}. Wait until it is done.`);
+      throw new Error(`The agent is still answering in the original of this chat, in ${place}. Wait until it is done.`);
     }
-    if (rec.originChanged) throw new Error(`The original has gone on in ${nameOf(providerId)}. Update this copy first.`);
+    if (rec.originChanged) throw new OriginalChanged(`The original has gone on in ${place}. Update this copy first.`);
   }
 
   // ─── Moving a chat ───

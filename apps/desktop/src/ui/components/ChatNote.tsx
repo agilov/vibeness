@@ -5,12 +5,14 @@ const NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', p
 
 interface ChatNoteProps {
   thread: Pick<ThreadSummary, 'copy' | 'offered'>;
+  /** A message waits in the field because of the news in the original. */
+  waiting: boolean;
   onUpdate: () => void;
   onKeep: () => void;
 }
 
 /** Says above the message field whose chat this is, as long as that matters. */
-export function ChatNote({ thread: { copy, offered }, onUpdate, onKeep }: ChatNoteProps) {
+export function ChatNote({ thread: { copy, offered }, waiting, onUpdate, onKeep }: ChatNoteProps) {
   if (offered) {
     return (
       <div className="vn-guest-note" role="note">
@@ -23,14 +25,16 @@ export function ChatNote({ thread: { copy, offered }, onUpdate, onKeep }: ChatNo
     );
   }
   if (!copy || (!copy.pending && !copy.textOnly)) return null;
-  const from = NAMES[copy.from] ?? copy.from;
+  const from = copy.fromDevtools ? 'Web DevTools' : (NAMES[copy.from] ?? copy.from);
   return (
     <div className="vn-guest-note" role="note">
       <Copy size={13} />
       {!copy.pending ? (
-        <span>{from} cannot copy a session, so its agent knows this chat only from the text of the last messages.</span>
+        <span>{NAMES[copy.from] ?? copy.from} cannot copy a session, so its agent knows this chat only from the text of the last messages.</span>
       ) : copy.changed ? (
-        <span>Copy from {from}. The original has gone on since.</span>
+        <span role={waiting ? 'alert' : undefined}>
+          Copy from {from}. The original has gone on since{waiting ? ', so your message was not sent yet' : ''}.
+        </span>
       ) : (
         <span>
           Copy from {from}. {copy.active
@@ -40,7 +44,7 @@ export function ChatNote({ thread: { copy, offered }, onUpdate, onKeep }: ChatNo
       )}
       {copy.pending && copy.changed && (
         <button type="button" onClick={onUpdate}>
-          Update
+          {waiting ? 'Update and send' : 'Update'}
         </button>
       )}
     </div>

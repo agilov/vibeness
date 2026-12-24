@@ -949,10 +949,15 @@ export function VibenessApp() {
     return () => sub.close();
   }, [activeHostId, activeThreadId, sessionEpoch, applySnapshot, maybeApplyPreferredMode]);
 
+  /** The chat whose message waits until its copy is updated; see `ChatNote`. */
+  const [waitsForUpdate, setWaitsForUpdate] = useState<string | null>(null);
+  const updateFirstRef = useRef(false);
   const sendSegments = useCallback(
     async (segments: UserMessageSegment[], attachments: FileAttachment[] = [], now = false) => {
       setError(null);
-      const res = await apiFetch('/send', {
+      const threadId = activeThreadIdRef.current;
+      setWaitsForUpdate(null);
+      const request = apiFetch('/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -960,11 +965,15 @@ export function VibenessApp() {
           segments,
           attachments,
           now,
+          update: updateFirstRef.current,
         }),
       });
+      updateFirstRef.current = false;
+      const res = await request;
       if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        setError(data.error || `Request failed (${res.status})`);
+        const data = (await res.json().catch(() => ({}))) as { error?: string; changed?: boolean };
+        if (data.changed) setWaitsForUpdate(threadId);
+        else setError(data.error || `Request failed (${res.status})`);
         // It was not sent, so it must not be lost.
         composerRef.current?.loadSegments(segments);
       }
@@ -1915,7 +1924,16 @@ export function VibenessApp() {
                 {activeThread && (
                   <ChatNote
                     thread={activeThread}
-                    onUpdate={() => void changeThread('/threads/update-copy', { threadId: activeThread.id }).then(() => setError(null), showFailure)}
+                    waiting={waitsForUpdate === activeThread.id}
+                    onUpdate={() => {
+                      updateFirstRef.current = waitsForUpdate === activeThread.id;
+                      if (updateFirstRef.current) composerRef.current?.submit();
+                      // Sending has taken it, unless the field is empty by now.
+                      if (updateFirstRef.current || waitsForUpdate !== activeThread.id) {
+                        updateFirstRef.current = false;
+                        void changeThread('/threads/update-copy', { threadId: activeThread.id }).catch(showFailure);
+                      }
+                    }}
                     onKeep={() => void changeThread('/threads/withdraw', { threadId: activeThread.id }).catch(showFailure)}
                   />
                 )}

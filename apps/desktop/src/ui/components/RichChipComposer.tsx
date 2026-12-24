@@ -61,6 +61,8 @@ export interface RichChipComposerHandle {
   loadSegments: (segments: UserMessageSegment[]) => void;
   focus: () => void;
   clear: () => void;
+  /** The same as Enter. */
+  submit: () => void;
 }
 
 interface RichChipComposerProps {
@@ -1125,18 +1127,6 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
       [createElementChip, createFileChip, createMentionChip, placeCaretAfter, recomputeHasContent],
     );
 
-    useImperativeHandle(
-      ref,
-      () => ({
-        insertElementsAtCursor,
-        insertAttachmentAtCursor,
-        loadSegments,
-        focus: () => editorRef.current?.focus(),
-        clear,
-      }),
-      [insertElementsAtCursor, insertAttachmentAtCursor, loadSegments, clear],
-    );
-
     const serializeSegments = useCallback((): UserMessageSegment[] => {
       const el = editorRef.current;
       if (!el) return [];
@@ -1220,6 +1210,19 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
         await onSend(segments, []);
       },
       [isRunning, serializeSegments, clear, onSend, onQueue, onSendNow],
+    );
+
+    useImperativeHandle(
+      ref,
+      () => ({
+        insertElementsAtCursor,
+        insertAttachmentAtCursor,
+        loadSegments,
+        focus: () => editorRef.current?.focus(),
+        clear,
+        submit: () => void handleSubmit(false),
+      }),
+      [insertElementsAtCursor, insertAttachmentAtCursor, loadSegments, clear, handleSubmit],
     );
 
     const commandsList = withVibe(availableCommands.length > 0 ? availableCommands : FALLBACK_COMMANDS);

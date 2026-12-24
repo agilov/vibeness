@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { ChatMoves } from '@vibeness/agent-core';
+import { ChatMoves, DevtoolsChats } from '@vibeness/agent-core';
 import { FAKE_AGENT_PATH } from '@vibeness/testkit';
 import { ThreadRegistry as DevtoolsRegistry } from '../../../../packages/devtools/src/core/thread-registry.ts';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -60,7 +60,7 @@ function vibeness(): ThreadRegistry {
     () => ({ CLAUDE_CONFIG_DIR: path.join(dir, 'profile-claude') }),
     ({ externalSessionId }) => deleted.push(externalSessionId),
     undefined,
-    { moves: new ChatMoves(path.join(dir, 'home')), owner: 'vibeness:default' },
+    { moves: new ChatMoves(path.join(dir, 'home')), devtools: new DevtoolsChats(path.join(dir, 'home')), owner: 'vibeness:default' },
   );
   open.push(registry);
   return registry;
@@ -191,6 +191,12 @@ test('a chat moves to Web DevTools and back, with its login', async () => {
 
   await there.manager.sendMessage('[session]');
   expect(link).toContain(JSON.parse(said(there).at(-1)!).id);
+
+  // Vibeness knows whose it is now.
+  const owned = new DevtoolsChats(path.join(dir, 'home'));
+  const session = link.split('/').at(-1)!;
+  await Bun.sleep(500);
+  expect(owned.has('claude', session)).toBe(true);
 
   const back = web.offer(there.id);
   expect(back).toBe(link);

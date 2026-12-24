@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { AcpSessionManager, type PersistedSessionState } from './acp-session.ts';
-import { type ChatMove, ChatMoves, chatLink, ownLoginFolders, readTranscript } from '@vibeness/agent-core';
+import { type ChatMove, ChatMoves, chatLink, DevtoolsChats, ownLoginFolders, readTranscript } from '@vibeness/agent-core';
 import type { ServerEvent, SlashCommandOption, ThreadSummary } from './types.ts';
 
 interface PersistedThreadEntry {
@@ -71,6 +71,7 @@ export class ThreadRegistry extends EventEmitter {
   private cachedCommands: SlashCommandOption[] = [];
   private saveTimer: NodeJS.Timeout | null = null;
   private readonly moves = new ChatMoves();
+  private readonly ownChats = new DevtoolsChats();
   /** This list of chats, as an owner; see `ChatMoves`. */
   private readonly owner: string;
   private readonly lookout: NodeJS.Timeout;
@@ -93,6 +94,7 @@ export class ThreadRegistry extends EventEmitter {
       this.loadFromDisk();
     }
     this.dropMoved();
+    this.saveOwnChats();
     this.lookout = setInterval(() => this.dropMoved(), 1_000);
     this.lookout.unref();
     if (this.threads.size === 0) {
@@ -152,6 +154,13 @@ export class ThreadRegistry extends EventEmitter {
     this.saveTimer.unref();
   }
 
+  /** Vibeness must not offer these for import. */
+  private saveOwnChats(): void {
+    if (!this.persistent) return;
+    const sessions = [...this.threads.values()].flatMap((rec) => this.sessionOf(rec) ?? []);
+    this.ownChats.save(this.storePath, sessions.map((s) => `${s.providerId}:${s.sessionId}`));
+  }
+
   private flushToDisk(): void {
     if (!this.persistent) return;
     try {
@@ -197,6 +206,7 @@ export class ThreadRegistry extends EventEmitter {
       const tmpPath = `${this.storePath}.tmp`;
       writeFileSync(tmpPath, JSON.stringify(payload), 'utf8');
       renameSync(tmpPath, this.storePath);
+      this.saveOwnChats();
     } catch {
       // Ignore disk write errors (e.g. read-only filesystem)
     }

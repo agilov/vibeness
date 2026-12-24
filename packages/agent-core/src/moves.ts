@@ -71,11 +71,13 @@ export function withLogin(base: NodeJS.ProcessEnv, login: Record<string, string>
   return Object.assign(env, login);
 }
 
+export const vibenessHomeDir = (): string => process.env.VIBENESS_HOME || path.join(os.homedir(), '.vibeness');
+
 export class ChatMoves {
   private readonly dir: string;
   private seen: { mtimeMs: number; claims: ChatMove[] } | null = null;
 
-  constructor(vibenessHome = process.env.VIBENESS_HOME || path.join(os.homedir(), '.vibeness')) {
+  constructor(vibenessHome = vibenessHomeDir()) {
     this.dir = path.join(vibenessHome, 'moves');
   }
 

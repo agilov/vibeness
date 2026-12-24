@@ -320,6 +320,8 @@ export interface ThreadSummary {
 export interface ChatCopy {
   /** The harness it was imported from. */
   from: string;
+  /** The original is a chat of Web DevTools. */
+  fromDevtools: boolean;
   /** Nothing was written here yet, so the session is not copied and the original can still be shown anew. */
   pending: boolean;
   /** The original has gone on since. Only known while `pending`. */
@@ -344,6 +346,8 @@ export interface CliSessionSummary {
   importedThreadId?: string;
   /** That chat is a copy, so there can be another one. */
   isCopy?: boolean;
+  /** A chat of Web DevTools. It can be moved from there, not imported. */
+  inDevtools?: boolean;
 }
 
 /** A chat of a harness, for the import page. */
@@ -358,6 +362,8 @@ export interface ImportableChat {
   threadId: string | null;
   /** The chat in Vibeness is a copy, so there can be another one. */
   copied?: boolean;
+  /** A chat of Web DevTools. It can be moved from there, not imported. */
+  inDevtools?: boolean;
   /** Where a search found something. */
   excerpt?: string;
 }
