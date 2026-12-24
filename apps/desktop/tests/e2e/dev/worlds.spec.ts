@@ -67,6 +67,7 @@ async function openDevtools(page: Page, url: string) {
   await expect(badge(page)).toHaveText('');
   await badge(page).click();
   await expect(devtools(page).locator('.dt-composer-editor')).toBeVisible({ timeout: 15_000 });
+  await expect(badge(page)).toBeHidden();
 }
 
 const openTool = (page: Page, name: 'Dev' | 'Sandbox') => devtools(page).getByRole('button', { name, exact: true }).click();

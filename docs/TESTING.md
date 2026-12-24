@@ -18,7 +18,7 @@ bun run dev:fake            # start in the fake world; real data is never opened
 bun run dev:fake busy       # …with a scenario
 ```
 
-The small button at the top of the window opens Web DevTools (also `⌘.`). In the interface the fake world is
+While Web DevTools is hidden, a small button at the top of the window opens it (also `⌘.`). In the interface the fake world is
 called a **sandbox**: while one is open, the button says so in orange. Open one, and go back to your data, with
 the **Dev** tool in Web DevTools, or from a terminal:
 

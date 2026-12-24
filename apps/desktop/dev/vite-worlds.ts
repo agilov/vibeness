@@ -55,6 +55,9 @@ function pageScript(
     const style = document.createElement('style');
     style.textContent =
       '[data-testid=world-badge]:hover{filter:brightness(1.3)}' +
+      // While DevTools is on the screen, its button has nothing to say, unless the core does.
+      'html[data-world=real]:has([data-vite-claude-picker=shell]:not([style*="display: none"])) ' +
+      '[data-testid=world-badge]:not([data-code=waiting],[data-code=broken]){display:none!important}' +
       '[data-testid=world-badge][data-code=waiting]::after{content:"\\00a0 new code waits"}' +
       '[data-testid=world-badge][data-code=broken]::after{content:"\\00a0 new code is broken"}';
     document.head.append(style);
