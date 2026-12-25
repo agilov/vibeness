@@ -16,8 +16,10 @@ import {
   PinOff,
   Server,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
+  Fragment,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
@@ -50,6 +52,7 @@ import {
   step,
   unpin,
 } from '../../server/sidebar';
+import type { Subagent } from '@vibeness/agent-core';
 import type { ThreadSummary } from '../../server/types';
 import { type Drop, dropAt, type PlacedRow, type Row } from '../sidebar-drop';
 import { useUnread } from '../use-unread';
@@ -105,12 +108,29 @@ type State = 'waiting' | 'running' | 'unread' | null;
 const STATE_TITLES = { waiting: 'Waiting for approval', running: 'Running', unread: 'Finished, not read yet' };
 const STATE_CLASSES = { waiting: 'vn-thread-warn-dot', running: 'vn-thread-live-dot', unread: 'vn-thread-new-dot' };
 
+const SUBAGENT_STATES: Record<Subagent['state'], string> = {
+  running: 'Running',
+  waiting: 'Waiting for approval',
+  done: 'Finished',
+  failed: 'Failed',
+  stopped: 'Stopped',
+};
+
+/** To the next line of the list, whatever it is. */
+function focusLine(from: HTMLElement, by: 1 | -1): void {
+  const lines = [...(from.closest('.vn-threads-list')?.querySelectorAll<HTMLElement>('[role=treeitem]') ?? [])];
+  lines[lines.indexOf(from) + by]?.focus();
+}
+
 interface SidebarThreadsProps {
   threads: MultiHostThreadSummary[];
   /** The user's order; null until it is known. */
   layout: SidebarLayout | null;
   onArrange: (by: (layout: SidebarLayout) => SidebarLayout) => void;
   activeThreadId: string | null;
+  /** The subagent of the active chat that is open. */
+  activeSubagentId?: string | null;
+  onOpenSubagent: (thread: MultiHostThreadSummary, id: string) => void;
   activeHostId?: string;
   hideSelection: boolean;
   onSelectThread: (thread: MultiHostThreadSummary) => void;
@@ -152,6 +172,8 @@ export function SidebarThreads({
   layout,
   onArrange,
   activeThreadId,
+  activeSubagentId = null,
+  onOpenSubagent,
   activeHostId = 'local',
   hideSelection,
   onSelectThread,
@@ -191,7 +213,11 @@ export function SidebarThreads({
   const stateOf = (t: MultiHostThreadSummary): State =>
     t.isRunning && t.pendingPermissionCount === 0 ? 'running' : t.pendingPermissionCount > 0 ? 'waiting' : unread.has(keyOf(t)) ? 'unread' : null;
   const stateOfGroup = (items: SidebarItem[]): State => {
-    const states = chatsIn(items).flatMap((id) => (byKey.has(id) ? [stateOf(byKey.get(id)!)] : []));
+    const states = chatsIn(items).flatMap((id) => {
+      const thread = byKey.get(id);
+      const working = thread?.subagents?.some((a) => a.state === 'running');
+      return thread ? [stateOf(thread), working ? ('running' as const) : null] : [];
+    });
     return (['waiting', 'running', 'unread'] as const).find((s) => states.includes(s)) ?? null;
   };
 
@@ -234,7 +260,9 @@ export function SidebarThreads({
     const elements = new Map([...list.querySelectorAll<HTMLElement>('[data-row]')].map((el) => [el.dataset.row!, el]));
     const rows = now[at.area].flatMap((row): PlacedRow[] => {
       const box = elements.get(row.id)?.getBoundingClientRect();
-      return box ? [{ ...row, top: box.top, bottom: box.bottom }] : [];
+      // The subagents below a chat belong to it.
+      const under = [...list.querySelectorAll(`[data-under="${CSS.escape(row.id)}"]`)].at(-1)?.getBoundingClientRect();
+      return box ? [{ ...row, top: box.top, bottom: under?.bottom ?? box.bottom }] : [];
     });
     if (rows.length === 0) return null;
     // Over the other area nothing is offered.
@@ -523,6 +551,75 @@ export function SidebarThreads({
     );
   };
 
+  // ─── Subagents ───
+  /** Chats whose finished subagents are unfolded. */
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
+  const renderSubagents = (row: Row, thread: MultiHostThreadSummary) => {
+    const all = thread.subagents ?? [];
+    if (all.length === 0) return null;
+    const works = (a: Subagent) => a.state === 'running' || a.state === 'waiting';
+    const isOpen = (a: Subagent) => row.id === activeKey && a.id === activeSubagentId;
+    // One that has finished stays in sight while something below it works, or while it is open.
+    const inSight = (a: Subagent): boolean => works(a) || isOpen(a) || all.some((b) => b.parent === a.id && inSight(b));
+    const line = (a: Subagent, level: number): ReactNode[] => [
+      <div
+        key={a.id}
+        className="vn-subagent-item"
+        data-under={row.id}
+        data-active={isOpen(a)}
+        data-state={a.state}
+        role="treeitem"
+        aria-level={row.depth + 1 + level}
+        aria-selected={isOpen(a)}
+        aria-label={`Subagent ${a.number}: ${a.title}, ${SUBAGENT_STATES[a.state].toLowerCase()}`}
+        title={`${a.title} · ${SUBAGENT_STATES[a.state]}`}
+        tabIndex={-1}
+        style={{ marginLeft: row.depth * INDENT + 8 + level * 12 }}
+        onClick={() => onOpenSubagent(thread, a.id)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') onOpenSubagent(thread, a.id);
+          else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') focusLine(e.currentTarget, e.key === 'ArrowUp' ? -1 : 1);
+          else return;
+          e.preventDefault();
+        }}
+      >
+        {works(a) && <span className={STATE_CLASSES[a.state === 'waiting' ? 'waiting' : 'running']} />}
+        {a.state === 'failed' && <X size={10} />}
+        <span className="vn-subagent-number">{a.number}</span>
+        <span className="vn-thread-title">{a.title}</span>
+      </div>,
+      // No deeper than two: below that they stand beside each other.
+      ...all.filter((b) => b.parent === a.id && shownNow(b)).flatMap((b) => line(b, Math.min(level + 1, 2))),
+    ];
+    const open = unfolded.has(row.id);
+    const shownNow = (a: Subagent) => open || inSight(a);
+    const hidden = all.filter((a) => !inSight(a)).length;
+    return (
+      <Fragment key={`${row.id}:subagents`}>
+        {all.filter((a) => (!a.parent || !all.some((b) => b.id === a.parent)) && shownNow(a)).flatMap((a) => line(a, 1))}
+        {hidden > 0 && (
+          <button
+            type="button"
+            className="vn-subagent-item vn-subagent-more"
+            data-under={row.id}
+            aria-expanded={open}
+            style={{ marginLeft: row.depth * INDENT + 20 }}
+            onClick={() =>
+              setUnfolded((now) => {
+                const next = new Set(now);
+                if (!next.delete(row.id)) next.add(row.id);
+                return next;
+              })
+            }
+          >
+            {open ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
+            {hidden} finished
+          </button>
+        )}
+      </Fragment>
+    );
+  };
+
   // ─── The keyboard ───
   const visible = [...areas.pinned, ...areas.items];
   const [cursor, setCursor] = useState<string | null>(null);
@@ -532,14 +629,13 @@ export function SidebarThreads({
     if (e.target !== e.currentTarget) return;
     const focusRow = (id: string | undefined | null) =>
       id && listRef.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"]`)?.focus();
-    const at = visible.findIndex((r) => r.id === row.id);
     const thread = byKey.get(row.id);
     const fold = (folded: boolean) => onArrange((now) => editGroup(now, row.id, { folded }));
     if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       onArrange((now) => step(now, row.id, e.key === 'ArrowUp' ? -1 : 1));
       requestAnimationFrame(() => focusRow(row.id));
     } else if (e.altKey || e.metaKey || e.ctrlKey) return;
-    else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') focusRow(visible[at + (e.key === 'ArrowUp' ? -1 : 1)]?.id);
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') focusLine(e.currentTarget, e.key === 'ArrowUp' ? -1 : 1);
     else if (e.key === 'ArrowRight' && row.group && !row.open) fold(false);
     else if (e.key === 'ArrowLeft' && row.group && row.open) fold(true);
     else if (e.key === 'ArrowLeft') focusRow(row.parent);
@@ -578,10 +674,10 @@ export function SidebarThreads({
         role="treeitem"
         aria-level={row.depth + 1}
         aria-expanded={group ? row.open : undefined}
-        aria-selected={row.id === activeKey}
+        aria-selected={row.id === activeKey && !activeSubagentId}
         aria-label={state ? `${title}, ${STATE_TITLES[state].toLowerCase()}` : title}
         tabIndex={row.id === tabStop ? 0 : -1}
-        data-active={row.id === activeKey}
+        data-active={row.id === activeKey && !activeSubagentId}
         data-holds-active={holdsActive || undefined}
         data-menu-open={menu?.id === row.id}
         data-dragged={drag?.id === row.id || undefined}
@@ -653,6 +749,11 @@ export function SidebarThreads({
     );
   };
 
+  const renderLines = (row: Row) => {
+    const thread = byKey.get(row.id);
+    return [renderRow(row), thread && renderSubagents(row, thread)];
+  };
+
   const line = drag?.drop && 'line' in drag.drop ? drag.drop.line : null;
   const list = listRef.current;
 
@@ -662,7 +763,7 @@ export function SidebarThreads({
         {areas.pinned.length > 0 && (
           <>
             <div className="vn-sidebar-toolbar"><span className="vn-sidebar-toolbar-title">Pinned</span></div>
-            <div role="tree" aria-label="Pinned" className="vn-threads-tree">{areas.pinned.map(renderRow)}</div>
+            <div role="tree" aria-label="Pinned" className="vn-threads-tree">{areas.pinned.map(renderLines)}</div>
           </>
         )}
         <div className="vn-sidebar-toolbar">
@@ -691,7 +792,7 @@ export function SidebarThreads({
             <ListFilter size={13} />
           </button>
         </div>
-        <div role="tree" aria-label="Chats" className="vn-threads-tree">{areas.items.map(renderRow)}</div>
+        <div role="tree" aria-label="Chats" className="vn-threads-tree">{areas.items.map(renderLines)}</div>
         {line && list && (
           <div
             className="vn-drop-line"

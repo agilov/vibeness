@@ -9,6 +9,8 @@ export interface OpenSessionOptions {
   restoreId: string | null;
   /** Go on in a copy of that session, and leave it to its owner. */
   fork?: boolean;
+  /** The client can show subagents; see `Subagents`. */
+  subagents?: boolean;
   /** Fail when that session cannot be restored, instead of starting another. */
   mustRestore?: boolean;
   /** The agent repeats the conversation while it loads a session. */
@@ -29,6 +31,7 @@ export async function openSession(agent: AgentConnection, opts: OpenSessionOptio
     clientCapabilities: {
       fs: { readTextFile: false, writeTextFile: false },
       terminal: false,
+      ...(opts.subagents ? { subagents: {} } : {}),
     },
     clientInfo: { name: opts.clientName, version: '0.0.1' },
   });

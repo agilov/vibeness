@@ -61,6 +61,8 @@ export interface RichChipComposerHandle {
   loadSegments: (segments: UserMessageSegment[]) => void;
   focus: () => void;
   clear: () => void;
+  /** Adds to the end of what is typed, and puts the cursor behind it. */
+  append: (text: string) => void;
   /** The same as Enter. */
   submit: () => void;
 }
@@ -1220,9 +1222,19 @@ export const RichChipComposer = forwardRef<RichChipComposerHandle, RichChipCompo
         loadSegments,
         focus: () => editorRef.current?.focus(),
         clear,
+        append: (text) => {
+          const editor = editorRef.current;
+          if (!editor) return;
+          const typed = editor.textContent ?? '';
+          const node = document.createTextNode(typed && !/\s$/.test(typed) ? ` ${text}` : text);
+          editor.append(node);
+          editor.focus();
+          placeCaretAfter(node);
+          recomputeHasContent();
+        },
         submit: () => void handleSubmit(false),
       }),
-      [insertElementsAtCursor, insertAttachmentAtCursor, loadSegments, clear, handleSubmit],
+      [insertElementsAtCursor, insertAttachmentAtCursor, loadSegments, clear, handleSubmit, placeCaretAfter, recomputeHasContent],
     );
 
     const commandsList = withVibe(availableCommands.length > 0 ? availableCommands : FALLBACK_COMMANDS);

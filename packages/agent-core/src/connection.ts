@@ -19,8 +19,8 @@ export interface AgentExit {
 }
 
 export interface AgentHandlers {
-  /** `session/update` */
-  onUpdate(update: Row): void;
+  /** `session/update`. A subagent's come with the id of its own session. */
+  onUpdate(update: Row, sessionId: string | null): void;
   /** `session/request_permission`; answer it with `respond`. */
   onPermission(rpcId: string | number, params: Row): void;
   /** The process ended by itself, or did not start. Not called after `close`. */
@@ -197,7 +197,10 @@ export class AgentConnection {
     }
     if (msg.method === 'session/update') {
       const update = msg.params?.update;
-      if (update && typeof update === 'object') this.handlers.onUpdate(update as Row);
+      if (update && typeof update === 'object') {
+        const sessionId = msg.params?.sessionId;
+        this.handlers.onUpdate(update as Row, typeof sessionId === 'string' ? sessionId : null);
+      }
     }
   }
 }

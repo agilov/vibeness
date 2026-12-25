@@ -25,6 +25,7 @@ const HELP = {
   '[colors]': 'answer with colours in every notation',
   '[long N]': 'answer with N paragraphs (default 50)',
   '[work N M]': 'make N tool calls with long output, then stream M words, one by one',
+  '[subagents]': 'start two subagents: one answers, one fails. `[subagents ask]`: one asks for permission. `[subagents 3000]`: take so many ms',
   '[error]': 'fail the turn with a protocol error',
   '[crash]': 'exit in the middle of the answer',
   '[late]': 'answer until stopped, and say something more after that',
@@ -177,6 +178,39 @@ function extractPromptInfo(prompt) {
   return { text: texts.join('\n').trim(), resources, imageCount };
 }
 
+let clientCapabilities = {};
+
+/** Two subagents, reported as `claude-agent-acp` and `codex-acp` do. */
+async function runSubagents(root, ms, ask) {
+  const update = (session, id, more) => sendUpdate(session, { sessionUpdate: 'subagent_update', sessionId: id, ...more });
+  const tell = (from, to, messageId, text) => {
+    const message = { sessionUpdate: 'session_message', messageId, senderSessionId: from, recipientSessionId: to, content: [{ type: 'text', text }] };
+    sendUpdate(from, message);
+    sendUpdate(to, message);
+  };
+  const tag = randomUUID().slice(0, 6);
+  const [prices, docs] = [`sub_prices_${tag}`, `sub_docs_${tag}`];
+  update(root, prices, { title: 'Check the price rounding', state: { state: 'running' } });
+  tell(root, prices, `call_${prices}`, 'Look at every place where prices are rounded.');
+  update(root, docs, { title: 'Read the payment docs', state: { state: 'running' } });
+  tell(root, docs, `call_${docs}`, 'Find the limits in the payment docs.');
+  say(prices, 'Reading `src/cart.ts`. ');
+  sendUpdate(prices, { sessionUpdate: 'usage_update', used: 1, size: 2 });
+  sendUpdate(prices, { sessionUpdate: 'tool_call', toolCallId: `grep_${tag}`, title: 'grep -rn round src', kind: 'search', status: 'completed', rawOutput: 'src/cart.ts:3' });
+  if (ask) {
+    update(root, prices, { state: { state: 'requires_action' } });
+    const options = [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }];
+    const answer = await requestClient('session/request_permission', { sessionId: prices, toolCall: { toolCallId: `p_${tag}`, title: 'Run the price tests', kind: 'execute' }, options });
+    update(root, prices, { state: { state: 'running' } });
+    say(prices, `Answer: ${answer?.outcome?.optionId}. `);
+  }
+  await delay(ms);
+  update(root, docs, { state: { state: 'idle', stopReason: 'error', error: { message: 'The docs are not reachable' } } });
+  say(prices, 'All prices are rounded once.');
+  sendUpdate(root, { sessionUpdate: 'session_message', messageId: `call_${prices}:reply`, senderSessionId: prices, recipientSessionId: root, content: [{ type: 'text', text: 'All prices are rounded once.' }] });
+  update(root, prices, { state: { state: 'idle', stopReason: 'end_turn' } });
+}
+
 async function runPrompt(id, params) {
   const sessionId = String(params.sessionId || '');
   const state = sessions.get(sessionId);
@@ -194,6 +228,14 @@ async function runPrompt(id, params) {
 
     if (text.includes('[help]')) {
       say(sessionId, Object.entries(HELP).map(([k, v]) => `- \`${k}\` ${v}`).join('\n'));
+      sendResult(id, { stopReason: 'end_turn' });
+      return;
+    }
+
+    const subagents = text.match(/\[subagents(?: (\d+|ask))?\]/);
+    if (subagents) {
+      if (clientCapabilities.subagents) await runSubagents(sessionId, Number(subagents[1]) || 400, subagents[1] === 'ask');
+      say(sessionId, clientCapabilities.subagents ? 'Both are done.' : 'Subagents are not shown here.');
       sendResult(id, { stopReason: 'end_turn' });
       return;
     }
@@ -568,6 +610,7 @@ function handleMessage(msg) {
   const { id, method, params = {} } = msg;
 
   if (method === 'initialize') {
+    clientCapabilities = params.clientCapabilities ?? {};
     sendResult(id, {
       protocolVersion: 1,
       agentCapabilities: {

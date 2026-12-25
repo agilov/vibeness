@@ -1815,6 +1815,21 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (req.method === 'GET' && route === '/subagent') {
+      const query = new URL(req.url || '/', 'http://localhost').searchParams;
+      const subagents = threadRegistry.findThread(query.get('threadId') ?? '')?.manager.subagents;
+      const agent = subagents?.list.find((a) => a.id === query.get('id'));
+      if (!subagents || !agent) {
+        sendJson(res, 404, { ok: false, error: 'This subagent is gone.' });
+        return;
+      }
+      // Asked again and again while it works, and mostly there is nothing new.
+      const { revision } = subagents;
+      const isSame = query.get('revision') === String(revision);
+      sendJson(res, 200, { ok: true, revision, ...(isSame ? {} : { agent, messages: subagents.messages(agent.id) }) });
+      return;
+    }
+
     if (req.method === 'GET' && route === '/threads') {
       sendJson(res, 200, {
         ok: true,

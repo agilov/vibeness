@@ -1,4 +1,5 @@
 import type { MessagePatch } from './message-patch.ts';
+import type { Subagent } from '@vibeness/agent-core';
 import type { SidebarLayout } from './sidebar.ts';
 import type { ChangedFile, Worktree } from './worktrees.ts';
 
@@ -115,6 +116,8 @@ export interface PendingPermission {
   kind?: string;
   rawInput?: unknown;
   options: PermissionOption[];
+  /** The subagent that asks, if it is not the agent of the chat. */
+  subagent?: string;
 }
 
 export type ModelFamily = 'claude' | 'gemini' | 'openai' | 'generic';
@@ -315,6 +318,8 @@ export interface ThreadSummary {
   /** Its link was copied and not used yet. */
   offered?: boolean;
   copy?: ChatCopy;
+  /** Started by the agent of the chat, the last ones. */
+  subagents?: Subagent[];
 }
 
 /** An imported chat: a copy of a session of a harness. */

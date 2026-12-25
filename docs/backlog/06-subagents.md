@@ -36,3 +36,16 @@ smaller type. The name says what each is doing. A click opens it to read, not to
 
 **Tests:** two at once, one that fails, one that asks for permission, a restart, a draft that is kept, an
 adapter without the capability.
+
+## As built
+- `packages/agent-core/src/subagents.ts`, after docs/subagent-sessions.md of both adapters. The adapters no longer show
+  the call that starts a subagent, and send what the two told each other instead. We make a call of it again, with the
+  answer in it and "Open".
+- What subagents said is kept in `<vibeness home>/threads/subagents/<chat>.json`: up to 200 messages each, tool output
+  cut at 4,000 characters. The view asks for news every 0.7 s while one works, also over the relay.
+- They end with their agent: after a restart those that worked are "Stopped".
+- Not for chats of websites, and not in Web DevTools, which does not state the capability: there all is as before.
+- A chat cannot be moved while one of its subagents works.
+- **Not tried with a real Claude or Codex yet**, only with the fake agent, which follows the documents.
+- Known gap, as before: when a subagent in the background ends after the answer, Claude may say something about it by
+  itself. Such words outside a turn are dropped.

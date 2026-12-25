@@ -88,6 +88,7 @@ import {
   RichChipComposer,
   type RichChipComposerHandle,
 } from './components/RichChipComposer';
+import { SubagentView } from './components/SubagentView';
 import { SearchDialog } from './components/SearchDialog';
 import { ChatNote } from './components/ChatNote';
 import { CustomizePage, SettingsNavigation, type CustomizeSection } from './components/CustomizePage';
@@ -96,7 +97,7 @@ import { SidebarThreads, type MultiHostThreadSummary } from './components/Sideba
 import { SidebarResizeHandle, useSidebarWidth } from './components/SidebarResizeHandle';
 import { TasksPage } from './components/TasksPage';
 import { TerminalDrawer } from './components/TerminalDrawer';
-import { ToolCallCard } from './components/ToolCallCard';
+import { OpenSubagentContext, ToolCallCard } from './components/ToolCallCard';
 import {
   ToolsPanel,
   getLatestVibecools,
@@ -1459,6 +1460,48 @@ export function VibenessApp() {
     }
   };
   selectThreadRef.current = selectThread;
+  // ─── A subagent of the chat, to look at ───
+  const [openSubagent, setOpenSubagent] = useState<{ threadId: string; id: string } | null>(null);
+  const subagent = openSubagent?.threadId === activeThreadId ? (activeThread?.subagents?.find((a) => a.id === openSubagent?.id) ?? null) : null;
+  const closeSubagent = useCallback(() => setOpenSubagent(null), []);
+  useEscape(subagent !== null && isChat && !searchOpen, closeSubagent);
+  const showSubagent = useCallback((id: string) => {
+    if (activeThreadIdRef.current) setOpenSubagent({ threadId: activeThreadIdRef.current, id });
+  }, []);
+  /** Typed into the field of the chat as soon as that is there again. */
+  const [stepIn, setStepIn] = useState<string | null>(null);
+  useEffect(() => {
+    if (!stepIn || subagent || !composerRef.current) return;
+    composerRef.current.append(stepIn);
+    setStepIn(null);
+  }, [stepIn, subagent]);
+  const nameOfSubagent = (id: string | undefined) => {
+    const asking = activeThread?.subagents?.find((a) => a.id === id);
+    return asking && `Subagent ${asking.number} (${asking.title})`;
+  };
+
+  /** `of`: only the requests of this subagent. */
+  const permissionCards = (of?: string) =>
+    pendingPermissions.filter((perm) => !of || perm.subagent === of).map((perm) => (
+      <PermissionCard
+        key={perm.requestId}
+        permission={perm}
+          from={of ? undefined : nameOfSubagent(perm.subagent)}
+        onRespond={(requestId, optionId, cancelled) =>
+          void apiFetch('/permission', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              threadId: activeThreadIdRef.current,
+              requestId,
+              optionId,
+              cancelled,
+            }),
+          })
+        }
+      />
+    ));
+
   /** A result of the search: opens the chat where it was said. */
   const [jump, setJump] = useState<{ threadId: string; messageId: string } | null>(null);
   const openFound: ComponentProps<typeof SearchDialog>['onOpenChat'] = (target, at) => {
@@ -1801,12 +1844,20 @@ export function VibenessApp() {
                   activeThreadId={activeThreadId}
                   activeHostId={activeHostId}
                   hideSelection={!isChat}
-                  onSelectThread={selectThread}
+                  onSelectThread={(thread) => {
+                    setOpenSubagent(null);
+                    selectThread(thread);
+                  }}
                   layout={sidebar.layout}
                   onArrange={sidebar.change}
                   onRenameThread={(id, title, hostId) => void handleRenameThread(id, title, hostId)}
                   onDeleteThread={(id, opts) => void handleDeleteThread(id, opts)}
                   onMoveThread={moveToDevtools}
+                  activeSubagentId={subagent?.id}
+                  onOpenSubagent={(thread, id) => {
+                    if (thread.id !== activeThreadId || !isChat) selectThread(thread);
+                    setOpenSubagent({ threadId: thread.id, id });
+                  }}
                 />
 
                 <ExtensionSlot slot="sidebar-bottom" />
@@ -1922,8 +1973,27 @@ export function VibenessApp() {
             />
           ) : null}
 
+          {subagent && activeThread && isChat && (
+            <OpenSubagentContext.Provider value={showSubagent}>
+              <SubagentView
+                key={subagent.id}
+                hostId={activeHostId}
+                threadId={activeThread.id}
+                agent={subagent}
+                chatTitle={activeThread.title}
+                components={MESSAGE_COMPONENTS}
+                convertMessage={toThreadMessageLike}
+                permissions={permissionCards(subagent.id)}
+                onBack={closeSubagent}
+                onStepIn={() => {
+                  setStepIn(`Tell subagent ${subagent.number} (${subagent.title}): `);
+                  closeSubagent();
+                }}
+              />
+            </OpenSubagentContext.Provider>
+          )}
           {/* Behind the settings the chat keeps what was typed and where it was scrolled. */}
-          {wizard !== 'show' && <Activity mode={customizeOpen ? 'hidden' : 'visible'}>{isEmptySession ? (
+          {wizard !== 'show' && <Activity mode={customizeOpen || subagent ? 'hidden' : 'visible'}>{isEmptySession ? (
             <div className="dt-welcome-stage">
               <div className="dt-welcome-inner">
                 <h1 className="dt-welcome-heading">Freedom.</h1>
@@ -2018,6 +2088,7 @@ export function VibenessApp() {
             </div>
           ) : (
             <SessionStatusContext.Provider value={status}>
+            <OpenSubagentContext.Provider value={showSubagent}>
             <ThreadPrimitive.Root className="dt-thread">
               <ThreadPrimitive.Viewport className="dt-viewport">
                 {hiddenMessageCount > 0 && (
@@ -2065,24 +2136,7 @@ export function VibenessApp() {
                     onKeep={() => void changeThread('/threads/withdraw', { threadId: activeThread.id }).catch(showFailure)}
                   />
                 )}
-                {pendingPermissions.map((perm) => (
-                  <PermissionCard
-                    key={perm.requestId}
-                    permission={perm}
-                    onRespond={(requestId, optionId, cancelled) =>
-                      void apiFetch('/permission', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                          threadId: activeThreadIdRef.current,
-                          requestId,
-                          optionId,
-                          cancelled,
-                        }),
-                      })
-                    }
-                  />
-                ))}
+                {permissionCards()}
                 {queued.length > 0 && (
                   <ul className="vn-queue" aria-label="Queued messages">
                     {queued.map((message) => (
@@ -2177,6 +2231,7 @@ export function VibenessApp() {
                 />
               </div>
             </ThreadPrimitive.Root>
+            </OpenSubagentContext.Provider>
             </SessionStatusContext.Provider>
           )}</Activity>}
 

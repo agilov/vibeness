@@ -14,6 +14,10 @@ import {
   readPermissionOptions,
   readPlan,
   readUsage,
+  type Subagent,
+  type SubagentMessage,
+  Subagents,
+  updateCall,
   type AgentExit,
 } from '@vibeness/agent-core';
 import type { HarnessInfo, HarnessOffer } from './harness-info.ts';
@@ -57,6 +61,8 @@ export interface PersistedSessionState {
   queue?: QueuedInput[];
   /** See `AcpSessionManager.copyOf`. */
   copyOf?: string;
+  /** What they said is kept apart: it can be long. */
+  subagents?: Subagent[];
 }
 
 interface MessageInput {
@@ -336,6 +342,8 @@ export class AcpSessionManager extends EventEmitter {
   /** The user has a link that moves this chat elsewhere. Until then the agent must not hold on to the session. */
   offered = false;
   private chosenEffort: string | null = null;
+  /** Started by the agent of this chat. Says `subagents` when anything about them changes. */
+  readonly subagents: Subagents;
   private replaying = false;
 
   constructor(
@@ -344,13 +352,14 @@ export class AcpSessionManager extends EventEmitter {
     getMcpServerUrl?: () => string | null,
     restore?: PersistedSessionState,
     getEnvOverrides?: (providerId: string) => Record<string, string>,
-    opts: { guest?: GuestLimits; info?: HarnessInfoAccess } = {},
+    opts: { guest?: GuestLimits; info?: HarnessInfoAccess; loadSubagents?: () => Record<string, SubagentMessage[]> } = {},
   ) {
     super();
     this.guest = opts.guest ?? null;
     // A website's chat has its own, smaller set of everything.
     this.info = this.guest ? null : (opts.info ?? null);
     this.cwd = cwd;
+    this.subagents = new Subagents(restore?.subagents, opts.loadSubagents);
     this.provider = getAcpProvider(providerId || restore?.providerId);
     this.availableModels = [];
     this.capabilitiesSource = 'none';
@@ -446,6 +455,7 @@ export class AcpSessionManager extends EventEmitter {
       messages: this.messages,
       queue: this.queue.length > 0 ? this.queue : undefined,
       copyOf: this.copyOf ?? undefined,
+      subagents: this.subagents.list.length > 0 ? this.subagents.list : undefined,
     };
   }
 
@@ -605,9 +615,9 @@ export class AcpSessionManager extends EventEmitter {
         env,
       },
       {
-        onUpdate: (update) => {
+        onUpdate: (update, sessionId) => {
           if (this.agent !== agent || (this.replaying && !isSessionInfo(update))) return;
-          this.handleSessionUpdate(update);
+          this.receive(update, sessionId);
         },
         onPermission: (rpcId, params) => this.handlePermissionRequest(agent, rpcId, params),
         onExit: (exit) => this.handleExit(agent, exit),
@@ -651,6 +661,8 @@ export class AcpSessionManager extends EventEmitter {
       meta: sessionMeta,
       restoreId,
       fork: copyOf !== null,
+      // A website sees one chat and nothing else.
+      subagents: !this.guest,
       // The messages are here already, saved with the chat.
       onReplay: (replaying) => (this.replaying = replaying),
     }).catch((err) => {
@@ -795,6 +807,7 @@ export class AcpSessionManager extends EventEmitter {
     this.agent = null;
     this.pendingPermissions.clear();
 
+    if (this.subagents.stopAll()) this.emit('subagents');
     const wasRunning = this.isRunning;
     this.isRunning = false;
     this.status = exit.failed ? 'error' : 'idle';
@@ -828,7 +841,8 @@ export class AcpSessionManager extends EventEmitter {
       return;
     }
 
-    const info = describePermission(rpcId, toolCall, options);
+    const info: PendingPermission = describePermission(rpcId, toolCall, options);
+    if (typeof params.sessionId === 'string' && this.subagents.has(params.sessionId)) info.subagent = params.sessionId;
     this.pendingPermissions.set(info.requestId, { rpcId, info });
     this.status = 'waiting_permission';
     this.emitStatus();
@@ -849,6 +863,34 @@ export class AcpSessionManager extends EventEmitter {
           : 'idle';
     this.emitStatus();
     return true;
+  }
+
+  /** Tells what a subagent does from what the agent of the chat does. */
+  private receive(update: Record<string, unknown>, sessionId: string | null): void {
+    const from = sessionId && this.subagents.has(sessionId) ? sessionId : null;
+    if (update.sessionUpdate === 'subagent_update') {
+      const agent = this.subagents.announce(from, update);
+      const end = agent && !agent.parent ? this.subagents.endOfCall(agent.id) : null;
+      if (end) this.showCall(end);
+      this.emit('subagents');
+    } else if (from) {
+      // Its model, usage and commands are not those of the chat.
+      if (isSessionInfo(update)) return;
+      this.subagents.apply(from, update);
+      this.emit('subagents');
+    } else if (update.sessionUpdate === 'session_message') {
+      const call = this.subagents.asCall(null, update);
+      if (call) this.showCall(call);
+    } else {
+      this.handleSessionUpdate(update);
+    }
+  }
+
+  /** The call that has started a subagent. Its answer may come after the turn it belongs to. */
+  private showCall(call: Record<string, unknown>): void {
+    const next = updateCall(this.messages, call);
+    if (next) next.forEach((message, i) => message !== this.messages[i] && this.upsertMessage(message));
+    else if (call.sessionUpdate === 'tool_call') this.handleSessionUpdate(call);
   }
 
   private handleSessionUpdate(update: Record<string, unknown>): void {
@@ -1230,6 +1272,7 @@ export class AcpSessionManager extends EventEmitter {
     this.agent = null;
     this.pendingPermissions.clear();
     agent?.close();
+    if (this.subagents.stopAll()) this.emit('subagents');
   }
 
   dispose(): void {

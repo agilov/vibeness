@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { type ChatMove, type ChatMoves, type DevtoolsChats, chatLink, configFolder, loginFolders, ownLoginFolders, readTranscript } from '@vibeness/agent-core';
+import { type ChatMove, type ChatMoves, type DevtoolsChats, chatLink, configFolder, loginFolders, ownLoginFolders, readTranscript, type SubagentMessage } from '@vibeness/agent-core';
 import { AcpSessionManager, type HarnessInfoAccess, type PersistedSessionState } from './acp-session.ts';
 import {
   type ImportedSessionIndexEntry,
@@ -310,7 +310,7 @@ export class ThreadRegistry extends EventEmitter {
       () => this.getMcpUrl(id),
       params.restore,
       this.getEnvOverrides,
-      { guest: params.guest?.limits, info: this.info },
+      { guest: params.guest?.limits, info: this.info, loadSubagents: () => this.loadSubagents(id) },
     );
 
     if (!params.restore && source) {
@@ -367,8 +367,46 @@ export class ThreadRegistry extends EventEmitter {
       }
     });
 
+    manager.on('subagents', () => {
+      this.saveSubagents(rec);
+      this.announce(rec);
+    });
+
     this.threads.set(id, rec);
     return rec;
+  }
+
+  // ─── What the subagents of a chat said, one file per chat ───
+  private readonly subagentTimers = new Map<string, NodeJS.Timeout>();
+
+  private subagentFile(threadId: string): string {
+    return path.join(path.dirname(this.storePath), 'subagents', `${threadId}.json`);
+  }
+
+  private loadSubagents(threadId: string): Record<string, SubagentMessage[]> {
+    try {
+      return JSON.parse(readFileSync(this.subagentFile(threadId), 'utf8')) as Record<string, SubagentMessage[]>;
+    } catch {
+      return {};
+    }
+  }
+
+  private saveSubagents(rec: ThreadRecord, now = false): void {
+    if (!now) {
+      if (this.subagentTimers.has(rec.id)) return;
+      this.subagentTimers.set(rec.id, setTimeout(() => this.saveSubagents(rec, true), 600).unref());
+      return;
+    }
+    clearTimeout(this.subagentTimers.get(rec.id));
+    if (!this.subagentTimers.delete(rec.id)) return;
+    try {
+      const file = this.subagentFile(rec.id);
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(`${file}.tmp`, JSON.stringify(rec.manager.subagents.dump()));
+      renameSync(`${file}.tmp`, file);
+    } catch {
+      // As with the chats: they last until the core stops.
+    }
   }
 
   private buildSummary(rec: ThreadRecord): ThreadSummary {
@@ -390,6 +428,7 @@ export class ThreadRegistry extends EventEmitter {
       movable: !rec.guest && snap.messages.length > 0 && ['claude', 'codex'].includes(snap.providerId ?? ''),
       offered: rec.manager.offered,
       copy: this.copyState(rec),
+      subagents: rec.manager.subagents.list.length > 0 ? rec.manager.subagents.list.slice(-60) : undefined,
     };
   }
 
@@ -412,7 +451,7 @@ export class ThreadRegistry extends EventEmitter {
   }
 
   private summaryKey(s: ThreadSummary): string {
-    return `${s.title}|${s.status}|${s.isRunning}|${s.messageCount}|${s.pendingPermissionCount}|${s.cwd}|${s.providerId}|${s.boundTabId ?? ''}|${s.movable}|${s.offered}|${JSON.stringify(s.copy)}`;
+    return `${s.title}|${s.status}|${s.isRunning}|${s.messageCount}|${s.pendingPermissionCount}|${s.cwd}|${s.providerId}|${s.boundTabId ?? ''}|${s.movable}|${s.offered}|${JSON.stringify(s.copy)}|${s.subagents?.map((a) => a.id + a.state + a.title).join() ?? ''}`;
   }
 
   createThread(opts?: {
@@ -499,7 +538,10 @@ export class ThreadRegistry extends EventEmitter {
   /** Takes the chat out of the list. Its session stays where it is. */
   private removeThread(threadId: string): { nextThreadId: string } {
     this.threads.get(threadId)?.manager.dispose();
+    clearTimeout(this.subagentTimers.get(threadId));
+    this.subagentTimers.delete(threadId);
     if (this.threads.delete(threadId)) this.onThreadDisposed?.(threadId);
+    rmSync(this.subagentFile(threadId), { force: true });
 
     if (this.threads.size === 0) {
       const fresh = this.createThread();
@@ -577,6 +619,7 @@ export class ThreadRegistry extends EventEmitter {
     if (key === rec.lastSummaryKey) return;
     rec.lastSummaryKey = key;
     this.emit('threads_changed');
+    this.scheduleSave();
   }
 
   /** Looks whether the original of a copy has gone on. Changes nothing but the sign for it. */
@@ -634,7 +677,7 @@ export class ThreadRegistry extends EventEmitter {
     if (!rec || !this.moving || !this.buildSummary(rec).movable) throw new Error('This chat cannot be moved.');
     const { manager } = rec;
     const busy = () => {
-      if (manager.getSnapshot().isRunning) throw new Error('Wait until the agent is done, or stop it first.');
+      if (manager.getSnapshot().isRunning || manager.subagents.active) throw new Error('Wait until the agent is done, or stop it first.');
     };
     busy();
     this.assertReady(threadId);
@@ -749,6 +792,7 @@ export class ThreadRegistry extends EventEmitter {
     }
     this.flushToDisk();
     for (const rec of this.threads.values()) {
+      this.saveSubagents(rec, true);
       rec.manager.dispose();
     }
     this.threads.clear();

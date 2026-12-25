@@ -3,6 +3,8 @@ import type { PendingPermission } from '../../server/types';
 
 interface PermissionCardProps {
   permission: PendingPermission;
+  /** Who asks, if it is not the agent of the chat. */
+  from?: string;
   onRespond: (requestId: string, optionId?: string, cancelled?: boolean) => void;
 }
 
@@ -16,14 +18,17 @@ function formatInput(input: unknown): string {
   }
 }
 
-export function PermissionCard({ permission, onRespond }: PermissionCardProps) {
+export function PermissionCard({ permission, from, onRespond }: PermissionCardProps) {
   const inputText = formatInput(permission.rawInput);
 
   return (
     <div className="dt-perm-card" role="region" aria-label="Permission request">
       <div className="dt-perm-header">
         <ShieldAlert size={15} className="dt-perm-icon" />
-        <span className="dt-perm-title">{permission.title}</span>
+        <span className="dt-perm-title">
+          {from && `${from} · `}
+          {permission.title}
+        </span>
         {permission.kind && <span className="dt-perm-kind">{permission.kind}</span>}
       </div>
 

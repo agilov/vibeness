@@ -882,3 +882,85 @@ button.dt-image-chip:hover {
 .vn-lightbox-close:hover {
   background: var(--bg-hover);
 }
+
+/* ─── What a subagent does ─── */
+.vn-subagent-head {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-primary);
+  font-size: var(--font-size-md);
+  line-height: var(--leading-md);
+}
+
+.vn-subagent-head button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 240px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.vn-subagent-head button:hover {
+  color: var(--text-primary);
+}
+
+.vn-subagent-head button svg {
+  flex-shrink: 0;
+}
+
+.vn-subagent-head button span,
+.vn-subagent-head strong {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vn-subagent-note {
+  width: 100%;
+  max-width: 760px;
+  margin: 8px auto;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+}
+
+.vn-subagent-note[data-state='failed'] {
+  color: var(--danger);
+}
+
+.vn-subagent-step-in {
+  width: 100%;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  font-size: var(--font-size-md);
+  line-height: var(--leading-md);
+  text-align: left;
+  cursor: text;
+}
+
+.vn-subagent-step-in:hover {
+  border-color: var(--border-strong);
+}
+
+.dt-tool-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}

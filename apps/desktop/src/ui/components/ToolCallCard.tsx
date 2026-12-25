@@ -1,6 +1,10 @@
 import type { ToolCallMessagePartComponent } from '@assistant-ui/react';
+import { createContext, useContext } from 'react';
 import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
 import type { ToolDiff } from '../../server/types';
+
+/** Opens the chat of a subagent. */
+export const OpenSubagentContext = createContext<((id: string) => void) | null>(null);
 
 function formatPayload(value: unknown): string {
   if (typeof value === 'string') return value;
@@ -13,7 +17,7 @@ function formatPayload(value: unknown): string {
 
 function summarizeArgs(args: Record<string, unknown> | undefined): string {
   if (!args) return '';
-  for (const key of ['CommandLine', 'file_path', 'path', 'Path', 'TargetFile', 'command', 'pattern', 'query', 'url']) {
+  for (const key of ['CommandLine', 'file_path', 'path', 'Path', 'TargetFile', 'command', 'pattern', 'query', 'url', 'task']) {
     const val = args[key];
     if (typeof val === 'string' && val.trim()) {
       return val.length > 64 ? `${val.slice(0, 61)}...` : val;
@@ -36,6 +40,8 @@ export const ToolCallCard: ToolCallMessagePartComponent = ({
   const summaryHint = summarizeArgs(args as Record<string, unknown> | undefined);
   const formattedArgs =
     args && Object.keys(args).length > 0 ? formatPayload(args) : argsText || '{}';
+  const openSubagent = useContext(OpenSubagentContext);
+  const subagent = (args as Record<string, unknown> | undefined)?.subagent;
   const diffs = (artifact as { diffs?: ToolDiff[] } | undefined)?.diffs ?? [];
 
   return (
@@ -52,6 +58,18 @@ export const ToolCallCard: ToolCallMessagePartComponent = ({
         </span>
         <span className="dt-tool-name">{toolName}</span>
         {summaryHint && <span className="dt-tool-hint">{summaryHint}</span>}
+        {typeof subagent === 'string' && openSubagent && (
+          <button
+            type="button"
+            className="dt-tool-open"
+            onClick={(e) => {
+              e.preventDefault();
+              openSubagent(subagent);
+            }}
+          >
+            Open
+          </button>
+        )}
         <span className="dt-tool-badge">
           {isRunning ? 'running' : failed ? 'error' : 'done'}
         </span>
