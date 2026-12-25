@@ -608,6 +608,16 @@ export function SidebarThreads({
                       onClick={() => {
                         if (!isRenaming) onSelectThread(t);
                       }}
+                      onContextMenu={(e) => {
+                        // The field for the name keeps its own menu, with Paste in it.
+                        if (isRenaming) return;
+                        e.preventDefault();
+                        setThreadMenu({
+                          thread: t,
+                          left: Math.max(8, Math.min(e.clientX, window.innerWidth - 194)),
+                          top: Math.max(8, Math.min(e.clientY, window.innerHeight - 120)),
+                        });
+                      }}
                     >
                       {t.isRunning && <span className="vn-thread-live-dot" title="Running" />}
                       {!t.isRunning && t.pendingPermissionCount > 0 && (

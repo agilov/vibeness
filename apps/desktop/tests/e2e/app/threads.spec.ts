@@ -52,6 +52,31 @@ test('marks the harness of each chat once there are several', async ({ app }) =>
   await expect(app.page.getByTitle('Hello, Codex · Codex')).toBeVisible();
 });
 
+test('a right click on a chat opens its menu', async ({ app }) => {
+  const { page } = app;
+  const menu = page.locator('.vn-thread-menu');
+  await app.thread('Explain the cart').click({ button: 'right' });
+  await expect(menu).toBeVisible();
+  // The chat on the screen stays the same.
+  await expect(app.replies.last()).toContainText('needs tests');
+  await app.thread('Fix checkout total').click({ button: 'right' });
+  await expect(menu).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+
+  await app.thread('Explain the cart').click({ button: 'right' });
+  await menu.getByRole('button', { name: 'Rename' }).click();
+  await page.locator('.vn-thread-rename-input').fill('About the cart');
+  await page.keyboard.press('Enter');
+  await expect(app.thread('About the cart')).toBeVisible();
+
+  // Nothing is cut off at the bottom of the window.
+  await page.setViewportSize({ width: 900, height: 140 });
+  await app.threads.last().click({ button: 'right' });
+  const box = (await menu.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(140);
+});
+
 test('deletes a chat after confirmation', async ({ app }) => {
   const thread = app.thread('Explain the cart');
   await thread.hover();

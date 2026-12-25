@@ -55,3 +55,9 @@ test('menus stay inside the window and beside the right sidebar', async ({ app, 
     await page.getByTitle(trigger).click();
   }
 });
+
+test('a new chat names its harness, a started one shows only the icon', async ({ app }) => {
+  await expect(app.page.getByTitle(/^Harness: /)).toHaveCount(0);
+  await app.newChat();
+  await expect(app.page.getByTitle(/^Harness: /)).toHaveText('Claude Code');
+});

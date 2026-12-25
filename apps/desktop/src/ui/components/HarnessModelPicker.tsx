@@ -465,6 +465,7 @@ export function HarnessModelPicker({
               aria-label={`Harness: ${activeHarnessName}`}
             >
               <BrandGlyph family={harnessFamily} size={13} />
+              <span>{activeHarnessName}</span>
               <ChevronDown size={11} className="vn-hm-trigger-caret" />
             </button>
 
