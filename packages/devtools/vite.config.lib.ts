@@ -6,6 +6,9 @@ const NODE_BUILTINS = new Set([
   ...builtinModules.map((m) => `node:${m}`),
 ]);
 
+// Also inside a dev server, whose NODE_ENV would make a debug build with the paths of this computer in it.
+process.env.NODE_ENV = 'production';
+
 /**
  * Builds the Node/Bun library entrypoints (`dist/index.js`, `dist/cli.js`, `dist/sdk.js`).
  */
