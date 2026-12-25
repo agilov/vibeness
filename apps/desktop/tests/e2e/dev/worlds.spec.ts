@@ -137,6 +137,22 @@ test('restarts under an open page, which goes on without a reload', async ({ pag
   await expect(chat.locator('.dt-msg-assistant').last()).toContainText('Remember the core', { timeout: 15_000 });
 });
 
+test('the key of browsers reloads the window, also from Web DevTools', async ({ page, devUrl }) => {
+  const reloads = async (press: () => Promise<void>) => {
+    await page.evaluate(() => Object.assign(window, { sameLoad: true }));
+    await press();
+    await expect.poll(() => page.evaluate(() => 'sameLoad' in window).catch(() => true)).toBe(false);
+  };
+  await page.request.post(`${devUrl}/__world/use`, { data: { world: 'real' } });
+  await openDevtools(page, devUrl);
+  await page.getByRole('textbox', { name: 'Chat message input' }).click({ position: { x: 5, y: 5 } });
+  await reloads(() => page.keyboard.press('ControlOrMeta+r'));
+  const composer = devtools(page).locator('.dt-composer-editor');
+  await expect(composer).toBeVisible({ timeout: 15_000 });
+  await composer.click();
+  await reloads(() => page.keyboard.press('ControlOrMeta+r'));
+});
+
 test('a chat moves from the app to Web DevTools and back', async ({ page, devUrl }) => {
   test.setTimeout(60_000);
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: devUrl });

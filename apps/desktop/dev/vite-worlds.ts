@@ -33,6 +33,27 @@ function pageScript(
   }
 
   document.documentElement.dataset.world = world;
+
+  // A browser reloads with this key by itself, the window of Tauri does not.
+  const isMac = /Mac/i.test(navigator.platform);
+  const onKeyDown = (e: KeyboardEvent) => {
+    const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+    if (!mod || e.shiftKey || e.altKey || e.code !== 'KeyR') return;
+    // Ctrl+R searches the history of a shell.
+    if (!isMac && (e.target as Element | null)?.closest?.('.xterm')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    location.reload();
+  };
+  addEventListener('keydown', onKeyDown, true);
+  // Web DevTools is a frame, which keeps its keys to itself. The page loses the focus to it.
+  addEventListener('blur', () => {
+    const frame = document.activeElement;
+    // The same listener twice counts once, and a frame that was loaded again gets it anew.
+    if (frame?.matches('iframe[data-vite-claude-picker]')) {
+      (frame as HTMLIFrameElement).contentWindow?.addEventListener('keydown', onKeyDown, true);
+    }
+  });
   addEventListener('DOMContentLoaded', () => {
     const badge = document.createElement('button');
     if (world === 'fake') badge.textContent = `SANDBOX · ${title}`;

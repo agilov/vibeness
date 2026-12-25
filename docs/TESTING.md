@@ -49,6 +49,7 @@ continues while the app underneath is switched. The app keeps separate `localSto
   works from two snapshots in git, before and after the answer, so it sees everything that changed in the
   project meanwhile, also by somebody else. Later changes in other places of the same files stay; if they
   are in the same place, nothing is touched.
+- **⌘R** (Ctrl+R) reloads the window, also in the Tauri one. Only in development.
 - The **Dev** tool shows whether the core runs your code, and restarts the window, the core or DevTools.
 - The agent has `page_wait_for_update`: it waits until page and core run the new code, and reports errors.
 
