@@ -1,20 +1,58 @@
 import {
+  ArrowDown,
+  ArrowUp,
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
+  Folder,
+  FolderInput,
+  FolderPlus,
   Link2,
   ListFilter,
   MoreHorizontal,
   Pencil,
-  Plus,
-  RotateCcw,
+  Pin,
+  PinOff,
   Server,
   Trash2,
-  X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
+import {
+  addGroup,
+  type Area,
+  canMove,
+  chatsIn,
+  editGroup,
+  find,
+  type GroupItem,
+  isGroup,
+  listOf,
+  MAX_DEPTH,
+  move,
+  pin,
+  type Place,
+  placeNew,
+  removeGroup,
+  type SidebarItem,
+  type SidebarLayout,
+  step,
+  unpin,
+} from '../../server/sidebar';
 import type { ThreadSummary } from '../../server/types';
+import { type Drop, dropAt, type PlacedRow, type Row } from '../sidebar-drop';
+import { useUnread } from '../use-unread';
 
 export interface MultiHostThreadSummary extends ThreadSummary {
   hostId?: string;
@@ -24,190 +62,288 @@ export interface MultiHostThreadSummary extends ThreadSummary {
   project?: string;
 }
 
-export type GroupByOption = 'folder' | 'host' | 'date' | 'status' | 'harness' | 'none';
-export type SortByOption = 'updated' | 'created' | 'name';
-export type ActivityFilterOption = 'all' | 'today' | '7d' | '30d';
-
-export interface SidebarPrefs {
-  groupBy: GroupByOption;
-  sortBy: SortByOption;
-  lastActivity: ActivityFilterOption;
-  show: {
-    harness: boolean;
-    time: boolean;
-    folder: boolean;
-  };
+/** What a line says next to the title. */
+interface Shown {
+  harness: boolean;
+  time: boolean;
+  folder: boolean;
 }
-
-const DEFAULT_PREFS: SidebarPrefs = {
-  groupBy: 'none',
-  sortBy: 'updated',
-  lastActivity: 'all',
-  show: {
-    harness: false,
-    time: false,
-    folder: false,
-  },
-};
 
 const STORAGE_KEY = 'vibeness:sidebar-prefs:v2';
 
-function loadPrefs(): SidebarPrefs {
+function loadShown(): Shown {
+  let show: Partial<Shown> | undefined;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_PREFS;
-    const parsed = JSON.parse(raw) as Partial<SidebarPrefs>;
-    return {
-      groupBy: parsed.groupBy ?? DEFAULT_PREFS.groupBy,
-      sortBy: parsed.sortBy ?? DEFAULT_PREFS.sortBy,
-      lastActivity: parsed.lastActivity ?? DEFAULT_PREFS.lastActivity,
-      show: {
-        harness: Boolean(parsed.show?.harness),
-        time: Boolean(parsed.show?.time),
-        folder: Boolean(parsed.show?.folder),
-      },
-    };
+    show = (JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') as { show?: Partial<Shown> }).show;
   } catch {
-    return DEFAULT_PREFS;
+    // Nothing chosen.
   }
+  return { harness: Boolean(show?.harness), time: Boolean(show?.time), folder: Boolean(show?.folder) };
 }
 
 function folderBasename(p: string): string {
-  if (!p) return 'workspace';
   const parts = p.replace(/[\\/]+$/, '').split(/[\\/]/);
   return parts[parts.length - 1] || p;
 }
 
 function formatShortTime(ts: number): string {
-  const diff = Math.max(0, Date.now() - ts);
-  const mins = Math.floor(diff / 60_000);
+  const mins = Math.floor(Math.max(0, Date.now() - ts) / 60_000);
   if (mins < 1) return 'now';
   if (mins < 60) return `${mins}m`;
   const hrs = Math.floor(mins / 60);
   if (hrs < 24) return `${hrs}h`;
   const days = Math.floor(hrs / 24);
-  if (days < 30) return `${days}d`;
-  return `${Math.floor(days / 30)}mo`;
+  return days < 30 ? `${days}d` : `${Math.floor(days / 30)}mo`;
 }
 
-function dateBucket(ts: number): { key: string; label: string; order: number } {
-  const now = new Date();
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const startOfYesterday = startOfToday - 86_400_000;
-  const startOf7d = startOfToday - 7 * 86_400_000;
-  const startOf30d = startOfToday - 30 * 86_400_000;
-  if (ts >= startOfToday) return { key: 'today', label: 'Today', order: 0 };
-  if (ts >= startOfYesterday) return { key: 'yesterday', label: 'Yesterday', order: 1 };
-  if (ts >= startOf7d) return { key: '7d', label: 'Previous 7 days', order: 2 };
-  if (ts >= startOf30d) return { key: '30d', label: 'Previous 30 days', order: 3 };
-  return { key: 'older', label: 'Older', order: 4 };
-}
+const HARNESS_NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' };
+const keyOf = (t: MultiHostThreadSummary) => `${t.hostId || 'local'}:${t.id}`;
+const newGroupId = () => `g_${crypto.randomUUID().slice(0, 8)}`;
 
-function statusBucket(t: ThreadSummary): { key: string; label: string; order: number } {
-  if (t.isRunning) return { key: 'running', label: 'Running', order: 0 };
-  if (t.pendingPermissionCount > 0 || t.status === 'waiting_permission') {
-    return { key: 'waiting', label: 'Waiting for approval', order: 1 };
-  }
-  if (t.status === 'error') return { key: 'error', label: 'Needs attention', order: 2 };
-  return { key: 'idle', label: 'Idle', order: 3 };
-}
-
-const GROUP_LABELS: Record<GroupByOption, string> = {
-  folder: 'Folder',
-  host: 'Host',
-  date: 'Date',
-  status: 'Status',
-  harness: 'Harness',
-  none: 'None',
-};
-
-const SORT_LABELS: Record<SortByOption, string> = {
-  updated: 'Last updated',
-  created: 'Created',
-  name: 'Name',
-};
-
-const ACTIVITY_LABELS: Record<ActivityFilterOption, string> = {
-  all: 'All',
-  today: 'Today',
-  '7d': 'Last 7 days',
-  '30d': 'Last 30 days',
-};
+/** The most urgent of what a line has to say. */
+type State = 'waiting' | 'running' | 'unread' | null;
+const STATE_TITLES = { waiting: 'Waiting for approval', running: 'Running', unread: 'Finished, not read yet' };
+const STATE_CLASSES = { waiting: 'vn-thread-warn-dot', running: 'vn-thread-live-dot', unread: 'vn-thread-new-dot' };
 
 interface SidebarThreadsProps {
   threads: MultiHostThreadSummary[];
+  /** The user's order; null until it is known. */
+  layout: SidebarLayout | null;
+  onArrange: (by: (layout: SidebarLayout) => SidebarLayout) => void;
   activeThreadId: string | null;
   activeHostId?: string;
   hideSelection: boolean;
   onSelectThread: (thread: MultiHostThreadSummary) => void;
-  onCreateThread: (cwd?: string, hostId?: string) => void;
   onMoveThread: (thread: MultiHostThreadSummary) => void;
   onRenameThread?: (threadId: string, title: string, hostId?: string) => void;
-  onDeleteThread: (
-    threadId: string,
-    opts?: { deleteFromHarness?: boolean; hostId?: string },
-  ) => void;
+  onDeleteThread: (threadId: string, opts?: { deleteFromHarness?: boolean; hostId?: string }) => void;
 }
 
-const HARNESS_NAMES: Record<string, string> = {
-  claude: 'Claude Code',
-  codex: 'Codex',
-  agy: 'Antigravity',
-};
+interface OpenMenu {
+  /** A chat or a group; null for the options of the list. */
+  id: string | null;
+  panel: 'main' | 'move' | 'show';
+  left: number;
+  top: number;
+}
 
-type SubmenuKey = 'groupBy' | 'sortBy' | 'lastActivity' | 'show' | null;
+const DRAG_START = 5;
+const INDENT = 14;
+const UNFOLD_MS = 650;
+
+/** Keeps a menu inside the window, whatever is in it. */
+function fitMenu(el: HTMLElement | null): (() => void) | undefined {
+  if (!el) return;
+  const fit = () => {
+    el.style.translate = '';
+    const box = el.getBoundingClientRect();
+    const x = Math.min(0, window.innerWidth - 8 - box.right);
+    const y = Math.max(8 - box.top, Math.min(0, window.innerHeight - 8 - box.bottom));
+    if (x || y) el.style.translate = `${Math.round(x)}px ${Math.round(y)}px`;
+  };
+  fit();
+  const observer = new ResizeObserver(fit);
+  observer.observe(el);
+  return () => observer.disconnect();
+}
 
 export function SidebarThreads({
   threads,
+  layout,
+  onArrange,
   activeThreadId,
   activeHostId = 'local',
   hideSelection,
   onSelectThread,
-  onCreateThread,
   onMoveThread,
   onRenameThread,
   onDeleteThread,
 }: SidebarThreadsProps) {
-  const [prefs, setPrefs] = useState<SidebarPrefs>(loadPrefs);
-  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
-  const [menuAnchorGroup, setMenuAnchorGroup] = useState<string | null>(null);
-  const [openSubmenu, setOpenSubmenu] = useState<SubmenuKey>('groupBy');
-  const [threadMenu, setThreadMenu] = useState<{
-    thread: MultiHostThreadSummary;
-    top: number;
-    left: number;
-  } | null>(null);
+  const [shown, setShown] = useState<Shown>(loadShown);
+  const [menu, setMenu] = useState<OpenMenu | null>(null);
   const [confirmDeleteThread, setConfirmDeleteThread] = useState<MultiHostThreadSummary | null>(null);
   const [alsoDeleteFromHarness, setAlsoDeleteFromHarness] = useState(true);
-  const [renamingId, setRenamingId] = useState<string | null>(null);
-  const [renameDraft, setRenameDraft] = useState('');
+  const [renaming, setRenaming] = useState<{ id: string; draft: string } | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
-  const threadMenuRef = useRef<HTMLDivElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
-    } catch {
-      // ignore storage errors
-    }
-  }, [prefs]);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ show: shown }));
+  }, [shown]);
 
+  // ─── What there is, in the user's order ───
+  const started = useMemo(() => threads.filter((t) => t.messageCount > 0), [threads]);
+  const byKey = useMemo(() => new Map(started.map((t) => [keyOf(t), t])), [started]);
+  const placed = useMemo(() => {
+    if (!layout) return null;
+    const newestFirst = [...started].sort((a, b) => b.updatedAt - a.updatedAt).map(keyOf);
+    return placeNew(layout, newestFirst, [...new Set(threads.map((t) => t.hostId || 'local'))]);
+  }, [layout, started, threads]);
   useEffect(() => {
-    if (!menuAnchorGroup && !threadMenu && !confirmDeleteThread) return;
+    if (placed && placed !== layout) onArrange(() => placed);
+  }, [placed, layout, onArrange]);
+
+  const activeKey = activeThreadId && !hideSelection ? `${activeHostId}:${activeThreadId}` : null;
+  const unread = useUnread(
+    useMemo(() => started.map((t) => ({ id: keyOf(t), at: t.updatedAt })), [started]),
+    activeKey,
+  );
+  const stateOf = (t: MultiHostThreadSummary): State =>
+    t.isRunning && t.pendingPermissionCount === 0 ? 'running' : t.pendingPermissionCount > 0 ? 'waiting' : unread.has(keyOf(t)) ? 'unread' : null;
+  const stateOfGroup = (items: SidebarItem[]): State => {
+    const states = chatsIn(items).flatMap((id) => (byKey.has(id) ? [stateOf(byKey.get(id)!)] : []));
+    return (['waiting', 'running', 'unread'] as const).find((s) => states.includes(s)) ?? null;
+  };
+
+  // The mark says nothing when all chats have one harness.
+  const markHarness = new Set(started.map((t) => t.providerId)).size > 1;
+
+  // ─── Dragging ───
+  const [drag, setDrag] = useState<{ id: string; title: string; x: number; y: number; drop: Drop | null } | null>(null);
+  /** Folded groups that are open only as long as something is dragged over them. */
+  const [peeked, setPeeked] = useState<ReadonlySet<string>>(new Set());
+
+  const rowsOf = useCallback(
+    (area: Area): Row[] => {
+      const rows: Row[] = [];
+      const walk = (items: SidebarItem[], parent: string | null, depth: number) =>
+        items.forEach((item, index) => {
+          if (!isGroup(item)) {
+            if (byKey.has(item.chat)) rows.push({ id: item.chat, area, parent, index, depth, group: false, open: false, size: 0 });
+            return;
+          }
+          // A dragged group moves as a whole, so nothing can land in it.
+          const open = (!item.folded || peeked.has(item.group)) && item.group !== drag?.id;
+          rows.push({ id: item.group, area, parent, index, depth, group: true, open, size: item.items.length });
+          if (open) walk(item.items, item.group, depth + 1);
+        });
+      if (placed) walk(placed[area], null, 0);
+      return rows;
+    },
+    [placed, byKey, peeked, drag?.id],
+  );
+  const areas = useMemo(() => ({ pinned: rowsOf('pinned'), items: rowsOf('items') }), [rowsOf]);
+  const latest = useRef({ areas, placed, drag });
+  latest.current = { areas, placed, drag };
+
+  const dropFor = (id: string, x: number, y: number): Drop | null => {
+    const { areas: now, placed: order } = latest.current;
+    const at = order && find(order, id);
+    const list = listRef.current;
+    if (!at || !list) return null;
+    const elements = new Map([...list.querySelectorAll<HTMLElement>('[data-row]')].map((el) => [el.dataset.row!, el]));
+    const rows = now[at.area].flatMap((row): PlacedRow[] => {
+      const box = elements.get(row.id)?.getBoundingClientRect();
+      return box ? [{ ...row, top: box.top, bottom: box.bottom }] : [];
+    });
+    if (rows.length === 0) return null;
+    // Over the other area nothing is offered.
+    const bounds = list.getBoundingClientRect();
+    const out = 24;
+    if (x < bounds.left - 60 || x > bounds.right + 60 || y < rows[0].top - out) return null;
+    if (at.area === 'pinned' && y > rows[rows.length - 1].bottom + out / 2) return null;
+    const level = Math.floor((x - bounds.left - 8) / INDENT);
+    return dropAt(rows, y, level, (place) => canMove(order, id, place));
+  };
+
+  const startDrag = (e: ReactPointerEvent, id: string, title: string) => {
+    if (e.button !== 0 || e.pointerType === 'touch' || (e.target as Element).closest('button, input')) return;
+    const from = { x: e.clientX, y: e.clientY };
+    let pointer = from;
+    let active = false;
+    let frame = 0;
+    let over: { id: string; since: number } | null = null;
+
+    const follow = () => {
+      const drop = dropFor(id, pointer.x, pointer.y);
+      setDrag({ id, title, ...pointer, drop });
+      const into = drop && 'into' in drop ? drop.into : null;
+      if (into !== over?.id) over = into ? { id: into, since: Date.now() } : null;
+      else if (over && Date.now() - over.since > UNFOLD_MS) {
+        const group = over.id;
+        setPeeked((now) => new Set([...now, group]));
+        over = null;
+      }
+      const list = listRef.current;
+      if (list) {
+        const box = list.getBoundingClientRect();
+        const edge = 28;
+        if (pointer.y < box.top + edge) list.scrollTop -= 6;
+        else if (pointer.y > box.bottom - edge) list.scrollTop += 6;
+      }
+      frame = requestAnimationFrame(follow);
+    };
+    const end = (done: boolean) => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('blur', onCancel);
+      window.removeEventListener('keydown', onKey, true);
+      if (!active) return;
+      cancelAnimationFrame(frame);
+      delete document.body.dataset.dragging;
+      // The button goes up over some line, but this was no click on it.
+      const swallow = (click: MouseEvent) => {
+        click.stopPropagation();
+        click.preventDefault();
+      };
+      window.addEventListener('click', swallow, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener('click', swallow, true), 0);
+      const drop = done ? dropFor(id, pointer.x, pointer.y) : null;
+      if (drop) {
+        onArrange((now) => {
+          const moved = move(now, id, drop.place);
+          // It would vanish into a folded group.
+          return drop.place.group && !('into' in drop) ? editGroup(moved, drop.place.group, { folded: false }) : moved;
+        });
+      }
+      setDrag(null);
+      setPeeked(new Set());
+    };
+    const onMove = (ev: PointerEvent) => {
+      pointer = { x: ev.clientX, y: ev.clientY };
+      if (active || Math.hypot(pointer.x - from.x, pointer.y - from.y) < DRAG_START) return;
+      active = true;
+      setMenu(null);
+      document.body.dataset.dragging = 'true';
+      follow();
+    };
+    const onUp = () => end(true);
+    const onCancel = () => end(false);
+    const onKey = (ev: KeyboardEvent) => {
+      if (!active || ev.key !== 'Escape') return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      end(false);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('blur', onCancel);
+    window.addEventListener('keydown', onKey, true);
+  };
+
+  // ─── The menu ───
+  const closeMenu = useCallback((focusRow = false) => {
+    setMenu((open) => {
+      if (focusRow && open?.id) requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(open.id!)}"]`)?.focus());
+      return null;
+    });
+  }, []);
+  useEffect(() => {
+    if (!menu && !confirmDeleteThread) return;
     const onDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (menuAnchorGroup && menuRef.current && !menuRef.current.contains(target)) {
-        setMenuAnchorGroup(null);
-      }
-      if (threadMenu && threadMenuRef.current && !threadMenuRef.current.contains(target)) {
-        setThreadMenu(null);
-      }
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) closeMenu();
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setMenuAnchorGroup(null);
-        setThreadMenu(null);
+        closeMenu(true);
         setConfirmDeleteThread(null);
+      } else if (menuRef.current && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+        e.preventDefault();
+        const entries = [...menuRef.current.querySelectorAll<HTMLElement>('button:not(:disabled)')];
+        const at = entries.indexOf(document.activeElement as HTMLElement);
+        entries[(at + (e.key === 'ArrowDown' ? 1 : -1) + entries.length) % entries.length]?.focus();
       }
     };
     document.addEventListener('mousedown', onDown);
@@ -216,547 +352,380 @@ export function SidebarThreads({
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [menuAnchorGroup, threadMenu, confirmDeleteThread]);
+  }, [menu, confirmDeleteThread, closeMenu]);
+  useEffect(() => {
+    if (menu) menuRef.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus({ preventScroll: true });
+  }, [menu?.id, menu?.panel]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const commitRename = (threadId: string, hostId?: string) => {
-    const trimmed = renameDraft.trim();
-    setRenamingId(null);
-    if (trimmed && onRenameThread) {
-      onRenameThread(threadId, trimmed, hostId);
-    }
+  const openMenuAt = (id: string, e: ReactMouseEvent | null, element: HTMLElement) => {
+    const box = element.getBoundingClientRect();
+    const place = e && (e.clientX || e.clientY) ? { left: e.clientX, top: e.clientY } : { left: box.left + 24, top: box.bottom };
+    setMenu({ id, panel: 'main', ...place });
+  };
+  const moreButton = (id: string, label: string, title: string) => (
+    <button
+      type="button"
+      className="vn-thread-more-btn"
+      data-open={menu?.id === id}
+      aria-label={label}
+      title={title}
+      tabIndex={-1}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (menu?.id === id) return closeMenu();
+        const box = e.currentTarget.getBoundingClientRect();
+        setMenu({ id, panel: 'main', left: box.left, top: box.bottom + 4 });
+      }}
+    >
+      <MoreHorizontal size={13} />
+    </button>
+  );
+
+  const createGroup = (place: Place, withItem?: string) => {
+    const group = newGroupId();
+    onArrange((now) => {
+      const next = addGroup(now, group, 'New group', place);
+      return withItem ? move(next, withItem, { area: place.area, group, index: 0 }) : next;
+    });
+    setRenaming({ id: group, draft: 'New group' });
   };
 
-  const isDefaultPrefs =
-    prefs.groupBy === DEFAULT_PREFS.groupBy &&
-    prefs.sortBy === DEFAULT_PREFS.sortBy &&
-    prefs.lastActivity === DEFAULT_PREFS.lastActivity &&
-    !prefs.show.harness &&
-    !prefs.show.time &&
-    !prefs.show.folder;
+  const commitRename = () => {
+    if (!renaming) return;
+    const { id, draft } = renaming;
+    const name = draft.replace(/\s+/g, ' ').trim();
+    setRenaming(null);
+    if (!name) return;
+    const thread = byKey.get(id);
+    if (!thread) onArrange((now) => editGroup(now, id, { name }));
+    else if (name !== thread.title) onRenameThread?.(thread.id, name, thread.hostId || 'local');
+  };
 
-  const startedThreads = useMemo(
-    () => threads.filter((t) => t.messageCount > 0),
-    [threads],
-  );
-  const showOrganizeControls = startedThreads.length >= 10;
-
-  const filteredAndSorted = useMemo(() => {
-    const now = Date.now();
-    const cutoff =
-      showOrganizeControls && prefs.lastActivity === 'today'
-        ? now - 86_400_000
-        : showOrganizeControls && prefs.lastActivity === '7d'
-          ? now - 7 * 86_400_000
-          : showOrganizeControls && prefs.lastActivity === '30d'
-            ? now - 30 * 86_400_000
-            : 0;
-
-    const list = startedThreads.filter((t) => {
-      if (cutoff && t.updatedAt < cutoff && !t.isRunning && t.id !== activeThreadId) return false;
-      return true;
-    });
-
-    const sortBy = showOrganizeControls ? prefs.sortBy : 'updated';
-    return [...list].sort((a, b) => {
-      if (sortBy === 'name') return a.title.localeCompare(b.title);
-      if (sortBy === 'created') return (b.createdAt ?? b.updatedAt) - (a.createdAt ?? a.updatedAt);
-      return b.updatedAt - a.updatedAt;
-    });
-  }, [startedThreads, showOrganizeControls, prefs.lastActivity, prefs.sortBy, activeThreadId]);
-
-  const groups = useMemo(() => {
-    if (!showOrganizeControls || prefs.groupBy === 'none') {
-      return [
-        {
-          key: '__all__',
-          label: '',
-          cwd: undefined as string | undefined,
-          order: 0,
-          items: filteredAndSorted,
-        },
-      ];
-    }
-
-    const map = new Map<
-      string,
-      {
-        key: string;
-        label: string;
-        cwd?: string;
-        hostId?: string;
-        order: number;
-        latest: number;
-        items: MultiHostThreadSummary[];
-      }
-    >();
-
-    for (const t of filteredAndSorted) {
-      let key = '';
-      let label = '';
-      let cwd: string | undefined;
-      let hostId: string | undefined;
-      let order = 0;
-
-      if (prefs.groupBy === 'folder') {
-        const dir = t.project || t.cwd || 'workspace';
-        key = `folder:${t.hostId || 'local'}:${dir}`;
-        label =
-          t.hostId && t.hostId !== 'local' && t.hostName
-            ? `${folderBasename(dir)} · ${t.hostName}`
-            : folderBasename(dir);
-        cwd = t.project || t.cwd;
-        hostId = t.hostId;
-      } else if (prefs.groupBy === 'host') {
-        const hid = t.hostId || 'local';
-        key = `host:${hid}`;
-        label = hid === 'local' ? 'This Machine' : t.hostName || hid;
-        hostId = hid;
-        order = hid === 'local' ? 0 : 1;
-      } else if (prefs.groupBy === 'date') {
-        const b = dateBucket(t.updatedAt);
-        key = `date:${b.key}`;
-        label = b.label;
-        order = b.order;
-      } else if (prefs.groupBy === 'status') {
-        const b = statusBucket(t);
-        key = `status:${b.key}`;
-        label = b.label;
-        order = b.order;
-      } else if (prefs.groupBy === 'harness') {
-        const p = t.providerId || 'claude';
-        key = `harness:${p}`;
-        label = p === 'agy' ? 'Antigravity' : p.charAt(0).toUpperCase() + p.slice(1);
-      }
-
-      let g = map.get(key);
-      if (!g) {
-        g = { key, label, cwd, hostId, order, latest: t.updatedAt, items: [] };
-        map.set(key, g);
-      }
-      if (t.updatedAt > g.latest) g.latest = t.updatedAt;
-      g.items.push(t);
-    }
-
-    return Array.from(map.values()).sort((a, b) => {
-      if (prefs.groupBy === 'date' || prefs.groupBy === 'status' || prefs.groupBy === 'host') {
-        return a.order - b.order || b.latest - a.latest;
-      }
-      return b.latest - a.latest;
-    });
-  }, [filteredAndSorted, prefs.groupBy]);
-
-  // The mark says nothing when all chats have one harness, or when groups already name it.
-  const markHarness =
-    !(showOrganizeControls && prefs.groupBy === 'harness') &&
-    new Set(startedThreads.map((t) => t.providerId)).size > 1;
-
-  const renderFilterMenu = () => (
-    <div
-      className="vn-org-popover"
-      ref={menuRef}
-      role="menu"
-      onClick={(e) => e.stopPropagation()}
+  const target = menu?.id && placed ? find(placed, menu.id) : null;
+  const menuItem = (icon: ReactNode, label: string, run: () => void, opts: { disabled?: boolean; danger?: boolean; title?: string; keep?: boolean; hint?: string } = {}) => (
+    <button
+      type="button"
+      className={`vn-thread-menu-item${opts.danger ? ' vn-thread-menu-item-danger' : ''}`}
+      disabled={opts.disabled}
+      title={opts.title}
+      onClick={() => {
+        if (!opts.keep) setMenu(null);
+        run();
+      }}
     >
-      <div className="vn-org-col">
+      {icon}
+      <span>{label}</span>
+      {opts.hint && <kbd aria-hidden="true">{opts.hint}</kbd>}
+    </button>
+  );
+
+  const renderMenu = () => {
+    if (!menu) return null;
+    if (menu.panel === 'show') {
+      return (['harness', 'time', 'folder'] as const).map((key) => (
         <button
+          key={key}
           type="button"
-          className="vn-org-item"
-          data-active={openSubmenu === 'groupBy'}
-          onMouseEnter={() => setOpenSubmenu('groupBy')}
-          onClick={() => setOpenSubmenu('groupBy')}
+          role="menuitemcheckbox"
+          aria-checked={shown[key]}
+          className="vn-thread-menu-item"
+          onClick={() => setShown((s) => ({ ...s, [key]: !s[key] }))}
         >
-          <span>Group by</span>
-          <span className="vn-org-val">
-            {GROUP_LABELS[prefs.groupBy]} <ChevronRight size={12} />
-          </span>
+          {shown[key] ? <Check size={12} /> : <span className="vn-thread-menu-gap" />}
+          <span>{{ harness: 'Harness', time: 'Last activity', folder: 'Folder name' }[key]}</span>
         </button>
+      ));
+    }
+    if (!target || !placed || !menu.id) return null;
+    const { id } = menu;
+    const { area, item } = target;
 
-        <button
-          type="button"
-          className="vn-org-item"
-          data-active={openSubmenu === 'sortBy'}
-          onMouseEnter={() => setOpenSubmenu('sortBy')}
-          onClick={() => setOpenSubmenu('sortBy')}
-        >
-          <span>Sort by</span>
-          <span className="vn-org-val">
-            {SORT_LABELS[prefs.sortBy]} <ChevronRight size={12} />
-          </span>
-        </button>
-
-        <button
-          type="button"
-          className="vn-org-item"
-          data-active={openSubmenu === 'lastActivity'}
-          onMouseEnter={() => setOpenSubmenu('lastActivity')}
-          onClick={() => setOpenSubmenu('lastActivity')}
-        >
-          <span>Last activity</span>
-          <span className="vn-org-val">
-            {ACTIVITY_LABELS[prefs.lastActivity]} <ChevronRight size={12} />
-          </span>
-        </button>
-
-        <button
-          type="button"
-          className="vn-org-item"
-          data-active={openSubmenu === 'show'}
-          onMouseEnter={() => setOpenSubmenu('show')}
-          onClick={() => setOpenSubmenu('show')}
-        >
-          <span>Show</span>
-          <span className="vn-org-val">
-            <ChevronRight size={12} />
-          </span>
-        </button>
-
-        <div className="vn-org-divider" />
-
-        <button
-          type="button"
-          className="vn-org-item"
-          disabled={isDefaultPrefs}
-          onClick={() => {
-            setPrefs(DEFAULT_PREFS);
-            setMenuAnchorGroup(null);
-          }}
-        >
-          <span>Reset to defaults</span>
-          <RotateCcw size={11} className="vn-org-muted-icon" />
-        </button>
-      </div>
-
-      {openSubmenu && (
-        <div className="vn-org-subcol">
-          {openSubmenu === 'groupBy' && (
-            <>
-              {(['date', 'status', 'folder', 'harness'] as GroupByOption[]).map((opt) => (
-                <button
-                  key={opt}
-                  type="button"
-                  className="vn-org-item"
-                  onClick={() => setPrefs((p) => ({ ...p, groupBy: opt }))}
-                >
-                  <span>{GROUP_LABELS[opt]}</span>
-                  {prefs.groupBy === opt && <Check size={12} className="vn-org-check" />}
-                </button>
-              ))}
-              <div className="vn-org-divider" />
+    if (menu.panel === 'move') {
+      const groups: Array<{ item: GroupItem; depth: number }> = [];
+      const walk = (items: SidebarItem[], depth: number) =>
+        items.forEach((i) => isGroup(i) && (groups.push({ item: i, depth }), walk(i.items, depth + 1)));
+      walk(placed[area], 0);
+      const possible = groups.filter(({ item: g }) => canMove(placed, id, { area, group: g.group, index: 0 }));
+      const siblings = listOf(placed, target).length;
+      const mod = /Mac/i.test(navigator.platform) ? '⌥' : 'Alt+';
+      return (
+        <>
+          {menuItem(<ChevronLeft size={12} />, 'Back', () => setMenu({ ...menu, panel: 'main' }), { keep: true })}
+          <div className="vn-thread-menu-line" />
+          {menuItem(<ArrowUp size={12} />, 'Up', () => onArrange((now) => step(now, id, -1)), { disabled: target.index === 0, keep: true, hint: `${mod}↑` })}
+          {menuItem(<ArrowDown size={12} />, 'Down', () => onArrange((now) => step(now, id, 1)), { disabled: target.index >= siblings - 1, keep: true, hint: `${mod}↓` })}
+          <div className="vn-thread-menu-line" />
+          {target.group !== null &&
+            menuItem(<FolderInput size={12} />, area === 'pinned' ? 'Out of the group' : 'Out of all groups', () => onArrange((now) => move(now, id, { area, group: null, index: 0 })))}
+          <div className="vn-thread-menu-groups" role="group" aria-label="Groups">
+            {possible.map(({ item: g, depth }) => (
               <button
+                key={g.group}
                 type="button"
-                className="vn-org-item"
-                onClick={() => setPrefs((p) => ({ ...p, groupBy: 'none' }))}
+                className="vn-thread-menu-item"
+                style={{ paddingLeft: 8 + depth * 12 }}
+                disabled={g.group === target.group}
+                onClick={() => {
+                  setMenu(null);
+                  onArrange((now) => move(now, id, { area, group: g.group, index: g.items.length }));
+                }}
               >
-                <span>None</span>
-                {prefs.groupBy === 'none' && <Check size={12} className="vn-org-check" />}
-              </button>
-            </>
-          )}
-
-          {openSubmenu === 'sortBy' &&
-            (['updated', 'created', 'name'] as SortByOption[]).map((opt) => (
-              <button
-                key={opt}
-                type="button"
-                className="vn-org-item"
-                onClick={() => setPrefs((p) => ({ ...p, sortBy: opt }))}
-              >
-                <span>{SORT_LABELS[opt]}</span>
-                {prefs.sortBy === opt && <Check size={12} className="vn-org-check" />}
+                <Folder size={12} />
+                <span>{g.name}</span>
+                {g.group === target.group && <Check size={12} />}
               </button>
             ))}
+          </div>
+          {!isGroup(item) && target.depth < MAX_DEPTH &&
+            menuItem(<FolderPlus size={12} />, 'New group', () => createGroup({ area, group: target.group, index: target.index }, id))}
+        </>
+      );
+    }
 
-          {openSubmenu === 'lastActivity' &&
-            (['all', 'today', '7d', '30d'] as ActivityFilterOption[]).map((opt) => (
-              <button
-                key={opt}
-                type="button"
-                className="vn-org-item"
-                onClick={() => setPrefs((p) => ({ ...p, lastActivity: opt }))}
-              >
-                <span>{ACTIVITY_LABELS[opt]}</span>
-                {prefs.lastActivity === opt && <Check size={12} className="vn-org-check" />}
-              </button>
-            ))}
+    const pinItem = area === 'pinned'
+      ? menuItem(<PinOff size={12} />, 'Unpin', () => onArrange((now) => unpin(now, id)))
+      : menuItem(<Pin size={12} />, 'Pin', () => onArrange((now) => pin(now, id)));
+    const moveItem = menuItem(<FolderInput size={12} />, 'Move to…', () => setMenu({ ...menu, panel: 'move' }), { keep: true });
 
-          {openSubmenu === 'show' && (
+    if (isGroup(item)) {
+      return (
+        <>
+          {menuItem(<Pencil size={12} />, 'Rename', () => setRenaming({ id, draft: item.name }))}
+          {pinItem}
+          {moveItem}
+          {target.depth + 1 < MAX_DEPTH &&
+            menuItem(<FolderPlus size={12} />, 'New group inside', () => {
+              onArrange((now) => editGroup(now, id, { folded: false }));
+              createGroup({ area, group: id, index: 0 });
+            })}
+          {menuItem(<Trash2 size={12} />, 'Delete group', () => onArrange((now) => removeGroup(now, id)), { danger: true, title: 'The chats in it stay' })}
+        </>
+      );
+    }
+    const thread = byKey.get(id);
+    if (!thread) return null;
+    return (
+      <>
+        {menuItem(<Pencil size={12} />, 'Rename', () => setRenaming({ id, draft: thread.title }))}
+        {pinItem}
+        {moveItem}
+        {/* Web DevTools runs on this machine, so it can only reach chats that are here, too. */}
+        {thread.movable && (thread.hostId ?? 'local') === 'local' &&
+          menuItem(<Link2 size={12} />, 'Move to Web DevTools', () => onMoveThread(thread), {
+            title: 'Copies a link. Paste it into Web DevTools, and the chat moves there.',
+          })}
+        {menuItem(<Trash2 size={12} />, 'Delete', () => {
+          // The session of a copy without a message is the original.
+          setAlsoDeleteFromHarness(!thread.copy?.pending);
+          setConfirmDeleteThread(thread);
+        }, { danger: true })}
+      </>
+    );
+  };
+
+  // ─── The keyboard ───
+  const visible = [...areas.pinned, ...areas.items];
+  const [cursor, setCursor] = useState<string | null>(null);
+  const tabStop = [cursor, activeKey, visible[0]?.id].find((id) => id && visible.some((r) => r.id === id));
+  const onRowKey = (e: ReactKeyboardEvent<HTMLElement>, row: Row) => {
+    // The field for the name has its own keys.
+    if (e.target !== e.currentTarget) return;
+    const focusRow = (id: string | undefined | null) =>
+      id && listRef.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"]`)?.focus();
+    const at = visible.findIndex((r) => r.id === row.id);
+    const thread = byKey.get(row.id);
+    const fold = (folded: boolean) => onArrange((now) => editGroup(now, row.id, { folded }));
+    if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      onArrange((now) => step(now, row.id, e.key === 'ArrowUp' ? -1 : 1));
+      requestAnimationFrame(() => focusRow(row.id));
+    } else if (e.altKey || e.metaKey || e.ctrlKey) return;
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') focusRow(visible[at + (e.key === 'ArrowUp' ? -1 : 1)]?.id);
+    else if (e.key === 'ArrowRight' && row.group && !row.open) fold(false);
+    else if (e.key === 'ArrowLeft' && row.group && row.open) fold(true);
+    else if (e.key === 'ArrowLeft') focusRow(row.parent);
+    else if (e.key === 'Enter' || e.key === ' ') thread ? onSelectThread(thread) : fold(row.open);
+    else if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) openMenuAt(row.id, null, e.currentTarget);
+    else if (e.key === 'F2') setRenaming({ id: row.id, draft: thread?.title ?? (find(placed!, row.id)?.item as GroupItem).name });
+    else return;
+    e.preventDefault();
+  };
+
+  if (started.length === 0 || !placed) return <div className="vn-threads-section" />;
+
+  const renderRow = (row: Row) => {
+    const thread = byKey.get(row.id);
+    const group = thread ? null : (find(placed, row.id)?.item as GroupItem);
+    const title = thread?.title ?? group!.name;
+    const state = thread ? stateOf(thread) : row.open ? null : stateOfGroup(group!.items);
+    const isRenaming = renaming?.id === row.id;
+    const isRemote = Boolean(thread?.hostId && thread.hostId !== 'local');
+    const holdsActive = Boolean(group && !row.open && activeKey && chatsIn(group.items).includes(activeKey));
+    const meta = thread
+      ? [
+          shown.harness && (HARNESS_NAMES[thread.providerId] ?? thread.providerId),
+          shown.folder && thread.cwd && folderBasename(thread.cwd),
+          shown.time && formatShortTime(thread.updatedAt),
+        ].filter(Boolean)
+      : [];
+    const hostName = thread?.hostName || thread?.hostId;
+
+    return (
+      <div
+        key={row.id}
+        className={thread ? 'vn-thread-item' : 'vn-group-item'}
+        data-row={row.id}
+        style={{ marginLeft: row.depth * INDENT }}
+        role="treeitem"
+        aria-level={row.depth + 1}
+        aria-expanded={group ? row.open : undefined}
+        aria-selected={row.id === activeKey}
+        aria-label={state ? `${title}, ${STATE_TITLES[state].toLowerCase()}` : title}
+        tabIndex={row.id === tabStop ? 0 : -1}
+        data-active={row.id === activeKey}
+        data-holds-active={holdsActive || undefined}
+        data-menu-open={menu?.id === row.id}
+        data-dragged={drag?.id === row.id || undefined}
+        data-into={(drag?.drop && 'into' in drag.drop && drag.drop.into === row.id) || undefined}
+        data-state={state ?? undefined}
+        data-harness={thread && markHarness ? thread.providerId : undefined}
+        onFocus={(e) => e.target === e.currentTarget && setCursor(row.id)}
+        onKeyDown={(e) => onRowKey(e, row)}
+        onPointerDown={(e) => !isRenaming && startDrag(e, row.id, title)}
+        onClick={() => {
+          if (isRenaming) return;
+          if (thread) onSelectThread(thread);
+          else onArrange((now) => editGroup(now, row.id, { folded: row.open }));
+        }}
+        onContextMenu={(e) => {
+          // The field for the name keeps its own menu, with Paste in it.
+          if (isRenaming) return;
+          e.preventDefault();
+          openMenuAt(row.id, e, e.currentTarget);
+        }}
+      >
+        {group && (row.open ? <ChevronDown size={12} className="vn-group-chev" /> : <ChevronRight size={12} className="vn-group-chev" />)}
+        {state && <span className={STATE_CLASSES[state]} title={STATE_TITLES[state]} />}
+        <div className="vn-thread-main">
+          {isRenaming ? (
+            <input
+              type="text"
+              className="vn-thread-rename-input"
+              aria-label="Name"
+              value={renaming.draft}
+              autoFocus
+              onFocus={(e) => e.currentTarget.select()}
+              onClick={(e) => e.stopPropagation()}
+              onChange={(e) => setRenaming({ id: row.id, draft: e.target.value })}
+              onBlur={commitRename}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  commitRename();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setRenaming(null);
+                }
+              }}
+            />
+          ) : (
             <>
-              {(
-                [
-                  ['harness', 'Harness'],
-                  ['time', 'Updated time'],
-                  ['folder', 'Folder name'],
-                ] as const
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  className="vn-org-item"
-                  onClick={() =>
-                    setPrefs((p) => ({
-                      ...p,
-                      show: { ...p.show, [key]: !p.show[key] },
-                    }))
-                  }
-                >
-                  <span>{label}</span>
-                  {prefs.show[key] && <Check size={12} className="vn-org-check" />}
-                </button>
-              ))}
+              <span className="vn-thread-title" title={thread ? `${title} · ${HARNESS_NAMES[thread.providerId] ?? thread.providerId}` : title}>
+                {title}
+              </span>
+              {meta.length > 0 && <span className="vn-thread-meta">{meta.join(' · ')}</span>}
             </>
           )}
         </div>
-      )}
-    </div>
-  );
+        {!isRenaming && (
+          <div className="vn-thread-right-slot">
+            {isRemote && (
+              <span className="vn-thread-remote-icon" title={`Remote host: ${hostName}`}>
+                <Server size={13} />
+              </span>
+            )}
+            {thread
+              ? moreButton(row.id, 'Session options', isRemote ? `${hostName} · More options` : 'More options')
+              : moreButton(row.id, 'Group options', 'Group options')}
+          </div>
+        )}
+      </div>
+    );
+  };
 
-  if (startedThreads.length === 0) {
-    return <div className="vn-threads-section" />;
-  }
+  const line = drag?.drop && 'line' in drag.drop ? drag.drop.line : null;
+  const list = listRef.current;
 
   return (
     <div className="vn-threads-section">
-      {showOrganizeControls && (
+      <div className="vn-threads-list" ref={listRef} data-dragging={drag ? true : undefined}>
+        {areas.pinned.length > 0 && (
+          <>
+            <div className="vn-sidebar-toolbar"><span className="vn-sidebar-toolbar-title">Pinned</span></div>
+            <div role="tree" aria-label="Pinned" className="vn-threads-tree">{areas.pinned.map(renderRow)}</div>
+          </>
+        )}
         <div className="vn-sidebar-toolbar">
           <span className="vn-sidebar-toolbar-title">Chats</span>
-          <div className="vn-org-anchor">
-            <button
-              type="button"
-              className="vn-group-action-btn vn-sidebar-filter-btn"
-              data-active={menuAnchorGroup === '__top__' || !isDefaultPrefs}
-              title="Group, sort & display"
-              onClick={() => {
-                setOpenSubmenu('groupBy');
-                setMenuAnchorGroup((cur) => (cur === '__top__' ? null : '__top__'));
-              }}
-            >
-              <ListFilter size={13} />
-            </button>
-            {menuAnchorGroup === '__top__' && renderFilterMenu()}
-          </div>
-        </div>
-      )}
-
-      {/* Grouped threads list */}
-      <div className="vn-threads-list">
-        {groups.map((group, gIdx) => {
-          const isCollapsed = Boolean(collapsedGroups[group.key]);
-
-          return (
-            <div key={group.key} className="vn-thread-group">
-              {group.label && (
-                <div
-                  className="vn-group-head"
-                  data-first={gIdx === 0}
-                  onClick={() =>
-                    setCollapsedGroups((prev) => ({ ...prev, [group.key]: !prev[group.key] }))
-                  }
-                >
-                  <span className="vn-group-title" title={group.cwd || group.label}>
-                    <span>{group.label}</span>
-                    {isCollapsed ? (
-                      <ChevronRight size={12} className="vn-group-chev" />
-                    ) : (
-                      <ChevronDown size={12} className="vn-group-chev" />
-                    )}
-                  </span>
-
-                  {group.cwd && (
-                    <div
-                      className="vn-group-actions"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <button
-                        type="button"
-                        className="vn-group-action-btn"
-                        title={`New session in ${group.label}`}
-                        onClick={() => onCreateThread(group.cwd, (group as { hostId?: string }).hostId)}
-                      >
-                        <Plus size={13} />
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {!isCollapsed &&
-                group.items.map((t) => {
-                  const tHostId = t.hostId || 'local';
-                  const compositeKey = `${tHostId}:${t.id}`;
-                  const isActive =
-                    t.id === activeThreadId && tHostId === activeHostId && !hideSelection;
-                  const isMenuTarget =
-                    threadMenu?.thread.id === t.id &&
-                    (threadMenu?.thread.hostId || 'local') === tHostId;
-                  const isRenaming = renamingId === compositeKey;
-                  const isRemote = tHostId !== 'local';
-                  const metaParts: string[] = [];
-                  if (prefs.show.harness && t.providerId) metaParts.push(t.providerId);
-                  if (prefs.show.folder && prefs.groupBy !== 'folder' && t.cwd) {
-                    metaParts.push(folderBasename(t.cwd));
-                  }
-                  if (prefs.show.time) metaParts.push(formatShortTime(t.updatedAt));
-
-                  return (
-                    <div
-                      key={compositeKey}
-                      className="vn-thread-item"
-                      data-active={isActive}
-                      data-menu-open={isMenuTarget}
-                      data-remote={isRemote}
-                      data-harness={markHarness ? t.providerId : undefined}
-                      onClick={() => {
-                        if (!isRenaming) onSelectThread(t);
-                      }}
-                      onContextMenu={(e) => {
-                        // The field for the name keeps its own menu, with Paste in it.
-                        if (isRenaming) return;
-                        e.preventDefault();
-                        setThreadMenu({
-                          thread: t,
-                          left: Math.max(8, Math.min(e.clientX, window.innerWidth - 194)),
-                          top: Math.max(8, Math.min(e.clientY, window.innerHeight - 120)),
-                        });
-                      }}
-                    >
-                      {t.isRunning && <span className="vn-thread-live-dot" title="Running" />}
-                      {!t.isRunning && t.pendingPermissionCount > 0 && (
-                        <span className="vn-thread-warn-dot" title="Waiting for approval" />
-                      )}
-                      <div className="vn-thread-main">
-                        {isRenaming ? (
-                          <input
-                            type="text"
-                            className="vn-thread-rename-input"
-                            value={renameDraft}
-                            autoFocus
-                            onClick={(e) => e.stopPropagation()}
-                            onChange={(e) => setRenameDraft(e.target.value)}
-                            onBlur={() => commitRename(t.id, tHostId)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                commitRename(t.id, tHostId);
-                              } else if (e.key === 'Escape') {
-                                e.preventDefault();
-                                setRenamingId(null);
-                              }
-                            }}
-                          />
-                        ) : (
-                          <>
-                            <span
-                              className="vn-thread-title"
-                              title={`${t.title} · ${HARNESS_NAMES[t.providerId] ?? t.providerId}`}
-                            >
-                              {t.title}
-                            </span>
-                            {metaParts.length > 0 && (
-                              <span className="vn-thread-meta">{metaParts.join(' · ')}</span>
-                            )}
-                          </>
-                        )}
-                      </div>
-                      {!isRenaming && (
-                        <div className="vn-thread-right-slot">
-                          {isRemote && (
-                            <span
-                              className="vn-thread-remote-icon"
-                              title={`Remote host: ${t.hostName || tHostId}`}
-                            >
-                              <Server size={13} />
-                            </span>
-                          )}
-                          <button
-                            type="button"
-                            className="vn-thread-more-btn"
-                            data-open={isMenuTarget}
-                            aria-label="Session options"
-                            title={isRemote ? `${t.hostName || tHostId} · More options` : 'More options'}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (isMenuTarget) {
-                                setThreadMenu(null);
-                                return;
-                              }
-                              const rect = e.currentTarget.getBoundingClientRect();
-                              const menuW = 164;
-                              const menuH = 96;
-                              const left = Math.min(rect.left, window.innerWidth - menuW - 10);
-                              const top =
-                                rect.bottom + menuH + 12 > window.innerHeight
-                                  ? Math.max(8, rect.top - menuH - 4)
-                                  : rect.bottom + 4;
-                              setThreadMenu({ thread: t, top, left });
-                            }}
-                          >
-                            <MoreHorizontal size={13} />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Claude-style floating thread action menu */}
-      {threadMenu && (
-        <div
-          ref={threadMenuRef}
-          className="vn-thread-menu"
-          style={{ top: threadMenu.top, left: threadMenu.left }}
-          role="menu"
-          onClick={(e) => e.stopPropagation()}
-        >
-          {onRenameThread && (
-            <button
-              type="button"
-              className="vn-thread-menu-item"
-              onClick={() => {
-                const target = threadMenu.thread;
-                setThreadMenu(null);
-                setRenameDraft(target.title);
-                setRenamingId(`${target.hostId || 'local'}:${target.id}`);
-              }}
-            >
-              <Pencil size={12} />
-              <span>Rename</span>
-            </button>
-          )}
-          {/* Web DevTools runs on this machine, so it can only reach chats that are here, too. */}
-          {threadMenu.thread.movable && (threadMenu.thread.hostId ?? 'local') === 'local' && (
-            <button
-              type="button"
-              className="vn-thread-menu-item"
-              title="Copies a link. Paste it into Web DevTools, and the chat moves there."
-              onClick={() => {
-                onMoveThread(threadMenu.thread);
-                setThreadMenu(null);
-              }}
-            >
-              <Link2 size={12} />
-              <span>Move to Web DevTools</span>
-            </button>
-          )}
           <button
             type="button"
-            className="vn-thread-menu-item vn-thread-menu-item-danger"
-            onClick={() => {
-              const target = threadMenu.thread;
-              setThreadMenu(null);
-              // The session of a copy without a message is the original.
-              setAlsoDeleteFromHarness(!target.copy?.pending);
-              setConfirmDeleteThread(target);
+            className="vn-group-action-btn"
+            title="New group"
+            aria-label="New group"
+            onClick={() => createGroup({ area: 'items', group: null, index: 0 })}
+          >
+            <FolderPlus size={13} />
+          </button>
+          <button
+            type="button"
+            className="vn-group-action-btn"
+            data-active={menu?.panel === 'show' || Object.values(shown).some(Boolean)}
+            title="What the lines show"
+            aria-label="What the lines show"
+            onClick={(e) => {
+              if (menu?.panel === 'show') return closeMenu();
+              const box = e.currentTarget.getBoundingClientRect();
+              setMenu({ id: null, panel: 'show', left: box.left, top: box.bottom + 4 });
             }}
           >
-            <Trash2 size={12} />
-            <span>Delete</span>
+            <ListFilter size={13} />
           </button>
         </div>
-      )}
+        <div role="tree" aria-label="Chats" className="vn-threads-tree">{areas.items.map(renderRow)}</div>
+        {line && list && (
+          <div
+            className="vn-drop-line"
+            style={{
+              top: line.y - list.getBoundingClientRect().top + list.scrollTop,
+              left: 8 + line.depth * INDENT,
+            }}
+          />
+        )}
+      </div>
+
+      {drag &&
+        createPortal(
+          <div className="vn-drag-ghost" data-allowed={drag.drop !== null} style={{ left: drag.x + 12, top: drag.y + 8 }}>
+            {drag.title}
+          </div>,
+          document.body,
+        )}
+
+      {menu &&
+        createPortal(
+          <div
+            ref={(el) => {
+              menuRef.current = el;
+              return fitMenu(el);
+            }}
+            className="vn-thread-menu"
+            style={{ top: menu.top, left: menu.left }}
+            role="menu"
+          >
+            {renderMenu()}
+          </div>,
+          document.body,
+        )}
 
       {/* Full-window Claude Desktop-style delete confirmation dialog */}
       {confirmDeleteThread &&

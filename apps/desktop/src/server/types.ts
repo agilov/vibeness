@@ -1,4 +1,5 @@
 import type { MessagePatch } from './message-patch.ts';
+import type { SidebarLayout } from './sidebar.ts';
 import type { ChangedFile, Worktree } from './worktrees.ts';
 
 export interface ElementContext {
@@ -388,6 +389,8 @@ export type ServerEvent =
   | { type: 'snapshot'; data: SessionSnapshot }
   | { type: 'threads'; data: { threads: ThreadSummary[]; activeThreadId: string } }
   | { type: 'session_bound'; data: { sessionId: string; textOnly?: boolean } }
+  /** Another window has changed the order of the chats. */
+  | { type: 'sidebar'; data: { profileId: string; layout: SidebarLayout; by: string } }
   /** The chat is in Web DevTools now. */
   | { type: 'moved'; data: { threadId: string; title: string; nextThreadId: string } }
   | { type: 'message_upsert'; data: ChatMessage }

@@ -10,7 +10,5 @@ Agreed work, one file each. Set the status here when it changes; delete a file o
 | 4 | [Move a chat to Web DevTools and back](04-move-to-devtools.md) | done |
 | 5 | [The line under the message field](05-composer-footer.md) | done |
 | 6 | [Subagents in the sidebar](06-subagents.md) | planned |
-| 7 | [The user arranges the sidebar](07-sidebar-by-hand.md) | planned |
+| 7 | [The user arranges the sidebar](07-sidebar-by-hand.md) | done |
 | 8 | [Search over the profile](08-search.md) | done |
-
-7 changes what the sidebar is, so it comes before 6.

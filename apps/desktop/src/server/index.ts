@@ -67,6 +67,8 @@ import {
   type UserMessageSegment,
   type VibecoolSlot,
 } from './types.ts';
+import { readLayout } from './sidebar.ts';
+import { SidebarStore } from './sidebar-store.ts';
 import { VibecoolsManager } from './vibecools-manager.ts';
 
 // ─── CLI subcommand: `vibenessd pair [--relay wss://...] [--direct https://...] [--rotate]` ───
@@ -381,6 +383,9 @@ function getCliSyncStore(profileId: string): CliSyncStore {
   }
   return store;
 }
+
+const sidebarStore = new SidebarStore(getVibenessHome());
+const sidebarListeners = new Set<(event: ServerEvent) => void>();
 
 // ─── Chats that move to Web DevTools and back ───
 const chatMoves = new ChatMoves(getVibenessHome());
@@ -1461,6 +1466,27 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    // ─── The user's order of the chats ───
+    if (route === '/sidebar' && (req.method === 'GET' || req.method === 'POST')) {
+      const query = new URL(req.url || '/', 'http://localhost').searchParams;
+      const profileId = query.get('profileId') ?? '';
+      if (!profileManager.getProfile(profileId)) {
+        sendJson(res, 404, { ok: false, error: 'Unknown profile' });
+        return;
+      }
+      if (req.method === 'POST') {
+        const { layout, by } = await readJsonBody<{ layout?: unknown; by?: string }>(req);
+        const registry = getProfileRegistry(profileId);
+        // Chats of other machines may only be out of reach. Those that were here are gone.
+        const isGone = (chat: string) => chat.startsWith('local:') && !registry.findThread(chat.slice('local:'.length));
+        const saved = readLayout(layout, isGone);
+        sidebarStore.save(profileId, saved);
+        for (const tell of sidebarListeners) tell({ type: 'sidebar', data: { profileId, layout: saved, by: by ?? '' } });
+      }
+      sendJson(res, 200, { ok: true, layout: sidebarStore.get(profileId) });
+      return;
+    }
+
     // ─── Workspace API ───
     if (req.method === 'GET' && route === '/workspace') {
       sendJson(res, 200, { ok: true, cwd: activeWorkspace, appRepoRoot: APP_REPO_ROOT });
@@ -1716,6 +1742,7 @@ const server = http.createServer(async (req, res) => {
         if (data.threadId === thread.id) writeEvent({ type: 'moved', data });
       };
       threadRegistry.on('moved', onMoved);
+      sidebarListeners.add(writeEvent);
       const onThreadsChanged = () =>
         writeEvent({
           type: 'threads',
@@ -1744,6 +1771,7 @@ const server = http.createServer(async (req, res) => {
         taskListeners.delete(onTasks);
         threadRegistry.off('threads_changed', onTasks);
         threadRegistry.off('moved', onMoved);
+        sidebarListeners.delete(writeEvent);
         stream?.close();
         thread.manager.off('event', onEvent);
         threadRegistry.off('threads_changed', onThreadsChanged);

@@ -11,36 +11,6 @@ test('opens saved chats', async ({ app }) => {
   await expect(app.replies.last()).toContainText('needs tests');
 });
 
-test('moves a chat to the top when the agent has finished, not before', async ({ app }) => {
-  const order = () => app.threads.allInnerTexts();
-  // The first chat is open already: let its agent start, too.
-  await app.page.waitForTimeout(1_000);
-  const before = await order();
-  expect(before).toEqual(['Fix checkout total', 'Explain the cart']);
-  await app.thread('Explain the cart').click();
-  await expect(app.replies.last()).toContainText('It sums the item prices.');
-  // Meanwhile the agent of the chat starts; that is not news.
-  await expect(app.page.getByTitle(/^Model: Gemini/)).toBeVisible();
-  await app.page.waitForTimeout(800);
-  expect(await order()).toEqual(before);
-
-  await app.send('[slow]');
-  await expect(app.replies.last()).toContainText('Slow');
-  expect(await order()).toEqual(before);
-  await app.page.getByRole('button', { name: /Stop/ }).click();
-  await expect.poll(order).toEqual([...before].reverse());
-});
-
-test('moves a chat to the top when the agent asks for permission', async ({ app }) => {
-  await app.page.waitForTimeout(1_000);
-  await app.thread('Explain the cart').click();
-  await expect(app.replies.last()).toContainText('It sums the item prices.');
-  await app.chooseMode('Default');
-  await app.send('[permission]');
-  await expect(app.permission).toBeVisible();
-  await expect.poll(() => app.threads.first().innerText()).toContain('Explain the cart');
-});
-
 test('marks the harness of each chat once there are several', async ({ app }) => {
   await expect(app.thread('Fix checkout total')).not.toHaveAttribute('data-harness');
   await app.newChat();
@@ -71,10 +41,10 @@ test('a right click on a chat opens its menu', async ({ app }) => {
   await expect(app.thread('About the cart')).toBeVisible();
 
   // Nothing is cut off at the bottom of the window.
-  await page.setViewportSize({ width: 900, height: 140 });
+  await page.setViewportSize({ width: 900, height: 240 });
   await app.threads.last().click({ button: 'right' });
   const box = (await menu.boundingBox())!;
-  expect(box.y + box.height).toBeLessThanOrEqual(140);
+  expect(box.y + box.height).toBeLessThanOrEqual(240);
 });
 
 test('deletes a chat after confirmation', async ({ app }) => {

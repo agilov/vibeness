@@ -46,3 +46,12 @@ New chat             the rest: chats and groups
 an offline host, a new chat, keyboard only.
 
 **Not now:** chats as tiles with an icon at the top (as in Dia). The user dropped it on Dec 24, 2026.
+
+## As built
+- `src/server/sidebar.ts`: the tree and all moves, without side effects, for core and window. Kept in
+  `<vibeness home>/sidebar/<profile>.json`. The window sends the whole tree after a change.
+- Chats of a machine that is met for the first time come below the others, in their order.
+- Below the last item of a group, how far to the right the pointer is decides whether the item lands in it.
+- "Read" is known per window (localStorage). A chat is read while it is open in a window with the focus.
+- Keys: arrows, Enter, F2 renames, Alt+↑/↓ moves, Shift+F10 opens the menu. Dragging is for mouse and pen.
+- What a line shows (harness, time, folder) is still a choice, next to "New group".

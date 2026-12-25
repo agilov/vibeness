@@ -197,7 +197,7 @@ export const WALKS: Record<string, Walk> = {
     scenario: 'busy',
     async walk({ app }, at) {
       await expect(app.threads.first()).toBeVisible();
-      await app.page.getByTitle('Group, sort & display').click();
+      await app.page.getByRole('button', { name: 'What the lines show' }).click();
       await at('sidebar options');
     },
   },

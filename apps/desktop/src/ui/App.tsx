@@ -77,6 +77,7 @@ import { PermissionCard } from './components/PermissionCard';
 import { PlanCard } from './components/PlanCard';
 import { FocusedPage } from './components/FocusedPage';
 import { useEscape } from './use-escape';
+import { useSidebarLayout } from './use-sidebar-layout';
 import { useGitBranch } from './use-git-branch';
 import { ProfileEditorPage } from './components/ProfileEditorPage';
 import { ProviderOnboarding } from './components/ProviderOnboarding';
@@ -848,6 +849,10 @@ export function VibenessApp() {
     [],
   );
 
+  const sidebar = useSidebarLayout(activeProfileId);
+  const receiveSidebarRef = useRef(sidebar.receive);
+  receiveSidebarRef.current = sidebar.receive;
+
   // Connect SSE for active host + profile + workspace + thread
   useEffect(() => {
     const query = `/events?patches=1${activeThreadId ? `&threadId=${encodeURIComponent(activeThreadId)}` : ''}`;
@@ -901,6 +906,9 @@ export function VibenessApp() {
                 });
               }
             }
+          } else if (parsed.type === 'sidebar') {
+            // The order is kept on this machine, also for the chats of others.
+            if (activeHostId === 'local') receiveSidebarRef.current(parsed.data);
           } else if (parsed.type === 'moved') {
             if (parsed.data.threadId === activeThreadIdRef.current) setActiveThreadId(parsed.data.nextThreadId);
           } else if (parsed.type === 'tasks') {
@@ -1794,9 +1802,8 @@ export function VibenessApp() {
                   activeHostId={activeHostId}
                   hideSelection={!isChat}
                   onSelectThread={selectThread}
-                  onCreateThread={(targetCwd, targetHostId) =>
-                    void handleCreateThread(targetCwd, targetHostId)
-                  }
+                  layout={sidebar.layout}
+                  onArrange={sidebar.change}
                   onRenameThread={(id, title, hostId) => void handleRenameThread(id, title, hostId)}
                   onDeleteThread={(id, opts) => void handleDeleteThread(id, opts)}
                   onMoveThread={moveToDevtools}
