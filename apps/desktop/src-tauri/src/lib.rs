@@ -4,8 +4,10 @@ use std::net::TcpListener;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
-use tauri::Manager;
+use tauri::webview::NewWindowResponse;
+use tauri::{Manager, WebviewWindowBuilder};
 
+mod links;
 mod window_controls;
 
 const SHELL_API_VERSION: u32 = 1;
@@ -152,9 +154,16 @@ pub fn run() {
         .manage(state)
         .manage(window_controls::WindowControlsState::default())
         .setup(|app| {
-            if let Some(window) = app.get_webview_window("main") {
-                window_controls::follow(app.handle(), &window);
-            }
+            // Not made from the settings alone (`"create": false`): links need a say in it.
+            let config = app.config().app.windows.first().expect("a window in tauri.conf.json").clone();
+            let window = WebviewWindowBuilder::from_config(app.handle(), &config)?
+                .initialization_script_for_all_frames(links::SCRIPT)
+                .on_new_window(|url, _features| {
+                    links::open_outside(&url);
+                    NewWindowResponse::Deny
+                })
+                .build()?;
+            window_controls::follow(app.handle(), &window);
             Ok(())
         })
         .on_window_event(|window, event| {

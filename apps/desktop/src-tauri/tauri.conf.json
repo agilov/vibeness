@@ -12,6 +12,7 @@
   "app": {
     "windows": [
       {
+        "create": false,
         "title": "Vibeness — Not a harness. Freedom.",
         "width": 1160,
         "height": 760,
