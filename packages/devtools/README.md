@@ -120,6 +120,12 @@ Need Node.js / database / filesystem access? Add a sibling `*.server.ts` file an
 
 ---
 
+## Chats From the Vibeness App
+
+A chat with Claude Code or Codex can move between the Vibeness app and Web DevTools on the same computer. In the menu
+of the chat in Vibeness choose **Move to Web DevTools** and paste the copied link into the empty message field here.
+**+** → **Move to Vibeness** takes it back. A chat is in one place at a time.
+
 ## Window Buttons Over the Page
 
 In a desktop shell that draws its title bar over the page (Electron, Tauri, an installed web app), the

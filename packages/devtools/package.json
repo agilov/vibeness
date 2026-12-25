@@ -1,6 +1,6 @@
 {
   "name": "@vibeness/devtools",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Vibeness Web DevTools: self-crafted dev tools and in-page AI chat for any web project, powered by your local CLI harness over ACP.",
   "license": "MIT",
   "type": "module",
