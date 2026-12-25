@@ -12,3 +12,4 @@ Agreed work, one file each. Set the status here when it changes; delete a file o
 | 6 | [Subagents in the sidebar](06-subagents.md) | planned |
 | 7 | [The user arranges the sidebar](07-sidebar-by-hand.md) | done |
 | 8 | [Search over the profile](08-search.md) | done |
+| 9 | [A start that works, or says what to do](09-stable-start.md) | planned |
