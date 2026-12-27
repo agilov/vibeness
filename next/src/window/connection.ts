@@ -5,6 +5,8 @@ import { cell, type Cell, type Readable } from '../kernel/cell.ts';
 /** The window's side of a core: state that comes in, actions that go out. */
 export class Connection {
   readonly connected = cell(false);
+  /** The core does not know the token. */
+  readonly refused = cell(false);
   readonly client = cell<Client>({ kind: 'owner' });
   readonly version = cell('');
   readonly safe = cell(false);
@@ -24,7 +26,18 @@ export class Connection {
       else if (message.type === 'gone') this.state(message.name).set(undefined);
       else if (message.type === 'ready') this.connected.set(true);
     };
-    events.onerror = () => this.connected.set(false);
+    events.onerror = () => {
+      this.connected.set(false);
+      // A lost connection is tried again; only an answer that is not a stream closes it for good.
+      if (events.readyState === EventSource.CLOSED) void this.askWhy();
+    };
+  }
+
+  /** The stream does not tell its status. */
+  private async askWhy(): Promise<void> {
+    const response = await fetch(this.address('/events')).catch(() => null);
+    this.refused.set(response?.status === 403);
+    void response?.body?.cancel();
   }
 
   address(path: string): string {

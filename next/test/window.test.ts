@@ -210,3 +210,17 @@ test('safe mode says so, and an agent that is silent at its start can be stopped
   await page.close();
   await running.stop();
 }, 20_000);
+
+test('a window without the key says so, and takes the key when it is added to the address', async () => {
+  const program = new Program({ home: path.join(folder, 'key'), release: one, port: await freePort(), agent: AGENT });
+  await program.start();
+  const { page } = await open(`${program.url}/`);
+  await page.getByText('The window was opened without its key').waitFor();
+  // Only the part after # changes: the browser itself does not load the page again.
+  await page.goto(`${program.url}/#${program.token}`);
+  await page.getByLabel('Message', { exact: true }).waitFor();
+  await page.goto(`${program.url}/#wrong`);
+  await page.getByText('The window was opened without its key').waitFor();
+  await page.close();
+  await program.stop();
+}, 20_000);

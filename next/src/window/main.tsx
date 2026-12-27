@@ -15,6 +15,8 @@ const token = given?.token ?? (location.hash.slice(1) || sessionStorage.getItem(
 if (!given) {
   sessionStorage.setItem('token', token);
   history.replaceState(null, '', location.pathname);
+  // A key added to the address of an open window: the browser does not load the page again by itself.
+  addEventListener('hashchange', () => location.reload());
 }
 
 startAppearance();
@@ -102,11 +104,19 @@ const sync = () => {
 };
 infos.subscribe(sync);
 
-/** What is left when the feature that draws the window is broken: enough to repair it. */
+/** What is left when nothing draws the window: why, and enough to repair it. */
 function Rescue() {
   const all = useSyncExternalStore(features.subscribe, features.get);
   const errors = useSyncExternalStore(failed.subscribe, failed.get);
   const connected = useSyncExternalStore(connection.connected.subscribe, connection.connected.get);
+  const refused = useSyncExternalStore(connection.refused.subscribe, connection.refused.get);
+  if (refused)
+    return (
+      <main className="vx-rescue">
+        <h1>The window was opened without its key</h1>
+        <p>Open the whole address that Vibeness printed when it started, with the part after #.</p>
+      </main>
+    );
   if (!connected || all.length === 0) return null;
   const broken = all.filter((f) => f.error || errors[f.id]);
   if (broken.length === 0) return null;
