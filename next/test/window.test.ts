@@ -224,3 +224,65 @@ test('a window without the key says so, and takes the key when it is added to th
   await page.close();
   await program.stop();
 }, 20_000);
+
+test('two profiles in the window, and another window beside it', async () => {
+  const home = path.join(folder, 'profiles');
+  const running = await startCore({ release: one, home, agent: { ...AGENT, args: [...AGENT.args, '--offers', 'config'] } });
+  await running.say('hello from home');
+  const { page, problems } = await open(`${running.url}/#owner`);
+  const side = page.locator('.side');
+  const pick = async (group: string, to: string) => {
+    await page.getByRole('group', { name: group, exact: true }).getByRole('combobox').click();
+    await page.getByRole('option', { name: to, exact: true }).click();
+  };
+  await side.getByRole('button', { name: 'Profiles' }).click();
+  await page.getByLabel('New profile').fill('Work');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('region', { name: 'Work' }).waitFor();
+  await shot(page, 'profiles');
+  await pick('Profile', 'Work');
+  await side.getByText('hello from home').waitFor({ state: 'detached' });
+
+  // What is set at a feature is set for this profile.
+  await side.getByRole('button', { name: 'Features' }).click();
+  const claude = page.locator('[data-feature=claude]');
+  await claude.getByRole('button', { name: 'Settings' }).click();
+  await claude.getByText('In the profile Work').waitFor();
+  expect(await claude.getByLabel('Folder').count()).toBe(0);
+  await pick('Login', 'In a folder I choose');
+  await claude.getByLabel('Folder').fill('/not/there');
+  await claude.getByRole('button', { name: 'Save' }).click();
+  await claude.getByText('There is no folder /not/there').waitFor();
+  await claude.getByLabel('Folder').fill(home);
+  await claude.getByRole('button', { name: 'Save' }).click();
+  await claude.getByRole('alert').waitFor({ state: 'detached' });
+  await shot(page, 'feature-settings');
+
+  await side.getByRole('button', { name: 'New chat' }).click();
+  await page.getByLabel('Message', { exact: true }).fill('env CLAUDE_CONFIG_DIR');
+  await page.keyboard.press('Enter');
+  await page.getByRole('log').getByText(home, { exact: true }).waitFor();
+
+  // Each window has its own profile. A new one begins in the last.
+  const { page: other } = await open(`${running.url}/#owner`);
+  await other.locator('.side').getByText('hello from home').waitFor();
+  await page.getByRole('log').getByText(home, { exact: true }).waitFor();
+  await other.close();
+  await page.reload();
+  await side.getByText('env CLAUDE_CONFIG_DIR').waitFor();
+
+  // The choice for new chats belongs to the profile.
+  await side.getByRole('button', { name: 'New chat' }).click();
+  const model = (name: string) => page.locator('.choices').getByRole('combobox').filter({ hasText: name });
+  await model('SMALL').click();
+  await page.getByRole('option', { name: 'BIG', exact: true }).click();
+  await model('BIG').waitFor();
+  await pick('Profile', 'Personal');
+  await model('SMALL').waitFor();
+  await pick('Profile', 'Work');
+  await model('BIG').waitFor();
+  // The folder that is not there.
+  expect(problems).toEqual([expect.stringContaining('500')]);
+  await page.close();
+  await running.stop();
+}, 30_000);

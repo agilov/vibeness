@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
+import type { Setting } from '../base/profiles.ts';
 
 /** The halves of a feature, built. */
 export interface Built {
@@ -10,6 +11,7 @@ export interface Built {
   source: string;
   /** Who may use this version. */
   clients: string[];
+  settings: Setting[];
   dir: string;
   /** File names in `dir`. */
   core?: string;

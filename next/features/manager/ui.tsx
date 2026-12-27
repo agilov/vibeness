@@ -1,7 +1,7 @@
-import { Badge, Button, Input, Switch } from '@vibeness/ui';
+import { Badge, Button, Input, Select, Switch } from '@vibeness/ui';
 import { Blocks } from 'lucide-react';
 import { useState } from 'react';
-import { feature, useLive, type FeatureInfo } from '@vibeness/sdk/window';
+import { feature, useLive, type FeatureInfo, type Setting, type Value } from '@vibeness/sdk/window';
 import { Page } from '@features/desktop';
 import './manager.css';
 
@@ -12,8 +12,55 @@ const NEEDS = { new: 'New, waits for you to look at it', changed: 'The files hav
 export default feature((v) => {
   const troubles = (f: FeatureInfo, failed: Record<string, string>) => f.error ?? failed[f.id] ?? null;
 
+  /** Drawn for every feature in the same way: a feature only declares what can be set. */
+  function Field({ feature: id, setting: s, value }: { feature: string; setting: Setting; value: Value }) {
+    const [error, setError] = useState<string | null>(null);
+    const [text, setText] = useState(s.type === 'secret' ? '' : String(value));
+    const set = (next: Value | null) => void v.base.call('settings.set', { feature: id, name: s.id, value: next }).then(() => setError(null), (e: Error) => setError(e.message));
+    return (
+      <div className="mgr-field">
+        <span>{s.name}{s.about && <small>{s.about}</small>}</span>
+        {s.type === 'switch' ? (
+          <Switch aria-label={s.name} checked={value === true} onCheckedChange={set} />
+        ) : s.type === 'choice' ? (
+          <div role="group" aria-label={s.name}>
+            <Select value={String(value)} options={s.choices!.map((c) => ({ value: c.id, label: c.name }))} onValueChange={set} />
+          </div>
+        ) : (
+          <form onSubmit={(e) => { e.preventDefault(); set(text); if (s.type === 'secret') setText(''); }}>
+            <Input aria-label={s.name} type={s.type === 'secret' ? 'password' : 'text'} placeholder={s.type === 'secret' && value ? 'Is set' : ''} value={text} onChange={(e) => setText(e.target.value)} />
+            <Button type="submit" size="sm" variant="outline">Save</Button>
+            {s.type === 'secret' && value === true && <Button type="button" size="sm" variant="ghost" onClick={() => set(null)}>Remove</Button>}
+          </form>
+        )}
+        {error && <p role="alert" className="mgr-needs">{error}</p>}
+      </div>
+    );
+  }
+
+  function Fields({ f }: { f: FeatureInfo }) {
+    const values = useLive(v.base.settings)[f.id] ?? {};
+    const at = useLive(v.app.profile);
+    const all = useLive(v.base.profiles);
+    const shown = f.settings.filter((s) => s.id in values && (!s.when || values[s.when.id] === s.when.is));
+    const group = (title: string | null, settings: Setting[]) =>
+      settings.length > 0 && (
+        <>
+          {title && <h3>{title}</h3>}
+          {settings.map((s) => <Field key={`${at} ${s.id}`} feature={f.id} setting={s} value={values[s.id]!} />)}
+        </>
+      );
+    return (
+      <div className="mgr-fields">
+        {group(null, shown.filter((s) => !s.per))}
+        {group(all.length > 1 ? `In the profile ${all.find((p) => p.id === at)?.name}` : null, shown.filter((s) => s.per))}
+      </div>
+    );
+  }
+
   function Row({ f, error }: { f: FeatureInfo; error: string | null }) {
     const [adds, setAdds] = useState<Array<{ point: string; key: string }> | null>(null);
+    const [open, setOpen] = useState(false);
     const [refused, setRefused] = useState<string | null>(null);
     const act = (name: string, args = {}) =>
       void v.base.call(`features.${name}`, { id: f.id, ...args }).then(() => setRefused(null), (e: Error) => setRefused(e.message));
@@ -27,12 +74,14 @@ export default feature((v) => {
           {f.needs && f.needs !== 'broken' && <p className="mgr-needs">{NEEDS[f.needs]}</p>}
           {refused && <p role="alert" className="mgr-needs">{refused}</p>}
           {error && <pre role="alert">{error}</pre>}
+          {open && f.settings.length > 0 && <Fields f={f} />}
           {adds && <p className="mgr-adds">{adds.length ? adds.map((a) => a.point).join(' · ') : 'Adds nothing in the core'}</p>}
         </div>
         <div className="mgr-actions">
           {f.offered && <Button size="sm" variant="primary" onClick={() => act('accept', { origin: f.origin, hash: f.offered })}>{f.needs === 'new' ? 'Approve' : 'Use the change'}</Button>}
           {f.origin === 'release' && !f.customized && <Button size="sm" variant="ghost" onClick={() => act('customize')}>Customize</Button>}
           {f.customized && <Button size="sm" variant="ghost" onClick={() => act('restore')}>Back to the original</Button>}
+          {f.settings.length > 0 && <Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>Settings</Button>}
           <Button size="sm" variant="ghost" onClick={() => void (adds ? setAdds(null) : v.base.call<typeof adds>('features.adds', { id: f.id }).then(setAdds))}>Details</Button>
           {f.required ? <span className="mgr-required">Always on</span> : f.needs !== 'new' && <Switch aria-label={f.name} checked={f.on} onCheckedChange={(on) => act('set', { on })} />}
         </div>

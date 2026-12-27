@@ -1,1 +1,7 @@
-{ "id": "codex", "name": "Codex", "description": "The agent of OpenAI, with your own login", "api": 1 }
+{
+  "id": "codex", "name": "Codex", "description": "The agent of OpenAI, with your own login", "api": 1,
+  "settings": [
+    {"id": "login", "name": "Login", "type": "choice", "per": "profile", "default": "computer", "choices": [{"id": "computer", "name": "Of this computer"}, {"id": "own", "name": "Of this profile alone"}, {"id": "folder", "name": "In a folder I choose"}], "about": "A login of its own has its own settings, skills and history, too."},
+    {"id": "path", "name": "Folder", "type": "folder", "per": "profile", "about": "What ~/.codex is for the login of this computer.", "when": {"id": "login", "is": "folder"}}
+  ]
+}

@@ -9,7 +9,9 @@ export default feature((v) => {
   /** The agent that was chosen may be gone by now. */
   const beginning = () => {
     const { agent, wants } = v.app.start.get();
-    return agent === undefined || v.base.agents.get().some((a) => a.id === agent) ? { agent, wants } : {};
+    if (agent !== undefined && !v.base.agents.get().some((a) => a.id === agent)) return {};
+    // Nothing chosen: the profile says what new chats begin with.
+    return { agent, ...(Object.keys(wants).length > 0 && { wants }) };
   };
 
   function View({ chat }: { chat: Chat | null }) {

@@ -4,6 +4,7 @@ import { cell, type Cell } from '../kernel/cell.ts';
 import type { Choices } from '../kernel/point.ts';
 import { hashOf, type Aliases, type Build, type Built, type Output } from '../platform/builder.ts';
 import type { Client } from './clients.ts';
+import { settingsOf, type Setting } from './profiles.ts';
 
 export interface Manifest {
   id: string;
@@ -16,6 +17,7 @@ export interface Manifest {
   required?: boolean;
   /** Who gets the window half and may call the core half. The owner always does. */
   clients?: Array<Client['kind']>;
+  settings?: Setting[];
 }
 
 export type Origin = 'release' | 'user' | 'project';
@@ -45,6 +47,8 @@ export interface FeatureInfo {
   ui: string | null;
   css: string | null;
   clients: Array<Client['kind']>;
+  /** What can be set at the version that runs. */
+  settings: Setting[];
 }
 
 interface Settings {
@@ -177,13 +181,13 @@ export class Features {
     for (const id of user) if (!found.has(id)) found.set(id, await this.examine(id, 'user', path.join(this.userFolder, id), false));
     for (const id of project)
       if (!found.has(id)) found.set(id, await this.examine(id, 'project', path.join(this.projectFolder!, id), trustProject));
-    return new Map([...found].map(([id, r]) => [id, r.info.on ? r : { built: null, info: { ...r.info, hash: null, ui: null, css: null } }]));
+    return new Map([...found].map(([id, r]) => [id, r.info.on ? r : { built: null, info: { ...r.info, hash: null, ui: null, css: null, settings: [] } }]));
   }
 
   private async examine(id: string, origin: Origin, folder: string, trusted: boolean): Promise<Resolved> {
     const info: FeatureInfo = {
       id, origin, name: id, description: '', required: false, customized: false, on: false,
-      needs: null, error: null, paused: this.options.safe && origin !== 'release', offered: null, hash: null, ui: null, css: null, clients: ['owner'],
+      needs: null, error: null, paused: this.options.safe && origin !== 'release', offered: null, hash: null, ui: null, css: null, clients: ['owner'], settings: [],
     };
     let built: Built | null = null;
     try {
@@ -218,7 +222,7 @@ export class Features {
       // Rights are approved together with the code.
       if (built) info.clients = built.clients as FeatureInfo['clients'];
     }
-    if (built) Object.assign(info, { hash: built.hash, ui: built.ui ?? null, css: built.css ?? null });
+    if (built) Object.assign(info, { hash: built.hash, ui: built.ui ?? null, css: built.css ?? null, settings: built.settings });
     return { info, built };
   }
 
@@ -328,6 +332,7 @@ export function writeBuilt(folder: string, { core, ui, css, sources }: Output, m
     source,
     dir,
     clients: clientsOf(JSON.parse(manifest) as Manifest),
+    settings: settingsOf(JSON.parse(manifest)),
     ...(core !== undefined && { core: 'core.mjs' }),
     ...(ui !== undefined && { ui: 'ui.js' }),
     ...(css !== undefined && { css: 'ui.css' }),

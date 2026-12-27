@@ -6,8 +6,10 @@ import { Loader, type Wanted } from '../kernel/loader.ts';
 import { Points, type Choices } from '../kernel/point.ts';
 import type { Scope } from '../kernel/scope.ts';
 import { DRAWING_FAILED, Guard, One, Root, type DrawingFailed, type WindowApi } from '../sdk/window.tsx';
-import { startAppearance } from '../../../packages/ui/src/theme.ts';
+import { startAppearance } from '@vibeness/ui';
+import type { Profile, Settings } from '../base/profiles.ts';
 import { Connection } from './connection.ts';
+import { keepProfile } from './profile.ts';
 
 /** Set by whoever serves the page; the desktop puts the token into the address. */
 const given = (window as { __VIBENESS__?: { base: string; token: string; folder?: string } }).__VIBENESS__;
@@ -33,15 +35,20 @@ const remembered = (name: string) => {
   value.subscribe(() => (value.get() === null ? localStorage.removeItem(key) : localStorage.setItem(key, value.get()!)));
   return value;
 };
-const folder = cell(given?.folder ?? '/tmp');
-/** The next window begins with the last choice. */
-const kept = remembered('start');
-const start = cell<ReturnType<WindowApi['app']['start']['get']>>({ wants: {}, ...JSON.parse(kept.get() ?? '{}') });
-start.subscribe(() => kept.set(JSON.stringify(start.get())));
-const app: WindowApi['app'] = { chat: remembered('chat'), page: cell<string | null>(null), draft: cell(''), folder, start };
+const folder = cell(given?.folder ?? '');
+const start = cell<ReturnType<WindowApi['app']['start']['get']>>({ wants: {} });
+const chat = remembered('chat');
+const app: WindowApi['app'] = { profile: connection.profile, chat, page: cell<string | null>(null), draft: cell(''), folder, start };
 
-const chats = derived(() => connection.state<ReturnType<WindowApi['base']['chats']['get']>>('base.chats').get() ?? []);
-const agents = derived(() => connection.state<ReturnType<WindowApi['base']['agents']['get']>>('base.agents').get() ?? []);
+const profiles = derived(() => connection.state<Profile[]>('base.profiles').get() ?? []);
+const allChats = connection.state<ReturnType<WindowApi['base']['chats']['get']>>('base.chats');
+const chats = derived(() => (allChats.get() ?? []).filter((c) => c.profile === connection.profile.get()));
+const ownAgents = connection.own<ReturnType<WindowApi['base']['agents']['get']>>('base.agents');
+const agents = derived(() => ownAgents.get() ?? []);
+const ownSettings = connection.own<Record<string, Settings>>('base.settings');
+const settings = derived(() => ownSettings.get() ?? {});
+const NONE: Settings = {};
+keepProfile({ connection, profiles, folder, start, chat, remembered: remembered(given ? 'panel-profile' : 'profile') });
 const features = derived(() => infos.get() ?? []);
 /** Errors while drawing, each with the version of the feature: another one begins without them. */
 const undrawn = cell<Record<string, { hash: string; error: string }>>({});
@@ -64,13 +71,16 @@ const api = (id: string, scope: Scope): WindowApi => ({
   id,
   add: (point, value, options) => scope.onStop(points.add(id, point, value, options)),
   read: (point) => points.read(point),
-  live: (name) => connection.state(`${id}.${name}`),
+  live: (name) => connection.own(`${id}.${name}`),
+  settings: derived(() => settings.get()[id] ?? NONE),
   call: (action, args) => connection.call(`${id}.${action}`, args),
   onStop: (end) => scope.onStop(end),
   base: {
     client: connection.client,
     connected: connection.connected,
     safe: connection.safe,
+    profiles,
+    settings,
     agents,
     chats,
     chat: (chat) => connection.chat(chat),

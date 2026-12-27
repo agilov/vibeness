@@ -1,9 +1,9 @@
 /**
  * An agent that speaks ACP and does what the message says:
  * `count <n> <ms>`, `ask`, `tool <name> <json>`, `context`, `remember`,
- * `storm <n>`, `crash`; anything else is repeated.
+ * `storm <n>`, `env <name>…`, `crash`; anything else is repeated.
  *
- * `--memory <file>` keeps sessions, `--can resume,load` says how to go on with one, `--breaks resume,load` fails at it,
+ * `--memory <file>` keeps sessions, `--memory-in <variable>` in the folder it names, as a login does, `--can resume,load` says how to go on with one, `--breaks resume,load` fails at it,
  * `--offers config` or `--offers old` has models and modes, in the way of today or the one before; the model `broken`
  * cannot be set. `settings` says what is set.
  * `--slow <ms>` takes that long for every message while it loads.
@@ -12,7 +12,8 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
 const option = (name) => (process.argv.includes(`--${name}`) ? process.argv[process.argv.indexOf(`--${name}`) + 1] : '');
-const memory = option('memory');
+const at = process.env[option('memory-in')];
+const memory = at ? `${at}/memory.json` : option('memory');
 const can = option('can').split(',').filter(Boolean);
 const breaks = option('breaks').split(',');
 /** What the user has said, by session. */
@@ -87,6 +88,7 @@ async function turn(sessionId, prompt) {
     update(sessionId, { sessionUpdate: 'current_mode_update', currentModeId: set.mode });
     write('changed');
   } else if (word === 'remember') write(known[sessionId].join('|'));
+  else if (word === 'env') write(rest.map((name) => process.env[name] ?? '-').join(' '));
   else if (word === 'crash') process.exit(3);
   else write(`${text} (${prompts})`);
 }

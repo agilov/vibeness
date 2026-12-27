@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, watch, writeFileSync, 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { cell, type Cell, type Readable } from '../kernel/cell.ts';
+import { cell, derived, type Cell, type Readable } from '../kernel/cell.ts';
 import { Loader, type Wanted } from '../kernel/loader.ts';
 import { Points, within } from '../kernel/point.ts';
 import type { Scope } from '../kernel/scope.ts';
@@ -14,6 +14,7 @@ import { summaryOf, type Chat, type ChatEvent, type JournalLine, type Option, ty
 import { Chats } from './chats.ts';
 import { OWNER, seesChat, startsIn, type Client } from './clients.ts';
 import { Features, type FeatureInfo, type Origin, type Resolved } from './features.ts';
+import { FIRST, Profiles, type Profile, type Settings } from './profiles.ts';
 
 export interface CoreOptions {
   /** The folder of the release this core came with. */
@@ -46,18 +47,25 @@ export interface AgentInfo {
   title: string;
   /** What to do before it can be used. */
   missing: string | null;
-  /** What its last session offered, to choose from before there is another. */
+  /** It cannot keep logins apart: all profiles have the same one. */
+  oneLogin: boolean;
+  /** What its last session in this profile offered, to choose from before there is another. */
   options: Option[];
 }
+
+/** What agents offered the last time, by profile and agent. Accounts differ in their models. */
+type Offers = Record<string, Record<string, Option[]>>;
 
 interface State {
   cell: Cell<any>;
   feature: string | null;
+  /** Only for clients of this profile. */
+  profile?: string;
   view(value: any, client: Client): unknown;
 }
 interface Action {
   feature: string | null;
-  run(args: any, client: Client): unknown;
+  run(args: any, client: Client, profile: string): unknown;
 }
 
 class Refused extends Error {
@@ -72,10 +80,12 @@ export class Core {
   readonly points = new Points();
   readonly chats: Chats;
   readonly features: Features;
+  readonly profiles: Profiles;
   private readonly loader = new Loader();
   private readonly infos = cell<FeatureInfo[]>([]);
-  private readonly agents = cell<AgentInfo[]>([]);
-  private readonly offers: string;
+  private readonly agents = cell<Array<Omit<AgentInfo, 'options'>>>([]);
+  private readonly offers = cell<Offers>({});
+  private readonly offersFile: string;
   private readonly states = new Map<string, State>();
   private readonly actions = new Map<string, Action>();
   /** Open windows that must hear of new and vanished states. */
@@ -101,20 +111,21 @@ export class Core {
     this.features = new Features({ ...options, project: options.project ?? null, trustProject: options.trustProject ?? false, safe: options.safe ?? false });
     this.points.choices.set(this.features.choices.get());
     this.features.choices.subscribe(() => this.points.choices.set(this.features.choices.get()));
+    this.profiles = new Profiles(options.home);
     this.chats = new Chats({
       folder: path.join(options.home, 'data', 'chats'),
       agents: options.agents,
-      command: (chat): AgentCommand => ({ ...this.commandOf(chat.agent), cwd: existsSync(chat.folder) ? chat.folder : options.home }),
+      command: (chat) => this.commandFor(chat),
       offered: (chat) => this.keepOffer(chat),
       startWithinMs: options.startWithinMs ?? 120_000,
       mcp: (run) => [{ type: 'http', name: 'vibeness', url: `${options.address}/mcp/${run}/${this.keyOf(run)}`, headers: [] }],
     });
-    this.offers = path.join(options.home, 'data', 'agents.json');
+    this.offersFile = path.join(options.home, 'data', 'agents.json');
     if (options.agent) this.points.add('base', AgentKind, { title: 'Custom', command: () => options.agent! }, { name: 'custom', order: -100 });
     this.own();
   }
 
-  private commandOf(id: string | null): { command: string; args: string[]; env?: Record<string, string> } {
+  private commandOf(id: string | null): Omit<AgentCommand, 'cwd'> {
     const kinds = this.points.read(AgentKind).get();
     const kind = id === null ? [...kinds.values()][0] : kinds.get(id);
     if (!kind) throw new Error(id === null ? 'There is no agent. Turn one on in Features.' : `The agent ${id} is not there. Turn it on in Features.`);
@@ -123,40 +134,95 @@ export class Core {
     return found;
   }
 
-  /** Which agents there are, and what they offered the last time. */
+  private commandFor(chat: Chat): AgentCommand {
+    this.profiles.get(chat.profile);
+    const { env, ...command } = this.commandOf(chat.agent);
+    return { ...command, env: { ...this.loginsOf(chat.profile), ...env }, cwd: existsSync(chat.folder) ? chat.folder : this.options.home };
+  }
+
+  /**
+   * The variables of all agents, because one may start another. If one cannot say its own, nothing starts: it would
+   * have the login of another profile.
+   */
+  private loginsOf(profile: string): Record<string, string | null> {
+    const { profiles } = this;
+    const env: Record<string, string | null> = {};
+    for (const { feature, value } of this.points.read(AgentKind).get().values()) {
+      try {
+        Object.assign(env, value.env?.({ settings: this.settingsOf(feature, profile), get folder() { return profiles.privateFolder(profile, feature); } }));
+      } catch (error) {
+        throw new Error(`${value.title}: ${error instanceof Error ? error.message : error}`);
+      }
+    }
+    return env;
+  }
+
+  private settingsOf(feature: string, profile: string): Settings {
+    return this.profiles.valuesOf(feature, this.resolved.get(feature)?.info.settings ?? [], profile);
+  }
+
+  /** Which agents there are. */
   private lookAtAgents(): void {
-    const offers = this.readOffers();
     this.agents.set(
-      [...this.points.read(AgentKind).get().values()].map(({ key: id, value: { title } }) => {
+      [...this.points.read(AgentKind).get().values()].map(({ key: id, value: { title, env } }) => {
         let missing: string | null = null;
         try {
           this.commandOf(id);
         } catch (error) {
           missing = error instanceof Error ? error.message : String(error);
         }
-        return { id, title, missing, options: offers[id] ?? [] };
+        return { id, title, missing, oneLogin: !env };
       }),
     );
   }
 
-  private readOffers(): Record<string, Option[]> {
+  private readOffers(): Offers {
     try {
-      return JSON.parse(readFileSync(this.offers, 'utf8'));
+      return JSON.parse(readFileSync(this.offersFile, 'utf8'));
     } catch {
       return {};
     }
   }
 
-  /** What an agent offers belongs to the agent; what is chosen, to the chat. */
-  private keepOffer(chat: Chat): void {
-    const id = chat.agent ?? this.agents.get()[0]?.id;
-    if (!id || chat.options.length === 0) return;
-    const options = chat.options.map(({ refused: _, ...option }) => ({ ...option }));
-    const offers = this.readOffers();
-    if (JSON.stringify(offers[id]) === JSON.stringify(options)) return;
-    writeFileSync(`${this.offers}.tmp`, JSON.stringify({ ...offers, [id]: options }));
-    renameSync(`${this.offers}.tmp`, this.offers);
-    this.lookAtAgents();
+  /** What an agent offers belongs to the agent and the account; what is chosen, to the chat. */
+  private keepOffer({ agent, profile, options }: Chat): void {
+    const id = agent ?? this.agents.get()[0]?.id;
+    if (!id || options.length === 0) return;
+    const known = options.map(({ refused: _, ...option }) => ({ ...option }));
+    const offers = this.offers.get();
+    if (JSON.stringify(offers[profile]?.[id]) === JSON.stringify(known)) return;
+    const next = { ...offers, [profile]: { ...offers[profile], [id]: known } };
+    writeFileSync(`${this.offersFile}.tmp`, JSON.stringify(next));
+    renameSync(`${this.offersFile}.tmp`, this.offersFile);
+    this.offers.set(next);
+  }
+
+  /** What is not said comes from the profile, as far as this client may choose it. */
+  private create({ profile, folder, title, agent, wants }: { profile: string; folder: string; title: string; agent?: string; wants?: Record<string, string> }, client: Client): string {
+    if (typeof profile !== 'string') throw new Refused(400, 'Say in which profile');
+    const { agent: usual, wants: kept } = this.profiles.get(profile);
+    const agents = this.agents.get();
+    if (agent !== undefined && !agents.some((a) => a.id === agent)) throw new Refused(404, `There is no agent ${agent}`);
+    const id = agent ?? (agents.some((a) => a.id === usual) ? usual : agents[0]?.id);
+    const options = this.offers.get()[profile]?.[id ?? ''] ?? [];
+    const may = ([option]: [string, string]) => this.mayWant(client, options, option);
+    if (!Object.entries(wants ?? {}).every(may)) throw new Refused(403, 'Only the owner chooses that');
+    return this.chats.create({ profile, folder, title, agent: id, wants: wants ?? Object.fromEntries(Object.entries(kept[id ?? ''] ?? {}).filter(may)) });
+  }
+
+  /** One of each for every profile, also for those that are added later. */
+  private forProfiles<T>(scope: Scope | null, make: (profile: string) => T): (profile: string) => T {
+    const made = new Map<string, T>();
+    const all = () => {
+      for (const { id } of this.profiles.list.get()) if (!made.has(id)) made.set(id, make(id));
+    };
+    all();
+    const stop = this.profiles.list.subscribe(all);
+    scope?.onStop(stop);
+    return (profile) => {
+      this.profiles.get(profile);
+      return made.get(profile)!;
+    };
   }
 
   /** The mode decides what an agent may do without asking, so it is for the owner alone. */
@@ -175,6 +241,8 @@ export class Core {
   }
 
   async start(): Promise<void> {
+    this.profiles.open();
+    this.offers.set(this.readOffers());
     this.chats.open();
     this.points.read(AgentKind).subscribe(() => this.lookAtAgents());
     this.lookAtAgents();
@@ -277,20 +345,17 @@ export class Core {
       id,
       add: (point, value, options) => scope.onStop(this.points.add(id, point, value, options)),
       read: (point) => followed(this.points.read(point)),
-      state: (name, initial, { view } = {}) => {
-        const file = path.join(this.options.home, 'data', 'features', id, `${name}.json`);
-        const kept = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : initial;
-        const state = cell(kept);
-        scope.onStop(
-          state.subscribe(() => {
-            mkdirSync(path.dirname(file), { recursive: true });
-            writeFileSync(`${file}.tmp`, JSON.stringify(state.get()));
-            renameSync(`${file}.tmp`, file);
+      state: (name, initial, { view } = {}) => followed(this.keep(scope, id, name, null, initial, view)),
+      stateOf: (name, initial, { view } = {}) => this.forProfiles(scope, (profile) => followed(this.keep(scope, id, name, profile, initial, view))),
+      settings: (profile) =>
+        followed(
+          derived(() => {
+            // Told of after another version has begun; what that one declares is known before.
+            this.infos.get();
+            const all = this.resolved.get(id)?.info.settings ?? [];
+            return this.profiles.valuesOf(id, profile === undefined ? all.filter((s) => !s.per) : all, profile ?? FIRST);
           }),
-        );
-        this.share(scope, `${id}.${name}`, { cell: state, feature: id, view: view ?? ((value) => value) });
-        return followed(state);
-      },
+        ),
       action: (name, run) => this.offer(scope, `${id}.${name}`, { feature: id, run: run as Action['run'] }),
       every: (ms, run) => {
         const timer = setInterval(() => void Promise.resolve().then(run).catch(failed), ms);
@@ -301,7 +366,7 @@ export class Core {
         list: followed(chats.summaries),
         get: (chat) => chats.get(chat),
         has: (chat) => chats.has(chat),
-        create: (chat) => chats.create(chat),
+        create: (chat) => this.create(chat, OWNER),
         send: (chat, text) =>
           this.send(chat, text).catch((error: object) => {
             this.thrownAt.set(error, id);
@@ -310,6 +375,22 @@ export class Core {
         stop: (chat) => chats.stop(chat),
       },
     };
+  }
+
+  /** A state of a feature: on the disk, and for the windows. */
+  private keep<T>(scope: Scope, feature: string, name: string, profile: string | null, initial: T, view: State['view'] = (value) => value): Cell<T> {
+    const folder = profile === null ? ['features', feature] : ['profiles', profile, 'features', feature];
+    const file = path.join(this.options.home, 'data', ...folder, `${name}.json`);
+    const state = cell<T>(existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : initial);
+    scope.onStop(
+      state.subscribe(() => {
+        mkdirSync(path.dirname(file), { recursive: true });
+        writeFileSync(`${file}.tmp`, JSON.stringify(state.get()));
+        renameSync(`${file}.tmp`, file);
+      }),
+    );
+    this.share(scope, `${feature}.${name}${profile === null ? '' : `@${profile}`}`, { cell: state, feature, view, ...(profile !== null && { profile }) });
+    return state;
   }
 
   private trouble(id: string, error: unknown): void {
@@ -353,7 +434,23 @@ export class Core {
     const share = (name: string, state: Readable<any>, view: State['view']) => this.share(null, name, { cell: state as Cell<any>, feature: null, view });
     share('base.features', this.infos, (all: FeatureInfo[], client) => all.filter((f) => f.clients.includes(client.kind)));
     share('base.choices', this.features.choices, (value) => value);
-    share('base.agents', this.agents, (all: AgentInfo[], client) => (client.kind === 'guest' ? [] : all));
+    share('base.profiles', this.profiles.list, (all: Profile[], client) =>
+      client.kind === 'owner' ? all : all.filter((p) => p.id === this.profileOf(client)).map(({ id, name, color }) => ({ id, name, color })),
+    );
+    this.forProfiles(null, (profile) => {
+      const own = (name: string, state: Readable<any>, view: State['view']) => this.share(null, `${name}@${profile}`, { cell: state as Cell<any>, feature: null, profile, view });
+      own('base.agents', derived(() => this.agents.get().map((a): AgentInfo => ({ ...a, options: this.offers.get()[profile]?.[a.id] ?? [] }))), (all, client) => (client.kind === 'guest' ? [] : all));
+      // Of a secret, only whether there is one.
+      const settings = derived(() =>
+        Object.fromEntries(
+          this.infos.get().map(({ id, settings: all }) => [
+            id,
+            Object.fromEntries(Object.entries(this.profiles.valuesOf(id, all, profile)).map(([name, value]) => [name, all.find((s) => s.id === name)!.type === 'secret' ? value !== '' : value])),
+          ]),
+        ),
+      );
+      own('base.settings', settings, (all: Record<string, Settings>, client) => Object.fromEntries(Object.entries(all).filter(([id]) => client.kind !== 'guest' && this.mayUse(client, id))));
+    });
     share('base.chats', this.chats.summaries, (all: Chat[], client) => all.filter((c) => seesChat(client, c)));
     const chat = <A extends { chat: string }>(name: string, run: (args: A, client: Client) => unknown) =>
       this.offer(null, `chats.${name}`, {
@@ -376,20 +473,17 @@ export class Core {
     });
     this.offer(null, 'chats.create', {
       feature: null,
-      run: ({ folder, title, agent, wants = {} }: { folder: string; title: string; agent?: string; wants?: Record<string, string> }, client) => {
-        if (!startsIn(client, folder)) throw new Refused(403, 'Not in this folder');
-        const known = agent === undefined ? this.agents.get()[0] : this.agents.get().find((a) => a.id === agent);
-        if (agent !== undefined && !known) throw new Refused(404, `There is no agent ${agent}`);
-        if (!Object.keys(wants).every((id) => this.mayWant(client, known?.options ?? [], id))) throw new Refused(403, 'Only the owner chooses that');
-        return this.chats.create({ folder, title, agent, wants });
+      run: (chat: Omit<Parameters<Core['create']>[0], 'profile'>, client, profile) => {
+        if (!startsIn(client, chat.folder)) throw new Refused(403, 'Not in this folder');
+        return this.create({ ...chat, profile }, client);
       },
     });
-    const owner = <A>(name: string, run: (args: A) => unknown) =>
+    const owner = <A>(name: string, run: (args: A, profile: string) => unknown) =>
       this.offer(null, name, {
         feature: null,
-        run: (args: A, client) => {
+        run: (args: A, client, profile) => {
           if (client.kind !== 'owner') throw new Refused(403, 'Only in the window of the owner');
-          return run(args);
+          return run(args, profile);
         },
       });
     owner<{ chat: string; sure?: boolean }>('chats.remove', async ({ chat, sure }) => {
@@ -413,6 +507,14 @@ export class Core {
     change<{ id: string }>('customize', ({ id }) => this.features.customize(id));
     change<{ id: string }>('restore', ({ id }) => this.features.restore(id));
     change<Parameters<Features['choose']>[0]>('choose', (choices) => this.features.choose(choices));
+    owner<Parameters<Profiles['add']>[0]>('profiles.add', (profile) => this.profiles.add(profile));
+    owner<{ id: string } & Parameters<Profiles['change']>[1]>('profiles.change', ({ id, ...change }) => this.profiles.change(id, change));
+    // The profile is that of the window, like everything else a window sets.
+    owner<{ feature: string; name: string; value: unknown }>('settings.set', ({ feature, name, value }, profile) => {
+      const setting = this.resolved.get(feature)?.info.settings.find((s) => s.id === name);
+      if (!setting) throw new Refused(404, `There is no setting ${feature}.${name}`);
+      this.profiles.set(feature, setting, profile, value);
+    });
     owner<{ id: string }>('features.adds', ({ id }) => this.points.of(id));
     owner('core.restart', () => this.change(this.options.release));
     owner<{ folder: string }>('release.use', ({ folder }) => this.change(folder));
@@ -458,6 +560,17 @@ export class Core {
     return client;
   }
 
+  /** Null for the owner, who has them all. */
+  private profileOf(client: Client): string | null {
+    if (client.kind === 'owner') return null;
+    if (client.kind === 'project') return client.profile ?? FIRST;
+    return this.chats.has(client.chat) ? this.chats.get(client.chat).profile : FIRST;
+  }
+
+  private maySee(client: Client, { feature, profile }: State): boolean {
+    return this.mayUse(client, feature) && (profile === undefined || client.kind === 'owner' || profile === this.profileOf(client));
+  }
+
   private mayUse(client: Client, feature: string | null): boolean {
     return feature === null || (this.resolved.get(feature)?.info.clients.includes(client.kind) ?? false);
   }
@@ -478,10 +591,10 @@ export class Core {
       }
       if (at === '/call' && req.method === 'POST') {
         const client = this.clientOf(req, url);
-        const { action, args } = (await body(req)) as { action: string; args: unknown };
+        const { action, args, profile } = (await body(req)) as { action: string; args: unknown; profile?: string };
         const found = this.actions.get(action);
         if (!found || !this.mayUse(client, found.feature)) throw new Refused(404, `There is no action ${action}`);
-        return json(res, 200, { result: (await found.run(args ?? {}, client)) ?? null });
+        return json(res, 200, { result: (await found.run(args ?? {}, client, this.profileOf(client) ?? this.profiles.get(profile ?? FIRST).id)) ?? null });
       }
       if (at === '/events') return this.follow(req, res, this.clientOf(req, url));
       if (at === '/journal') return this.journal(req, res, this.clientOf(req, url), url);
@@ -531,7 +644,7 @@ export class Core {
   /** All state this client may see, then every change of it. */
   private follow(req: IncomingMessage, res: ServerResponse, client: Client): true {
     const stream = this.stream(req, res);
-    stream.write({ type: 'hello', version: this.options.version, safe: this.options.safe ?? false, client });
+    stream.write({ type: 'hello', version: this.options.version, safe: this.options.safe ?? false, client, profile: this.profileOf(client) });
     const followed = new Map<string, { state: State; stop(): void }>();
     const last = new Map<string, string>();
     const tell = (name: string, state: State) => {
@@ -543,14 +656,14 @@ export class Core {
     };
     const check = () => {
       for (const [name, { state, stop }] of followed) {
-        if (this.states.get(name) === state && this.mayUse(client, state.feature)) continue;
+        if (this.states.get(name) === state && this.maySee(client, state)) continue;
         stop();
         followed.delete(name);
         last.delete(name);
         stream.write({ type: 'gone', name });
       }
       for (const [name, state] of this.states) {
-        if (followed.has(name) || !this.mayUse(client, state.feature)) continue;
+        if (followed.has(name) || !this.maySee(client, state)) continue;
         followed.set(name, { state, stop: state.cell.subscribe(() => tell(name, state)) });
         tell(name, state);
       }

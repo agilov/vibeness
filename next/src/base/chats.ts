@@ -145,11 +145,11 @@ export class Chats {
     return () => void live.followers.delete(on);
   }
 
-  create({ folder, title, agent, wants = {} }: { folder: string; title: string; agent?: string; wants?: Record<string, string> }): string {
+  create({ profile, folder, title, agent, wants = {} }: { profile: string; folder: string; title: string; agent?: string; wants?: Record<string, string> }): string {
     const id = randomUUID();
     const live: Live = { chat: EMPTY, lines: [], file: path.join(this.options.folder, `${id}.jsonl`), followers: new Set(), unfollow: null, broken: null, patience: null };
     this.live.set(id, live);
-    this.append(live, [{ type: 'created', id, folder, title, agent }, ...Object.entries(wants).map(([option, value]): ChatEvent => ({ type: 'want', option, value }))]);
+    this.append(live, [{ type: 'created', id, folder, title, agent, profile }, ...Object.entries(wants).map(([option, value]): ChatEvent => ({ type: 'want', option, value }))]);
     return id;
   }
 

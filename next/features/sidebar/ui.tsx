@@ -1,8 +1,9 @@
 import { Button } from '@vibeness/ui';
 import { MessageSquarePlus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import { feature, useLive, type ChatSummary, type Verdict } from '@vibeness/sdk/window';
+import { All, feature, useLive, type ChatSummary, type Verdict } from '@vibeness/sdk/window';
 import { Page, Sidebar } from '@features/desktop';
+import { SidebarTop } from './api.ts';
 import './sidebar.css';
 
 export default feature((v) => {
@@ -10,6 +11,7 @@ export default feature((v) => {
     const chats = useLive(v.base.chats);
     const chat = useLive(v.app.chat);
     const page = useLive(v.app.page);
+    const top = useLive(v.read(SidebarTop));
     const pages = [...useLive(v.read(Page)).values()];
     const [question, setQuestion] = useState<{ chat: ChatSummary; answer: Verdict } | null>(null);
 
@@ -25,6 +27,7 @@ export default feature((v) => {
 
     return (
       <div className="side">
+        <All entries={top} props={{}} />
         <button className="side-row" onClick={() => open(null)}>
           <MessageSquarePlus size={15} /> New chat
         </button>

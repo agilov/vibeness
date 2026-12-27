@@ -4,20 +4,23 @@ import { statusOf, type Chat, type ChatStatus, type ChatSummary, type Message, t
 import type { Client } from '../base/clients.ts';
 import type { AgentInfo } from '../base/core.ts';
 import type { FeatureInfo } from '../base/features.ts';
+import type { Profile, Setting, Settings, Value } from '../base/profiles.ts';
 import { cell, derived, type Cell, type Readable } from '../kernel/cell.ts';
 import { point, type AddOptions, type Choices, type Entry, type Point, type Verdict } from '../kernel/point.ts';
 
 export { cell, derived, point, statusOf };
-export type { AddOptions, AgentInfo, Cell, Chat, ChatStatus, ChatSummary, Choices, Client, Entry, FeatureInfo, Message, Option, Part, Point, Readable, Rpc, Verdict };
+export type { AddOptions, AgentInfo, Cell, Chat, ChatStatus, ChatSummary, Choices, Client, Entry, FeatureInfo, Message, Option, Part, Point, Profile, Readable, Rpc, Setting, Settings, Value, Verdict };
 
 export interface WindowApi {
   readonly id: string;
   add<V, R>(point: Point<V, R>, value: V, options?: AddOptions): void;
   read<V, R>(point: Point<V, R>): Readable<R>;
-  /** The state `name` of the half in the core. Undefined until it has arrived. */
+  /** The state `name` of the half in the core, for the profile of the window if there is one for each. Undefined until it has arrived. */
   live<T>(name: string): Readable<T | undefined>;
   /** An action of the half in the core. */
   call<R = unknown>(action: string, args?: unknown): Promise<R>;
+  /** What the user has set at this feature, in the profile of the window. Of a secret, only whether there is one. */
+  readonly settings: Readable<Settings>;
   onStop(end: () => unknown): void;
   /** What the base offers to everybody. */
   base: {
@@ -25,7 +28,11 @@ export interface WindowApi {
     connected: Readable<boolean>;
     /** Features of the user do not run, because Vibeness could not start with them. */
     safe: Readable<boolean>;
+    profiles: Readable<Profile[]>;
+    /** By feature, in the profile of the window. */
+    settings: Readable<Record<string, Settings>>;
     agents: Readable<AgentInfo[]>;
+    /** Those of the profile of the window. */
     chats: Readable<ChatSummary[]>;
     chat(id: string): Readable<Chat>;
     features: Readable<FeatureInfo[]>;
@@ -36,6 +43,8 @@ export interface WindowApi {
   };
   /** What the user looks at. Every feature may read and change it. */
   app: {
+    /** Each window has its own; the core knows only that of a chat. */
+    profile: Cell<string>;
     chat: Cell<string | null>;
     /** The key of a page, or null for the chat. */
     page: Cell<string | null>;
@@ -43,7 +52,7 @@ export interface WindowApi {
     draft: Cell<string>;
     /** Where new chats start. */
     folder: Cell<string>;
-    /** What else new chats start with. Without an agent, the first one. */
+    /** What else new chats start with. In the window of the owner it is kept in the profile. */
     start: Cell<{ agent?: string; wants: Record<string, string> }>;
   };
 }

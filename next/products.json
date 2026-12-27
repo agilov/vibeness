@@ -1,4 +1,4 @@
 {
-  "desktop": ["desktop", "sidebar", "feed", "composer", "choices", "manager", "search", "tasks", "notes", "claude", "codex", "antigravity"],
+  "desktop": ["desktop", "sidebar", "feed", "composer", "choices", "profiles", "manager", "search", "tasks", "notes", "claude", "codex", "antigravity"],
   "panel": ["panel", "feed", "composer", "choices", "page", "notes", "claude", "codex", "antigravity"]
 }

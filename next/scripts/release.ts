@@ -32,7 +32,7 @@ async function shared(out: string): Promise<Record<string, string>> {
   }
   await bundle({ entrypoints: REACT.map((n) => path.join(from, `${entry(n)}.ts`)), outdir: path.join(out, 'window', 'shared'), target: 'browser', splitting: true, minify: true });
   rmSync(from, { recursive: true });
-  const ui = path.join(ROOT, '../packages/ui/src/primitives.tsx');
+  const ui = path.join(ROOT, '../packages/ui/src/index.ts');
   const icons = Bun.resolveSync('lucide-react', ROOT);
   await bundle({ entrypoints: [ui], outdir: path.join(out, 'window', 'shared'), naming: `${entry('@vibeness/ui')}.js`, target: 'browser', external: [...REACT, 'lucide-react'], minify: true });
   await bundle({ entrypoints: [icons], outdir: path.join(out, 'window', 'shared'), naming: 'lucide-react.js', target: 'browser', external: REACT, minify: true });

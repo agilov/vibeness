@@ -1,5 +1,6 @@
 import { lstatSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { FIRST } from './profiles.ts';
 
 /**
  * Who is connected. The window of the owner may do everything, the panel on a page sees the chats of its
@@ -7,7 +8,8 @@ import path from 'node:path';
  */
 export type Client =
   | { kind: 'owner' }
-  | { kind: 'project'; folder: string }
+  /** In one profile; without a word, the first. */
+  | { kind: 'project'; folder: string; profile?: string }
   | { kind: 'guest'; chat: string };
 
 export const OWNER: Client = { kind: 'owner' };
@@ -37,6 +39,7 @@ export function seesFolder(client: Client, folder: string): boolean {
 export const startsIn = (client: Client, folder: string): boolean =>
   client.kind === 'owner' || (seesFolder(client, folder) && (statSync(folder, { throwIfNoEntry: false })?.isDirectory() ?? false));
 
-export function seesChat(client: Client, chat: { id: string; folder: string }): boolean {
-  return client.kind === 'guest' ? client.chat === chat.id : seesFolder(client, chat.folder);
+export function seesChat(client: Client, chat: { id: string; folder: string; profile: string }): boolean {
+  if (client.kind === 'guest') return client.chat === chat.id;
+  return client.kind === 'owner' || ((client.profile ?? FIRST) === chat.profile && seesFolder(client, chat.folder));
 }

@@ -4,8 +4,8 @@ export interface AgentCommand {
   command: string;
   args: string[];
   cwd: string;
-  /** On top of the environment of the program. */
-  env?: Record<string, string>;
+  /** On top of the environment of the program. Null takes a variable away: a key in it would be the login of somebody else. */
+  env?: Record<string, string | null>;
 }
 
 /** A line the agent wrote, or its end. Counted from 1. */
@@ -45,7 +45,8 @@ export class AgentProcesses implements Agents {
 
   async start(id: string, { command, args, cwd, env }: AgentCommand): Promise<void> {
     if (this.runs.has(id)) return;
-    const child = spawn(command, args, { cwd, env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
+    const all = Object.fromEntries(Object.entries({ ...process.env, ...env }).filter(([, value]) => value !== null)) as NodeJS.ProcessEnv;
+    const child = spawn(command, args, { cwd, env: all, stdio: ['pipe', 'pipe', 'pipe'] });
     const run: Run = { child, lines: [], last: 0, written: 0, followers: new Set() };
     this.runs.set(id, run);
     const tell = (line: Omit<AgentLine, 'seq'>) => {

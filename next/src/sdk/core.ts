@@ -1,11 +1,14 @@
 /** What the core half of a feature may import. Built into every feature, so it must hold no state. */
+import os from 'node:os';
+import path from 'node:path';
 import type { Chat, ChatSummary } from '../base/chat.ts';
 import type { Client } from '../base/clients.ts';
+import type { Settings } from '../base/profiles.ts';
 import type { Cell, Readable } from '../kernel/cell.ts';
 import { point, type AddOptions, type Point } from '../kernel/point.ts';
 
 export { point };
-export type { AddOptions, Cell, Chat, ChatSummary, Client, Point, Readable };
+export type { AddOptions, Cell, Chat, ChatSummary, Client, Point, Readable, Settings };
 
 export interface CoreApi {
   /** The id of the feature. */
@@ -17,8 +20,12 @@ export interface CoreApi {
    * `view` says what a client other than the owner gets to see.
    */
   state<T>(name: string, initial: T, options?: { view?(value: T, client: Client): T }): Cell<T>;
-  /** What the window may ask this feature to do. */
-  action<A, R>(name: string, run: (args: A, client: Client) => R): void;
+  /** The same for each profile. The window gets that of its own profile, also as `live(name)`. */
+  stateOf<T>(name: string, initial: T, options?: { view?(value: T, client: Client): T }): (profile: string) => Cell<T>;
+  /** What the user has set at this feature. Without a profile, only what is the same in all of them. */
+  settings(profile?: string): Readable<Settings>;
+  /** What the window may ask this feature to do. `profile` is that of the window. */
+  action<A, R>(name: string, run: (args: A, client: Client, profile: string) => R): void;
   /** An error is shown at the feature, and the timer goes on. */
   every(ms: number, run: () => unknown): void;
   onStop(end: () => unknown): void;
@@ -26,7 +33,8 @@ export interface CoreApi {
     list: Readable<ChatSummary[]>;
     get(id: string): Chat;
     has(id: string): boolean;
-    create(chat: { folder: string; title: string; agent?: string; wants?: Record<string, string> }): string;
+    /** Without an agent or wants, those of the profile. */
+    create(chat: { profile: string; folder: string; title: string; agent?: string; wants?: Record<string, string> }): string;
     send(id: string, text: string): Promise<void>;
     stop(id: string): void;
   };
@@ -34,16 +42,43 @@ export interface CoreApi {
 
 export const feature = (start: (v: CoreApi) => unknown) => start;
 
+export interface LoginOf {
+  /** Of this feature, in this profile. */
+  settings: Settings;
+  /** Belongs to this feature and this profile. It is made when it is asked for. */
+  readonly folder: string;
+}
+
 /** An agent that speaks ACP. The keys of the entries are what chats remember. */
 export interface AgentKind {
   title: string;
   /** Asked at every start of a process, and to show whether it is installed. */
-  command(): { command: string; args: string[]; env?: Record<string, string> } | { missing: string };
+  command(): { command: string; args: string[]; env?: Record<string, string | null> } | { missing: string };
+  /**
+   * What makes the agent use the login of a profile. Null takes a variable away. Without this, all profiles share one
+   * login, and the window says so. Every agent of a profile gets the variables of all: one may start another.
+   */
+  env?(profile: LoginOf): Record<string, string | null>;
 }
 export const AgentKind = point.map<AgentKind>('base.agent');
 
 /** Finds a program as a terminal would, also when Vibeness was not started from one. */
 export { findBinaryInPath as findProgram } from '../../../packages/agent-core/src/binaries.ts';
+
+/**
+ * For agents that keep their login in a folder named by a variable, with the settings `login` (`computer`, `own` or
+ * `folder`) and `path`. The login of the computer is the variable as it is, and not the path of the usual folder:
+ * Claude Code looks for its login elsewhere as soon as the variable is set.
+ */
+export function loginIn(variable: string, usual: string, keys: string[]): (profile: LoginOf) => Record<string, string | null> {
+  return (profile) => {
+    const { settings } = profile;
+    if (settings.login === 'computer') return {};
+    if (settings.login === 'folder' && !settings.path) throw new Error('The folder of the login is not chosen yet');
+    const at = settings.login === 'own' ? profile.folder : String(settings.path);
+    return { ...Object.fromEntries(keys.map((key) => [key, null])), [variable]: at === path.join(os.homedir(), usual) ? null : at };
+  };
+}
 
 /** A tool for agents. Its name is `<feature>.<name>`. */
 export interface Tool {

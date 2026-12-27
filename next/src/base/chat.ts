@@ -22,7 +22,7 @@ export interface Option {
 }
 
 export type ChatEvent =
-  | { type: 'created'; id: string; folder: string; title: string; agent?: string }
+  | { type: 'created'; id: string; folder: string; title: string; agent?: string; profile?: string }
   | { type: 'renamed'; title: string }
   | { type: 'user'; id: string; text: string; context: Array<{ feature: string; text: string }> }
   /** An agent process was started. `run` is its name at the one who holds it. */
@@ -89,7 +89,8 @@ export interface Chat {
   folder: string;
   title: string;
   at: number;
-  /** Key in the point `AgentKind`; null for the first one there is. */
+  profile: string;
+  /** Key in the point `AgentKind`; null for the first one there is, in chats from before there was any. */
   agent: string | null;
   options: Option[];
   wants: Record<string, string>;
@@ -118,7 +119,7 @@ export interface Chat {
   };
 }
 
-export const EMPTY: Chat = { id: '', folder: '', title: '', at: 0, agent: null, options: [], wants: {}, session: null, messages: [], waiting: [], asks: [], run: null };
+export const EMPTY: Chat = { id: '', folder: '', title: '', at: 0, profile: 'default', agent: null, options: [], wants: {}, session: null, messages: [], waiting: [], asks: [], run: null };
 
 export function replay(chat: Chat, line: JournalLine): Chat {
   let next = chat;
@@ -146,7 +147,7 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
   const { run } = chat;
   switch (e.type) {
     case 'created':
-      return { ...EMPTY, id: e.id, folder: e.folder, title: e.title, agent: e.agent ?? null, at: line.at };
+      return { ...EMPTY, id: e.id, folder: e.folder, title: e.title, agent: e.agent ?? null, profile: e.profile ?? EMPTY.profile, at: line.at };
     case 'renamed':
       return { ...chat, title: e.title };
     case 'user':
@@ -260,6 +261,7 @@ export interface ChatSummary {
   id: string;
   folder: string;
   title: string;
+  profile: string;
   at: number;
   status: ChatStatus;
   /** Why the journal cannot be read to its end. Nothing is written to it any more. */
@@ -270,6 +272,7 @@ export const summaryOf = (chat: Chat, error: string | null = null): ChatSummary 
   id: chat.id,
   folder: chat.folder,
   title: chat.title,
+  profile: chat.profile,
   at: chat.at,
   status: error === null ? statusOf(chat) : 'broken',
   error,

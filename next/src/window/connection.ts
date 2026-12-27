@@ -1,6 +1,6 @@
 import { EMPTY, replay, type Chat, type JournalLine } from '../base/chat.ts';
 import type { Client } from '../base/clients.ts';
-import { cell, type Cell, type Readable } from '../kernel/cell.ts';
+import { cell, derived, type Cell, type Readable } from '../kernel/cell.ts';
 
 /** The window's side of a core: state that comes in, actions that go out. */
 export class Connection {
@@ -9,6 +9,8 @@ export class Connection {
   readonly refused = cell(false);
   readonly client = cell<Client>({ kind: 'owner' });
   readonly version = cell('');
+  /** Of this window; goes along with every call. */
+  readonly profile = cell('default');
   readonly safe = cell(false);
   private readonly states = new Map<string, Cell<any>>();
   private readonly chats = new Map<string, Readable<Chat>>();
@@ -22,6 +24,7 @@ export class Connection {
         this.version.set(message.version);
         this.safe.set(message.safe);
         this.client.set(message.client);
+        if (message.profile) this.profile.set(message.profile);
       } else if (message.type === 'state') this.state(message.name).set(message.value);
       else if (message.type === 'gone') this.state(message.name).set(undefined);
       else if (message.type === 'ready') this.connected.set(true);
@@ -50,11 +53,16 @@ export class Connection {
     return found;
   }
 
+  /** In the profile of the window, or the same for all of them. */
+  own<T>(name: string): Readable<T | undefined> {
+    return derived(() => this.state<T>(`${name}@${this.profile.get()}`).get() ?? this.state<T>(name).get());
+  }
+
   async call<R>(action: string, args: unknown = {}): Promise<R> {
     const response = await fetch(`${this.base}/call`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-token': this.token },
-      body: JSON.stringify({ action, args }),
+      body: JSON.stringify({ action, args, profile: this.profile.get() }),
     });
     const { result, error } = await response.json();
     if (!response.ok) throw new Error(error);

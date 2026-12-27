@@ -19,6 +19,8 @@ export default feature((v) => {
     const agents = useLive(v.base.agents);
     const client = useLive(v.base.client).kind;
     const start = useLive(v.app.start);
+    const profile = useLive(v.app.profile);
+    const kept = useLive(v.base.profiles).find((p) => p.id === profile)?.wants;
     const agent = agents.find((a) => a.id === (chat ? chat.agent : start.agent)) ?? agents[0];
     if (!agent) return null;
     // Before the first answer, what the agent offered the last time.
@@ -38,7 +40,7 @@ export default feature((v) => {
             className="choice"
             value={agent.id}
             options={agents.filter((a) => !a.missing).map((a) => ({ value: a.id, label: a.title }))}
-            onValueChange={(id) => v.app.start.set({ agent: id, wants: {} })}
+            onValueChange={(id) => v.app.start.set({ agent: id, wants: kept?.[id] ?? {} })}
           />
         )}
         {mine.map((o) => (

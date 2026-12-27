@@ -13,3 +13,11 @@
 .mgr-actions { display: flex; align-items: center; gap: 4px; flex: none; }
 .mgr-required { color: var(--text-muted); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
 .mgr-safe { display: flex; align-items: center; gap: 12px; margin: 16px 0 0; padding: 10px 14px; border: 1px solid var(--warning-border); background: var(--warning-bg); border-radius: var(--radius-md); }
+.mgr-fields { margin: 8px 0 4px; }
+.mgr-fields h3 { margin: 8px 0 4px; font-size: var(--font-size-xs); line-height: var(--leading-xs); font-weight: 500; color: var(--text-muted); }
+.mgr-field { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; padding: 6px 0; }
+.mgr-field > span { flex: 1; min-width: 160px; }
+.mgr-field small { display: block; color: var(--text-muted); font-size: var(--font-size-xs); line-height: var(--leading-xs); }
+.mgr-field > form { display: flex; gap: 6px; align-items: center; }
+.mgr-field > :not(span, p) { width: auto; min-width: 0; }
+.mgr-field > p { flex-basis: 100%; }

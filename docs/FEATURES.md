@@ -12,9 +12,9 @@ feature: a folder of TypeScript that can be turned off, copied and changed, with
 | --- | --- | --- |
 | **Program** | the port, agent processes, releases, changing the core, safe mode; *planned:* signatures | – |
 | **Kernel** | points, state, lifetimes, the loader | – |
-| **Base** | chats, agents, connections and their rights; *planned:* profiles, secrets | – |
+| **Base** | chats, agents, profiles, settings and secrets, connections and their rights | – |
 | **Required features** | window, sidebar, chat, composer, the page of features | replace with a copy |
-| **Other features** | agents (Claude Code, Codex, Antigravity), tasks, search, notes, terminal, import, … | anything |
+| **Other features** | agents (Claude Code, Codex, Antigravity), profiles (switching and changing them), tasks, search, notes, terminal, import, … | anything |
 
 Each layer knows only those above it in this table. The kernel has never heard of chats, the base of no feature.
 The core is kernel and base. It comes with the features as one **release**: one version, tested together.
@@ -65,7 +65,7 @@ All that a feature adds belongs to its scope and goes with it: entries, actions,
 
 ```text
 tasks/
-  feature.json   { "id", "name", "description", "api": 1, "on", "clients" }
+  feature.json   { "id", "name", "description", "api": 1, "on", "clients", "settings" }
   core.ts        optional: runs in the core
   ui.tsx         optional: runs in the window
   api.ts         optional: the points it declares, the only file others may import
@@ -101,6 +101,54 @@ actions, chats, timers. That is all; new abilities are new points and not new me
 If the API is not enough: copy the feature and change the copy, or add a point to the core. Patching the core from a
 feature is not possible, because every update would break it.
 
+### Settings
+
+A feature **declares** in `feature.json` what can be set: a switch, a text, a choice, a folder or a secret. The base keeps the
+values, the page of features draws them in the row of the feature, and the feature reads them with `v.settings`. It needs no window
+half for that. With `"per": "profile"`, each profile has a value of its own.
+
+- They stay when the feature is off, updated or replaced by a copy. A value that is not allowed any more counts as not set.
+- A **secret** goes to the core half of its feature and nowhere else. A window learns only whether there is one. Secrets are in a
+  file of their own that only the user can read.
+- What can be set is approved together with the code. Only the owner sets anything.
+
+## Profiles
+
+Work and private life in one Vibeness. **A profile separates; it does not protect:** agents run as the user and could read the
+folder of another profile.
+
+| | For all profiles | For each profile |
+| --- | --- | --- |
+| Features | which are on, their code, the order of things | – |
+| Settings | what is a habit of the person | what belongs to an account, such as a login |
+| Data | `v.state`: notes | chats; `v.stateOf`: tasks |
+| Agents | which there are | login, offered models, what new chats begin with |
+
+Features are the same everywhere, because habits belong to the person, and the person does not change with the profile.
+
+- **The core has no active profile.** Every chat names its own, every window is in one, and every call says which. So agents of two
+  profiles work at the same time, and a task in the background cannot end up in the wrong one. A feature that starts a chat has
+  to say where.
+- **The base does not know what a login is.** A feature with an agent turns its settings into variables (`AgentKind.env`). It gets a
+  private folder for each profile. Claude Code and Codex offer the login of the computer, one of the profile alone, or a folder.
+- Null in these variables takes one away, or a key in the environment of the computer would win over the login of the profile.
+  The program does that, so it is part of its protocol.
+- **An agent gets the variables of all agents**, because one may start another. If one of them cannot say its own, nothing starts.
+  The variables of a feature that is off are missing.
+- An agent without `env` has one login for all profiles, and the window says so. Antigravity is one: it uses the keychain.
+- **Another login begins with the next process.** The session is then unknown there; the agent begins anew, and the window says so.
+- What new chats begin with (agent, model, effort) is kept in the profile and holds for tasks, too. The mode of the profile
+  is only for chats that the owner starts, and not for those of a page.
+- There are no values that a profile inherits from another: *Copy this one* takes the settings over once, without secrets and
+  without what is in the private folder of a login.
+- One login for each agent in a profile. A second account is a second profile.
+- A panel sees one profile, and cannot ask for another.
+
+What an agent keeps in its own folder (skills, MCP servers, `CLAUDE.md`) is its own; Vibeness does not write there.
+
+*Planned:* signing in from the window (it needs the terminal), and removing a profile. On a server, a profile is the same one, but
+logins and secrets are not copied there.
+
 ## Loading
 
 ```text
@@ -131,6 +179,9 @@ decides, and every window follows its list with its own `sync`.
   features.json           what is on, what was approved, what the user picked; put aside when it is damaged
   data/chats/*.jsonl      journals
   data/features/<id>/     states of features
+  data/profiles.json      profiles and settings; put aside when it is damaged
+  data/secrets.json       secrets, readable only for the user
+  data/profiles/<id>/     features/ (states of this profile)  private/<feature>/ (its login)
   cache/<hash>/           features that were built here
 <project>/.vibeness/features/<id>/
 ```
@@ -156,7 +207,7 @@ replaced in the same way. One that hangs is ended and started again without the 
 | Client | Sees |
 | --- | --- |
 | **Owner**: the window | everything |
-| **Project**: the panel on a page | chats in its folder, features that name `project` in `clients` |
+| **Project**: the panel on a page | chats of one profile in its folder, features that name `project` in `clients` |
 | **Guest**: a website | one chat, and does not answer when the agent asks for a permission |
 
 The mode of an agent decides what it may do without asking, so only the owner sets it. Folders are compared by where they really lead, without `..` and links. The journal goes out without what was sent to the
@@ -238,6 +289,7 @@ If the window itself is broken, a small page outside all features names the culp
 4. The core is changed three times and killed twice during an answer: nothing is lost or doubled.
 5. The same folder of a feature runs in the desktop on Bun and in the panel on Node.
 6. Agents call tools without a break while the core changes: no call is lost.
+7. Agents of two profiles run side by side: each has its login, and no key of the computer.
 
 **With the real Claude Code**, by hand (`bun run real`, Dec 27, 2026): three changes of the core during one answer, a tool of a
 feature, a session that goes on after a new start, a chosen model, and stopping.
@@ -261,11 +313,14 @@ the SDK kept a variable of its own, so a feature did not notice changes in anoth
 - **Old journals.** They only grow, and all of them are read at the start. They need summaries.
 - **npm packages** in features of the user: they work if they are in the folder; nothing installs them yet.
 
-Not tried: Codex and Antigravity, the window of Tauri, Windows and Linux, long chats.
+- **Data of a feature after an update.** An older version may not understand it when the user goes back. Proposal: a number for the
+  format, a step from one to the next, and a copy before it.
+
+Not tried: a separate login with the real Claude Code, Codex and Antigravity, the window of Tauri, Windows and Linux, long chats.
 
 ## The way there
 
-1. **Base:** what `agent-core` knows about agents (subagents, plans, usage, limits, pictures), login, profiles. The journal replaces both
+1. **Base:** what `agent-core` knows about agents (subagents, plans, usage, limits, pictures), signing in. The journal replaces both
    `acp-session.ts`.
 2. **Window:** chat, composer and sidebar with everything they do today; the e2e tests describe it. From here on it can
    be used every day, next to the old one and with a home of its own.

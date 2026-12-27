@@ -46,13 +46,13 @@ export async function until<T>(what: string, look: () => T | Promise<T>, ms = 8_
 /** A client without a window. */
 export class Remote {
   constructor(readonly url: string, readonly token: string) {}
-  async call<T = any>(action: string, args: unknown = {}): Promise<T> {
-    const response = await fetch(`${this.url}/call`, { method: 'POST', headers: { 'x-token': this.token }, body: JSON.stringify({ action, args }) });
+  async call<T = any>(action: string, args: unknown = {}, profile?: string): Promise<T> {
+    const response = await fetch(`${this.url}/call`, { method: 'POST', headers: { 'x-token': this.token }, body: JSON.stringify({ action, args, profile }) });
     const { result, error } = (await response.json()) as { result: T; error?: string };
     if (error) throw new Error(error);
     return result;
   }
-  /** Everything the core tells at the start. */
+  /** Everything the core tells at the start. States of the first profile go by their plain name, those of others end with `@<profile>`. */
   async states(): Promise<Record<string, any>> {
     const stop = new AbortController();
     const response = await fetch(`${this.url}/events?token=${this.token}`, { signal: stop.signal });
@@ -66,7 +66,7 @@ export class Remote {
     stop.abort();
     for (const [, data] of text.matchAll(/^data: (.*)$/gm)) {
       const message = JSON.parse(data!);
-      if (message.type === 'state') states[message.name] = message.value;
+      if (message.type === 'state') states[message.name.replace(/@default$/, '')] = message.value;
       if (message.type === 'hello') states.hello = message;
     }
     return states;
