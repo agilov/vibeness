@@ -126,9 +126,13 @@ export class Core {
     );
   }
 
-  /** Waits for tools that agents are using: their answers would be lost. */
+  /**
+   * Waits for tools that agents are using: their answers would be lost. A call may have arrived and not been read, or an
+   * answer not have left, so it has to be quiet for a moment.
+   */
   async finishCalls(ms: number): Promise<void> {
-    await within(ms, Promise.allSettled(this.calls)).catch(() => {});
+    const end = Date.now() + ms;
+    for (let quiet = 0; quiet < 5 && Date.now() < end; quiet = this.calls.size === 0 ? quiet + 1 : 0) await new Promise((r) => setTimeout(r, 10));
   }
 
   /** Lets go of everything and leaves the agents alone. */

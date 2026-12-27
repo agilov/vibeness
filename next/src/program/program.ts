@@ -159,7 +159,7 @@ export class Program {
       }
       // From here on the journal has a single writer: the old core is gone before the new one starts.
       this.core = null;
-      this.door.shut();
+      await this.door.shut();
       if (old) {
         old.send({ type: 'stop' });
         // It may still answer a call of a tool.
@@ -202,7 +202,7 @@ export class Program {
   private crashed(core: CoreProcess): void {
     if (this.closed || this.core !== core) return;
     this.core = null;
-    this.door.shut();
+    void this.door.shut();
     this.letGo();
     this.crashes = [...this.crashes.filter((at) => Date.now() - at < 60_000), Date.now()];
     void this.inTurn(() => this.startAny(this.crashes.length > 2 ? 'safe' : 'normal')).catch((error) => this.log(`No core starts: ${error}`));

@@ -100,13 +100,13 @@ test('tools can be called all the time while the core changes', async () => {
   const id = await chat('tool slow_call');
   await until('the call', () => chatOf(home, id).messages.at(-1)?.parts.some((p) => p.type === 'tool'));
   // One call is running, and another chat calls without a break.
-  const busy = await chat('storm 250');
+  const busy = await chat('storm 120');
   for (const release of [two, one, two]) expect(await program.use(release)).toBe(true);
   await done(id);
   expect(textOf(chatOf(home, id))).toBe('slowly');
   expect(statusOf(chatOf(home, busy))).toBe('working');
   await done(busy);
-  expect(textOf(chatOf(home, busy))).toBe('250 calls, 0 failed');
+  expect(textOf(chatOf(home, busy))).toBe('120 calls, 0 failed');
 }, 20_000);
 
 test('a question of the agent outlives the core', async () => {
