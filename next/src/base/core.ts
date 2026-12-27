@@ -75,6 +75,7 @@ export class Core {
   private readonly troubles = new Map<string, string>();
   private updates: Promise<void> = Promise.resolve();
   private nextUpdate: Promise<void> | null = null;
+  private secondLook: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
 
   constructor(private readonly options: CoreOptions) {
@@ -107,6 +108,8 @@ export class Core {
     await this.run();
     await this.chats.resume();
     for (const folder of [this.features.userFolder, this.features.projectFolder]) if (folder && existsSync(folder)) this.watch(folder);
+    // Watching begins a moment after it was asked for, and nobody tells of what changes until then.
+    this.secondLook = setTimeout(() => void this.refresh(), 1_000);
   }
 
   private watch(folder: string): void {
@@ -122,6 +125,7 @@ export class Core {
   /** Lets go of everything and leaves the agents alone. */
   async stop(): Promise<void> {
     this.stopped = true;
+    clearTimeout(this.secondLook);
     for (const watcher of this.watchers) watcher.close();
     this.chats.release();
     await this.loader.sync(new Map());

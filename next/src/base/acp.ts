@@ -1,4 +1,4 @@
-import type { AskOption, Chat, ChatEvent, Rpc } from './chat.ts';
+import type { AskOption, Chat, ChatEvent, Opening, Rpc } from './chat.ts';
 
 type Row = Record<string, any>;
 
@@ -18,9 +18,10 @@ export function nextStep(chat: Chat, newRun: () => string, mcp: (run: string) =>
   }
   if (!run.ready) return null;
   if (!run.session) {
-    if (Object.values(run.calls).includes('session')) return null;
-    const params = { cwd: chat.folder, mcpServers: mcp(run.id) };
-    return { type: 'out', what: 'session', line: line({ id, method: 'session/new', params }) };
+    if (run.opening) return null;
+    const how = (chat.session && run.can[0]) || 'new';
+    const params = { ...(how !== 'new' && { sessionId: chat.session }), cwd: chat.folder, mcpServers: mcp(run.id) };
+    return { type: 'out', what: 'session', how, line: line({ id, method: `session/${how}`, params }) };
   }
   if (run.working || waiting.length === 0) return null;
   const message = chat.messages.find((m) => m.id === waiting[0])!;
@@ -64,21 +65,34 @@ export function readLine(chat: Chat, raw: string): ChatEvent[] {
     const call = chat.run?.calls[String(msg.id)];
     const error: string | undefined = msg.error && String(msg.error.message ?? 'The agent failed');
     if (call === 'prompt') return [{ type: 'turn-end', error }];
+    const how = chat.run?.opening;
+    if (call === 'session' && error && how && how !== 'new') return [{ type: 'session-failed', how }];
     if (error) return [{ type: 'gone', reason: error }];
-    if (call === 'initialize') return [{ type: 'ready' }];
-    if (call === 'session') return [{ type: 'session', id: String(msg.result?.sessionId) }];
+    if (call === 'initialize') return [{ type: 'ready', can: waysToGoOn(msg.result?.agentCapabilities ?? {}) }];
+    if (call === 'session') {
+      // Only a new session has to say its name.
+      const id = msg.result?.sessionId ?? (how === 'new' ? null : chat.session);
+      return [id ? { type: 'session', id: String(id) } : { type: 'gone', reason: 'The agent gave no session' }];
+    }
     return [];
   }
   if (msg.method === 'session/request_permission') {
     const options: AskOption[] = (msg.params?.options ?? []).map((o: Row) => ({ id: String(o.optionId), name: String(o.name), kind: o.kind }));
     return [{ type: 'ask', rpc: msg.id, title: String(msg.params?.toolCall?.title ?? 'Permission'), options }];
   }
+  // While it loads a session, the agent repeats what is in the journal already.
+  if (msg.method === 'session/update' && chat.run?.opening === 'load') return [];
   if (msg.method === 'session/update') return readUpdate(msg.params?.update ?? {});
   // A request that nobody answers would keep the agent waiting for ever.
   if (msg.id !== undefined)
     return [{ type: 'out', what: 'refuse', line: line({ id: msg.id, error: { code: -32601, message: 'Not supported' } }) }];
   return [];
 }
+
+const waysToGoOn = ({ loadSession, sessionCapabilities: session = {} }: Row): Opening[] => [
+  ...(session.resume ? (['resume'] as const) : []),
+  ...(loadSession || session.load ? (['load'] as const) : []),
+];
 
 function readUpdate(update: Row): ChatEvent[] {
   switch (update.sessionUpdate) {

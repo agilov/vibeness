@@ -1,8 +1,20 @@
 /**
  * An agent that speaks ACP and does what the message says:
- * `count <n> <ms>`, `ask`, `tool <name> <json>`, `context`, `crash`; anything else is repeated.
+ * `count <n> <ms>`, `ask`, `tool <name> <json>`, `context`, `remember`, `crash`; anything else is repeated.
+ *
+ * `--memory <file>` keeps sessions, `--can resume,load` says how to go on with one, `--breaks resume,load` fails at it,
+ * `--slow <ms>` takes that long for every message while it loads.
  */
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
+
+const option = (name) => (process.argv.includes(`--${name}`) ? process.argv[process.argv.indexOf(`--${name}`) + 1] : '');
+const memory = option('memory');
+const can = option('can').split(',').filter(Boolean);
+const breaks = option('breaks').split(',');
+/** What the user has said, by session. */
+const sessions = memory && existsSync(memory) ? JSON.parse(readFileSync(memory, 'utf8')) : {};
+const known = {};
 
 const say = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -17,6 +29,9 @@ async function turn(sessionId, prompt) {
   prompts++;
   cancelled = false;
   const text = prompt.at(-1).text;
+  known[sessionId].push(text);
+  sessions[sessionId] = known[sessionId];
+  if (memory) writeFileSync(memory, JSON.stringify(sessions));
   const write = (t) => update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: t } });
   const [word, ...rest] = text.split(' ');
   if (word === 'count') {
@@ -40,6 +55,7 @@ async function turn(sessionId, prompt) {
       write(content[0].text);
     }
   } else if (word === 'context') write(prompt.slice(0, -1).map((p) => p.text).join('\n') || 'none');
+  else if (word === 'remember') write(known[sessionId].join('|'));
   else if (word === 'crash') process.exit(3);
   else write(`${text} (${prompts})`);
 }
@@ -47,10 +63,27 @@ async function turn(sessionId, prompt) {
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const { id, method, params, result } = JSON.parse(line);
   if (!method) return answers.get(id)?.(result);
-  if (method === 'initialize') say({ id, result: { protocolVersion: 1 } });
+  if (method === 'initialize')
+    say({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: can.includes('load'), sessionCapabilities: can.includes('resume') ? { resume: {} } : {} } } });
   else if (method === 'session/new') {
     mcp = params.mcpServers[0]?.url;
-    say({ id, result: { sessionId: 's1' } });
+    const sessionId = `s${Object.keys(sessions).length + 1}`;
+    known[sessionId] = [];
+    say({ id, result: { sessionId } });
+  } else if (method === 'session/resume' || method === 'session/load') {
+    const how = method.slice('session/'.length);
+    const { sessionId } = params;
+    if (!can.includes(how) || breaks.includes(how) || !sessions[sessionId]) return say({ id, error: { code: -32000, message: `Cannot ${how}` } });
+    mcp = params.mcpServers[0]?.url;
+    known[sessionId] = sessions[sessionId];
+    if (how === 'load')
+      for (const text of sessions[sessionId]) {
+        update(sessionId, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text } });
+        update(sessionId, { sessionUpdate: 'tool_call', toolCallId: 'old', title: 'old', status: 'completed' });
+        update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `replayed ${text}` } });
+        await sleep(Number(option('slow') || 0));
+      }
+    say({ id, result: how === 'load' ? null : {} });
   } else if (method === 'session/cancel') cancelled = true;
   else if (method === 'session/prompt') {
     await turn(params.sessionId, params.prompt);

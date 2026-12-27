@@ -15,9 +15,12 @@ export type ChatEvent =
   /** An agent process was started. `run` is its name at the one who holds it. */
   | { type: 'start'; run: string }
   /** Something was sent to the agent: `line` is exactly what. */
-  | { type: 'out'; what: 'initialize' | 'session' | 'prompt' | 'cancel' | 'answer' | 'refuse'; line: string; user?: string; rpc?: Rpc; option?: string }
-  | { type: 'ready' }
+  | { type: 'out'; what: 'initialize' | 'session' | 'prompt' | 'cancel' | 'answer' | 'refuse'; line: string; user?: string; rpc?: Rpc; option?: string; how?: Opening }
+  /** `can`: how the agent goes on with an earlier session, the best way first. */
+  | { type: 'ready'; can?: Opening[] }
   | { type: 'session'; id: string }
+  /** The agent could not go on with the earlier session in this way. */
+  | { type: 'session-failed'; how: Opening }
   | { type: 'text'; text: string }
   | { type: 'thought'; text: string }
   | { type: 'tool'; id: string; title?: string; status?: string; output?: string }
@@ -27,6 +30,8 @@ export type ChatEvent =
   | { type: 'gone'; reason: string };
 
 export type Rpc = string | number;
+/** `load` repeats the conversation, `resume` does not. */
+export type Opening = 'resume' | 'load' | 'new';
 
 /**
  * The format of the journal. An event or a field that older cores can do without is passed over by them and changes
@@ -63,6 +68,8 @@ export interface Chat {
   folder: string;
   title: string;
   at: number;
+  /** What the agent calls this conversation. It outlives the process. */
+  session: string | null;
   messages: Message[];
   /** User messages that the agent has not got yet. */
   waiting: string[];
@@ -74,12 +81,15 @@ export interface Chat {
     calls: Record<string, string>;
     sent: number;
     ready: boolean;
+    can: Opening[];
+    /** Asked for, not answered yet. */
+    opening: Opening | null;
     session: string | null;
     working: boolean;
   };
 }
 
-export const EMPTY: Chat = { id: '', folder: '', title: '', at: 0, messages: [], waiting: [], asks: [], run: null };
+export const EMPTY: Chat = { id: '', folder: '', title: '', at: 0, session: null, messages: [], waiting: [], asks: [], run: null };
 
 export function replay(chat: Chat, line: JournalLine): Chat {
   let next = chat;
@@ -118,12 +128,13 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
         messages: [...chat.messages, { id: e.id, role: 'user', at: line.at, parts: [{ type: 'text', text: e.text }], context: e.context }],
       };
     case 'start':
-      return { ...chat, run: { id: e.run, seq: 0, calls: {}, sent: 0, ready: false, session: null, working: false } };
+      return { ...chat, run: { id: e.run, seq: 0, calls: {}, sent: 0, ready: false, can: [], opening: null, session: null, working: false } };
     case 'out': {
       if (!run) return chat;
       const sent = run.sent + 1;
       const calls = ['initialize', 'session', 'prompt'].includes(e.what) ? { ...run.calls, [sent]: e.what } : run.calls;
-      const next = { ...chat, run: { ...run, sent, calls } };
+      const opening = e.what === 'session' ? (e.how ?? 'new') : run.opening;
+      const next = { ...chat, run: { ...run, sent, calls, opening } };
       if (e.what === 'answer') return { ...next, asks: chat.asks.filter((a) => a.rpc !== e.rpc) };
       if (e.what !== 'prompt') return next;
       // The answer belongs below the message it answers, also when others were waiting.
@@ -138,9 +149,11 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
       };
     }
     case 'ready':
-      return run ? { ...chat, run: { ...run, ready: true } } : chat;
+      return run ? { ...chat, run: { ...run, ready: true, can: e.can ?? [] } } : chat;
     case 'session':
-      return run ? { ...chat, run: { ...run, session: e.id } } : chat;
+      return run ? { ...chat, session: e.id, run: { ...run, session: e.id, opening: null } } : chat;
+    case 'session-failed':
+      return run ? { ...chat, run: { ...run, opening: null, can: run.can.filter((how) => how !== e.how) } } : chat;
     case 'text':
     case 'thought':
       return answer(chat, line, (parts) => {
