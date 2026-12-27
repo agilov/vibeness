@@ -5,13 +5,13 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { cell, derived, type Cell, type Readable } from '../kernel/cell.ts';
 import { Loader, type Wanted } from '../kernel/loader.ts';
-import { Points, within } from '../kernel/point.ts';
+import { Points, within, type Entry } from '../kernel/point.ts';
 import type { Scope } from '../kernel/scope.ts';
 import type { Build } from '../platform/builder.ts';
 import type { AgentCommand, Agents } from '../program/agents.ts';
-import { AgentKind, AgentTool, CanRemoveChat, PromptContext, type CoreApi, type StateOptions } from '../sdk/core.ts';
-import { summaryOf, type Chat, type ChatEvent, type JournalLine, type Option, type Rpc } from './chat.ts';
-import { Chats } from './chats.ts';
+import { AgentKind, AgentTool, CanRemoveChat, PromptContext, type CoreApi, type McpServer, type StateOptions, type Tool } from '../sdk/core.ts';
+import { summaryOf, type Chat, type ChatEvent, type ChatSummary, type JournalLine, type Option, type Rpc } from './chat.ts';
+import { Chats, type NewChat, type NewFile } from './chats.ts';
 import { readData, writeData } from './data.ts';
 import { OWNER, seesChat, startsIn, type Client } from './clients.ts';
 import { Features, type FeatureInfo, type Origin, type Resolved } from './features.ts';
@@ -34,7 +34,7 @@ export interface CoreOptions {
   address: string;
   agents: Agents;
   /** One more than features bring, and the first. */
-  agent?: { command: string; args: string[] };
+  agent?: { command: string; args: string[]; careful?: string };
   build: Build;
   /** How long an agent may be silent before it has a session. */
   startWithinMs?: number;
@@ -123,26 +123,66 @@ export class Core {
       command: (chat) => this.commandFor(chat),
       offered: (chat) => this.keepOffer(chat),
       startWithinMs: options.startWithinMs ?? 120_000,
-      mcp: (run) => [{ type: 'http', name: 'vibeness', url: `${options.address}/mcp/${run}/${this.keyOf(run)}`, headers: [] }],
+      session: (chat, run) => this.sessionFor(chat, run),
+      isFree: (chat, call) => this.isFree(chat, call),
     });
     this.offersFile = path.join(options.home, 'data', 'agents.json');
-    if (options.agent) this.points.add('base', AgentKind, { title: 'Custom', command: () => options.agent! }, { name: 'custom', order: -100 });
+    if (options.agent) this.points.add('base', AgentKind, { title: 'Custom', command: () => options.agent!, careful: options.agent.careful }, { name: 'custom', order: -100 });
     this.own();
   }
 
-  private commandOf(id: string | null): Omit<AgentCommand, 'cwd'> {
+  private kindOf(id: string | null): Entry<AgentKind> {
     const kinds = this.points.read(AgentKind).get();
     const kind = id === null ? [...kinds.values()][0] : kinds.get(id);
     if (!kind) throw new Error(id === null ? 'There is no agent. Turn one on in Features.' : `The agent ${id} is not there. Turn it on in Features.`);
-    const found = kind.value.command();
+    return kind;
+  }
+
+  private commandOf(id: string | null): Omit<AgentCommand, 'cwd'> {
+    const found = this.kindOf(id).value.command();
     if ('missing' in found) throw new Error(found.missing);
     return found;
   }
 
-  private commandFor(chat: Chat): AgentCommand {
+  private commandFor(chat: Chat): { command: AgentCommand; mode?: string } {
     this.profiles.get(chat.profile);
-    const { env, ...command } = this.commandOf(chat.agent);
-    return { ...command, env: { ...this.loginsOf(chat.profile), ...env }, cwd: existsSync(chat.folder) ? chat.folder : this.options.home };
+    const { args, env, ...command } = this.commandOf(chat.agent);
+    const logins = this.loginsOf(chat.profile);
+    const cwd = existsSync(chat.folder) ? chat.folder : this.options.home;
+    if (!chat.from) return { command: { ...command, args, env: { ...logins, ...env }, cwd } };
+    const { title, careful } = this.kindOf(chat.agent).value;
+    if (!careful) throw new Error(`${title} cannot be told to ask before it does something, so ${chat.from.kind === 'page' ? 'a page' : 'a website'} cannot use it`);
+    // The address is known only with the process; what is said here does not depend on it.
+    const limits = chat.from.kind === 'guest' ? this.confined(chat, '') : {};
+    return { command: { ...command, args: [...args, ...(limits.args ?? [])], env: { ...logins, ...env, ...limits.env }, cwd }, mode: careful };
+  }
+
+  private confined(chat: Chat, run: string) {
+    const { title, confined } = this.kindOf(chat.agent).value;
+    if (!confined) throw new Error(`${title} cannot be kept from its own tools, so a website cannot use it`);
+    return confined(this.mcpFor(run));
+  }
+
+  private mcpFor = (run: string): McpServer => ({ type: 'http', name: 'vibeness', url: `${this.options.address}/mcp/${run}/${this.keyOf(run)}`, headers: [] });
+
+  private sessionFor(chat: Chat, run: string): { mcpServers: unknown[]; _meta?: object } {
+    if (chat.from?.kind !== 'guest') return { mcpServers: [this.mcpFor(run)] };
+    const { mcpServers = [], meta } = this.confined(chat, run);
+    return { mcpServers, _meta: meta };
+  }
+
+  /** The tools this chat has, by the name that agents know. Names may not contain dots everywhere. */
+  private toolsOf(chat: Chat): Map<string, Entry<Tool>> {
+    const mine = [...this.points.read(AgentTool).get().values()].filter(
+      ({ feature, value }) => (chat.from?.kind !== 'guest' || this.mayUse({ kind: 'guest', chat: chat.id }, feature)) && (value.offered?.(chat) ?? true),
+    );
+    return new Map(mine.map((entry) => [entry.key.replace('.', '_'), entry]));
+  }
+
+  private isFree(chat: Chat, toolCall: Record<string, any>): boolean {
+    const name = this.points.read(AgentKind).get().get(chat.agent ?? '')?.value.toolOf?.(toolCall);
+    const tool = name ? this.toolsOf(chat).get(name) : undefined;
+    return tool?.value.free === true && this.resolved.get(tool.feature)?.info.origin === 'release';
   }
 
   /**
@@ -203,7 +243,7 @@ export class Core {
   }
 
   /** What is not said comes from the profile, as far as this client may choose it. */
-  private create({ profile, folder, title, agent, wants }: { profile: string; folder: string; title: string; agent?: string; wants?: Record<string, string> }, client: Client): string {
+  private create({ profile, folder, title, agent, wants, from }: NewChat, client: Client): string {
     if (typeof profile !== 'string') throw new Refused(400, 'Say in which profile');
     const { agent: usual, wants: kept } = this.profiles.get(profile);
     const agents = this.agents.get();
@@ -212,7 +252,9 @@ export class Core {
     const options = this.offers.get()[profile]?.[id ?? ''] ?? [];
     const may = ([option]: [string, string]) => this.mayWant(client, options, option);
     if (!Object.entries(wants ?? {}).every(may)) throw new Refused(403, 'Only the owner chooses that');
-    return this.chats.create({ profile, folder, title, agent: id, wants: wants ?? Object.fromEntries(Object.entries(kept[id ?? ''] ?? {}).filter(may)) });
+    // Whatever a page or a website says about itself: only the owner makes a chat for somebody else.
+    const origin = client.kind === 'owner' ? from : client.kind === 'project' && !client.answers ? ({ kind: 'page' } as const) : undefined;
+    return this.chats.create({ profile, folder, title, from: origin, agent: id, wants: wants ?? Object.fromEntries(Object.entries(kept[id ?? ''] ?? {}).filter(may)) });
   }
 
   /** One of each for every profile, also for those that are added later. */
@@ -450,7 +492,9 @@ export class Core {
       );
       own('base.settings', settings, (all: Record<string, Settings>, client) => Object.fromEntries(Object.entries(all).filter(([id]) => client.kind !== 'guest' && this.mayUse(client, id))));
     });
-    share('base.chats', this.chats.summaries, (all: Chat[], client) => all.filter((c) => seesChat(client, c)));
+    share('base.chats', this.chats.summaries, (all: ChatSummary[], client) =>
+      all.filter((c) => seesChat(client, c)).map((c) => (client.kind === 'guest' ? { ...c, folder: '', error: c.error && 'This chat cannot be read' } : c)),
+    );
     const chat = <A extends { chat: string }>(name: string, run: (args: A, client: Client) => unknown) =>
       this.offer(null, `chats.${name}`, {
         feature: null,
@@ -459,20 +503,22 @@ export class Core {
           return run(args, client);
         },
       });
-    chat<{ chat: string; text: string }>('send', ({ chat, text }) => this.send(chat, text));
+    chat<{ chat: string; text: string; files?: NewFile[] }>('send', ({ chat, text, files }, client) => this.send(chat, client.kind === 'guest' ? fromWebsite(text) : text, client.kind === 'guest' ? [] : files));
     chat('stop', ({ chat }) => this.chats.stop(chat));
     chat<{ chat: string; rpc: Rpc; option: string | null }>('answer', ({ chat, rpc, option }, client) => {
       // The agent asks whether it may do something on the owner's computer.
-      if (client.kind === 'guest') throw new Refused(403, 'Only the owner answers the agent');
+      if (client.kind !== 'owner' && !(client.kind === 'project' && client.answers)) throw new Refused(403, 'Only the owner answers the agent');
       this.chats.answer(chat, rpc, option);
     });
     chat<{ chat: string; option: string; value: string }>('configure', ({ chat, option, value }, client) => {
-      if (!this.mayWant(client, this.chats.get(chat).options, option)) throw new Refused(403, 'Only the owner chooses that');
+      const { from, options } = this.chats.get(chat);
+      if (!this.mayWant(client, options, option)) throw new Refused(403, 'Only the owner chooses that');
+      if (from && options.find((o) => o.id === option)?.kind === 'mode') throw new Refused(400, 'The agent of this chat always asks, because others can write in it');
       this.chats.configure(chat, option, value);
     });
     this.offer(null, 'chats.create', {
       feature: null,
-      run: (chat: Omit<Parameters<Core['create']>[0], 'profile'>, client, profile) => {
+      run: (chat: Omit<NewChat, 'profile'>, client, profile) => {
         if (!startsIn(client, chat.folder)) throw new Refused(403, 'Not in this folder');
         return this.create({ ...chat, profile }, client);
       },
@@ -526,21 +572,22 @@ export class Core {
   }
 
   /** Features may add to a message. One that is late or fails adds nothing. */
-  async send(id: string, text: string): Promise<void> {
+  async send(id: string, text: string, files?: NewFile[]): Promise<void> {
     const chat = this.chats.get(id);
     const found = await Promise.all(
-      this.points.read(PromptContext).get().map(async ({ feature, value }) => {
+      this.points.read(PromptContext).get().filter(({ feature }) => chat.from?.kind !== 'guest' || this.mayUse({ kind: 'guest', chat: id }, feature)).map(async ({ feature, value }) => {
         const said = await within(1_000, Promise.resolve().then(() => value(chat))).catch(() => null);
         return said ? [{ feature, text: said }] : [];
       }),
     );
-    this.chats.send(id, text, found.flat());
+    this.chats.send(id, text, found.flat(), files);
   }
 
   // ── Connections ──
 
   /** A key for somebody other than the owner. */
   admit(client: Client): string {
+    if (client.kind === 'guest' && this.chats.get(client.chat).from?.kind !== 'guest') throw new Error('This chat was not made for a website');
     const token = randomBytes(24).toString('hex');
     this.clients.set(token, client);
     return token;
@@ -597,6 +644,15 @@ export class Core {
       }
       if (at === '/events') return this.follow(req, res, this.clientOf(req, url));
       if (at === '/journal') return this.journal(req, res, this.clientOf(req, url), url);
+      if (at === '/file') {
+        const client = this.clientOf(req, url);
+        const id = url.searchParams.get('chat') ?? '';
+        const file = this.chats.has(id) && seesChat(client, this.chats.get(id)) ? this.chats.file(id, url.searchParams.get('id') ?? '') : null;
+        if (!file) throw new Refused(404, 'There is no such file');
+        res.writeHead(200, { 'content-type': file.type, 'x-content-type-options': 'nosniff', 'cache-control': 'private, max-age=31536000, immutable' });
+        res.end(file.bytes);
+        return true;
+      }
       const half = /^\/built\/(\w+)\/(ui\.js|ui\.css)$/.exec(at);
       if (half) {
         this.clientOf(req, url);
@@ -692,10 +748,11 @@ export class Core {
    * tools. What a feature has told the agent is for those who may use the feature.
    */
   private shown(line: JournalLine, client: Client): object {
-    const events = line.events.map((event): Partial<ChatEvent> => {
-      if (event.type === 'out') return { ...event, line: undefined };
-      if (event.type === 'user') return { ...event, context: event.context.filter((c) => client.kind === 'owner' || this.mayUse(client, c.feature)) };
-      return event;
+    const events = line.events.flatMap((event): Array<Partial<ChatEvent>> => {
+      if (client.kind === 'guest') return forWebsite(event);
+      if (event.type === 'out') return [{ ...event, line: undefined }];
+      if (event.type === 'user') return [{ ...event, context: event.context.filter((c) => client.kind === 'owner' || this.mayUse(client, c.feature)) }];
+      return [event];
     });
     return { ...line, events };
   }
@@ -711,24 +768,22 @@ export class Core {
       return true;
     }
     const answer = (result: unknown) => json(res, 200, { jsonrpc: '2.0', id, result });
-    const tools = [...this.points.read(AgentTool).get()].filter(([, { value }]) => value.offered?.(chat) ?? true);
-    // Names of tools may not contain dots everywhere.
-    const nameOf = (key: string) => key.replace('.', '_');
+    const tools = this.toolsOf(chat);
     if (method === 'initialize')
       return answer({ protocolVersion: params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'vibeness', version: this.options.version } });
     if (method === 'tools/list')
       return answer({
-        tools: tools.map(([key, { value }]) => ({
-          name: nameOf(key),
+        tools: [...tools].map(([name, { value }]) => ({
+          name,
           description: value.description,
           inputSchema: { type: 'object', properties: value.input },
         })),
       });
     if (method === 'tools/call') {
       try {
-        const tool = tools.find(([key]) => nameOf(key) === params?.name);
+        const tool = tools.get(params?.name);
         if (!tool) throw new Error(`There is no tool ${params?.name}`);
-        const result = await tool[1].value.run(params.arguments ?? {}, chat);
+        const result = await tool.value.run(params.arguments ?? {}, chat);
         return answer({ content: [{ type: 'text', text: typeof result === 'string' ? result : JSON.stringify(result ?? 'Done') }] });
       } catch (error) {
         return answer({ isError: true, content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }] });
@@ -736,6 +791,43 @@ export class Core {
     }
     return json(res, 200, { jsonrpc: '2.0', id, error: { code: -32601, message: 'Not supported' } });
   }
+}
+
+/** What a website may see: what was said, and that something is being done, but not what. */
+function forWebsite(event: ChatEvent): Array<Partial<ChatEvent>> {
+  switch (event.type) {
+    case 'created':
+      return [{ ...event, folder: '', profile: undefined }];
+    case 'user':
+      return [{ ...event, context: [] }];
+    case 'tool':
+      return event.of ? [] : [{ type: 'tool', id: event.id, title: event.title && 'Tool', kind: event.kind, status: event.status }];
+    case 'text':
+      return event.of ? [] : [event];
+    case 'ask':
+      return [{ ...event, title: 'Permission', input: undefined, options: [] }];
+    case 'turn-end':
+      return [{ ...event, error: event.error && 'The agent has failed' }];
+    case 'gone':
+      return [{ ...event, reason: 'The agent has stopped' }];
+    case 'out':
+      return [{ ...event, line: undefined }];
+    case 'start':
+    case 'ready':
+    case 'session':
+    case 'renamed':
+      return [event];
+    default:
+      return [];
+  }
+}
+
+/** Commands bring permissions of their own, and `@path` would attach a file without a question. */
+function fromWebsite(text: unknown): string {
+  const said = typeof text === 'string' ? text.trim() : '';
+  if (!said || said.length > 20_000) throw new Refused(400, 'The message is empty or too long');
+  if (said.startsWith('/')) throw new Refused(400, 'Commands are not available here');
+  return said.replaceAll('@', '@\u200b');
 }
 
 async function body(req: IncomingMessage): Promise<unknown> {

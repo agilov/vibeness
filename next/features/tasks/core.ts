@@ -31,11 +31,13 @@ export default feature((v) => {
 
   v.add(AgentTool, {
     description: 'Propose a task to the user. It starts nothing.',
+    free: true,
     input: { title: { type: 'string' }, brief: { type: 'string' } },
     run: ({ title, brief }, chat) => `Proposed as ${add(chat.profile, title, brief, chat.folder)}. The user decides.`,
   }, { name: 'propose' });
   v.add(AgentTool, {
     description: 'Say that the task of this chat is done, and what came out.',
+    free: true,
     input: { summary: { type: 'string' } },
     offered: (chat) => Boolean(started(chat)),
     run: ({ summary }, chat) => change(chat.profile, started(chat)!.id, { result: summary }),

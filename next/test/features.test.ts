@@ -167,7 +167,7 @@ test('tasks use everything and import nothing of the core', async () => {
 test('everybody sees only what is theirs', async () => {
   const { core, owner, url } = await start();
   const mine = await owner.call<string>('chats.create', { folder: '/projects/a', title: 'a' });
-  const other = await owner.call<string>('chats.create', { folder: '/projects/ab', title: 'ab' });
+  const other = await owner.call<string>('chats.create', { folder: '/projects/ab', title: 'ab', from: { kind: 'guest', site: 'https://example.com' } });
   await owner.call('notes.add', { text: 'note' });
   const project = new Remote(url, core.admit({ kind: 'project', folder: '/projects/a' }));
   const guest = new Remote(url, core.admit({ kind: 'guest', chat: other }));

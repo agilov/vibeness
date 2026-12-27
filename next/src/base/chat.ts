@@ -21,12 +21,38 @@ export interface Option {
   refused?: string;
 }
 
+/**
+ * Who has begun a chat, if not the owner. For a `page`, the agent always asks first. A `guest` is a website: its agent
+ * has no tools of its own.
+ */
+export type Origin = { kind: 'page' } | { kind: 'guest'; site: string };
+
+/** A picture that was sent along. The file itself is beside the journal. */
+export interface FileRef {
+  id: string;
+  name: string;
+  type: string;
+}
+export interface Diff {
+  path: string;
+  before?: string;
+  after?: string;
+}
+export interface PlanEntry {
+  text: string;
+  status: 'pending' | 'in_progress' | 'completed';
+}
+export type SubagentState = 'running' | 'waiting' | 'done' | 'failed' | 'stopped';
+
+/** `of`: said or done by this subagent, and not by the agent of the chat. */
+type Of = { of?: string };
+
 export type ChatEvent =
-  | { type: 'created'; id: string; folder: string; title: string; agent?: string; profile?: string }
+  | { type: 'created'; id: string; folder: string; title: string; agent?: string; profile?: string; from?: Origin }
   | { type: 'renamed'; title: string }
-  | { type: 'user'; id: string; text: string; context: Array<{ feature: string; text: string }> }
-  /** An agent process was started. `run` is its name at the one who holds it. */
-  | { type: 'start'; run: string }
+  | { type: 'user'; id: string; text: string; context: Array<{ feature: string; text: string }>; files?: FileRef[] }
+  /** An agent process was started. `run` is its name at the one who holds it. `mode`: the only one it may work in. */
+  | { type: 'start'; run: string; mode?: string }
   /** Something was sent to the agent: `line` is exactly what. */
   | { type: 'out'; what: 'initialize' | 'session' | 'option' | 'prompt' | 'cancel' | 'answer' | 'refuse'; line: string; name?: string; value?: string; user?: string; rpc?: Rpc; option?: string; how?: Opening }
   /** `can`: how the agent goes on with an earlier session, the best way first. */
@@ -40,13 +66,19 @@ export type ChatEvent =
   | { type: 'want'; option: string; value: string }
   | { type: 'option-set'; option: string; value: string }
   | { type: 'option-refused'; option: string; reason: string }
-  | { type: 'text'; text: string }
-  | { type: 'thought'; text: string }
-  | { type: 'tool'; id: string; title?: string; status?: string; output?: string }
-  | { type: 'ask'; rpc: Rpc; title: string; options: AskOption[] }
+  | ({ type: 'text'; text: string } & Of)
+  | ({ type: 'thought'; text: string } & Of)
+  /** `subagent`: this call has started it. */
+  | ({ type: 'tool'; id: string; title?: string; name?: string; kind?: string; status?: string; input?: unknown; output?: string; diffs?: Diff[]; subagent?: string } & Of)
+  | ({ type: 'plan'; entries: PlanEntry[] } & Of)
+  | ({ type: 'ask'; rpc: Rpc; title: string; kind?: string; input?: unknown; options: AskOption[] } & Of)
+  | { type: 'subagent'; id: string; parent: string | null; title?: string; state?: SubagentState; error?: string }
+  /** What a subagent was told by the one that has started it. */
+  | { type: 'told'; of: string; id: string; text: string }
+  | { type: 'usage'; used: number; size: number }
   | { type: 'turn-end'; error?: string }
-  /** The process is gone. */
-  | { type: 'gone'; reason: string };
+  /** The process is gone. `fails`: it would be the same with another one, so waiting messages are not tried again. */
+  | { type: 'gone'; reason: string; fails?: true };
 
 export type Rpc = string | number;
 /** `load` repeats the conversation, `resume` does not. */
@@ -71,17 +103,48 @@ export interface JournalLine {
 
 export type Part =
   | { type: 'text' | 'thought'; text: string }
-  | { type: 'tool'; id: string; title: string; status: string; output?: string };
+  | { type: 'tool'; id: string; title: string; name?: string; kind?: string; status: string; input?: unknown; output?: string; diffs?: Diff[]; subagent?: string };
+
+export interface Ask {
+  rpc: Rpc;
+  title: string;
+  kind?: string;
+  input?: unknown;
+  options: AskOption[];
+  /** The subagent that asks. */
+  of?: string;
+}
 
 export interface Message {
   id: string;
   role: 'user' | 'agent';
   at: number;
+  /** When the agent was done with it. */
+  doneAt?: number;
   parts: Part[];
+  plan?: PlanEntry[];
+  files?: FileRef[];
   context?: Array<{ feature: string; text: string }>;
   error?: string;
   /** The agent got this in a new session and knows nothing of what was said before. */
   anew?: boolean;
+}
+
+/** An agent that an agent has started. It can only be read. */
+export interface Subagent {
+  id: string;
+  /** Another subagent, or null for the agent of the chat. */
+  parent: string | null;
+  /** In the order they began, from 1. */
+  number: number;
+  title: string;
+  state: SubagentState;
+  at: number;
+  doneAt?: number;
+  error?: string;
+  /** The call that has started it. */
+  call?: string;
+  messages: Message[];
 }
 
 export interface Chat {
@@ -90,6 +153,7 @@ export interface Chat {
   title: string;
   at: number;
   profile: string;
+  from: Origin | null;
   /** Key in the point `AgentKind`; null for the first one there is, in chats from before there was any. */
   agent: string | null;
   options: Option[];
@@ -99,9 +163,16 @@ export interface Chat {
   messages: Message[];
   /** User messages that the agent has not got yet. */
   waiting: string[];
-  asks: Array<{ rpc: Rpc; title: string; options: AskOption[] }>;
+  asks: Ask[];
+  subagents: Subagent[];
+  /** How full the memory of the agent is, in tokens. */
+  usage: { used: number; size: number } | null;
   run: null | {
     id: string;
+    /** The only mode it may work in. */
+    mode: string | null;
+    /** It has said what can be chosen; until then that is known from the process before. */
+    offered: boolean;
     seq: number;
     /** Requests without an answer; the id is the number of the message. */
     calls: Record<string, string>;
@@ -119,7 +190,7 @@ export interface Chat {
   };
 }
 
-export const EMPTY: Chat = { id: '', folder: '', title: '', at: 0, profile: 'default', agent: null, options: [], wants: {}, session: null, messages: [], waiting: [], asks: [], run: null };
+export const EMPTY: Chat = { id: '', folder: '', title: '', at: 0, profile: 'default', from: null, agent: null, options: [], wants: {}, session: null, messages: [], waiting: [], asks: [], subagents: [], usage: null, run: null };
 
 export function replay(chat: Chat, line: JournalLine): Chat {
   let next = chat;
@@ -129,25 +200,91 @@ export function replay(chat: Chat, line: JournalLine): Chat {
 }
 
 /** Changes the answer in progress, or begins one. */
-function answer(chat: Chat, line: JournalLine, change: (parts: Part[]) => Part[]): Chat {
-  const last = chat.messages.at(-1);
-  if (last?.role === 'agent' && chat.run?.working)
-    return { ...chat, messages: [...chat.messages.slice(0, -1), { ...last, parts: change(last.parts) }] };
-  return { ...chat, messages: [...chat.messages, { id: `a${line.n}`, role: 'agent', at: line.at, parts: change([]) }] };
+function answer(messages: Message[], line: JournalLine, going: boolean, change: (message: Message) => Partial<Message>): Message[] {
+  const last = messages.at(-1);
+  if (last?.role === 'agent' && going) return [...messages.slice(0, -1), { ...last, ...change(last) }];
+  const next: Message = { id: `a${line.n}`, role: 'agent', at: line.at, parts: [] };
+  return [...messages, { ...next, ...change(next) }];
+}
+
+function addText(parts: Part[], type: 'text' | 'thought', text: string): Part[] {
+  const last = parts.at(-1);
+  return last?.type === type ? [...parts.slice(0, -1), { type, text: last.text + text }] : [...parts, { type, text }];
+}
+
+type ToolEvent = Extract<ChatEvent, { type: 'tool' }>;
+type ToolPart = Extract<Part, { type: 'tool' }>;
+const isCall = (id: string) => (p: Part): p is ToolPart => p.type === 'tool' && p.id === id;
+
+/** News about a call go to where it is: they may come long after its message. Null if there is no such call. */
+function updateCall(messages: Message[], { type: _, of: __, ...news }: ToolEvent): Message[] | null {
+  const at = messages.findLastIndex((m) => m.parts.some(isCall(news.id)));
+  if (at === -1) return null;
+  const said = Object.fromEntries(Object.entries(news).filter(([, value]) => value !== undefined));
+  const parts = messages[at]!.parts.map((p) => (isCall(news.id)(p) ? { ...p, ...said, ...(p.status === 'failed' && { status: 'failed' }) } : p));
+  return messages.with(at, { ...messages[at]!, parts });
+}
+
+const newCall = ({ type, of: _, title, status = 'pending', ...call }: ToolEvent): ToolPart => ({ type, title: title ?? call.name ?? 'Tool', status, ...call });
+
+type Said = Extract<ChatEvent, { type: 'text' | 'thought' | 'tool' | 'plan' }>;
+
+/** What an agent says or does, in its own chat. Nobody asked for what comes after the end, except news about a call. */
+function say(messages: Message[], e: Said, line: JournalLine, going: boolean, open = going): Message[] {
+  if (e.type === 'tool') {
+    const known = updateCall(messages, e);
+    if (known || !open) return known ?? messages;
+    return answer(messages, line, going, ({ parts }) => ({ parts: [...parts, newCall(e)] }));
+  }
+  if (!open) return messages;
+  if (e.type === 'plan') return answer(messages, line, going, () => ({ plan: e.entries }));
+  return answer(messages, line, going, ({ parts }) => ({ parts: addText(parts, e.type, e.text) }));
 }
 
 function endTurn(chat: Chat, line: JournalLine, error?: string): Chat {
   if (!chat.run?.working) return chat;
-  const next = error ? answer(chat, line, (parts) => parts) : chat;
-  const messages = error ? next.messages.map((m, i, all) => (i === all.length - 1 ? { ...m, error } : m)) : next.messages;
-  return { ...next, messages, asks: [], run: { ...chat.run, working: false } };
+  const going = chat.messages.at(-1)?.role === 'agent';
+  const messages = going || error ? answer(chat.messages, line, true, () => ({ doneAt: line.at, ...(error && { error }) })) : chat.messages;
+  return { ...chat, messages, asks: [], run: { ...chat.run, working: false } };
+}
+
+export const isActive = ({ state }: Subagent): boolean => state === 'running' || state === 'waiting';
+const done = (messages: Message[], at: number) => messages.map((m) => (m.role === 'agent' && m.doneAt === undefined ? { ...m, doneAt: at } : m));
+
+function changeSubagent(chat: Chat, id: string, change: (agent: Subagent) => Partial<Subagent>): Chat {
+  return { ...chat, subagents: chat.subagents.map((a) => (a.id === id ? { ...a, ...change(a) } : a)) };
+}
+
+/** Brings news of a call to the chat of whoever has made it. */
+function tellCaller(chat: Chat, parent: string | null, news: ToolEvent): Chat {
+  if (parent !== null) return changeSubagent(chat, parent, ({ messages }) => ({ messages: updateCall(messages, news) ?? messages }));
+  return { ...chat, messages: updateCall(chat.messages, news) ?? chat.messages };
+}
+
+function endSubagent(chat: Chat, id: string, state: SubagentState, at: number, error?: string): Chat {
+  const { parent, call } = chat.subagents.find((a) => a.id === id)!;
+  const next = changeSubagent(chat, id, ({ messages }) => ({ state, error, doneAt: at, messages: done(messages, at) }));
+  return call === undefined ? next : tellCaller(next, parent, { type: 'tool', id: call, status: state === 'failed' ? 'failed' : 'completed' });
+}
+
+function subagentStep(chat: Chat, e: Extract<ChatEvent, { type: 'subagent' }>, line: JournalLine): Chat {
+  const known = chat.subagents.find((a) => a.id === e.id);
+  const next: Chat = known
+    ? changeSubagent(chat, e.id, () => ({ ...(e.title && { title: e.title }) }))
+    : {
+        ...chat,
+        subagents: [...chat.subagents, { id: e.id, parent: e.parent, number: chat.subagents.length + 1, title: e.title ?? 'Subagent', state: 'running', at: line.at, messages: [] }],
+      };
+  if (e.state === undefined) return next;
+  if (e.state === 'running' || e.state === 'waiting') return changeSubagent(next, e.id, () => ({ state: e.state, error: undefined, doneAt: undefined }));
+  return endSubagent(next, e.id, e.state, known?.doneAt ?? line.at, e.error);
 }
 
 function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
   const { run } = chat;
   switch (e.type) {
     case 'created':
-      return { ...EMPTY, id: e.id, folder: e.folder, title: e.title, agent: e.agent ?? null, profile: e.profile ?? EMPTY.profile, at: line.at };
+      return { ...EMPTY, id: e.id, folder: e.folder, title: e.title, agent: e.agent ?? null, profile: e.profile ?? EMPTY.profile, from: e.from ?? null, at: line.at };
     case 'renamed':
       return { ...chat, title: e.title };
     case 'user':
@@ -155,10 +292,10 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
         ...chat,
         at: line.at,
         waiting: [...chat.waiting, e.id],
-        messages: [...chat.messages, { id: e.id, role: 'user', at: line.at, parts: [{ type: 'text', text: e.text }], context: e.context }],
+        messages: [...chat.messages, { id: e.id, role: 'user', at: line.at, parts: [{ type: 'text', text: e.text }], context: e.context, ...(e.files && { files: e.files }) }],
       };
     case 'start':
-      return { ...chat, run: { id: e.run, seq: 0, calls: {}, sent: 0, ready: false, can: [], opening: null, session: null, told: {}, setting: null, working: false } };
+      return { ...chat, run: { id: e.run, mode: e.mode ?? null, offered: false, seq: 0, calls: {}, sent: 0, ready: false, can: [], opening: null, session: null, told: {}, setting: null, working: false } };
     case 'out': {
       if (!run) return chat;
       const sent = run.sent + 1;
@@ -192,7 +329,7 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
     case 'session-failed':
       return run ? { ...chat, run: { ...run, opening: null, can: run.can.filter((how) => how !== e.how) } } : chat;
     case 'options':
-      return heard({ ...chat, options: e.options.map((o) => ({ ...o, refused: chat.options.find((known) => known.id === o.id)?.refused })) });
+      return heard({ ...chat, run: run && { ...run, offered: true }, options: e.options.map((o) => ({ ...o, refused: chat.options.find((known) => known.id === o.id)?.refused })) });
     case 'want': {
       if (!run) return { ...chat, wants: { ...chat.wants, [e.option]: e.value } };
       const { [e.option]: _, ...told } = run.told;
@@ -204,27 +341,38 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
       return { ...change(chat, e.option, { refused: e.reason }), run: run && settled(run, e.option) };
     case 'text':
     case 'thought':
-      return answer(chat, line, (parts) => {
-        const last = parts.at(-1);
-        return last?.type === e.type
-          ? [...parts.slice(0, -1), { type: e.type, text: last.text + e.text }]
-          : [...parts, { type: e.type, text: e.text }];
-      });
     case 'tool':
-      return answer(chat, line, (parts) => {
-        const known = parts.find((p) => p.type === 'tool' && p.id === e.id);
-        if (known?.type !== 'tool')
-          return [...parts, { type: 'tool', id: e.id, title: e.title ?? 'Tool', status: e.status ?? 'pending', output: e.output }];
-        const changed = { ...known, title: e.title ?? known.title, status: e.status ?? known.status, output: e.output ?? known.output };
-        return parts.map((p) => (p === known ? changed : p));
+    case 'plan': {
+      let next = chat;
+      // The caller is known by the subagent it has started, to hear of its end.
+      if (e.type === 'tool' && e.subagent) next = changeSubagent(next, e.subagent, () => ({ call: e.id }));
+      if (e.of === undefined) return { ...next, messages: say(next.messages, e, line, run?.working ?? false) };
+      return changeSubagent(next, e.of, ({ messages }) => {
+        const last = messages.at(-1);
+        return { messages: say(messages, e, line, last?.role === 'agent' && last.doneAt === undefined, true) };
       });
+    }
+    case 'subagent':
+      return subagentStep(chat, e, line);
+    case 'told': {
+      const agent = chat.subagents.find((a) => a.id === e.of);
+      if (!agent || agent.messages.some((m) => m.id === e.id)) return chat;
+      const message: Message = { id: e.id, role: 'user', at: line.at, parts: [{ type: 'text', text: e.text }] };
+      // Only its task says what it is for.
+      const title = agent.title === 'Subagent' ? e.text.split('\n')[0]!.slice(0, 120) : agent.title;
+      return changeSubagent(chat, e.of, ({ messages }) => ({ title, messages: [...done(messages, line.at), message] }));
+    }
+    case 'usage':
+      return { ...chat, usage: { used: e.used, size: e.size } };
     case 'ask':
-      return { ...chat, asks: [...chat.asks, { rpc: e.rpc, title: e.title, options: e.options }] };
+      return { ...chat, asks: [...chat.asks, { rpc: e.rpc, title: e.title, kind: e.kind, input: e.input, options: e.options, of: e.of }] };
     case 'turn-end':
       return endTurn({ ...chat, at: line.at }, line, e.error);
     case 'gone':
+      // Its subagents end with it.
+      for (const agent of chat.subagents) if (isActive(agent)) chat = endSubagent(chat, agent.id, 'stopped', line.at);
       // It did not even begin: trying again with the same messages would go on for ever.
-      if (run && !run.session && chat.waiting.length > 0) {
+      if (run && (!run.session || e.fails) && chat.waiting.length > 0) {
         const failed: Message = { id: `a${line.n}`, role: 'agent', at: line.at, parts: [], error: e.reason };
         return { ...chat, messages: [...chat.messages, failed], waiting: [], asks: [], run: null };
       }
@@ -262,6 +410,7 @@ export interface ChatSummary {
   folder: string;
   title: string;
   profile: string;
+  from: Origin | null;
   at: number;
   status: ChatStatus;
   /** Why the journal cannot be read to its end. Nothing is written to it any more. */
@@ -273,6 +422,7 @@ export const summaryOf = (chat: Chat, error: string | null = null): ChatSummary 
   folder: chat.folder,
   title: chat.title,
   profile: chat.profile,
+  from: chat.from,
   at: chat.at,
   status: error === null ? statusOf(chat) : 'broken',
   error,

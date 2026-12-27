@@ -21,7 +21,7 @@ afterEach(async () => {
 
 async function begin(...options: string[]) {
   await stop?.();
-  const running = await startCore({ release, home, agent: { ...AGENT, args: [...AGENT.args, ...options] } });
+  const running = await startCore({ release, home, agent: { ...AGENT, args: [...AGENT.args, ...options], careful: 'ask' } });
   ({ stop } = running);
   return running;
 }

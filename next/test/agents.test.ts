@@ -107,10 +107,11 @@ test('who may choose what', async () => {
   const { core, owner, url, say } = await begin('--offers', 'config');
   const { id: chat } = await say('hello');
   const project = new Remote(url, core.admit({ kind: 'project', folder: home }));
-  const guest = new Remote(url, core.admit({ kind: 'guest', chat }));
+  const other = await owner.call<string>('chats.create', { folder: home, title: 'x', from: { kind: 'guest', site: 'https://example.com' } });
+  const guest = new Remote(url, core.admit({ kind: 'guest', chat: other }));
   await project.call('chats.configure', { chat, option: 'model', value: 'big' });
   for (const [client, option, value] of [[project, 'mode', 'free'], [project, 'unknown', 'x'], [guest, 'model', 'small'], [guest, 'mode', 'free']] as const)
-    await expect(client.call('chats.configure', { chat, option, value })).rejects.toThrow('owner');
+    await expect(client.call('chats.configure', { chat: client === guest ? other : chat, option, value })).rejects.toThrow('owner');
   for (const wants of [{ mode: 'free' }, { unknown: 'x' }]) await expect(project.call('chats.create', { folder: home, title: 'x', wants })).rejects.toThrow('owner');
   await project.call('chats.create', { folder: home, title: 'x', wants: { model: 'big' } });
   expect((await say('settings', chat)).answer).toBe('big low ask');

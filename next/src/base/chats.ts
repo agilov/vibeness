@@ -1,10 +1,10 @@
-import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, truncateSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, truncateSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { cell, type Cell } from '../kernel/cell.ts';
 import type { AgentCommand, AgentLine, Agents } from '../program/agents.ts';
-import { answerAsk, cancel, nextStep, readLine } from './acp.ts';
-import { EMPTY, FORMAT, replay, summaryOf, type Chat, type ChatEvent, type ChatSummary, type JournalLine, type Rpc } from './chat.ts';
+import { answerAsk, cancel, fillIn, nextStep, readLine } from './acp.ts';
+import { EMPTY, FORMAT, replay, summaryOf, type Chat, type ChatEvent, type ChatSummary, type FileRef, type JournalLine, type Origin, type Rpc } from './chat.ts';
 
 interface Live {
   chat: Chat;
@@ -18,12 +18,34 @@ interface Live {
   patience: { step: string; timer: ReturnType<typeof setTimeout> } | null;
 }
 
+export interface NewChat {
+  profile: string;
+  folder: string;
+  title: string;
+  agent?: string;
+  wants?: Record<string, string>;
+  from?: Origin;
+}
+
+/** A picture on its way in. */
+export interface NewFile {
+  name: string;
+  type: string;
+  /** Base64. */
+  data: string;
+}
+/** What agents can look at, and a window can show without running anything. */
+const PICTURES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+const MOST_BYTES = 10 * 1024 * 1024;
+
 export interface ChatsOptions {
   folder: string;
   agents: Agents;
-  /** Throws when there is no such agent. */
-  command(chat: Chat): AgentCommand;
-  mcp(run: string): unknown[];
+  /** Throws when there is no such agent, or when it cannot be limited as this chat needs it. */
+  command(chat: Chat): { command: AgentCommand; mode?: string };
+  session(chat: Chat, run: string): { mcpServers: unknown[]; _meta?: object };
+  /** May this call of a tool go ahead without a question? */
+  isFree(chat: Chat, toolCall: Record<string, any>): boolean;
   startWithinMs: number;
   /** An agent has said what can be chosen. */
   offered(chat: Chat): void;
@@ -97,7 +119,7 @@ export class Chats {
       const from = live.lines.findLastIndex((l) => l.events.some((e) => e.type === 'start'));
       let nth = 0;
       for (const event of live.lines.slice(from).flatMap((l) => l.events))
-        if (event.type === 'out') await this.options.agents.write(run.id, ++nth, event.line);
+        if (event.type === 'out') await this.options.agents.write(run.id, ++nth, this.filled(live, event.line));
       await this.follow(live);
       this.wait(live);
     }
@@ -145,19 +167,43 @@ export class Chats {
     return () => void live.followers.delete(on);
   }
 
-  create({ profile, folder, title, agent, wants = {} }: { profile: string; folder: string; title: string; agent?: string; wants?: Record<string, string> }): string {
+  create({ profile, folder, title, agent, wants = {}, from }: NewChat): string {
     const id = randomUUID();
     const live: Live = { chat: EMPTY, lines: [], file: path.join(this.options.folder, `${id}.jsonl`), followers: new Set(), unfollow: null, broken: null, patience: null };
     this.live.set(id, live);
-    this.append(live, [{ type: 'created', id, folder, title, agent, profile }, ...Object.entries(wants).map(([option, value]): ChatEvent => ({ type: 'want', option, value }))]);
+    this.append(live, [{ type: 'created', id, folder, title, agent, profile, from }, ...Object.entries(wants).map(([option, value]): ChatEvent => ({ type: 'want', option, value }))]);
     return id;
   }
 
-  send(id: string, text: string, context: Array<{ feature: string; text: string }> = []): void {
+  send(id: string, text: string, context: Array<{ feature: string; text: string }> = [], files: NewFile[] = []): void {
     const live = this.writable(id);
-    this.append(live, [{ type: 'user', id: randomUUID(), text, context }]);
+    const kept = files.map((file) => this.keepFile(id, file));
+    this.append(live, [{ type: 'user', id: randomUUID(), text, context, ...(kept.length > 0 && { files: kept }) }]);
     void this.drive(live);
   }
+
+  private fileAt = (chat: string, id: string) => path.join(this.options.folder, 'files', chat, id);
+
+  /** Beside the journal: in it, every picture would be read at every start. */
+  private keepFile(chat: string, { name, type, data }: NewFile): FileRef {
+    if (!PICTURES.includes(type)) throw new Error(`${name} is not a picture that agents can look at`);
+    const bytes = Buffer.from(String(data), 'base64');
+    if (bytes.length === 0 || bytes.length > MOST_BYTES) throw new Error(`${name} is empty or larger than 10 MB`);
+    const id = createHash('sha256').update(bytes).digest('hex').slice(0, 32);
+    const file = this.fileAt(chat, id);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, bytes);
+    return { id, name: String(name).slice(0, 200), type };
+  }
+
+  /** Only what was sent in this chat, as what it was sent. */
+  file(chat: string, id: string): { type: string; bytes: Buffer } | null {
+    const found = this.get(chat).messages.flatMap((m) => m.files ?? []).find((f) => f.id === id);
+    const file = this.fileAt(chat, id);
+    return found && existsSync(file) ? { type: found.type, bytes: readFileSync(file) } : null;
+  }
+
+  private filled = (live: Live, line: string) => fillIn(line, (id) => readFileSync(this.fileAt(live.chat.id, id)).toString('base64'));
 
   configure(id: string, option: string, value: string): void {
     const live = this.writable(id);
@@ -185,9 +231,9 @@ export class Chats {
   }
 
   /** The agent does not get as far as to be asked. */
-  private end(live: Live, reason: string): void {
+  private end(live: Live, reason: string, fails?: true): void {
     const { id } = live.chat.run!;
-    this.append(live, [{ type: 'gone', reason }]);
+    this.append(live, [{ type: 'gone', reason, ...(fails && { fails }) }]);
     live.unfollow?.();
     live.unfollow = null;
     void this.options.agents.stop(id);
@@ -236,24 +282,28 @@ export class Chats {
     let nth = live.chat.run?.sent ?? 0;
     this.append(live, events, seq);
     for (const event of events)
-      if (event.type === 'out' && live.chat.run) void this.options.agents.write(live.chat.run.id, ++nth, event.line);
+      if (event.type === 'out' && live.chat.run) void this.options.agents.write(live.chat.run.id, ++nth, this.filled(live, event.line));
   }
 
   private async drive(live: Live): Promise<void> {
     for (;;) {
-      const event = nextStep(live.chat, randomUUID, this.options.mcp);
+      const event = nextStep(live.chat, randomUUID, (run) => this.options.session(live.chat, run));
       if (!event) return;
-      this.perform(live, [event]);
-      if (event.type === 'start') {
-        let command: AgentCommand;
-        try {
-          command = this.options.command(live.chat);
-        } catch (error) {
-          return this.end(live, messageOf(error));
-        }
-        await this.options.agents.start(event.run, command);
-        await this.follow(live);
+      if (event.type === 'gone') return this.end(live, event.reason, true);
+      if (event.type !== 'start') {
+        this.perform(live, [event]);
+        continue;
       }
+      let found: ReturnType<ChatsOptions['command']>;
+      try {
+        found = this.options.command(live.chat);
+      } catch (error) {
+        this.perform(live, [event]);
+        return this.end(live, messageOf(error));
+      }
+      this.perform(live, [{ ...event, mode: found.mode }]);
+      await this.options.agents.start(event.run, found.command);
+      await this.follow(live);
     }
   }
 
@@ -269,7 +319,7 @@ export class Chats {
 
   private read(live: Live, run: string, { seq, line, gone }: AgentLine): void {
     if (live.chat.run?.id !== run || seq <= live.chat.run.seq) return;
-    const events: ChatEvent[] = gone !== undefined ? [{ type: 'gone', reason: gone }] : readLine(live.chat, line!);
+    const events: ChatEvent[] = gone !== undefined ? [{ type: 'gone', reason: gone }] : readLine(live.chat, line!, (call) => this.options.isFree(live.chat, call));
     if (events.length > 0) this.perform(live, events, seq);
     this.wait(live, true);
     this.options.agents.seen(run, seq);

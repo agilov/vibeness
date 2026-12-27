@@ -48,6 +48,7 @@ export async function buildRelease(out: string, version: string): Promise<string
   await bundle({ entrypoints: [path.join(src, 'window/main.tsx')], outdir: path.join(out, 'window'), naming: 'main.js', target: 'browser', external: SHARED });
   await bundle({ entrypoints: [path.join(src, 'window/window.css')], outdir: path.join(out, 'window'), naming: 'window.css' });
   await bundle({ entrypoints: [path.join(src, 'devtools/inject.ts')], outdir: path.join(out, 'window'), naming: 'inject.js', target: 'browser' });
+  await bundle({ entrypoints: [path.join(src, 'devtools/ask.ts')], outdir: path.join(out, 'window'), naming: 'ask.js', target: 'browser' });
   await bundle({ entrypoints: [path.join(src, 'devtools/vite.ts')], outdir: path.join(out, 'devtools'), naming: 'vite.js', target: 'node', external: ['vite'] });
   // What features are built against. One file each, so a copy of a feature needs no node_modules.
   const sdk = { core: 'src/sdk/core.ts', window: 'src/sdk/window.tsx' };

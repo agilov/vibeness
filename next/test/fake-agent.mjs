@@ -1,7 +1,8 @@
 /**
  * An agent that speaks ACP and does what the message says:
  * `count <n> <ms>`, `ask`, `tool <name> <json>`, `context`, `remember`,
- * `storm <n>`, `env <name>…`, `crash`; anything else is repeated.
+ * `storm <n>`, `env <name>…`, `crash`, `wants <tool>` (asks for a tool of Vibeness), `plan`, `edit <path>`, `run <command>`,
+ * `look` (at the picture that was sent), `team` (two subagents, the second asks), `args`; anything else is repeated.
  *
  * `--memory <file>` keeps sessions, `--memory-in <variable>` in the folder it names, as a login does, `--can resume,load` says how to go on with one, `--breaks resume,load` fails at it,
  * `--offers config` or `--offers old` has models and modes, in the way of today or the one before; the model `broken`
@@ -45,6 +46,32 @@ let prompts = 0;
 
 const update = (sessionId, u) => say({ method: 'session/update', params: { sessionId, update: u } });
 
+async function askFor(sessionId, toolCall) {
+  const id = `ask-${prompts}-${toolCall.toolCallId}`;
+  const options = [{ optionId: 'always', name: 'Always', kind: 'allow_always' }, { optionId: 'yes', name: 'Allow', kind: 'allow_once' }, { optionId: 'no', name: 'Deny', kind: 'reject_once' }];
+  say({ id, method: 'session/request_permission', params: { sessionId, toolCall, options } });
+  return (await new Promise((r) => answers.set(id, r))).outcome;
+}
+
+/** As `claude-agent-acp` does it: each has a session of its own, and the calls that start them are not shown. */
+async function team(sessionId, write) {
+  const told = (session, from, to, messageId, text) =>
+    update(session, { sessionUpdate: 'session_message', messageId, senderSessionId: from, recipientSessionId: to, content: [{ type: 'text', text }] });
+  for (const [sub, title] of [['sub-1', 'Read the docs'], ['sub-2', 'Try it']]) {
+    update(sessionId, { sessionUpdate: 'subagent_update', sessionId: sub, title, state: { state: 'running' } });
+    told(sessionId, sessionId, sub, `to-${sub}`, `${title} and report`);
+    told(sub, sessionId, sub, `to-${sub}`, `${title} and report`);
+  }
+  update('sub-1', { sessionUpdate: 'tool_call', toolCallId: 'read', title: 'Read README.md', kind: 'read', status: 'completed', rawInput: { path: 'README.md' }, rawOutput: 'text' });
+  update('sub-1', { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'The docs are **short**.' } });
+  update('sub-1', { sessionUpdate: 'usage_update', used: 5, size: 10 });
+  told(sessionId, 'sub-1', sessionId, 'from-sub-1', 'They are short.');
+  update(sessionId, { sessionUpdate: 'subagent_update', sessionId: 'sub-1', state: { state: 'idle', stopReason: 'end_turn' } });
+  const { optionId } = await askFor('sub-2', { toolCallId: 'try', title: 'Run the tests' });
+  update(sessionId, { sessionUpdate: 'subagent_update', sessionId: 'sub-2', state: { state: 'idle', stopReason: optionId === 'yes' ? 'end_turn' : 'error', error: 'Not allowed' } });
+  write('Both are back.');
+}
+
 async function turn(sessionId, prompt) {
   prompts++;
   cancelled = false;
@@ -67,7 +94,7 @@ async function turn(sessionId, prompt) {
     write(`You said ${outcome.optionId ?? 'nothing'}`);
   } else if (word === 'tools' || word === 'tool') {
     const call = async (method, params) => (await (await fetch(mcp, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })).json()).result;
-    if (word === 'tools') write((await call('tools/list')).tools.map((t) => t.name).join(' '));
+    if (word === 'tools') write((await call('tools/list')).tools.map((t) => t.name).join(' ') || 'none');
     else {
       update(sessionId, { sessionUpdate: 'tool_call', toolCallId: `t${prompts}`, title: rest[0], status: 'pending' });
       const { content } = await call('tools/call', { name: rest[0], arguments: JSON.parse(rest.slice(1).join(' ') || '{}') });
@@ -89,6 +116,31 @@ async function turn(sessionId, prompt) {
     write('changed');
   } else if (word === 'remember') write(known[sessionId].join('|'));
   else if (word === 'env') write(rest.map((name) => process.env[name] ?? '-').join(' '));
+  else if (word === 'args') write(process.argv.slice(3).join(' '));
+  else if (word === 'wants') {
+    const outcome = await askFor(sessionId, { toolCallId: `t${prompts}`, title: rest[0], _meta: { claudeCode: { toolName: `mcp__vibeness__${rest[0]}` } } });
+    write(`You said ${outcome.optionId ?? 'nothing'}`);
+  } else if (word === 'plan') {
+    for (const at of [0, 1, 2]) {
+      update(sessionId, { sessionUpdate: 'plan', entries: ['Look', 'Change', 'Check'].map((content, i) => ({ content, status: i < at ? 'completed' : i === at ? 'in_progress' : 'pending' })) });
+      await sleep(30);
+    }
+    write('Planned.');
+  } else if (word === 'edit') {
+    const toolCallId = `t${prompts}`;
+    update(sessionId, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Let me change that.' } });
+    update(sessionId, { sessionUpdate: 'tool_call', toolCallId, title: `Edit ${rest[0]}`, name: 'Edit', kind: 'edit', status: 'pending', rawInput: { file_path: rest[0] } });
+    update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId, status: 'completed', content: [{ type: 'diff', path: rest[0], oldText: 'const a = 1;', newText: 'const a = 2;' }] });
+    write('Changed **one** line:\n\n```ts\nconst a = 2;\n```\n\n| File | Lines |\n| --- | --- |\n| ' + rest[0] + ' | 1 |\n');
+  } else if (word === 'run') {
+    const toolCallId = `t${prompts}`;
+    update(sessionId, { sessionUpdate: 'tool_call', toolCallId, title: rest.join(' '), kind: 'execute', status: 'in_progress', rawInput: { command: rest.join(' ') } });
+    update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId, status: 'failed', rawOutput: 'exit code 1' });
+    write('It failed.');
+  } else if (word === 'look') {
+    const picture = prompt.find((p) => p.type === 'image');
+    write(picture ? `${picture.mimeType}, ${Buffer.from(picture.data, 'base64').length} bytes` : 'no picture');
+  } else if (word === 'team') await team(sessionId, write);
   else if (word === 'crash') process.exit(3);
   else write(`${text} (${prompts})`);
 }

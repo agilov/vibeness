@@ -21,7 +21,7 @@ afterAll(() => {
 test('5. the same features run in a dev server on Node, with a chat', async () => {
   const panel = new Remote(site.core, site.token);
   const states = await panel.states();
-  expect(states.hello.client).toEqual({ kind: 'project', folder: SITE });
+  expect(states.hello.client).toEqual({ kind: 'project', folder: SITE, answers: false, askAt: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/$/) });
   expect(states['base.features'].filter((f: any) => f.error)).toEqual([]);
   expect(states['base.features'].map((f: any) => f.id).sort()).toEqual(['choices', 'composer', 'feed', 'greeting', 'notes', 'page', 'panel']);
   const chat = await panel.call<string>('chats.create', { folder: SITE, title: 'x' });

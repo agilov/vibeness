@@ -5,5 +5,5 @@ export default {
   clearScreen: false,
   cacheDir: `${DEVTOOLS_HOME}/vite`,
   server: { host: '127.0.0.1', port: Number(PORT), strictPort: true },
-  plugins: [vibeness({ home: DEVTOOLS_HOME, agent: { command: 'node', args: [AGENT_FILE] } })],
+  plugins: [vibeness({ home: DEVTOOLS_HOME, agent: { command: 'node', args: [AGENT_FILE, '--offers', 'config'], careful: 'ask' } })],
 };

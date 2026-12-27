@@ -1,4 +1,4 @@
-import type { AskOption, Chat, ChatEvent, Opening, Option, Rpc } from './chat.ts';
+import type { AskOption, Chat, ChatEvent, Diff, Opening, Option, PlanEntry, Rpc, SubagentState } from './chat.ts';
 
 type Row = Record<string, any>;
 
@@ -8,41 +8,41 @@ const line = (message: Row) => JSON.stringify({ jsonrpc: '2.0', ...message });
  * What the core has to do now, given the journal and nothing else. That is why a new core can take over in the
  * middle of anything: it reads the journal and asks this.
  */
-export function nextStep(chat: Chat, newRun: () => string, mcp: (run: string) => unknown[]): ChatEvent | null {
+export function nextStep(chat: Chat, newRun: () => string, session: (run: string) => { mcpServers: unknown[]; _meta?: object }): ChatEvent | null {
   const { run, waiting } = chat;
   if (!run) return waiting.length > 0 ? { type: 'start', run: newRun() } : null;
   const id = run.sent + 1;
   if (run.sent === 0) {
-    const params = { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'vibeness-next', version: '0.0.1' } };
+    const params = { protocolVersion: 1, clientCapabilities: chat.from?.kind === 'guest' ? {} : { subagents: {} }, clientInfo: { name: 'vibeness-next', version: '0.0.1' } };
     return { type: 'out', what: 'initialize', line: line({ id, method: 'initialize', params }) };
   }
   if (!run.ready) return null;
   if (!run.session) {
     if (run.opening) return null;
     const how = (chat.session && run.can[0]) || 'new';
-    const params = { ...(how !== 'new' && { sessionId: chat.session }), cwd: chat.folder, mcpServers: mcp(run.id) };
+    const params = { ...(how !== 'new' && { sessionId: chat.session }), cwd: chat.folder, ...session(run.id) };
     return { type: 'out', what: 'session', how, line: line({ id, method: `session/${how}`, params }) };
   }
   // The next message is for the model that was chosen for it.
   if (run.setting) return null;
+  const mode = chat.options.find((o) => o.kind === 'mode');
+  const offers = (o: Option, value: string) => o.choices.some((c) => c.id === value);
+  if (run.mode !== null) {
+    // Nothing is said to an agent that could do more than it may.
+    if (!run.offered || !mode || !offers(mode, run.mode) || (mode.current !== run.mode && mode.refused))
+      return { type: 'gone', reason: 'This agent cannot be told to ask before it does something', fails: true };
+    if (mode.current !== run.mode) return setOption(chat, mode, run.mode);
+  }
   const option = chat.options.find((o) => {
     const want = chat.wants[o.id];
-    return want !== undefined && run.told[o.id] !== want && o.choices.some((c) => c.id === want);
+    return want !== undefined && !(o === mode && run.mode !== null) && run.told[o.id] !== want && offers(o, want);
   });
-  if (option) {
-    const value = chat.wants[option.id]!;
-    const params = {
-      config: { configId: option.id, value },
-      model: { modelId: value },
-      mode: { modeId: value },
-    }[option.via];
-    const method = option.via === 'config' ? 'session/set_config_option' : `session/set_${option.via}`;
-    return { type: 'out', what: 'option', name: option.id, value, line: line({ id, method, params: { sessionId: run.session, ...params } }) };
-  }
+  if (option) return setOption(chat, option, chat.wants[option.id]!);
   if (run.working || waiting.length === 0) return null;
   const message = chat.messages.find((m) => m.id === waiting[0])!;
   const prompt = [
     ...(message.context ?? []).map((c) => ({ type: 'text', text: `<context from="${c.feature}">\n${c.text}\n</context>` })),
+    ...(message.files ?? []).map((f) => ({ type: 'image', mimeType: f.type, data: `${FILE}${f.id}` })),
     { type: 'text', text: message.parts.map((p) => (p.type === 'text' ? p.text : '')).join('') },
   ];
   return {
@@ -51,6 +51,22 @@ export function nextStep(chat: Chat, newRun: () => string, mcp: (run: string) =>
     user: message.id,
     line: line({ id, method: 'session/prompt', params: { sessionId: run.session, prompt } }),
   };
+}
+
+/** In the journal a file is only named; it is filled in on the way to the agent. */
+const FILE = 'vibeness-file:';
+export const fillIn = (text: string, read: (id: string) => string): string =>
+  text.replace(/"data":"vibeness-file:([0-9a-f]+)"/g, (_, id: string) => `"data":"${read(id)}"`);
+
+function setOption(chat: Chat, option: Option, value: string): ChatEvent {
+  const { sent, session } = chat.run!;
+  const params = {
+    config: { configId: option.id, value },
+    model: { modelId: value },
+    mode: { modeId: value },
+  }[option.via];
+  const method = option.via === 'config' ? 'session/set_config_option' : `session/set_${option.via}`;
+  return { type: 'out', what: 'option', name: option.id, value, line: line({ id: sent + 1, method, params: { sessionId: session, ...params } }) };
 }
 
 export const cancel = (chat: Chat): ChatEvent => ({
@@ -67,8 +83,8 @@ export const answerAsk = (rpc: Rpc, option: string | null): ChatEvent => ({
   line: line({ id: rpc, result: { outcome: option ? { outcome: 'selected', optionId: option } : { outcome: 'cancelled' } } }),
 });
 
-/** What a line of the agent means. */
-export function readLine(chat: Chat, raw: string): ChatEvent[] {
+/** What a line of the agent means. `isFree`: a tool that may be used without a question. */
+export function readLine(chat: Chat, raw: string, isFree: (toolCall: Row) => boolean = () => false): ChatEvent[] {
   let msg: Row;
   try {
     msg = JSON.parse(raw);
@@ -98,13 +114,28 @@ export function readLine(chat: Chat, raw: string): ChatEvent[] {
     }
     return [];
   }
+  const session = msg.params?.sessionId;
+  const of: string | undefined = chat.subagents.some((a) => a.id === session) ? session : undefined;
   if (msg.method === 'session/request_permission') {
-    const options: AskOption[] = (msg.params?.options ?? []).map((o: Row) => ({ id: String(o.optionId), name: String(o.name), kind: o.kind }));
-    return [{ type: 'ask', rpc: msg.id, title: String(msg.params?.toolCall?.title ?? 'Permission'), options }];
+    const call: Row = msg.params?.toolCall ?? {};
+    const options: AskOption[] = rows(msg.params?.options)
+      .map((o) => ({ id: String(o.optionId), name: String(o.name ?? o.optionId), kind: o.kind }))
+      // What is allowed once and for all would hold for whatever a website asks for later.
+      .filter((o) => !(chat.from && o.kind === 'allow_always'));
+    const once = options.find((o) => o.kind === 'allow_once');
+    if (once && isFree(call)) return [answerAsk(msg.id, once.id)];
+    return [{ type: 'ask', rpc: msg.id, title: text(call.title) ?? text(call.name) ?? 'Permission', kind: text(call.kind), input: short(call.rawInput ?? call.args), options, of }];
   }
   // While it loads a session, the agent repeats what is in the journal already.
   if (msg.method === 'session/update' && chat.run?.opening === 'load') return [];
-  if (msg.method === 'session/update') return readUpdate(msg.params?.update ?? {}, chat);
+  if (msg.method === 'session/update') {
+    const update: Row = msg.params?.update ?? {};
+    if (update.sessionUpdate === 'subagent_update' || update.sessionUpdate === 'session_message') return readSubagent(update, chat, of ?? null);
+    // Its model and its memory are not those of the chat.
+    const events = readUpdate(update, chat);
+    if (of === undefined) return events;
+    return events.flatMap((e) => (e.type === 'text' || e.type === 'thought' || e.type === 'tool' || e.type === 'plan' ? [{ ...e, of }] : []));
+  }
   // A request that nobody answers would keep the agent waiting for ever.
   if (msg.id !== undefined)
     return [{ type: 'out', what: 'refuse', line: line({ id: msg.id, error: { code: -32601, message: 'Not supported' } }) }];
@@ -146,6 +177,64 @@ function readOptions({ models, modes, configOptions }: Row, chat: Chat): ChatEve
   return [{ type: 'options', options: options.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind)) }];
 }
 
+const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value : undefined);
+const rows = (value: unknown): Row[] => (Array.isArray(value) ? value.filter((x) => x && typeof x === 'object') : []);
+
+/** Whole files go through tools. Nobody reads them to the end here, and the journal keeps everything. */
+const MOST = 20_000;
+const cut = (value: string) => (value.length > MOST ? `${value.slice(0, MOST)}…` : value);
+function short(value: unknown): any {
+  if (typeof value === 'string') return cut(value);
+  if (Array.isArray(value)) return value.slice(0, 200).map(short);
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, short(inner)]));
+  return value;
+}
+
+/** What a tool has given back: the text for people if there is one, and changes of files. */
+function readOutput({ rawOutput, content }: Row): { output?: string; diffs?: Diff[] } {
+  const diffs = rows(content).filter((c) => c.type === 'diff' && text(c.path)).map((c): Diff => ({ path: c.path, before: text(c.oldText) && cut(c.oldText), after: text(c.newText) && cut(c.newText) }));
+  const texts = rows(content).flatMap((c) => text((c.type === 'content' ? c.content : c)?.text) ?? []);
+  const raw = rawOutput?.output ?? rawOutput;
+  const output = texts.length > 0 ? texts.join('\n') : raw === undefined || raw === null ? undefined : typeof raw === 'string' ? raw : JSON.stringify(raw, null, 2);
+  return { output: output && cut(output), diffs: diffs.length > 0 ? diffs : undefined };
+}
+
+const STATES: Record<string, SubagentState> = { running: 'running', requires_action: 'waiting', unknown: 'stopped' };
+const ENDS: Record<string, SubagentState> = { error: 'failed', cancelled: 'stopped' };
+
+/**
+ * Agents that the agent has started, each with a session of its own. The adapter does not show the call that has
+ * started one, and says what the two told each other instead: that becomes a call again, in the chat of the caller.
+ */
+function readSubagent(update: Row, chat: Chat, from: string | null): ChatEvent[] {
+  const of = from ?? undefined;
+  const agents = chat.subagents;
+  if (update.sessionUpdate === 'subagent_update') {
+    const id = text(update.sessionId);
+    if (!id) return [];
+    const { state: name, stopReason, error } = (update.state ?? {}) as Row;
+    const state = name === 'idle' ? (ENDS[stopReason] ?? 'done') : STATES[name];
+    const known = agents.some((a) => a.id === id);
+    const title = (text(update.title) ?? (known ? undefined : text(update.description)))?.replace(/\s+/g, ' ').trim().slice(0, 120);
+    return [{ type: 'subagent', id, parent: from, title, state, error: state === 'failed' ? text(error?.message ?? error) : undefined }];
+  }
+  const said = rows(update.content).flatMap((c) => text(c.text) ?? []).join('\n\n');
+  const { senderSessionId: sender, recipientSessionId: recipient } = update;
+  const isAgent = (id: unknown) => agents.some((a) => a.id === id);
+  const isMe = (id: unknown) => (from === null ? !isAgent(id) : id === from);
+  if (isAgent(recipient) && !isMe(recipient) && isMe(sender)) {
+    const id = text(update.messageId) ?? `launch:${recipient}`;
+    const { title } = agents.find((a) => a.id === recipient)!;
+    return [{ type: 'tool', id, name: 'Subagent', title, subagent: recipient, status: 'in_progress', input: said ? { task: cut(said) } : undefined, of }];
+  }
+  const child = agents.find((a) => a.id === sender && a.parent === from);
+  if (child && isMe(recipient)) return child.call === undefined ? [] : [{ type: 'tool', id: child.call, status: 'completed', output: cut(said) || undefined, of }];
+  if (from === null || !said) return [];
+  return [{ type: 'told', of: from, id: text(update.messageId) ?? `${from}:${agents.find((a) => a.id === from)!.messages.length}`, text: said }];
+}
+
+const PLAN = ['pending', 'in_progress', 'completed'];
+
 function readUpdate(update: Row, chat: Chat): ChatEvent[] {
   switch (update.sessionUpdate) {
     case 'config_option_update':
@@ -160,9 +249,19 @@ function readUpdate(update: Row, chat: Chat): ChatEvent[] {
       return update.content?.text ? [{ type: 'thought', text: update.content.text }] : [];
     case 'tool_call':
     case 'tool_call_update': {
-      const output = (update.content ?? []).map((c: Row) => c.content?.text ?? '').join('\n') || undefined;
-      return [{ type: 'tool', id: String(update.toolCallId), title: update.title, status: update.status, output }];
+      const { rawInput, args, title, kind, name } = update;
+      const input = rawInput ?? args;
+      const isEmpty = !input || (typeof input === 'object' && Object.keys(input).length === 0);
+      const status = update.status === 'error' ? 'failed' : text(update.status);
+      return [{ type: 'tool', id: String(update.toolCallId), title: text(title), name: text(name), kind: text(kind), status, input: isEmpty ? undefined : short(input), ...readOutput(update) }];
     }
+    case 'plan':
+      return [{
+        type: 'plan',
+        entries: rows(update.entries).filter((e) => text(e.content)).map((e): PlanEntry => ({ text: e.content, status: PLAN.includes(e.status) ? e.status : 'pending' })),
+      }];
+    case 'usage_update':
+      return update.size > 0 && update.used >= 0 ? [{ type: 'usage', used: update.used, size: update.size }] : [];
     default:
       return [];
   }

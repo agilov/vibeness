@@ -8,8 +8,11 @@ import { FIRST } from './profiles.ts';
  */
 export type Client =
   | { kind: 'owner' }
-  /** In one profile; without a word, the first. */
-  | { kind: 'project'; folder: string; profile?: string }
+  /**
+   * In one profile; without a word, the first. Every script on the page can do what the panel can, so it `answers` the
+   * agent only if the owner says so. Otherwise that is done at `askAt`, where no script of the page gets.
+   */
+  | { kind: 'project'; folder: string; profile?: string; answers?: boolean; askAt?: string }
   | { kind: 'guest'; chat: string };
 
 export const OWNER: Client = { kind: 'owner' };

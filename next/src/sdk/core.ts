@@ -49,6 +49,14 @@ export interface CoreApi {
 
 export const feature = (start: (v: CoreApi) => unknown) => start;
 
+/** The tools of features, for one agent process. */
+export interface McpServer {
+  type: 'http';
+  name: string;
+  url: string;
+  headers: Array<{ name: string; value: string }>;
+}
+
 export interface LoginOf {
   /** Of this feature, in this profile. */
   settings: Settings;
@@ -66,6 +74,12 @@ export interface AgentKind {
    * login, and the window says so. Every agent of a profile gets the variables of all: one may start another.
    */
   env?(profile: LoginOf): Record<string, string | null>;
+  /** The mode in which it asks before every edit and command. Without one, pages and websites cannot use it. */
+  careful?: string;
+  /** How it runs without any tools but those behind `mcp`, for websites. Without this, they cannot use it. */
+  confined?(mcp: McpServer): { args?: string[]; env?: Record<string, string | null>; mcpServers?: unknown[]; meta?: object };
+  /** The name of the tool, if this call is for one of Vibeness. By what the agent itself says, and not the model. */
+  toolOf?(toolCall: Record<string, any>): string | null;
 }
 export const AgentKind = point.map<AgentKind>('base.agent');
 
@@ -91,7 +105,12 @@ export function loginIn(variable: string, usual: string, keys: string[]): (profi
 export interface Tool {
   description: string;
   input: Record<string, { type: string; description?: string }>;
-  /** Whether this chat has it; every chat by default. */
+  /**
+   * It harms nothing, so the user need not be asked. That counts only in features as they came with Vibeness: one that
+   * the user or an agent has written may have changed since the user looked at it.
+   */
+  free?: boolean;
+  /** Whether this chat has it; every chat by default. Websites have only those of features with `guest` in `clients`. */
   offered?(chat: Chat): boolean;
   run(args: any, chat: Chat): unknown;
 }
