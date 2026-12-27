@@ -1,0 +1,4 @@
+{
+  "desktop": ["desktop", "sidebar", "feed", "composer", "manager", "search", "tasks", "notes"],
+  "panel": ["panel", "feed", "composer", "page", "notes"]
+}

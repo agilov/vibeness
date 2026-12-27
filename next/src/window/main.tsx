@@ -1,0 +1,117 @@
+import { useSyncExternalStore } from 'react';
+import { createRoot } from 'react-dom/client';
+import type { FeatureInfo } from '../base/features.ts';
+import { cell, derived } from '../kernel/cell.ts';
+import { Loader, type Wanted } from '../kernel/loader.ts';
+import { Points, type Choices } from '../kernel/point.ts';
+import type { Scope } from '../kernel/scope.ts';
+import { Guard, One, Root, type WindowApi } from '../sdk/window.tsx';
+import { startAppearance } from '../../../packages/ui/src/theme.ts';
+import { Connection } from './connection.ts';
+
+/** Set by whoever serves the page; the desktop puts the token into the address. */
+const given = (window as { __VIBENESS__?: { base: string; token: string; folder?: string } }).__VIBENESS__;
+const token = given?.token ?? (location.hash.slice(1) || sessionStorage.getItem('token') || '');
+if (!given) {
+  sessionStorage.setItem('token', token);
+  history.replaceState(null, '', location.pathname);
+}
+
+startAppearance();
+const connection = new Connection(given?.base ?? '', token);
+const points = new Points();
+const loader = new Loader();
+const infos = connection.state<FeatureInfo[]>('base.features');
+const choices = connection.state<Choices>('base.choices');
+choices.subscribe(() => points.choices.set(choices.get() ?? {}));
+
+const remembered = (name: string) => {
+  const key = `vibeness-next:${name}`;
+  const value = cell<string | null>(localStorage.getItem(key));
+  value.subscribe(() => (value.get() === null ? localStorage.removeItem(key) : localStorage.setItem(key, value.get()!)));
+  return value;
+};
+const folder = cell(given?.folder ?? '/tmp');
+const app: WindowApi['app'] = { chat: remembered('chat'), page: cell<string | null>(null), draft: cell(''), folder };
+
+const chats = derived(() => connection.state<ReturnType<WindowApi['base']['chats']['get']>>('base.chats').get() ?? []);
+const features = derived(() => infos.get() ?? []);
+const failed = derived(() =>
+  Object.fromEntries(Object.entries(loader.status.get()).flatMap(([id, s]) => (s.error ? [[id, s.error]] : []))),
+);
+
+const api = (id: string, scope: Scope): WindowApi => ({
+  id,
+  add: (point, value, options) => scope.onStop(points.add(id, point, value, options)),
+  read: (point) => points.read(point),
+  live: (name) => connection.state(`${id}.${name}`),
+  call: (action, args) => connection.call(`${id}.${action}`, args),
+  onStop: (end) => scope.onStop(end),
+  base: {
+    client: connection.client,
+    connected: connection.connected,
+    chats,
+    chat: (chat) => connection.chat(chat),
+    features,
+    failed,
+    choices: derived(() => choices.get() ?? {}),
+    call: (action, args) => connection.call(action, args),
+  },
+  app,
+});
+
+/** Styles of features come after those of the app, and leave with the feature. */
+async function addStyles(address: string, scope: Scope): Promise<void> {
+  const style = document.createElement('style');
+  style.textContent = `@layer features {\n${await (await fetch(address)).text()}\n}`;
+  document.head.append(style);
+  scope.onStop(() => style.remove());
+}
+
+async function begin({ id, hash, ui, css }: FeatureInfo, scope: Scope): Promise<void> {
+  if (css) await addStyles(connection.address(`/built/${hash}/${css}`), scope);
+  const half = await import(connection.address(`/built/${hash}/${ui}`));
+  if (typeof half.default !== 'function') throw new Error('ui.tsx has no default export');
+  await half.default(api(id, scope));
+}
+
+const sync = () => {
+  const wanted = new Map<string, Wanted>();
+  for (const info of infos.get() ?? []) if (info.hash && info.ui) wanted.set(info.id, { hash: info.hash, start: (scope) => begin(info, scope) });
+  void loader.sync(wanted);
+};
+infos.subscribe(sync);
+
+/** What is left when the feature that draws the window is broken: enough to repair it. */
+function Rescue() {
+  const all = useSyncExternalStore(features.subscribe, features.get);
+  const errors = useSyncExternalStore(failed.subscribe, failed.get);
+  const connected = useSyncExternalStore(connection.connected.subscribe, connection.connected.get);
+  if (!connected || all.length === 0) return null;
+  const broken = all.filter((f) => f.error || errors[f.id]);
+  if (broken.length === 0) return null;
+  return (
+    <main className="vx-rescue">
+      <h1>The window cannot be drawn</h1>
+      {broken.map((f) => (
+        <p key={f.id}>
+          <b>{f.name}</b> {f.error ?? errors[f.id]}{' '}
+          {f.customized && <button onClick={() => void connection.call('features.restore', { id: f.id })}>Back to the original</button>}
+        </p>
+      ))}
+    </main>
+  );
+}
+
+const root = points.read(Root);
+function App() {
+  const entry = useSyncExternalStore(root.subscribe, root.get);
+  return entry ? (
+    <Guard feature="window">
+      <One entry={entry} props={{}} />
+    </Guard>
+  ) : (
+    <Rescue />
+  );
+}
+createRoot(document.getElementById('root')!).render(<App />);

@@ -1,0 +1,95 @@
+/** What the window half of a feature may import. Built into every feature; only React exists once. */
+import { Component, useMemo, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
+import type { Chat, ChatStatus, ChatSummary, Message, Part, Rpc } from '../base/chat.ts';
+import type { Client } from '../base/clients.ts';
+import type { FeatureInfo } from '../base/features.ts';
+import { cell, derived, type Cell, type Readable } from '../kernel/cell.ts';
+import { point, type AddOptions, type Choices, type Entry, type Point, type Verdict } from '../kernel/point.ts';
+
+export { cell, derived, point };
+export type { AddOptions, Cell, Chat, ChatStatus, ChatSummary, Choices, Client, Entry, FeatureInfo, Message, Part, Point, Readable, Rpc, Verdict };
+
+export interface WindowApi {
+  readonly id: string;
+  add<V, R>(point: Point<V, R>, value: V, options?: AddOptions): void;
+  read<V, R>(point: Point<V, R>): Readable<R>;
+  /** The state `name` of the half in the core. Undefined until it has arrived. */
+  live<T>(name: string): Readable<T | undefined>;
+  /** An action of the half in the core. */
+  call<R = unknown>(action: string, args?: unknown): Promise<R>;
+  onStop(end: () => unknown): void;
+  /** What the base offers to everybody. */
+  base: {
+    client: Readable<Client>;
+    connected: Readable<boolean>;
+    chats: Readable<ChatSummary[]>;
+    chat(id: string): Readable<Chat>;
+    features: Readable<FeatureInfo[]>;
+    /** Of the window: features that failed here. */
+    failed: Readable<Record<string, string>>;
+    choices: Readable<Choices>;
+    call<R = unknown>(action: string, args?: unknown): Promise<R>;
+  };
+  /** What the user looks at. Every feature may read and change it. */
+  app: {
+    chat: Cell<string | null>;
+    /** The key of a page, or null for the chat. */
+    page: Cell<string | null>;
+    /** Text in the composer. */
+    draft: Cell<string>;
+    /** Where new chats start. */
+    folder: Cell<string>;
+  };
+}
+
+export const feature = (start: (v: WindowApi) => unknown) => start;
+
+/** The whole window. The product brings one: the desktop, or the panel on a page. */
+export const Root = point.one<ComponentType>('window.root');
+/** The messages of a chat, and the field to write in. Whoever draws a chat puts them where it likes. */
+export const Feed = point.one<ComponentType<{ chat: Chat }>>('window.feed');
+export const Composer = point.one<ComponentType<{ chat: Chat | null }>>('window.composer');
+/** Something the user can do, by name. */
+export const Command = point.map<{ title: string; keys?: string; run(): void }>('window.command');
+
+export function useLive<T>(source: Readable<T>): T {
+  return useSyncExternalStore(source.subscribe, source.get, source.get);
+}
+
+/** One entry of a point. If it fails, it shows that, and the rest of the window goes on. */
+export class Guard extends Component<{ feature: string; children: ReactNode }, { error: string | null }> {
+  override state = { error: null as string | null };
+  static getDerivedStateFromError(error: unknown) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+  override componentDidUpdate(before: { children: ReactNode }) {
+    // Another version of the feature gets another chance.
+    if (this.state.error && before.children !== this.props.children) this.setState({ error: null });
+  }
+  override render() {
+    if (this.state.error === null) return this.props.children;
+    return (
+      <div role="alert" className="vx-failed">
+        <b>{this.props.feature}</b> {this.state.error}
+      </div>
+    );
+  }
+}
+
+/** What fills a point with room for one. */
+export function One<P extends object>({ entry, props }: { entry: Entry<ComponentType<P>> | null; props: P }) {
+  if (!entry) return null;
+  const { value: View, feature: id, key } = entry;
+  return (
+    <Guard key={key} feature={id}>
+      <View {...props} />
+    </Guard>
+  );
+}
+
+/** Everything in a point, in its order. */
+export function All<P extends object>({ entries, props }: { entries: Array<Entry<ComponentType<P>>>; props: P }) {
+  return entries.map((entry) => <One key={entry.key} entry={entry} props={props} />);
+}
+
+export const useDerived = <T,>(compute: () => T, inputs: unknown[]): T => useLive(useMemo(() => derived(compute), inputs));

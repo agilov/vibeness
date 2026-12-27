@@ -1,0 +1,15 @@
+.side { padding: 12px 8px; }
+.side h2 { margin: 18px 10px 4px; font-size: var(--font-size-xs); line-height: var(--leading-xs); font-weight: 500; color: var(--text-muted); }
+.side-row { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 10px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-secondary); font: inherit; text-align: left; cursor: pointer; }
+.side-row:hover { background: var(--bg-hover); }
+.side-row[aria-current='true'], .side-chat[data-current='true'] { background: var(--bg-active); color: var(--text-primary); border-radius: var(--radius-sm); }
+.side-chat { position: relative; }
+.side-chat span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 16px; }
+.side-chat i { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--border-strong); }
+.side-chat i[data-status='working'] { background: var(--info); }
+.side-chat i[data-status='asks'] { background: var(--warning); }
+.side-chat i[data-status='failed'] { background: var(--danger); }
+.side-remove { position: absolute; right: 4px; top: 4px; padding: 4px; border: 0; background: none; color: var(--text-muted); opacity: 0; cursor: pointer; }
+.side-chat:hover .side-remove, .side-remove:focus-visible { opacity: 1; }
+.side-question { margin: 4px 2px 8px; padding: 10px; border: 1px solid var(--warning-border); background: var(--warning-bg); border-radius: var(--radius-sm); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.side-question p { margin: 0 0 8px; }

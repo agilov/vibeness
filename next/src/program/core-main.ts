@@ -1,0 +1,80 @@
+/** The core as a process of its own, started by the program. */
+import { readFileSync } from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { Core } from '../base/core.ts';
+import { bunBuild } from '../platform/bun-build.ts';
+import type { AgentLine, Agents } from './agents.ts';
+import type { AgentCall, CoreConfig, ToCore, ToProgram } from './messages.ts';
+
+const config = JSON.parse(process.env.VIBENESS_CORE!) as CoreConfig;
+delete process.env.VIBENESS_CORE;
+delete process.env.BUN_BE_BUN;
+const tell = (message: ToProgram) => void process.send!(message);
+
+let calls = 0;
+const waiting = new Map<number, { resolve(value: any): void; reject(error: Error): void }>();
+const followers = new Map<string, (line: AgentLine) => void>();
+const call = <T>(what: AgentCall): Promise<T> =>
+  new Promise((resolve, reject) => {
+    waiting.set(++calls, { resolve, reject });
+    tell({ type: 'call', id: calls, call: what });
+  });
+
+const agents: Agents = {
+  start: (run, command) => call({ do: 'start', run, command }),
+  write: (run, nth, line) => call({ do: 'write', run, nth, line }),
+  stop: (run) => call({ do: 'stop', run }),
+  has: (run) => call({ do: 'has', run }),
+  async follow(run, after, on) {
+    followers.set(run, on);
+    await call({ do: 'follow', run, after });
+    return () => void followers.delete(run);
+  },
+  seen: (run, seq) => tell({ type: 'seen', run, seq }),
+};
+
+const { desktop } = JSON.parse(readFileSync(path.join(config.release, 'products.json'), 'utf8')) as { desktop: string[] };
+const core = new Core({
+  ...config,
+  product: desktop,
+  address: `http://127.0.0.1:${config.port}`,
+  agents,
+  build: bunBuild,
+  useRelease: async (folder) => tell({ type: 'use-release', folder }),
+});
+
+const server = http.createServer(async (req, res) => {
+  if (await core.handle(req, res)) return;
+  const isPage = req.url === '/' || req.url?.startsWith('/?');
+  res.writeHead(isPage ? 200 : 404, { 'content-type': 'text/html' });
+  res.end(isPage ? readFileSync(path.join(config.release, 'window', 'index.html')) : 'Not found');
+});
+
+const listen = () =>
+  new Promise<void>((resolve, reject) => server.once('error', reject).listen(config.port, '127.0.0.1', () => resolve()));
+
+process.on('message', async (message: ToCore) => {
+  switch (message.type) {
+    case 'line':
+      return followers.get(message.run)?.(message.line);
+    case 'result': {
+      const { resolve, reject } = waiting.get(message.id)!;
+      waiting.delete(message.id);
+      return message.error ? reject(new Error(message.error)) : resolve(message.value);
+    }
+    case 'go':
+      await core.start();
+      await listen();
+      tell({ type: 'live' });
+      return;
+    case 'stop':
+      await core.stop();
+      process.exit(0);
+  }
+});
+process.on('disconnect', () => process.exit(0));
+setInterval(() => tell({ type: 'alive' }), 250);
+
+await core.prepare();
+tell({ type: 'prepared' });

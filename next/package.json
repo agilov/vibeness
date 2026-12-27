@@ -1,0 +1,13 @@
+{
+  "name": "vibeness-next",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Prototype of the architecture in docs/FEATURES.md. Not a workspace: nothing in the products depends on it.",
+  "scripts": {
+    "dev": "bun scripts/dev.ts",
+    "release": "bun scripts/release.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test ./test"
+  }
+}

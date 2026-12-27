@@ -1,0 +1,141 @@
+import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { chromium, type Browser, type Page } from 'playwright';
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { Program } from '../src/program/program.ts';
+import { startSite, SITE } from './devtools.ts';
+import { AGENT, drop, freePort, releases, temp } from './help.ts';
+
+/** Pictures go here when it is set. */
+const SHOTS = process.env.SHOTS;
+let folder: string;
+let one: string;
+let two: string;
+let browser: Browser;
+
+beforeAll(async () => {
+  folder = temp();
+  ({ one, two } = await releases(folder));
+  browser = await chromium.launch();
+}, 30_000);
+afterAll(async () => {
+  await browser.close();
+  drop(folder);
+});
+
+const shot = async (page: Page, name: string) => {
+  if (!SHOTS) return;
+  mkdirSync(SHOTS, { recursive: true });
+  await page.screenshot({ path: path.join(SHOTS, `${name}.png`) });
+};
+
+async function open(url: string) {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 760 } });
+  page.setDefaultTimeout(3_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && !m.text().includes('ERR_') && problems.push(m.text()));
+  await page.goto(url);
+  return { page, problems };
+}
+
+test('the desktop: chat, tasks, features, a change of the core', async () => {
+  const home = path.join(folder, 'desktop');
+  const program = new Program({ home, release: one, port: await freePort(), agent: AGENT });
+  await program.start();
+  const { page, problems } = await open(`${program.url}/#${program.token}`);
+  const send = async (text: string) => {
+    await page.getByLabel('Message', { exact: true }).fill(text);
+    await page.keyboard.press('Enter');
+  };
+  const feed = page.getByRole('log');
+
+  await send('count 250 8');
+  await feed.getByText('1 2 3').waitFor();
+  // The window is not loaded again, and what is being typed stays.
+  await page.evaluate(() => void ((window as any).same = true));
+  await page.getByLabel('Message', { exact: true }).fill('a draft');
+  expect(await program.use(two)).toBe(true);
+  await feed.getByText('249 250').waitFor();
+  expect((await feed.locator('article').last().innerText()).trim()).toBe(Array.from({ length: 250 }, (_, i) => i + 1).join(' '));
+  expect(await page.evaluate(() => (window as any).same)).toBe(true);
+  expect(await page.getByLabel('Message', { exact: true }).inputValue()).toBe('a draft');
+
+  await send('ask');
+  await shot(page, 'asks');
+  await page.getByRole('button', { name: 'Allow' }).click();
+  await feed.getByText('You said yes').waitFor();
+
+  await send('tool tasks_propose {"title":"Tidy the shed","brief":"hello"}');
+  await page.getByRole('button', { name: 'Tasks, 1' }).click();
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.getByRole('button', { name: 'Open chat' }).click();
+  await page.getByText('This chat works on the task').waitFor();
+  await shot(page, 'task');
+  await page.getByRole('button', { name: 'Remove Tidy the shed' }).click();
+  await page.getByRole('alertdialog').getByText('Finish the task first').waitFor();
+
+  // The same folder as in the dev server on Node, and one that breaks only in the window.
+  cpSync(path.join(SITE, '.vibeness/features/greeting'), path.join(home, 'user-features/greeting'), { recursive: true });
+  const bad = path.join(home, 'user-features/bad');
+  mkdirSync(bad);
+  writeFileSync(path.join(bad, 'feature.json'), JSON.stringify({ id: 'bad', name: 'Bad', description: 'Breaks while it draws', api: 1 }));
+  writeFileSync(
+    path.join(bad, 'ui.tsx'),
+    `import { feature } from '@vibeness/sdk/window'; import { AboveComposer } from '@features/composer';
+     export default feature((v) => v.add(AboveComposer, () => { throw new Error('cannot draw'); }));`,
+  );
+  await page.getByRole('button', { name: 'Features' }).click();
+  for (const id of ['greeting', 'bad']) await page.locator(`[data-feature=${id}]`).getByRole('button', { name: 'Approve' }).click();
+  await page.getByRole('button', { name: 'Greeting' }).click();
+  await page.getByRole('button', { name: 'Greeted 0 times' }).click();
+  await page.getByRole('button', { name: 'Greeted 1 times' }).waitFor();
+  await shot(page, 'features');
+
+  // Off and on again, without loading the window.
+  await page.locator('[data-feature=tasks]').getByRole('switch').click();
+  await page.getByRole('button', { name: 'Tasks', exact: true }).waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'idle Tidy the shed' }).click();
+  await page.getByRole('alert').getByText('cannot draw').waitFor();
+  expect(await page.getByLabel('Message', { exact: true }).isVisible()).toBe(true);
+  await shot(page, 'broken');
+
+  await page.keyboard.press('Meta+k');
+  await page.getByLabel('Search', { exact: true }).fill('shed');
+  await page.getByRole('button', { name: 'Tidy the shed Chat' }).waitFor();
+  expect(await page.evaluate(() => (window as any).same)).toBe(true);
+  expect(problems.filter((p) => !p.includes('cannot draw'))).toEqual([]);
+
+  // A copy of the frame that breaks can be taken back without the frame.
+  await page.getByRole('button', { name: 'Features' }).click();
+  await page.locator('[data-feature=desktop]').getByRole('button', { name: 'Customize' }).click();
+  await page.locator('[data-feature=desktop]').getByText('Your copy').waitFor();
+  const frame = path.join(home, 'user-features/desktop/ui.tsx');
+  writeFileSync(frame, readFileSync(frame, 'utf8').replace('v.add(Root, Window);', "throw new Error('no frame');"));
+  await page.locator('[data-feature=desktop]').getByRole('button', { name: 'Use the change' }).click();
+  await page.getByText('The window cannot be drawn').waitFor();
+  await page.getByRole('button', { name: 'Back to the original' }).click();
+  await page.getByRole('button', { name: 'New chat' }).waitFor();
+  await page.close();
+  await program.stop();
+}, 40_000);
+
+test('the panel on a page: chat, picked element, tools', async () => {
+  const site = await startSite(one, path.join(folder, 'panel'));
+  const { page, problems } = await open(site.url);
+  const panel = page.frameLocator('iframe[title=Vibeness]');
+  await panel.getByLabel('Message', { exact: true }).fill('Look at');
+  await panel.getByRole('button', { name: 'Pick an element' }).click();
+  await page.getByText('Two').click();
+  await page.waitForFunction(() => (document.querySelector('iframe')!.contentDocument!.querySelector('textarea') as HTMLTextAreaElement).value.includes('nth-of-type(2)'));
+  await panel.getByLabel('Message', { exact: true }).press('Enter');
+  await panel.getByRole('log').getByText('(1)').waitFor();
+  await shot(page, 'panel');
+  await panel.getByRole('button', { name: /^Tools/ }).click();
+  await panel.getByRole('button', { name: 'Greeted 0 times' }).click();
+  await panel.getByRole('button', { name: 'Greeted 1 times' }).waitFor();
+  await panel.getByLabel('Page').getByText('A page').waitFor();
+  await shot(page, 'panel-tools');
+  expect(problems).toEqual([]);
+  site.stop();
+}, 40_000);

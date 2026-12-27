@@ -1,0 +1,7 @@
+.comp { width: 100%; max-width: 768px; margin: 0 auto; padding: 0 20px 16px; box-sizing: border-box; }
+.comp > p { margin: 0 0 6px; color: var(--danger); }
+.comp-field { border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--bg-surface); }
+.comp-field:focus-within { border-color: var(--accent-border); }
+.comp-field textarea { display: block; width: 100%; box-sizing: border-box; padding: 12px 14px 4px; border: 0; outline: 0; resize: none; background: none; color: inherit; font: var(--font-size-prose) / var(--leading-prose) var(--font-ui); }
+.comp-actions { display: flex; align-items: center; gap: 6px; padding: 4px 8px 8px; }
+.comp-actions > span { flex: 1; }

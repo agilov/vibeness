@@ -1,0 +1,7 @@
+.pan { display: flex; flex-direction: column; height: 100%; background: var(--bg-surface); }
+.pan > header { display: flex; gap: 4px; padding: 8px; border-bottom: 1px solid var(--border); }
+.pan > header > span, .pan-space { flex: 1; }
+.pan-deck { flex: 1; overflow: auto; padding: 10px; display: grid; gap: 10px; align-content: start; }
+.pan-deck section { padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.pan-deck h2 { margin: 0 0 8px; font-size: var(--font-size-md); line-height: var(--leading-md); font-weight: 550; }
+.pan > .pan-space ~ div { padding-top: 12px; }

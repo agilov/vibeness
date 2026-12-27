@@ -1,266 +1,240 @@
-# Features
+# Architecture: a small program, a core that can be changed, features
 
-**A design, not built yet** (Dec 27, 2026). It replaces tools, extensions, harness plugins and the update
-through git.
+**The plan for the next Vibeness** (Dec 27, 2026). A prototype in [`next/`](../next/README.md) shows that it holds
+together; the products do not use it yet. What the prototype does not have is marked *planned*.
 
-Almost everything in Vibeness is a feature: a folder of TypeScript that the user can turn off, copy and
-change. Vibeness brings its own, the user and the user's agents add more. Nobody needs the repository, Bun or
-Node for that.
+A program that hardly ever changes runs a core that can be replaced at any moment. Nearly everything the user sees is a
+feature: a folder of TypeScript that can be turned off, copied and changed, without the repository, Bun or Node.
 
-## Three layers
+## Layers
 
-| Layer | Contains | Arrives as |
+| Layer | Responsible for | The user can |
 | --- | --- | --- |
-| **Program** | the window, Bun, the loader, the check of signatures, safe mode | an installer, rarely |
-| **Core** | chats, agents, profiles, permissions, the composer, settings, the API for features | a release, often |
-| **Features** | tasks, terminal, search, import, websites, … | the same release, as source code |
+| **Program** | agent processes, releases, changing the core, safe mode; *planned:* signatures | – |
+| **Kernel** | points, state, lifetimes, the loader | – |
+| **Base** | chats, agents, connections and their rights; *planned:* profiles, secrets | – |
+| **Required features** | window, sidebar, chat, composer, the page of features | replace with a copy |
+| **Other features** | tasks, search, notes, terminal, import, … | anything |
 
-- The core is not in the program, because adapters and agents change all the time. It is not a feature either:
-  without it nothing works, so there is nothing to turn off.
-- **Core and features are one release with one version**, tested together. There is no table of which feature
-  fits which core. Only features of the user can meet a core they were not written for.
-- The program contains a release, so the first start works offline.
+Each layer knows only those above it in this table. The kernel has never heard of chats, the base of no feature.
+The core is kernel and base. It comes with the features as one **release**: one version, tested together.
 
-The test for a new piece of code: can Vibeness still hold a chat without it? Then it is a feature.
+## Three ideas
 
-## On disk
+### Points
 
-```text
-~/.vibeness/
-  release.json               the release in use, and the one before
-  releases/<version>/
-    core/                    built
-    features/<id>/           source code; belongs to Vibeness, never edited
-    sdk/                     types and a guide for agents
-  user-features/<id>/        belongs to the user; updates never touch it
-  features.json              what is on, per profile, and what the user approved
-  feature-data/<profile>/<id>/
-  cache/features/<hash>.js
-<project>/.vibeness/features/<id>/   comes with a project, needs trust in its folder
-```
+A point is a typed place to add something to: a slot in the window, a command, a tool for agents, a decision. **The rule
+for several additions belongs to the point.** Features do not know of each other, so they cannot conflict.
 
-Features are in the folder of their release rather than in one `~/.vibeness/features`: an update is then a new
-folder and one changed line, and so is the way back.
+| Kind | Several additions | Example |
+| --- | --- | --- |
+| `list` | side by side, in the user's order | `AboveComposer`, `SearchSource`, `PromptContext` |
+| `map` | by key, `<feature>.<name>` | `AgentTool`, `Panel`, `Page`, `Command` |
+| `one` | the user picks, or else the first | `Root`, `Feed`, `Composer` |
+| `decision` | the strictest answer; none in a second is a no | `CanRemoveChat` |
+
+- There is no kind that changes a value and hands it on: only there would the order of features matter. A feature
+  *adds* to a message for the agent (`PromptContext`), it cannot rewrite one.
+- A point gets its additions sorted, never in the order of loading.
+- Whoever reads a point declares it: the base, or a feature in its `api.ts`. Search declares `SearchSource`, tasks add to
+  it. With search off, nobody reads that, and tasks need no `if`. So features have no list of requirements.
+
+### State with one owner
+
+Only the owner changes a state; others read it, follow it and call actions. What a feature knows about a chat it keeps
+itself, under the id of the chat.
+
+**A chat is a journal of events** (`base/chat.ts`). One function turns it into what is on the screen, another says what
+the core does next (`nextStep` in `base/acp.ts`). Both are pure, and the first one also runs in the window. Everything is
+written down before it is done. That is how a window catches up after a lost connection and a new core after an old one.
+
+### Lifetimes
+
+All that a feature adds belongs to its scope and goes with it: entries, actions, states, timers, styles. Its data stays.
 
 ## A feature
 
 ```text
 tasks/
-  feature.json
-  server.ts      runs in the core, optional
-  ui.tsx         runs in the window, optional
-  *.ts *.css     whatever these two import
+  feature.json   { "id", "name", "description", "api": 1, "on", "clients" }
+  core.ts        optional: runs in the core
+  ui.tsx         optional: runs in the window
+  api.ts         optional: the points it declares, the only file others may import
 ```
-
-```json
-{
-  "id": "tasks",
-  "name": "Tasks",
-  "description": "Work for agents, each in its own copy of the repository",
-  "api": 1,
-  "on": true,
-  "requires": []
-}
-```
-
-`feature.json` is all that Vibeness reads of a feature that is off: no code of it runs. `on` is the state before
-the user has chosen. A feature is always a folder, also a small one, so there is one thing to explain to agents.
-
-Each half exports one function. It gets `v`, the whole API, and registers what it adds:
 
 ```ts
-// server.ts
-import { defineServer } from '@vibeness/sdk';
+// core.ts
+import { AgentTool, CanRemoveChat, feature } from '@vibeness/sdk';
+import { SearchSource } from '@features/search';
 
-export default defineServer((v) => {
-  const notes = v.storage.file<string[]>('notes', []);
-  v.live('notes', () => notes.get());
-  v.action('add', (text: string) => {
-    notes.set([...notes.get(), text]);
-    v.changed('notes');
-  });
+export default feature((v) => {
+  const tasks = v.state<Task[]>('all', []);
+  v.action('add', ({ title }) => tasks.set([...tasks.get(), newTask(title)]));
+  v.add(AgentTool, { description: 'Propose a task', input, run }, { name: 'propose' });
+  v.add(CanRemoveChat, (chat) => worksOn(chat) && { deny: 'Finish the task first.' });
+  v.add(SearchSource, (query) => tasks.get().filter(matches(query)));
 });
 ```
 
 ```tsx
 // ui.tsx
-import { defineUi } from '@vibeness/sdk';
-import { Button } from '@vibeness/ui';
-import { StickyNote } from 'lucide-react';
-
-export default defineUi((v) => {
-  v.page({ id: 'notes', title: 'Notes', icon: StickyNote, render: Notes });
-
-  function Notes() {
-    const notes = v.useLive<string[]>('notes') ?? [];
-    return <Button onClick={() => v.call('add', 'Hello')}>{notes.length} notes</Button>;
-  }
+export default feature((v) => {
+  const tasks = v.live<Task[]>('all');
+  v.add(Panel, { title: 'Tasks', icon: ListTodo, count: () => waiting(tasks.get()), render: List });
 });
 ```
 
-**Whatever is registered through `v` is gone when the feature is turned off**: pages, routes, timers, processes,
-subscriptions. For the rest there is `v.onStop(fn)`. Turning off keeps the data.
+`v` is `CoreApi` in `next/src/sdk/core.ts` and `WindowApi` in `next/src/sdk/window.tsx`: add to a point, read one, state,
+actions, chats, timers. That is all; new abilities are new points and not new methods. A feature imports the SDK,
+`@vibeness/ui`, the icons, React, its own files and the `api.ts` of others; a test checks this. Styles follow
+[THEMES.md](THEMES.md).
 
-## The API
-
-`v` is the only way in. A feature does not import files of the core or of another feature.
-
-**In both halves:** `v.profile`, `v.log`, `v.onStop`.
-
-**In the core**
-
-| | |
-| --- | --- |
-| `action`, `live`, `changed` | what the window can call, and state that it follows |
-| `storage`, `secrets` | per profile and feature; secrets apart, never in a file of the feature |
-| `chats` | list, start, send, stop, state, and events: created, step, finished, asks |
-| `tool` | a tool of the Vibeness MCP: name, input, which chats see it, what it does |
-| `harness` | another agent, as the plugins of today |
-| `run`, `every` | processes and timers that end with the feature |
-| `hook` | a say in decisions of the core, see below |
-| `route` | plain HTTP, for a webhook or a download |
-
-**In the window**
-
-| | |
-| --- | --- |
-| `page`, `panel`, `settings` | a whole page, the side of the workspace (with a counter in the top bar), a section in Settings |
-| `slot` | `sidebar-top`, `sidebar-bottom`, `chat-header`, `above-composer`, `composer-dock`, `plus-menu`, `message-footer` |
-| `command` | an entry in ⌘K, with an optional shortcut |
-| `menu` | an entry in the menu of a chat, a message, a project |
-| `render` | how a tool call or a kind of code block looks in the chat |
-| `replace` | a component of the core that has a name, such as `chat.message` |
-| `call`, `useLive` | the other half of the same feature |
-| `app` | the chat on screen, open a chat, a page or a folder, put text into the composer |
-
-`@vibeness/ui` has the components of the app. React, the icons and both `@vibeness` packages come from the window,
-once for all. Other npm packages go into the folder of the feature.
-
-Styles follow [THEMES.md](THEMES.md): tokens only. CSS of features gets its own layer after `app`.
-
-### Hooks
-
-Some decisions of the core depend on a feature. The core asks, and knows nothing about who answers. Tasks need two:
-
-- `project-of-folder`: a working copy belongs to the project it was made from.
-- `before-chat-moves`: a chat that works on a task must not leave.
-
-A hook that throws or takes longer than a second counts as no answer, except a `before-…`, where it means no.
-
-### When the API is not enough
-
-1. **Copy the feature** and change the copy (below). This works for everything that is a feature.
-2. **`replace`** a component of the core. The names and their props are part of the API, so there are few.
-3. **Extend the API.** If a feature of our own needs it, others will, too.
-
-There is no way to patch the core from a feature: every update would break it, and nobody could tell why.
-
-### Versions
-
-`api` is one number. Additions keep it, a break raises it. The core supports the current and the previous number
-for features of the user. An older one is turned off, with a message and the button *Update with an agent*.
-
-## A copy of a feature
-
-*Customize* on a feature of Vibeness copies it to `user-features/` under the same id. The copy takes the place of
-the original, with its data and settings. *Back to the original* removes that again.
-
-The copy keeps the original it was made from in `.base/`. When a release changes that feature, the user sees "The
-original has changed", and an agent gets all three: base, copy, new original. It works in a second copy; the
-user's keeps running until they accept. An update never changes a feature of the user by itself.
+If the API is not enough: copy the feature and change the copy, or add a point to the core. Patching the core from a
+feature is not possible, because every update would break it.
 
 ## Loading
 
-The core builds every half with `Bun.build` into one file named after the hash of its sources. A start with
-nothing changed builds nothing.
+```text
+release + user-features + features.json  →  what should run  →  Loader.sync()  →  what runs
+```
 
-- **One by one.** A feature that does not build, throws at the start or while drawing shows its error in its own
-  place, with *Fix with an agent*. The others do not notice. Today one broken tool file can take down the list.
-- **Changes show at once.** The old one is stopped, the new one started. As the hash is of all files, a change in
-  an imported one counts, too.
-- **Order:** by `requires`, then by id. What the user sees is ordered by the user.
-- **Safe mode** starts without features of the user. It comes by itself after two starts that failed, and by hand
-  with Shift held. If that fails as well, the program returns to the release before.
+Being on is data, in `features.json`; no code is generated from it. `sync` compares what should run with what does and
+changes the difference. A switch, a changed file, a new release, *Customize* and safe mode are the same to it. The core
+decides, and every window follows its list with its own `sync`.
 
-Features run in the process of the core, as extensions do today, so an endless loop in one stops everything; safe
-mode is the way out. All that crosses `v` can be sent as JSON, except functions that are registered. So features can
-move to a process of their own later without being written again.
+- A feature is known by the **hash of what was built**, so a change in an imported file counts.
+- Features of a release come built, with their sources beside them. Those of the user are built on the computer.
+- One that does not build, does not start or fails while it draws shows its error in its own place.
+- React, `@vibeness/ui` and the icons exist once in the window. The SDK is built into each feature, so a feature made for an
+  older one keeps working. **Hence the SDK must not hold state of its own.**
+
+## On the disk
+
+```text
+~/.vibeness/
+  release.json            the release in use, and the one before
+  releases/<version>/     core/  window/  sdk/  features/ (sources)  built/
+  user-features/<id>/     belongs to the user; updates never touch it
+  features.json           what is on, what was approved, what the user picked
+  data/chats/*.jsonl      journals
+  data/features/<id>/     states of features
+  cache/<hash>/           features that were built here
+<project>/.vibeness/features/<id>/
+```
+
+## Changing the core
+
+1. The program starts the new core next to the old one. It loads and builds everything. If that fails, it is dropped
+   and nothing has happened.
+2. The old core ends. Only now does the new one read journals and settings: **there is never a second writer**.
+3. It writes the messages of running agents again, by number; the program ignores those that have arrived. Then it reads
+   on behind the last line in the journal.
+4. If it does not start, the program goes back to the one before.
+
+The agents notice nothing, because the program holds their processes. In the prototype a change takes about 60 ms, for
+15 to 20 of which nobody answers; the window reconnects by itself and keeps what is being typed. A core that crashes is
+replaced in the same way. One that hangs is ended and started again without the features of the user.
+
+## Who is connected
+
+| Client | Sees |
+| --- | --- |
+| **Owner**: the window | everything |
+| **Project**: the panel on a page | chats in its folder, features that name `project` in `clients` |
+| **Guest**: a website | one chat |
+
+The base checks this for every state and action. The state of a feature can have a `view` per client. Agents have an
+address of their own per process, which leads to the tools of features and nothing else.
+
+## Web DevTools
+
+A second window with another list of features (`products.json`), and not a second product.
+
+| | Desktop | Web DevTools |
+| --- | --- | --- |
+| Core runs in | the program, on Bun | the dev server, on Node |
+| Features are built by | Bun | the Vite of the project |
+| Frame | `desktop` | `panel` |
+| Only there | sidebar, search, tasks | `page`: picking elements, *planned:* pictures, console, undo |
+| The same | kernel, base, chat, composer, notes, features of the project | |
+
+A tool of today is a feature that adds to `Card` of the panel. If it also adds to `Panel` of the desktop, it shows there,
+too: where a frame is missing, nobody reads that addition. Kernel and base use nothing of Bun; what differs is handed in
+(`platform/`, `Agents`).
+
+- **Its own core**, as above: for people without Vibeness, and for work on Vibeness itself, where DevTools must not depend on
+  the core that is being changed. Agents end with the dev server.
+- ***Planned:* connected to a running Vibeness.** The plugin only hands over the page, and the core delivers the panel. A
+  restart of Vite then ends no agent, a chat is in both places without being moved, and an agent of the desktop can
+  see the page. Only the protocol between plugin and core has to stay stable.
+
+Code of the page can get at the key of the panel. That is why it opens one project and not the whole core.
+
+## Servers (*planned*)
+
+The same program without a window. **The desktop brings a server to its own version**: after connecting, it sends its release
+and the features the user has approved, already built.
+
+- Only upwards. If the server is newer, the desktop updates itself. Two desktops cannot pull it back and forth.
+- Asking for the version, sending a release and switching to it must never change, or an old server could not be updated.
+- The program itself depends on the platform. A release names the oldest one it runs with; replacing it takes a click,
+  because that does end the agents.
+- Only devices of the owner may do this. Builds from development are not signed and need a switch on the server.
 
 ## Safety
 
-**A feature can do whatever the user can.** Vibeness says so and does not pretend otherwise with a list of
-permissions that nothing enforces.
+**A feature can do whatever the user can.** There is no list of permissions, because nothing would enforce it.
 
-- **New is off.** A feature that appears in `user-features/` runs after the user turns it on. Otherwise a
-  sandboxed agent could write a file and have it run outside its sandbox.
-- **Approval is for the content.** If the files change later, the old build keeps running and Vibeness asks. While
-  working on a feature, the user switches on *Apply changes at once* for it, until Vibeness is closed.
-- **Features of a project** need trust in its folder, as tools do now, and the same approval.
-- **Tools of features ask for permission.** Vibeness approves calls of its own MCP tools by itself. That stays so only
-  for unchanged features of the release.
-- **Chats of websites** never see tools of features.
+- **New is off, changed is asked about.** A feature of the user runs as it was approved, by hash. Otherwise an agent in a
+  sandbox could write a file and have it run outside. While working on one, it can follow every change until Vibeness is closed.
+- **Features of a project** need the same in the desktop. In its own dev server they run at once, as `vite.config.ts` does.
+- *Planned:* releases are signed with a key that is not on the server that delivers them; older ones are refused.
+- *Planned:* tools of features ask for permission. Today's rule, that Vibeness approves its own tools, stays only for unchanged
+  features of a release.
 
-## Updates
+## A copy of a feature
 
-1. The core asks for the newest release, downloads it in the background and compares it with its signature.
-2. It is put next to the current one. The switch happens at the next start, or on *Restart now*, and never while
-   an agent works.
-3. If the new one does not start, the program returns to the one before and says so.
+*Customize* copies it to `user-features/` under the same id, with the original in `.base/`. The copy takes over place, data
+and state. Until it can run, the original does. *Back to the original* moves the copy to `removed/`. *Planned:* when a
+release changes the original, an agent gets base, copy and new original, and merges them into a second copy.
 
-- **The key that signs is not on the server that delivers.** Whoever takes over the server could otherwise run code
-  on every computer with Vibeness. The program holds the public key and refuses unsigned and older releases.
-- A release names the oldest program it runs with. If that is newer than the user's, the user is asked to install.
-- What the user turned on or off stays. A new feature starts as its `on` says and is shown once.
-- **Data must survive the way back:** a release writes files that the one before can still read.
+If the window itself is broken, a small page outside all features names the culprit and offers the way back.
 
-## In the repository
+## What the prototype checks
 
-Features of Vibeness live in `features/<id>/` and are checked and tested like the rest. `bun run dev` loads them from
-there instead of a release. A test makes sure that they import nothing but the SDK.
+`bun test` in `next/`, against a fake agent:
 
-For everybody else the repository is no longer a way to customize or update. This goes away:
+1. The order of loading changes nothing.
+2. Every optional feature can be off, and the others work.
+3. A broken feature stands alone with it: syntax, start, drawing, no answer, an endless loop.
+4. The core is changed three times and killed twice during an answer: nothing is lost or doubled.
+5. The same folder of a feature runs in the desktop on Bun and in the panel on Node.
 
-| Today | Then |
-| --- | --- |
-| `~/.vibeness/tools`, tools of a profile | `user-features/`, on or off per profile |
-| `<project>/.vibeness/tools` | `<project>/.vibeness/features` |
-| `src/custom/ui`, `server`, `harnesses` | `user-features/` |
-| `extensions.ts`, `vibecools-manager.ts`, their registries | one loader |
-| `self-update.ts`, *Git & Updates*, `rollback_safe` in the shell | releases |
-| the part of the system prompt about `src/custom` and the branch `custom` | the guide in `sdk/` |
+Also: rights of clients, approval, copies, going back to an old release, and the compiled program without Bun or repository.
 
-Tools and extensions that exist are converted once; the old files stay where they are. `.vibeness/devtools` belongs to
-Web DevTools and does not change.
+**Two mistakes it has found**, both now rules above: the new core read the journals while the old one still wrote, and
+the SDK kept a variable of its own, so a feature did not notice changes in another.
 
-## Order of work
+## Not solved
 
-1. **Loader and tasks.** The smallest loader that can run tasks as a feature, from the repository. Tasks use nearly
-   everything: a page, live state, storage, tools, chats, hooks, a counter in the top bar. If they need no import from the
-   core, the API is right. If not, this document changes first.
-2. **Terminal**, then search, import and websites. Every one makes `App.tsx` and `index.ts` smaller.
-3. **`user-features/`**: approval, safe mode, *Customize*, the page with all features. Tools and extensions move over.
-4. **Releases**: the core out of the program, signing, the way back. Then the update through git goes.
+- **A call of a tool during a change.** An agent that calls just then gets no connection. The program should wait until
+  no call is running, or hold the port itself.
+- **A feature that hangs** stops the core until the program notices, five seconds later. Real isolation needs a process per feature.
+- **Which feature is on, on which server.** Proposal: every core keeps its own list; a new server gets a copy of the desktop's.
+- **Old journals.** They only grow, and all of them are read at the start. They need summaries.
+- **npm packages** in features of the user: they work if they are in the folder; nothing installs them yet.
+- **Errors while drawing** are shown in place, but not on the page of features.
 
-Steps 1 and 2 change nothing for the user. The app works after each of them.
+Not tried: a real agent, the window of Tauri, Windows and Linux, long chats.
 
-## Open questions
+## The way there
 
-- **Other hosts.** The window is here, the chat and its core on a server. Proposal for the start: the server half runs
-  only on this computer, and a feature is hidden in chats of other hosts unless it says it can do without. Later a
-  host runs its own features, and the window takes the UI half from there, so both always fit.
-- **Sharing features** between users: a folder can be sent today. A catalogue needs review and signatures of others.
-- **npm packages** in features of the user: may Vibeness install them, and are install scripts allowed? Proposal: yes,
-  with a click, and without scripts.
+1. **Base:** real agents with what `agent-core` knows about them, login, profiles, rights. The journal replaces both
+   `acp-session.ts`.
+2. **Window:** chat, composer and sidebar with everything they do today; the e2e tests describe it. From here on it can
+   be used every day, next to the old one and with a home of its own.
+3. **Features:** tasks with their working copies, terminal, import, hosts, websites; the chats of today are imported.
+4. **Web DevTools** with its own core, then connected.
+5. **Releases:** signatures, servers. Then the old app, tools, extensions and the update through git go.
 
-## Tried
-
-With Bun 1.3.11, in a program made with `bun build --compile` and without Bun in `PATH`:
-
-- `Bun.build` turned a feature with TSX, CSS, a second file and an npm package into one file in 6 ms. Its server
-  half ran with `import()`.
-- A file with a syntax error gave an error to show and did not throw.
-- A small core built with `bun build` ran from disk, with `bun:sqlite` and `Bun.serve`. The real one builds to 0.9 MB;
-  it was not started this way.
-- With `BUN_BE_BUN=1` the program answers as Bun itself, so it could install npm packages.
-
-Not tried: any of this in the window of the packaged app, and on Windows or Linux.
+Kept as they are: `agent-core`, `packages/ui`, the relay, `testkit`, working copies, the search.

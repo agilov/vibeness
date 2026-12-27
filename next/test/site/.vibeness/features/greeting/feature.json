@@ -1,0 +1,1 @@
+{ "id": "greeting", "name": "Greeting", "description": "A feature of a project", "api": 1, "clients": ["project"] }

@@ -1,0 +1,84 @@
+/** Builds a release: `bun scripts/release.ts [--out <folder>] [--version <version>]`. */
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { writeBuilt } from '../src/base/features.ts';
+import { REACT, SHARED } from '../src/platform/builder.ts';
+import { bunBuild } from '../src/platform/bun-build.ts';
+
+const ROOT = path.join(import.meta.dir, '..');
+const define = { 'process.env.NODE_ENV': '"production"' };
+
+async function bundle(options: Bun.BuildConfig): Promise<void> {
+  const built = await Bun.build({ define, throw: false, ...options });
+  if (!built.success) throw new Error(built.logs.map(String).join('\n'));
+}
+
+/** React as modules with names, which a browser can share between the window and all features. */
+async function shared(out: string): Promise<Record<string, string>> {
+  // Inside this folder, where node_modules can be found.
+  mkdirSync(path.join(ROOT, 'dist'), { recursive: true });
+  const from = mkdtempSync(path.join(ROOT, 'dist', '.shared-'));
+  const entry = (name: string) => name.replaceAll('/', '-');
+  process.env.NODE_ENV = 'production';
+  for (const name of REACT) {
+    if (name === 'react/jsx-dev-runtime') {
+      // React has none in production. Whoever builds for development gets the usual one.
+      writeFileSync(path.join(from, `${entry(name)}.ts`), `import { jsx, Fragment } from 'react/jsx-runtime';\nexport { Fragment };\nexport const jsxDEV = (type: any, props: any, key: any) => jsx(type, props, key);\n`);
+      continue;
+    }
+    const names = Object.keys(await import(name)).filter((n) => n !== 'default' && /^\w+$/.test(n));
+    writeFileSync(path.join(from, `${entry(name)}.ts`), `import * as all from '${name}';\nconst M: any = (all as any).default ?? all;\nexport default M;\nexport const { ${names.join(', ')} } = M;\n`);
+  }
+  await bundle({ entrypoints: REACT.map((n) => path.join(from, `${entry(n)}.ts`)), outdir: path.join(out, 'window', 'shared'), target: 'browser', splitting: true, minify: true });
+  rmSync(from, { recursive: true });
+  const ui = path.join(ROOT, '../packages/ui/src/primitives.tsx');
+  const icons = Bun.resolveSync('lucide-react', ROOT);
+  await bundle({ entrypoints: [ui], outdir: path.join(out, 'window', 'shared'), naming: `${entry('@vibeness/ui')}.js`, target: 'browser', external: [...REACT, 'lucide-react'], minify: true });
+  await bundle({ entrypoints: [icons], outdir: path.join(out, 'window', 'shared'), naming: 'lucide-react.js', target: 'browser', external: REACT, minify: true });
+  return Object.fromEntries(SHARED.map((n) => [n, `/assets/shared/${entry(n)}.js`]));
+}
+
+export async function buildRelease(out: string, version: string): Promise<string> {
+  rmSync(out, { recursive: true, force: true });
+  mkdirSync(out, { recursive: true });
+  const src = path.join(ROOT, 'src');
+  const imports = await shared(out);
+  await bundle({ entrypoints: [path.join(src, 'program/core-main.ts')], outdir: path.join(out, 'core'), naming: 'main.js', target: 'bun' });
+  await bundle({ entrypoints: [path.join(src, 'window/main.tsx')], outdir: path.join(out, 'window'), naming: 'main.js', target: 'browser', external: SHARED });
+  await bundle({ entrypoints: [path.join(src, 'window/window.css')], outdir: path.join(out, 'window'), naming: 'window.css' });
+  await bundle({ entrypoints: [path.join(src, 'devtools/inject.ts')], outdir: path.join(out, 'window'), naming: 'inject.js', target: 'browser' });
+  await bundle({ entrypoints: [path.join(src, 'devtools/vite.ts')], outdir: path.join(out, 'devtools'), naming: 'vite.js', target: 'node', external: ['vite'] });
+  // What features are built against. One file each, so a copy of a feature needs no node_modules.
+  const sdk = { core: 'src/sdk/core.ts', window: 'src/sdk/window.tsx' };
+  for (const [name, entry] of Object.entries(sdk))
+    await bundle({ entrypoints: [path.resolve(ROOT, entry)], outdir: path.join(out, 'sdk'), naming: `${name}.js`, target: name === 'core' ? 'node' : 'browser', external: SHARED });
+
+  const page = (map: Record<string, string>) =>
+    `<!doctype html><html lang="en" data-theme="vibeness" data-mode="dark"><head><meta charset="utf-8"><title>Vibeness</title>\n<script type="importmap">${JSON.stringify({ imports: map })}</script>\n<link rel="stylesheet" href="/assets/window.css"></head><body><div id="root"></div><script type="module" src="/assets/main.js"></script></body></html>`;
+  writeFileSync(path.join(out, 'window', 'index.html'), page(imports));
+
+  cpSync(path.join(ROOT, 'features'), path.join(out, 'features'), { recursive: true });
+  cpSync(path.join(ROOT, 'products.json'), path.join(out, 'products.json'));
+  const products = JSON.parse(readFileSync(path.join(ROOT, 'products.json'), 'utf8')) as Record<string, string[]>;
+  const feature = (id: string) => path.join(out, 'features', id);
+  const of = (name: string) => path.join(out, 'sdk', `${name}.js`);
+  for (const id of new Set(Object.values(products).flat())) {
+    const built = await bunBuild(feature(id), {
+      sdk: { core: of('core'), window: of('window') },
+      feature: (other) => (existsSync(path.join(feature(other), 'api.ts')) ? feature(other) : null),
+    });
+    writeBuilt(path.join(out, 'built'), built, id);
+  }
+  writeFileSync(path.join(out, 'release.json'), JSON.stringify({ version }));
+  return out;
+}
+
+if (import.meta.main) {
+  const option = (name: string) => process.argv[process.argv.indexOf(`--${name}`) + 1];
+  const has = (name: string) => process.argv.includes(`--${name}`);
+  const version = has('version') ? option('version')! : '0.0.1';
+  const out = path.resolve(has('out') ? option('out')! : path.join(ROOT, 'dist', version));
+  const start = performance.now();
+  await buildRelease(out, version);
+  console.log(`${out} (${Math.round(performance.now() - start)} ms)`);
+}

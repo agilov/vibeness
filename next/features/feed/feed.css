@@ -1,0 +1,14 @@
+.feed { flex: 1; min-height: 0; overflow: auto; padding: 20px 20px 8px; }
+.feed-column { max-width: 728px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+.feed article { font-size: var(--font-size-prose); line-height: var(--leading-prose); overflow-wrap: anywhere; }
+.feed article p { margin: 0 0 8px; white-space: pre-wrap; }
+.feed article[data-role='user'] { align-self: flex-end; max-width: 80%; padding: 8px 14px; background: var(--bg-user); border-radius: var(--radius-lg); }
+.feed article[data-role='user'] p { margin: 0; }
+.feed article[data-waits='true'] { opacity: 0.55; }
+.feed-thought { color: var(--text-muted); }
+.feed article .feed-error { padding: 8px 12px; border: 1px solid var(--danger-border); background: var(--danger-bg); border-radius: var(--radius-sm); }
+.feed-tool { margin: 0 0 8px; padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.feed-tool em { color: var(--text-muted); font-style: normal; }
+.feed-tool pre { margin: 6px 0 0; white-space: pre-wrap; font-family: var(--font-mono); }
+.feed-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border: 1px solid var(--warning-border); background: var(--warning-bg); border-radius: var(--radius-md); }
+.feed-ask b { flex: 1; font-weight: 500; }

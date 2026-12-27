@@ -1,0 +1,451 @@
+import { createHmac, randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { cell, type Cell, type Readable } from '../kernel/cell.ts';
+import { Loader, type Wanted } from '../kernel/loader.ts';
+import { Points, within } from '../kernel/point.ts';
+import type { Scope } from '../kernel/scope.ts';
+import type { Build } from '../platform/builder.ts';
+import type { AgentCommand, Agents } from '../program/agents.ts';
+import { AgentTool, CanRemoveChat, PromptContext, type CoreApi } from '../sdk/core.ts';
+import { summaryOf, type Chat, type Rpc } from './chat.ts';
+import { Chats } from './chats.ts';
+import { OWNER, seesChat, seesFolder, type Client } from './clients.ts';
+import { Features, type FeatureInfo, type Origin, type Resolved } from './features.ts';
+
+export interface CoreOptions {
+  /** The folder of the release this core came with. */
+  release: string;
+  version: string;
+  home: string;
+  /** Features of the release that make up this product. */
+  product: string[];
+  project?: string;
+  trustProject?: boolean;
+  /** Without features of the user. */
+  safe?: boolean;
+  /** Of the owner. */
+  token: string;
+  /** Where agents reach this core. */
+  address: string;
+  agents: Agents;
+  agent: { command: string; args: string[] };
+  build: Build;
+  /** Asks the program to change to another release. */
+  useRelease?(folder: string): Promise<void>;
+}
+
+interface State {
+  cell: Cell<any>;
+  feature: string | null;
+  view(value: any, client: Client): unknown;
+}
+interface Action {
+  feature: string | null;
+  run(args: any, client: Client): unknown;
+}
+
+class Refused extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
+}
+
+const MIME: Record<string, string> = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.svg': 'image/svg+xml' };
+
+export class Core {
+  readonly points = new Points();
+  readonly chats: Chats;
+  readonly features: Features;
+  private readonly loader = new Loader();
+  private readonly infos = cell<FeatureInfo[]>([]);
+  private readonly states = new Map<string, State>();
+  private readonly actions = new Map<string, Action>();
+  /** Open windows that must hear of new and vanished states. */
+  private readonly windows = new Set<() => void>();
+  private readonly clients = new Map<string, Client>();
+  private readonly watchers: FSWatcher[] = [];
+  private readonly open = new Set<ServerResponse>();
+  private resolved = new Map<string, Resolved>();
+  private stopped = false;
+
+  constructor(private readonly options: CoreOptions) {
+    mkdirSync(options.home, { recursive: true });
+    this.clients.set(options.token, OWNER);
+    this.features = new Features({ ...options, project: options.project ?? null, trustProject: options.trustProject ?? false, safe: options.safe ?? false });
+    this.points.choices.set(this.features.choices.get());
+    this.features.choices.subscribe(() => this.points.choices.set(this.features.choices.get()));
+    this.chats = new Chats({
+      folder: path.join(options.home, 'data', 'chats'),
+      agents: options.agents,
+      command: (chat): AgentCommand => ({ ...options.agent, cwd: existsSync(chat.folder) ? chat.folder : options.home }),
+      mcp: (run) => [{ type: 'http', name: 'vibeness', url: `${options.address}/mcp/${run}/${this.keyOf(run)}`, headers: [] }],
+    });
+    this.own();
+  }
+
+  /**
+   * Everything that can fail, while the core before still works. Changes nothing outside the cache, and takes
+   * nothing from what is read here for granted: the other one may still change it.
+   */
+  async prepare(): Promise<void> {
+    this.resolved = await this.features.resolve();
+  }
+
+  async start(): Promise<void> {
+    this.chats.open();
+    if (this.features.reread()) this.resolved = await this.features.resolve();
+    await this.run();
+    await this.chats.resume();
+    for (const folder of [this.features.userFolder, this.features.projectFolder]) if (folder && existsSync(folder)) this.watch(folder);
+  }
+
+  private watch(folder: string): void {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    this.watchers.push(
+      watch(folder, { recursive: true }, () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => void this.refresh(), 80);
+      }),
+    );
+  }
+
+  /** Lets go of everything and leaves the agents alone. */
+  async stop(): Promise<void> {
+    this.stopped = true;
+    for (const watcher of this.watchers) watcher.close();
+    this.chats.release();
+    await this.loader.sync(new Map());
+    for (const response of this.open) response.end();
+  }
+
+  async refresh(): Promise<void> {
+    if (this.stopped) return;
+    this.resolved = await this.features.resolve();
+    await this.run();
+  }
+
+  private async run(): Promise<void> {
+    const wanted = new Map<string, Wanted>();
+    for (const [id, { built }] of this.resolved)
+      if (built) wanted.set(id, { hash: built.hash, start: (scope) => this.begin(id, built.core && path.join(built.dir, built.core), scope) });
+    await this.loader.sync(wanted);
+    const status = this.loader.status.get();
+    this.infos.set([...this.resolved].map(([id, { info }]) => ({ ...info, error: info.error ?? status[id]?.error ?? null })));
+  }
+
+  private async begin(id: string, file: string | undefined, scope: Scope): Promise<void> {
+    if (!file) return;
+    const half = (await import(pathToFileURL(file).href)) as { default?: (v: CoreApi) => unknown };
+    if (typeof half.default !== 'function') throw new Error('core.ts has no default export');
+    await half.default(this.api(id, scope));
+  }
+
+  private api(id: string, scope: Scope): CoreApi {
+    const { chats } = this;
+    return {
+      id,
+      add: (point, value, options) => scope.onStop(this.points.add(id, point, value, options)),
+      read: (point) => this.points.read(point),
+      state: (name, initial, { view } = {}) => {
+        const file = path.join(this.options.home, 'data', 'features', id, `${name}.json`);
+        const kept = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : initial;
+        const state = cell(kept);
+        scope.onStop(
+          state.subscribe(() => {
+            mkdirSync(path.dirname(file), { recursive: true });
+            writeFileSync(`${file}.tmp`, JSON.stringify(state.get()));
+            renameSync(`${file}.tmp`, file);
+          }),
+        );
+        this.share(scope, `${id}.${name}`, { cell: state, feature: id, view: view ?? ((value) => value) });
+        return state;
+      },
+      action: (name, run) => this.offer(scope, `${id}.${name}`, { feature: id, run: run as Action['run'] }),
+      every: (ms, run) => {
+        const timer = setInterval(run, ms);
+        scope.onStop(() => clearInterval(timer));
+      },
+      onStop: (end) => scope.onStop(end),
+      chats: {
+        list: chats.summaries,
+        get: (chat) => chats.get(chat),
+        has: (chat) => chats.has(chat),
+        create: (chat) => chats.create(chat),
+        send: (chat, text) => this.send(chat, text),
+        stop: (chat) => chats.stop(chat),
+      },
+    };
+  }
+
+  private share(scope: Scope | null, name: string, state: State): void {
+    if (this.states.has(name)) throw new Error(`State ${name} exists already`);
+    this.states.set(name, state);
+    for (const tell of this.windows) tell();
+    scope?.onStop(() => {
+      this.states.delete(name);
+      for (const tell of this.windows) tell();
+    });
+  }
+
+  private offer(scope: Scope | null, name: string, action: Action): void {
+    if (this.actions.has(name)) throw new Error(`Action ${name} exists already`);
+    this.actions.set(name, action);
+    scope?.onStop(() => this.actions.delete(name));
+  }
+
+  // ── What the base itself offers ──
+
+  private own(): void {
+    const share = (name: string, state: Readable<any>, view: State['view']) => this.share(null, name, { cell: state as Cell<any>, feature: null, view });
+    share('base.features', this.infos, (all: FeatureInfo[], client) => all.filter((f) => f.clients.includes(client.kind)));
+    share('base.choices', this.features.choices, (value) => value);
+    share('base.chats', this.chats.summaries, (all: Chat[], client) => all.filter((c) => seesChat(client, c)));
+    const chat = <A extends { chat: string }>(name: string, run: (args: A) => unknown) =>
+      this.offer(null, `chats.${name}`, {
+        feature: null,
+        run: (args: A, client) => {
+          if (!this.chats.has(args.chat) || !seesChat(client, this.chats.get(args.chat))) throw new Refused(404, 'There is no such chat');
+          return run(args);
+        },
+      });
+    chat<{ chat: string; text: string }>('send', ({ chat, text }) => this.send(chat, text));
+    chat('stop', ({ chat }) => this.chats.stop(chat));
+    chat<{ chat: string; rpc: Rpc; option: string | null }>('answer', ({ chat, rpc, option }) => this.chats.answer(chat, rpc, option));
+    this.offer(null, 'chats.create', {
+      feature: null,
+      run: ({ folder, title }: { folder: string; title: string }, client) => {
+        if (!seesFolder(client, folder)) throw new Refused(403, 'Not in this folder');
+        return this.chats.create({ folder, title });
+      },
+    });
+    const owner = <A>(name: string, run: (args: A) => unknown) =>
+      this.offer(null, name, {
+        feature: null,
+        run: (args: A, client) => {
+          if (client.kind !== 'owner') throw new Refused(403, 'Only in the window of the owner');
+          return run(args);
+        },
+      });
+    owner<{ chat: string; sure?: boolean }>('chats.remove', async ({ chat, sure }) => {
+      const { verdict, reasons } = await this.points.read(CanRemoveChat).get()(summaryOf(this.chats.get(chat)));
+      if (verdict === 'allow' || (verdict === 'ask' && sure)) await this.chats.remove(chat);
+      return { removed: !this.chats.has(chat), verdict, reasons };
+    });
+    owner<{ chat: string; title: string }>('chats.rename', ({ chat, title }) => this.chats.rename(chat, title));
+    const change = <A>(name: string, run: (args: A) => unknown) =>
+      owner<A>(`features.${name}`, async (args) => {
+        const result = await run(args);
+        await this.refresh();
+        return result;
+      });
+    change<{ id: string; on: boolean }>('set', ({ id, on }) => this.features.set(id, on));
+    change<{ id: string; origin: Origin }>('accept', ({ id, origin }) => this.features.accept(id, origin));
+    change<{ id: string; free: boolean }>('free', ({ id, free }) => this.features.setFree(id, free));
+    change<{ id: string }>('customize', ({ id }) => this.features.customize(id));
+    change<{ id: string }>('restore', ({ id }) => this.features.restore(id));
+    change<Parameters<Features['choose']>[0]>('choose', (choices) => this.features.choose(choices));
+    owner<{ id: string }>('features.adds', ({ id }) => this.points.of(id));
+    owner<{ folder: string }>('release.use', ({ folder }) => {
+      if (!this.options.useRelease) throw new Refused(400, 'This core has no program that could change it');
+      // The answer leaves first: this core will be gone.
+      setTimeout(() => void this.options.useRelease!(folder), 20);
+    });
+  }
+
+  /** Features may add to a message. One that is late or fails adds nothing. */
+  async send(id: string, text: string): Promise<void> {
+    const chat = this.chats.get(id);
+    const found = await Promise.all(
+      this.points.read(PromptContext).get().map(async ({ feature, value }) => {
+        const said = await within(1_000, Promise.resolve().then(() => value(chat))).catch(() => null);
+        return said ? [{ feature, text: said }] : [];
+      }),
+    );
+    this.chats.send(id, text, found.flat());
+  }
+
+  // ── Connections ──
+
+  /** A key for somebody other than the owner. */
+  admit(client: Client): string {
+    const token = randomBytes(24).toString('hex');
+    this.clients.set(token, client);
+    return token;
+  }
+
+  /** The same for the next core, so an agent keeps its address. */
+  private keyOf(run: string): string {
+    return createHmac('sha256', this.options.token).update(run).digest('hex').slice(0, 32);
+  }
+
+  private clientOf(req: IncomingMessage, url: URL): Client {
+    const client = this.clients.get(String(req.headers['x-token'] ?? url.searchParams.get('token')));
+    if (!client) throw new Refused(403, 'Unknown client');
+    const origin = req.headers.origin;
+    if (origin && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) throw new Refused(403, 'Not from this website');
+    return client;
+  }
+
+  private mayUse(client: Client, feature: string | null): boolean {
+    return feature === null || (this.resolved.get(feature)?.info.clients.includes(client.kind) ?? false);
+  }
+
+  /** Answers a request, or returns false when it is not for the core. `base` is where the core is mounted. */
+  async handle(req: IncomingMessage, res: ServerResponse, base = ''): Promise<boolean> {
+    const url = new URL(req.url ?? '/', 'http://core');
+    if (base && !url.pathname.startsWith(`${base}/`)) return false;
+    const at = url.pathname.slice(base.length);
+    try {
+      if (at.startsWith('/assets/')) return this.sendFile(res, path.join(this.options.release, 'window'), at.slice('/assets/'.length));
+      if (at.startsWith('/mcp/')) return await this.mcp(req, res, at);
+      if (at === '/call' && req.method === 'POST') {
+        const client = this.clientOf(req, url);
+        const { action, args } = (await body(req)) as { action: string; args: unknown };
+        const found = this.actions.get(action);
+        if (!found || !this.mayUse(client, found.feature)) throw new Refused(404, `There is no action ${action}`);
+        return json(res, 200, { result: (await found.run(args ?? {}, client)) ?? null });
+      }
+      if (at === '/events') return this.follow(req, res, this.clientOf(req, url));
+      if (at === '/journal') return this.journal(req, res, this.clientOf(req, url), url);
+      const half = /^\/built\/(\w+)\/(ui\.js|ui\.css)$/.exec(at);
+      if (half) {
+        this.clientOf(req, url);
+        const file = this.features.builtFile(half[1]!, half[2] as 'ui.js', this.resolved);
+        if (!file) throw new Refused(404, 'Not built');
+        return this.sendFile(res, path.dirname(file), path.basename(file));
+      }
+      return false;
+    } catch (error) {
+      const status = error instanceof Refused ? error.status : 500;
+      return json(res, status, { error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  private sendFile(res: ServerResponse, folder: string, name: string): true {
+    const file = path.resolve(folder, name);
+    if (!file.startsWith(`${path.resolve(folder)}${path.sep}`) || !existsSync(file)) throw new Refused(404, 'Not found');
+    res.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-cache' });
+    res.end(readFileSync(file));
+    return true;
+  }
+
+  private stream(req: IncomingMessage, res: ServerResponse): { write(data: unknown, id?: number): void; onEnd(end: () => void): void } {
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+    res.write('retry: 150\n\n');
+    this.open.add(res);
+    const ends: Array<() => void> = [() => this.open.delete(res)];
+    const alive = setInterval(() => res.write(': \n\n'), 15_000);
+    ends.push(() => clearInterval(alive));
+    let over = false;
+    const end = () => {
+      if (over) return;
+      over = true;
+      for (const e of ends) e();
+    };
+    req.on('close', end);
+    res.on('close', end);
+    return {
+      write: (data, id) => void (over || res.write(`${id === undefined ? '' : `id: ${id}\n`}data: ${JSON.stringify(data)}\n\n`)),
+      onEnd: (e) => void ends.push(e),
+    };
+  }
+
+  /** All state this client may see, then every change of it. */
+  private follow(req: IncomingMessage, res: ServerResponse, client: Client): true {
+    const stream = this.stream(req, res);
+    stream.write({ type: 'hello', version: this.options.version, safe: this.options.safe ?? false, client });
+    const followed = new Map<string, { state: State; stop(): void }>();
+    const last = new Map<string, string>();
+    const tell = (name: string, state: State) => {
+      const value = state.view(state.cell.get(), client);
+      const text = JSON.stringify(value);
+      if (last.get(name) === text) return;
+      last.set(name, text);
+      stream.write({ type: 'state', name, value });
+    };
+    const check = () => {
+      for (const [name, { state, stop }] of followed) {
+        if (this.states.get(name) === state && this.mayUse(client, state.feature)) continue;
+        stop();
+        followed.delete(name);
+        last.delete(name);
+        stream.write({ type: 'gone', name });
+      }
+      for (const [name, state] of this.states) {
+        if (followed.has(name) || !this.mayUse(client, state.feature)) continue;
+        followed.set(name, { state, stop: state.cell.subscribe(() => tell(name, state)) });
+        tell(name, state);
+      }
+    };
+    check();
+    stream.write({ type: 'ready' });
+    this.windows.add(check);
+    stream.onEnd(() => {
+      this.windows.delete(check);
+      for (const { stop } of followed.values()) stop();
+    });
+    return true;
+  }
+
+  /** The browser says by itself, in `Last-Event-ID`, how far it has read. */
+  private journal(req: IncomingMessage, res: ServerResponse, client: Client, url: URL): true {
+    const id = url.searchParams.get('chat') ?? '';
+    if (!this.chats.has(id) || !seesChat(client, this.chats.get(id))) throw new Refused(404, 'There is no such chat');
+    const stream = this.stream(req, res);
+    const after = Number(req.headers['last-event-id'] ?? url.searchParams.get('after') ?? 0);
+    stream.onEnd(this.chats.journal(id, after, (line) => stream.write(line, line.n)));
+    return true;
+  }
+
+  /** The tools of features, for the agent of one chat. */
+  private async mcp(req: IncomingMessage, res: ServerResponse, at: string): Promise<true> {
+    const [, , run = '', key] = at.split('/');
+    const chat = this.chats.byRun(run);
+    if (!chat || key !== this.keyOf(run) || req.headers.origin) throw new Refused(403, 'Not for you');
+    const { id, method, params } = (await body(req)) as { id?: number; method?: string; params?: any };
+    if (id === undefined) {
+      res.writeHead(202).end();
+      return true;
+    }
+    const answer = (result: unknown) => json(res, 200, { jsonrpc: '2.0', id, result });
+    const tools = [...this.points.read(AgentTool).get()].filter(([, { value }]) => value.offered?.(chat) ?? true);
+    // Names of tools may not contain dots everywhere.
+    const nameOf = (key: string) => key.replace('.', '_');
+    if (method === 'initialize')
+      return answer({ protocolVersion: params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'vibeness', version: this.options.version } });
+    if (method === 'tools/list')
+      return answer({
+        tools: tools.map(([key, { value }]) => ({
+          name: nameOf(key),
+          description: value.description,
+          inputSchema: { type: 'object', properties: value.input },
+        })),
+      });
+    if (method === 'tools/call') {
+      try {
+        const tool = tools.find(([key]) => nameOf(key) === params?.name);
+        if (!tool) throw new Error(`There is no tool ${params?.name}`);
+        const result = await tool[1].value.run(params.arguments ?? {}, chat);
+        return answer({ content: [{ type: 'text', text: typeof result === 'string' ? result : JSON.stringify(result ?? 'Done') }] });
+      } catch (error) {
+        return answer({ isError: true, content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }] });
+      }
+    }
+    return json(res, 200, { jsonrpc: '2.0', id, error: { code: -32601, message: 'Not supported' } });
+  }
+}
+
+async function body(req: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(chunk as Buffer);
+  return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+}
+
+function json(res: ServerResponse, status: number, value: unknown): true {
+  res.writeHead(status, { 'content-type': 'application/json' });
+  res.end(JSON.stringify(value));
+  return true;
+}

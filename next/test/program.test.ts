@@ -1,0 +1,168 @@
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:test';
+import { appendFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { statusOf } from '../src/base/chat.ts';
+import { Program } from '../src/program/program.ts';
+import { AGENT, chatFile, chatOf, drop, freePort, linesOf, releases, Remote, temp, textOf, until, writeFeature } from './help.ts';
+
+let folder: string;
+let one: string;
+let two: string;
+let home: string;
+let program: Program;
+let core: Remote;
+let log: string[];
+
+beforeAll(async () => {
+  folder = temp();
+  ({ one, two } = await releases(folder));
+});
+afterAll(() => drop(folder));
+
+const begin = async (options: { hangsAfterMs?: number } = {}) => {
+  program = new Program({ home, release: one, port: await freePort(), agent: AGENT, log: (t) => log.push(t), ...options });
+  await program.start();
+  core = new Remote(program.url, program.token);
+};
+beforeEach(() => {
+  home = temp();
+  log = [];
+});
+afterEach(async () => {
+  await program.stop();
+  drop(home);
+});
+
+const chat = async (text: string) => {
+  const id = await core.call<string>('chats.create', { folder: home, title: 'Test' });
+  await core.call('chats.send', { chat: id, text });
+  return id;
+};
+const done = (id: string) => until('the answer', () => statusOf(chatOf(home, id)) === 'idle' && chatOf(home, id).messages.length > 1);
+/** One writer at a time: the numbers have neither gaps nor repetitions, and the core knows all of them. */
+const inOrder = async (id: string) => {
+  const lines = linesOf(home, id);
+  expect(lines.map((l) => l.n)).toEqual(lines.map((_, i) => i + 1));
+  const stop = new AbortController();
+  const response = await fetch(`${program.url}/journal?chat=${id}&token=${program.token}`, { signal: stop.signal });
+  let text = '';
+  for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
+    text += new TextDecoder().decode(chunk);
+    if (text.includes(`id: ${lines.length}\n`)) break;
+  }
+  stop.abort();
+  expect(text.match(/^id: /gm)).toHaveLength(lines.length);
+};
+const numbers = (n: number) => Array.from({ length: n }, (_, i) => `${i + 1} `).join('');
+
+test('the core changes while the agent answers, and nothing is lost or doubled', async () => {
+  await begin();
+  const id = await chat('count 400 4');
+  const versions: string[] = [];
+  for (const release of [two, one, two]) {
+    await until('some of the answer', () => textOf(chatOf(home, id)).length > versions.length * 60 + 20);
+    expect(statusOf(chatOf(home, id))).toBe('working');
+    expect(await program.use(release)).toBe(true);
+    versions.push((await core.states()).hello.version);
+  }
+  expect(versions).toEqual(['2', '1', '2']);
+  await done(id);
+  expect(textOf(chatOf(home, id))).toBe(numbers(400));
+  // The same agent goes on with the next message.
+  await core.call('chats.send', { chat: id, text: 'hello' });
+  await until('the second answer', () => textOf(chatOf(home, id)) === 'hello (2)');
+  const seqs = linesOf(home, id).flatMap((l) => l.seq ?? []);
+  expect(new Set(seqs).size).toBe(seqs.length);
+  await inOrder(id);
+}, 20_000);
+
+test('the same when the core is killed', async () => {
+  await begin();
+  const id = await chat('count 300 4');
+  for (let i = 1; i <= 2; i++) {
+    await until('some of the answer', () => textOf(chatOf(home, id)).length > i * 80);
+    const { pid } = await until('the core', () => findCore(home));
+    process.kill(pid, 'SIGKILL');
+    await until('another core', async () => (await findCore(home))?.pid !== pid && (await core.states()));
+  }
+  await done(id);
+  expect(textOf(chatOf(home, id))).toBe(numbers(300));
+  await inOrder(id);
+}, 20_000);
+
+test('a question of the agent outlives the core', async () => {
+  await begin();
+  const id = await chat('ask');
+  await until('the question', () => statusOf(chatOf(home, id)) === 'asks');
+  await program.use(two);
+  const [ask] = chatOf(home, id).asks;
+  await core.call('chats.answer', { chat: id, rpc: ask!.rpc, option: 'yes' });
+  await done(id);
+  expect(textOf(chatOf(home, id))).toBe('You said yes');
+});
+
+test('a release that does not load changes nothing; one that does not start is undone', async () => {
+  await begin();
+  const id = await chat('count 200 5');
+  const { version } = (await core.states()).hello;
+  const bad = path.join(folder, `bad-${Date.now()}`);
+  await Bun.$`cp -R ${one} ${bad}`.quiet();
+  writeFileSync(path.join(bad, 'core', 'main.js'), 'throw new Error("no")');
+  expect(await program.use(bad)).toBe(false);
+  writeFileSync(
+    path.join(bad, 'core', 'main.js'),
+    'process.on("message", () => process.exit(1)); process.send({ type: "prepared" }); setInterval(() => process.send({ type: "alive" }), 100)',
+  );
+  expect(await program.use(bad)).toBe(false);
+  expect((await core.states()).hello.version).toBe(version);
+  await done(id);
+  expect(textOf(chatOf(home, id))).toBe(numbers(200));
+}, 20_000);
+
+test('a line that a crash has cut off is dropped', async () => {
+  await begin();
+  const id = await chat('hello');
+  await done(id);
+  await program.stop();
+  appendFileSync(chatFile(home, id), '{"n":99,"at":1,"eve');
+  await begin();
+  await core.call('chats.send', { chat: id, text: 'again' });
+  await until('the answer', () => textOf(chatOf(home, id)) === 'again (1)');
+});
+
+test('an agent that ends or does not exist says so, once', async () => {
+  await begin();
+  const id = await chat('crash');
+  await until('the end', () => statusOf(chatOf(home, id)) === 'failed');
+  expect(chatOf(home, id).messages.at(-1)!.error).toContain('ended (3)');
+  await core.call('chats.send', { chat: id, text: 'hello' });
+  await until('a new agent', () => textOf(chatOf(home, id)) === 'hello (1)');
+  await program.stop();
+  program = new Program({ home, release: one, port: await freePort(), agent: { command: '/does/not/exist', args: [] } });
+  await program.start();
+  core = new Remote(program.url, program.token);
+  const other = await chat('hello');
+  await until('the reason', () => statusOf(chatOf(home, other)) === 'failed');
+  await Bun.sleep(100);
+  expect(linesOf(home, other).filter((l) => l.events.some((e) => e.type === 'start'))).toHaveLength(1);
+});
+
+test('a feature with an endless loop leads to safe mode', async () => {
+  await begin();
+  await core.call('chats.create', { folder: home, title: 'Kept' });
+  writeFeature(path.join(home, 'user-features'), 'loop', { 'core.ts': 'export default () => { for (;;) {} };' });
+  await until('the new feature', async () => (await core.states())['base.features'].find((f: any) => f.id === 'loop'));
+  await program.stop();
+  await begin({ hangsAfterMs: 700 });
+  void core.call('features.accept', { id: 'loop', origin: 'user' }).catch(() => {});
+  await until('safe mode', () => program.running?.safe, 15_000);
+  const states = await core.states();
+  expect(states.hello.safe).toBe(true);
+  expect(states['base.chats']).toHaveLength(1);
+}, 25_000);
+
+async function findCore(home: string): Promise<{ pid: number } | null> {
+  const out = await Bun.$`ps -Ao pid=,ppid=,command=`.quiet().text();
+  const line = out.split('\n').find((l) => l.includes('/core/main.js') && l.trim().split(/\s+/)[1] === String(process.pid));
+  return line ? { pid: Number(line.trim().split(/\s+/)[0]) } : null;
+}

@@ -1,0 +1,8 @@
+@import '../../../packages/ui/src/styles.css';
+@layer reset, tokens, themes, vendor, primitives, app, features;
+@layer app {
+  html, body, #root { height: 100%; margin: 0; }
+  body { background: var(--bg-canvas); color: var(--text-primary); font: var(--font-size-md) / var(--leading-md) var(--font-ui); }
+  .vx-failed { padding: 6px 10px; border: 1px solid var(--danger-border); background: var(--danger-bg); border-radius: var(--radius-sm, 6px); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+  .vx-rescue { max-width: 560px; margin: 80px auto; padding: 0 20px; }
+}
