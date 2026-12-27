@@ -4,6 +4,8 @@
  * `storm <n>`, `crash`; anything else is repeated.
  *
  * `--memory <file>` keeps sessions, `--can resume,load` says how to go on with one, `--breaks resume,load` fails at it,
+ * `--offers config` or `--offers old` has models and modes, in the way of today or the one before; the model `broken`
+ * cannot be set. `settings` says what is set.
  * `--slow <ms>` takes that long for every message while it loads.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -16,6 +18,22 @@ const breaks = option('breaks').split(',');
 /** What the user has said, by session. */
 const sessions = memory && existsSync(memory) ? JSON.parse(readFileSync(memory, 'utf8')) : {};
 const known = {};
+
+const offers = option('offers');
+const MODELS = ['small', 'big', 'broken'];
+const MODES = ['ask', 'free'];
+const set = { model: 'small', effort: 'low', mode: 'ask' };
+const select = (id, category, values) => ({ id, name: id, category, type: 'select', currentValue: set[id], options: values.map((value) => ({ value, name: value.toUpperCase() })) });
+const configOptions = () => [select('model', 'model', MODELS), select('effort', 'thought_level', ['low', 'high']), select('mode', 'mode', MODES)];
+const offer = () =>
+  offers === 'config'
+    ? { configOptions: configOptions() }
+    : offers === 'old'
+      ? {
+          models: { currentModelId: set.model, availableModels: MODELS.map((modelId) => ({ modelId, name: modelId.toUpperCase() })) },
+          modes: { currentModeId: set.mode, availableModes: MODES.map((id) => ({ id, name: id.toUpperCase() })) },
+        }
+      : {};
 
 const say = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -63,7 +81,12 @@ async function turn(sessionId, prompt) {
     }
     write(`${rest[0]} calls, ${failed} failed`);
   } else if (word === 'context') write(prompt.slice(0, -1).map((p) => p.text).join('\n') || 'none');
-  else if (word === 'remember') write(known[sessionId].join('|'));
+  else if (word === 'settings') write(`${set.model} ${set.effort} ${set.mode}`);
+  else if (word === 'mode') {
+    set.mode = rest[0];
+    update(sessionId, { sessionUpdate: 'current_mode_update', currentModeId: set.mode });
+    write('changed');
+  } else if (word === 'remember') write(known[sessionId].join('|'));
   else if (word === 'crash') process.exit(3);
   else write(`${text} (${prompts})`);
 }
@@ -77,7 +100,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     mcp = params.mcpServers[0]?.url;
     const sessionId = `s${Object.keys(sessions).length + 1}`;
     known[sessionId] = [];
-    say({ id, result: { sessionId } });
+    say({ id, result: { sessionId, ...offer() } });
   } else if (method === 'session/resume' || method === 'session/load') {
     const how = method.slice('session/'.length);
     const { sessionId } = params;
@@ -91,7 +114,12 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
         update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `replayed ${text}` } });
         await sleep(Number(option('slow') || 0));
       }
-    say({ id, result: how === 'load' ? null : {} });
+    say({ id, result: how === 'load' && !offers ? null : offer() });
+  } else if (method === 'session/set_config_option' || method === 'session/set_model' || method === 'session/set_mode') {
+    const [name, value] = method.endsWith('option') ? [params.configId, params.value] : method.endsWith('model') ? ['model', params.modelId] : ['mode', params.modeId];
+    if (value === 'broken') return say({ id, error: { code: -32000, message: 'Not in your plan' } });
+    set[name] = value;
+    say({ id, result: method.endsWith('option') ? { configOptions: configOptions() } : {} });
   } else if (method === 'session/cancel') cancelled = true;
   else if (method === 'session/prompt') {
     await turn(params.sessionId, params.prompt);

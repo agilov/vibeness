@@ -1,0 +1,1 @@
+{ "id": "choices", "name": "Agent and model", "description": "Choose who answers, with which model and how freely", "api": 1, "clients": ["project"] }

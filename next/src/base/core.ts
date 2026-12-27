@@ -9,8 +9,8 @@ import { Points, within } from '../kernel/point.ts';
 import type { Scope } from '../kernel/scope.ts';
 import type { Build } from '../platform/builder.ts';
 import type { AgentCommand, Agents } from '../program/agents.ts';
-import { AgentTool, CanRemoveChat, PromptContext, type CoreApi } from '../sdk/core.ts';
-import { summaryOf, type Chat, type ChatEvent, type JournalLine, type Rpc } from './chat.ts';
+import { AgentKind, AgentTool, CanRemoveChat, PromptContext, type CoreApi } from '../sdk/core.ts';
+import { summaryOf, type Chat, type ChatEvent, type JournalLine, type Option, type Rpc } from './chat.ts';
 import { Chats } from './chats.ts';
 import { OWNER, seesChat, startsIn, type Client } from './clients.ts';
 import { Features, type FeatureInfo, type Origin, type Resolved } from './features.ts';
@@ -31,12 +31,23 @@ export interface CoreOptions {
   /** Where agents reach this core. */
   address: string;
   agents: Agents;
-  agent: { command: string; args: string[] };
+  /** One more than features bring, and the first. */
+  agent?: { command: string; args: string[] };
   build: Build;
   /** How long an agent may be silent before it has a session. */
   startWithinMs?: number;
   /** Asks the program to change to another release. */
   useRelease?(folder: string): Promise<void>;
+}
+
+/** An agent as the window shows it. */
+export interface AgentInfo {
+  id: string;
+  title: string;
+  /** What to do before it can be used. */
+  missing: string | null;
+  /** What its last session offered, to choose from before there is another. */
+  options: Option[];
 }
 
 interface State {
@@ -63,6 +74,8 @@ export class Core {
   readonly features: Features;
   private readonly loader = new Loader();
   private readonly infos = cell<FeatureInfo[]>([]);
+  private readonly agents = cell<AgentInfo[]>([]);
+  private readonly offers: string;
   private readonly states = new Map<string, State>();
   private readonly actions = new Map<string, Action>();
   /** Open windows that must hear of new and vanished states. */
@@ -91,11 +104,66 @@ export class Core {
     this.chats = new Chats({
       folder: path.join(options.home, 'data', 'chats'),
       agents: options.agents,
-      command: (chat): AgentCommand => ({ ...options.agent, cwd: existsSync(chat.folder) ? chat.folder : options.home }),
+      command: (chat): AgentCommand => ({ ...this.commandOf(chat.agent), cwd: existsSync(chat.folder) ? chat.folder : options.home }),
+      offered: (chat) => this.keepOffer(chat),
       startWithinMs: options.startWithinMs ?? 120_000,
       mcp: (run) => [{ type: 'http', name: 'vibeness', url: `${options.address}/mcp/${run}/${this.keyOf(run)}`, headers: [] }],
     });
+    this.offers = path.join(options.home, 'data', 'agents.json');
+    if (options.agent) this.points.add('base', AgentKind, { title: 'Custom', command: () => options.agent! }, { name: 'custom', order: -100 });
     this.own();
+  }
+
+  private commandOf(id: string | null): { command: string; args: string[]; env?: Record<string, string> } {
+    const kinds = this.points.read(AgentKind).get();
+    const kind = id === null ? [...kinds.values()][0] : kinds.get(id);
+    if (!kind) throw new Error(id === null ? 'There is no agent. Turn one on in Features.' : `The agent ${id} is not there. Turn it on in Features.`);
+    const found = kind.value.command();
+    if ('missing' in found) throw new Error(found.missing);
+    return found;
+  }
+
+  /** Which agents there are, and what they offered the last time. */
+  private lookAtAgents(): void {
+    const offers = this.readOffers();
+    this.agents.set(
+      [...this.points.read(AgentKind).get().values()].map(({ key: id, value: { title } }) => {
+        let missing: string | null = null;
+        try {
+          this.commandOf(id);
+        } catch (error) {
+          missing = error instanceof Error ? error.message : String(error);
+        }
+        return { id, title, missing, options: offers[id] ?? [] };
+      }),
+    );
+  }
+
+  private readOffers(): Record<string, Option[]> {
+    try {
+      return JSON.parse(readFileSync(this.offers, 'utf8'));
+    } catch {
+      return {};
+    }
+  }
+
+  /** What an agent offers belongs to the agent; what is chosen, to the chat. */
+  private keepOffer(chat: Chat): void {
+    const id = chat.agent ?? this.agents.get()[0]?.id;
+    if (!id || chat.options.length === 0) return;
+    const options = chat.options.map(({ refused: _, ...option }) => ({ ...option }));
+    const offers = this.readOffers();
+    if (JSON.stringify(offers[id]) === JSON.stringify(options)) return;
+    writeFileSync(`${this.offers}.tmp`, JSON.stringify({ ...offers, [id]: options }));
+    renameSync(`${this.offers}.tmp`, this.offers);
+    this.lookAtAgents();
+  }
+
+  /** The mode decides what an agent may do without asking, so it is for the owner alone. */
+  private mayWant(client: Client, options: Option[], id: string): boolean {
+    if (client.kind === 'owner') return true;
+    const kind = options.find((o) => o.id === id)?.kind;
+    return client.kind === 'project' && (kind === 'model' || kind === 'effort');
   }
 
   /**
@@ -108,6 +176,8 @@ export class Core {
 
   async start(): Promise<void> {
     this.chats.open();
+    this.points.read(AgentKind).subscribe(() => this.lookAtAgents());
+    this.lookAtAgents();
     if (this.features.reread()) this.resolved = await this.features.resolve();
     await this.run();
     await this.chats.resume();
@@ -283,6 +353,7 @@ export class Core {
     const share = (name: string, state: Readable<any>, view: State['view']) => this.share(null, name, { cell: state as Cell<any>, feature: null, view });
     share('base.features', this.infos, (all: FeatureInfo[], client) => all.filter((f) => f.clients.includes(client.kind)));
     share('base.choices', this.features.choices, (value) => value);
+    share('base.agents', this.agents, (all: AgentInfo[], client) => (client.kind === 'guest' ? [] : all));
     share('base.chats', this.chats.summaries, (all: Chat[], client) => all.filter((c) => seesChat(client, c)));
     const chat = <A extends { chat: string }>(name: string, run: (args: A, client: Client) => unknown) =>
       this.offer(null, `chats.${name}`, {
@@ -299,11 +370,18 @@ export class Core {
       if (client.kind === 'guest') throw new Refused(403, 'Only the owner answers the agent');
       this.chats.answer(chat, rpc, option);
     });
+    chat<{ chat: string; option: string; value: string }>('configure', ({ chat, option, value }, client) => {
+      if (!this.mayWant(client, this.chats.get(chat).options, option)) throw new Refused(403, 'Only the owner chooses that');
+      this.chats.configure(chat, option, value);
+    });
     this.offer(null, 'chats.create', {
       feature: null,
-      run: ({ folder, title }: { folder: string; title: string }, client) => {
+      run: ({ folder, title, agent, wants = {} }: { folder: string; title: string; agent?: string; wants?: Record<string, string> }, client) => {
         if (!startsIn(client, folder)) throw new Refused(403, 'Not in this folder');
-        return this.chats.create({ folder, title });
+        const known = agent === undefined ? this.agents.get()[0] : this.agents.get().find((a) => a.id === agent);
+        if (agent !== undefined && !known) throw new Refused(404, `There is no agent ${agent}`);
+        if (!Object.keys(wants).every((id) => this.mayWant(client, known?.options ?? [], id))) throw new Refused(403, 'Only the owner chooses that');
+        return this.chats.create({ folder, title, agent, wants });
       },
     });
     const owner = <A>(name: string, run: (args: A) => unknown) =>

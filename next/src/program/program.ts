@@ -10,7 +10,8 @@ export interface ProgramOptions {
   /** The release the program came with. */
   release: string;
   port: number;
-  agent: { command: string; args: string[] };
+  /** One more than features bring, and the first. */
+  agent?: { command: string; args: string[] };
   token?: string;
   /** A core that is silent for this long hangs. */
   hangsAfterMs?: number;

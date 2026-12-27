@@ -6,6 +6,12 @@ import { AboveComposer, ComposerAction } from './api.ts';
 import './composer.css';
 
 export default feature((v) => {
+  /** The agent that was chosen may be gone by now. */
+  const beginning = () => {
+    const { agent, wants } = v.app.start.get();
+    return agent === undefined || v.base.agents.get().some((a) => a.id === agent) ? { agent, wants } : {};
+  };
+
   function View({ chat }: { chat: Chat | null }) {
     const text = useLive(v.app.draft);
     const above = useLive(v.read(AboveComposer));
@@ -18,7 +24,7 @@ export default feature((v) => {
       if (!message) return;
       v.app.draft.set('');
       try {
-        const id = chat?.id ?? (await v.base.call<string>('chats.create', { folder: v.app.folder.get(), title: message.slice(0, 60) }));
+        const id = chat?.id ?? (await v.base.call<string>('chats.create', { folder: v.app.folder.get(), title: message.slice(0, 60), ...beginning() }));
         await v.base.call('chats.send', { chat: id, text: message });
         v.app.chat.set(id);
         setError(null);

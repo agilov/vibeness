@@ -1,13 +1,14 @@
 /** What the window half of a feature may import. Built into every feature; only React exists once. */
 import { Component, useMemo, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
-import { statusOf, type Chat, type ChatStatus, type ChatSummary, type Message, type Part, type Rpc } from '../base/chat.ts';
+import { statusOf, type Chat, type ChatStatus, type ChatSummary, type Message, type Option, type Part, type Rpc } from '../base/chat.ts';
 import type { Client } from '../base/clients.ts';
+import type { AgentInfo } from '../base/core.ts';
 import type { FeatureInfo } from '../base/features.ts';
 import { cell, derived, type Cell, type Readable } from '../kernel/cell.ts';
 import { point, type AddOptions, type Choices, type Entry, type Point, type Verdict } from '../kernel/point.ts';
 
 export { cell, derived, point, statusOf };
-export type { AddOptions, Cell, Chat, ChatStatus, ChatSummary, Choices, Client, Entry, FeatureInfo, Message, Part, Point, Readable, Rpc, Verdict };
+export type { AddOptions, AgentInfo, Cell, Chat, ChatStatus, ChatSummary, Choices, Client, Entry, FeatureInfo, Message, Option, Part, Point, Readable, Rpc, Verdict };
 
 export interface WindowApi {
   readonly id: string;
@@ -24,6 +25,7 @@ export interface WindowApi {
     connected: Readable<boolean>;
     /** Features of the user do not run, because Vibeness could not start with them. */
     safe: Readable<boolean>;
+    agents: Readable<AgentInfo[]>;
     chats: Readable<ChatSummary[]>;
     chat(id: string): Readable<Chat>;
     features: Readable<FeatureInfo[]>;
@@ -41,6 +43,8 @@ export interface WindowApi {
     draft: Cell<string>;
     /** Where new chats start. */
     folder: Cell<string>;
+    /** What else new chats start with. Without an agent, the first one. */
+    start: Cell<{ agent?: string; wants: Record<string, string> }>;
   };
 }
 

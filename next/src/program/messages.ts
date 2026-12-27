@@ -40,5 +40,5 @@ export interface CoreConfig {
   port: number;
   token: string;
   safe: boolean;
-  agent: { command: string; args: string[] };
+  agent?: { command: string; args: string[] };
 }

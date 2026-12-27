@@ -4,6 +4,8 @@ export interface AgentCommand {
   command: string;
   args: string[];
   cwd: string;
+  /** On top of the environment of the program. */
+  env?: Record<string, string>;
 }
 
 /** A line the agent wrote, or its end. Counted from 1. */
@@ -41,9 +43,9 @@ interface Run {
 export class AgentProcesses implements Agents {
   private readonly runs = new Map<string, Run>();
 
-  async start(id: string, { command, args, cwd }: AgentCommand): Promise<void> {
+  async start(id: string, { command, args, cwd, env }: AgentCommand): Promise<void> {
     if (this.runs.has(id)) return;
-    const child = spawn(command, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(command, args, { cwd, env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
     const run: Run = { child, lines: [], last: 0, written: 0, followers: new Set() };
     this.runs.set(id, run);
     const tell = (line: Omit<AgentLine, 'seq'>) => {

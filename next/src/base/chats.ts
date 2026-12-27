@@ -21,9 +21,12 @@ interface Live {
 export interface ChatsOptions {
   folder: string;
   agents: Agents;
+  /** Throws when there is no such agent. */
   command(chat: Chat): AgentCommand;
   mcp(run: string): unknown[];
   startWithinMs: number;
+  /** An agent has said what can be chosen. */
+  offered(chat: Chat): void;
 }
 
 /** The chats. Everything goes through `append`: first the journal, then the deed. */
@@ -142,11 +145,11 @@ export class Chats {
     return () => void live.followers.delete(on);
   }
 
-  create({ folder, title }: { folder: string; title: string }): string {
+  create({ folder, title, agent, wants = {} }: { folder: string; title: string; agent?: string; wants?: Record<string, string> }): string {
     const id = randomUUID();
     const live: Live = { chat: EMPTY, lines: [], file: path.join(this.options.folder, `${id}.jsonl`), followers: new Set(), unfollow: null, broken: null, patience: null };
     this.live.set(id, live);
-    this.append(live, [{ type: 'created', id, folder, title }]);
+    this.append(live, [{ type: 'created', id, folder, title, agent }, ...Object.entries(wants).map(([option, value]): ChatEvent => ({ type: 'want', option, value }))]);
     return id;
   }
 
@@ -154,6 +157,13 @@ export class Chats {
     const live = this.writable(id);
     this.append(live, [{ type: 'user', id: randomUUID(), text, context }]);
     void this.drive(live);
+  }
+
+  configure(id: string, option: string, value: string): void {
+    const live = this.writable(id);
+    this.append(live, [{ type: 'want', option, value }]);
+    // Without a process it waits for the next one.
+    if (live.chat.run) void this.drive(live);
   }
 
   rename(id: string, title: string): void {
@@ -211,6 +221,7 @@ export class Chats {
     const before = summaryOf(live.chat);
     live.lines.push(line);
     live.chat = replay(live.chat, line);
+    if (events.some((e) => e.type === 'options')) this.options.offered(live.chat);
     this.wait(live);
     for (const follower of [...live.followers]) follower(line);
     if (JSON.stringify(before) !== JSON.stringify(summaryOf(live.chat))) this.summarize();
@@ -234,7 +245,13 @@ export class Chats {
       if (!event) return;
       this.perform(live, [event]);
       if (event.type === 'start') {
-        await this.options.agents.start(event.run, this.options.command(live.chat));
+        let command: AgentCommand;
+        try {
+          command = this.options.command(live.chat);
+        } catch (error) {
+          return this.end(live, messageOf(error));
+        }
+        await this.options.agents.start(event.run, command);
         await this.follow(live);
       }
     }

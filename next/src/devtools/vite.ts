@@ -11,7 +11,8 @@ import { AgentProcesses } from '../program/agents.ts';
 const BASE = '/__vibeness';
 
 export interface DevtoolsOptions {
-  agent: { command: string; args: string[] };
+  /** One more than features bring, and the first. */
+  agent?: { command: string; args: string[] };
   home: string;
   release?: string;
 }

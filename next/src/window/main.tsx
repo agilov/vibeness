@@ -32,9 +32,14 @@ const remembered = (name: string) => {
   return value;
 };
 const folder = cell(given?.folder ?? '/tmp');
-const app: WindowApi['app'] = { chat: remembered('chat'), page: cell<string | null>(null), draft: cell(''), folder };
+/** The next window begins with the last choice. */
+const kept = remembered('start');
+const start = cell<ReturnType<WindowApi['app']['start']['get']>>({ wants: {}, ...JSON.parse(kept.get() ?? '{}') });
+start.subscribe(() => kept.set(JSON.stringify(start.get())));
+const app: WindowApi['app'] = { chat: remembered('chat'), page: cell<string | null>(null), draft: cell(''), folder, start };
 
 const chats = derived(() => connection.state<ReturnType<WindowApi['base']['chats']['get']>>('base.chats').get() ?? []);
+const agents = derived(() => connection.state<ReturnType<WindowApi['base']['agents']['get']>>('base.agents').get() ?? []);
 const features = derived(() => infos.get() ?? []);
 /** Errors while drawing, each with the version of the feature: another one begins without them. */
 const undrawn = cell<Record<string, { hash: string; error: string }>>({});
@@ -64,6 +69,7 @@ const api = (id: string, scope: Scope): WindowApi => ({
     client: connection.client,
     connected: connection.connected,
     safe: connection.safe,
+    agents,
     chats,
     chat: (chat) => connection.chat(chat),
     features,

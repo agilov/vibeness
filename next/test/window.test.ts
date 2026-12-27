@@ -156,6 +156,40 @@ test('an agent that begins anew says so in the window', async () => {
   await again.stop();
 }, 20_000);
 
+test('agent, model and mode are chosen beside the message', async () => {
+  const home = path.join(folder, 'choices');
+  const running = await startCore({ release: one, home, agent: { ...AGENT, args: [...AGENT.args, '--offers', 'config'] } });
+  await running.say('hello');
+  const { page, problems } = await open(`${running.url}/#owner`);
+  const choose = async (from: string, to: string) => {
+    await page.locator('.choices').getByRole('combobox').filter({ hasText: from }).click();
+    await page.getByRole('option', { name: to, exact: true }).click();
+  };
+  const send = async (text: string) => {
+    await page.getByLabel('Message', { exact: true }).fill(text);
+    await page.keyboard.press('Enter');
+  };
+  // In a new chat, before the agent has said anything.
+  await choose('SMALL', 'BIG');
+  await send('settings');
+  await page.getByRole('log').getByText('big low ask').waitFor();
+  await choose('ASK', 'FREE');
+  await page.locator('.choices').getByRole('combobox').filter({ hasText: 'FREE' }).waitFor();
+  await send('settings');
+  await page.getByRole('log').getByText('big low free').waitFor();
+  await choose('BIG', 'BROKEN');
+  await page.getByTitle('Not in your plan').getByRole('combobox').filter({ hasText: 'BIG' }).waitFor();
+  await shot(page, 'choices');
+  // The next chat begins with the choice for new chats, not with that of this chat.
+  await page.getByRole('button', { name: 'New chat' }).click();
+  await page.locator('.choices').getByRole('combobox').filter({ hasText: 'BIG' }).waitFor();
+  await page.locator('.choices').getByRole('combobox').filter({ hasText: 'Custom' }).click();
+  await shot(page, 'agents');
+  expect(problems).toEqual([]);
+  await page.close();
+  await running.stop();
+}, 20_000);
+
 test('safe mode says so, and an agent that is silent at its start can be stopped', async () => {
   const home = path.join(folder, 'safe');
   writeFeature(path.join(home, 'user-features'), 'mine', { 'ui.tsx': 'export default () => {};' });

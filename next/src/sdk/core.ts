@@ -26,13 +26,24 @@ export interface CoreApi {
     list: Readable<ChatSummary[]>;
     get(id: string): Chat;
     has(id: string): boolean;
-    create(chat: { folder: string; title: string }): string;
+    create(chat: { folder: string; title: string; agent?: string; wants?: Record<string, string> }): string;
     send(id: string, text: string): Promise<void>;
     stop(id: string): void;
   };
 }
 
 export const feature = (start: (v: CoreApi) => unknown) => start;
+
+/** An agent that speaks ACP. The keys of the entries are what chats remember. */
+export interface AgentKind {
+  title: string;
+  /** Asked at every start of a process, and to show whether it is installed. */
+  command(): { command: string; args: string[]; env?: Record<string, string> } | { missing: string };
+}
+export const AgentKind = point.map<AgentKind>('base.agent');
+
+/** Finds a program as a terminal would, also when Vibeness was not started from one. */
+export { findBinaryInPath as findProgram } from '../../../packages/agent-core/src/binaries.ts';
 
 /** A tool for agents. Its name is `<feature>.<name>`. */
 export interface Tool {

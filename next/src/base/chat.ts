@@ -8,19 +8,38 @@ export interface AskOption {
   kind?: string;
 }
 
+/** Something about a session that can be chosen. The agent says what there is. */
+export interface Option {
+  id: string;
+  kind: 'model' | 'effort' | 'mode' | 'other';
+  name: string;
+  choices: Array<{ id: string; name: string; about?: string }>;
+  current: string;
+  /** How it is set: agents have three ways. */
+  via: 'config' | 'model' | 'mode';
+  /** Why the last choice was not taken. */
+  refused?: string;
+}
+
 export type ChatEvent =
-  | { type: 'created'; id: string; folder: string; title: string }
+  | { type: 'created'; id: string; folder: string; title: string; agent?: string }
   | { type: 'renamed'; title: string }
   | { type: 'user'; id: string; text: string; context: Array<{ feature: string; text: string }> }
   /** An agent process was started. `run` is its name at the one who holds it. */
   | { type: 'start'; run: string }
   /** Something was sent to the agent: `line` is exactly what. */
-  | { type: 'out'; what: 'initialize' | 'session' | 'prompt' | 'cancel' | 'answer' | 'refuse'; line: string; user?: string; rpc?: Rpc; option?: string; how?: Opening }
+  | { type: 'out'; what: 'initialize' | 'session' | 'option' | 'prompt' | 'cancel' | 'answer' | 'refuse'; line: string; name?: string; value?: string; user?: string; rpc?: Rpc; option?: string; how?: Opening }
   /** `can`: how the agent goes on with an earlier session, the best way first. */
   | { type: 'ready'; can?: Opening[] }
   | { type: 'session'; id: string }
   /** The agent could not go on with the earlier session in this way. */
   | { type: 'session-failed'; how: Opening }
+  /** What the session offers. */
+  | { type: 'options'; options: Option[] }
+  /** The user's choice. It holds for every process of this chat. */
+  | { type: 'want'; option: string; value: string }
+  | { type: 'option-set'; option: string; value: string }
+  | { type: 'option-refused'; option: string; reason: string }
   | { type: 'text'; text: string }
   | { type: 'thought'; text: string }
   | { type: 'tool'; id: string; title?: string; status?: string; output?: string }
@@ -70,6 +89,10 @@ export interface Chat {
   folder: string;
   title: string;
   at: number;
+  /** Key in the point `AgentKind`; null for the first one there is. */
+  agent: string | null;
+  options: Option[];
+  wants: Record<string, string>;
   /** What the agent calls this conversation. It outlives the process. */
   session: string | null;
   messages: Message[];
@@ -87,11 +110,15 @@ export interface Chat {
     /** Asked for, not answered yet. */
     opening: Opening | null;
     session: string | null;
+    /** Choices this process has got, whether it took them or not. */
+    told: Record<string, string>;
+    /** The one it has not answered yet. */
+    setting: string | null;
     working: boolean;
   };
 }
 
-export const EMPTY: Chat = { id: '', folder: '', title: '', at: 0, session: null, messages: [], waiting: [], asks: [], run: null };
+export const EMPTY: Chat = { id: '', folder: '', title: '', at: 0, agent: null, options: [], wants: {}, session: null, messages: [], waiting: [], asks: [], run: null };
 
 export function replay(chat: Chat, line: JournalLine): Chat {
   let next = chat;
@@ -119,7 +146,7 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
   const { run } = chat;
   switch (e.type) {
     case 'created':
-      return { ...EMPTY, id: e.id, folder: e.folder, title: e.title, at: line.at };
+      return { ...EMPTY, id: e.id, folder: e.folder, title: e.title, agent: e.agent ?? null, at: line.at };
     case 'renamed':
       return { ...chat, title: e.title };
     case 'user':
@@ -130,13 +157,14 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
         messages: [...chat.messages, { id: e.id, role: 'user', at: line.at, parts: [{ type: 'text', text: e.text }], context: e.context }],
       };
     case 'start':
-      return { ...chat, run: { id: e.run, seq: 0, calls: {}, sent: 0, ready: false, can: [], opening: null, session: null, working: false } };
+      return { ...chat, run: { id: e.run, seq: 0, calls: {}, sent: 0, ready: false, can: [], opening: null, session: null, told: {}, setting: null, working: false } };
     case 'out': {
       if (!run) return chat;
       const sent = run.sent + 1;
-      const calls = ['initialize', 'session', 'prompt'].includes(e.what) ? { ...run.calls, [sent]: e.what } : run.calls;
+      const calls = ['initialize', 'session', 'option', 'prompt'].includes(e.what) ? { ...run.calls, [sent]: e.what } : run.calls;
       const opening = e.what === 'session' ? (e.how ?? 'new') : run.opening;
       const next = { ...chat, run: { ...run, sent, calls, opening } };
+      if (e.what === 'option') return { ...next, run: { ...next.run, setting: e.name!, told: { ...run.told, [e.name!]: e.value! } } };
       if (e.what === 'answer') return { ...next, asks: chat.asks.filter((a) => a.rpc !== e.rpc) };
       if (e.what !== 'prompt') return next;
       // The answer belongs below the message it answers, also when others were waiting.
@@ -162,6 +190,17 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
       };
     case 'session-failed':
       return run ? { ...chat, run: { ...run, opening: null, can: run.can.filter((how) => how !== e.how) } } : chat;
+    case 'options':
+      return heard({ ...chat, options: e.options.map((o) => ({ ...o, refused: chat.options.find((known) => known.id === o.id)?.refused })) });
+    case 'want': {
+      if (!run) return { ...chat, wants: { ...chat.wants, [e.option]: e.value } };
+      const { [e.option]: _, ...told } = run.told;
+      return heard({ ...chat, wants: { ...chat.wants, [e.option]: e.value }, run: { ...run, told } });
+    }
+    case 'option-set':
+      return heard({ ...change(chat, e.option, { current: e.value, refused: undefined }), run: run && settled(run, e.option) });
+    case 'option-refused':
+      return { ...change(chat, e.option, { refused: e.reason }), run: run && settled(run, e.option) };
     case 'text':
     case 'thought':
       return answer(chat, line, (parts) => {
@@ -193,6 +232,20 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
       // From a newer core.
       return chat;
   }
+}
+
+const change = (chat: Chat, id: string, change: Partial<Option>): Chat => ({
+  ...chat,
+  options: chat.options.map((o) => (o.id === id ? { ...o, ...change } : o)),
+});
+
+const settled = (run: NonNullable<Chat['run']>, id: string) => (run.setting === id ? { ...run, setting: null } : run);
+
+/** What is as the user wants need not be said. If the agent changes it later, that stays: it had a reason. */
+function heard(chat: Chat): Chat {
+  if (!chat.run) return chat;
+  const same = chat.options.filter((o) => chat.wants[o.id] === o.current).map((o) => [o.id, o.current]);
+  return { ...chat, run: { ...chat.run, told: { ...chat.run.told, ...Object.fromEntries(same) } } };
 }
 
 export type ChatStatus = 'idle' | 'working' | 'asks' | 'failed' | 'broken';
