@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer';
 import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -27,7 +28,7 @@ export interface NewChat {
   from?: Origin;
 }
 
-/** A picture on its way in. */
+/** A picture or a text on its way in. */
 export interface NewFile {
   name: string;
   type: string;
@@ -37,6 +38,8 @@ export interface NewFile {
 /** What agents can look at, and a window can show without running anything. */
 const PICTURES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 const MOST_BYTES = 10 * 1024 * 1024;
+/** Beyond that, the agent better reads the file itself. */
+const MOST_TEXT = 512 * 1024;
 
 export interface ChatsOptions {
   folder: string;
@@ -265,9 +268,11 @@ export class Chats {
 
   /** Beside the journal: in it, every picture would be read at every start. */
   private keepFile(chat: string, { name, type, data }: NewFile): FileRef {
-    if (!PICTURES.includes(type)) throw new Error(`${name} is not a picture that agents can look at`);
+    const isPicture = PICTURES.includes(type);
+    if (!isPicture && type !== 'text/plain') throw new Error(`${name} is neither a text nor a picture that agents can look at`);
     const bytes = Buffer.from(String(data), 'base64');
-    if (bytes.length === 0 || bytes.length > MOST_BYTES) throw new Error(`${name} is empty or larger than 10 MB`);
+    if (bytes.length === 0 || bytes.length > (isPicture ? MOST_BYTES : MOST_TEXT)) throw new Error(`${name} is empty or larger than ${isPicture ? '10 MB' : '512 kB'}`);
+    if (!isPicture && !isUtf8(bytes)) throw new Error(`${name} is not a text`);
     const id = createHash('sha256').update(bytes).digest('hex').slice(0, 32);
     const file = this.fileAt(chat, id);
     mkdirSync(path.dirname(file), { recursive: true });
@@ -282,13 +287,29 @@ export class Chats {
     return found && existsSync(file) ? { type: found.type, bytes: readFileSync(file) } : null;
   }
 
-  private filled = (live: Live, line: string) => fillIn(line, (id) => readFileSync(this.fileAt(live.chat.id, id)).toString('base64'));
+  private filled = (live: Live, line: string) => fillIn(line, (id) => readFileSync(this.fileAt(live.chat.id, id)));
 
   configure(id: string, option: string, value: string): void {
     const live = this.writable(id);
     this.append(live, [{ type: 'want', option, value }]);
     // Without a process it waits for the next one.
     if (live.chat.run) void this.drive(live);
+  }
+
+  /** Takes back a message that waits. False when the agent has it already. */
+  takeBack(id: string, message: string): boolean {
+    const live = this.writable(id);
+    if (!live.chat.waiting.includes(message)) return false;
+    this.append(live, [{ type: 'taken', user: message }]);
+    return true;
+  }
+
+  /** The agent leaves what it does for this message. */
+  sendNow(id: string, message: string): void {
+    const live = this.writable(id);
+    if (!live.chat.waiting.includes(message)) return;
+    this.append(live, [{ type: 'first', user: message }]);
+    if (live.chat.run?.working) this.stop(id);
   }
 
   rename(id: string, title: string): void {
@@ -346,7 +367,7 @@ export class Chats {
     const before = summaryOf(live.chat);
     live.lines.push(line);
     live.chat = replay(live.chat, line);
-    if (events.some((e) => e.type === 'options')) this.options.offered(live.chat);
+    if (events.some((e) => e.type === 'options' || e.type === 'commands')) this.options.offered(live.chat);
     this.wait(live);
     for (const follower of [...live.followers]) follower(line);
     if (JSON.stringify(before) !== JSON.stringify(summaryOf(live.chat))) this.summarize();

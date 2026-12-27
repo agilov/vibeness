@@ -9,12 +9,13 @@ import { Points, within, type Entry } from '../kernel/point.ts';
 import type { Scope } from '../kernel/scope.ts';
 import type { Build } from '../platform/builder.ts';
 import type { AgentCommand, Agents } from '../program/agents.ts';
-import { AgentKind, AgentTool, CanRemoveChat, PromptContext, type CoreApi, type McpServer, type StateOptions, type Tool } from '../sdk/core.ts';
-import { summaryOf, type Chat, type ChatEvent, type ChatSummary, type JournalLine, type Option, type Rpc } from './chat.ts';
+import { AgentKind, AgentTool, CanRemoveChat, PromptContext, type CoreApi, type LoginOf, type McpServer, type StateOptions, type Tool } from '../sdk/core.ts';
+import { summaryOf, type Chat, type ChatEvent, type ChatSummary, type Command, type JournalLine, type Option, type Rpc } from './chat.ts';
 import { Chats, type NewChat, type NewFile } from './chats.ts';
 import { readData, writeData } from './data.ts';
 import { OWNER, seesChat, startsIn, type Client } from './clients.ts';
 import { Features, type FeatureInfo, type Origin, type Resolved } from './features.ts';
+import { Terminals } from './terminals.ts';
 import { FIRST, Profiles, type Profile, type Settings } from './profiles.ts';
 
 export interface CoreOptions {
@@ -52,10 +53,15 @@ export interface AgentInfo {
   oneLogin: boolean;
   /** What its last session in this profile offered, to choose from before there is another. */
   options: Option[];
+  commands: Command[];
+  /** How to sign in, in a terminal. */
+  signIn: string | null;
 }
 
+type Offer = Pick<AgentInfo, 'options' | 'commands'>;
+const NOTHING: Offer = { options: [], commands: [] };
 /** What agents offered the last time, by profile and agent. Accounts differ in their models. */
-type Offers = Record<string, Record<string, Option[]>>;
+type Offers = Record<string, Record<string, Offer>>;
 
 interface State {
   cell: Cell<any>;
@@ -67,6 +73,17 @@ interface State {
 interface Action {
   feature: string | null;
   run(args: any, client: Client, profile: string): unknown;
+}
+
+interface Stream {
+  feature: string | null;
+  start(args: any, send: (data: unknown) => void, client: Client, profile: string): (() => void) | Promise<() => void>;
+}
+interface WindowLine {
+  client: Client;
+  write(data: unknown): void;
+  /** What it follows, by the number that the window has given it. */
+  parts: Map<number, () => void>;
 }
 
 class Refused extends Error {
@@ -84,13 +101,17 @@ export class Core {
   readonly profiles: Profiles;
   private readonly loader = new Loader();
   private readonly infos = cell<FeatureInfo[]>([]);
-  private readonly agents = cell<Array<Omit<AgentInfo, 'options'>>>([]);
+  private readonly agents = cell<Array<Omit<AgentInfo, keyof Offer>>>([]);
   private readonly offers = cell<Offers>({});
   private readonly offersFile: string;
   private readonly states = new Map<string, State>();
   private readonly actions = new Map<string, Action>();
+  private readonly streams = new Map<string, Stream>();
+  private readonly terminals: Terminals;
   /** Open windows that must hear of new and vanished states. */
   private readonly windows = new Set<() => void>();
+  /** By the name that a window has given itself. All it follows comes through one connection: a browser allows six for all windows. */
+  private readonly lines = new Map<string, WindowLine>();
   private readonly clients = new Map<string, Client>();
   private readonly watchers: FSWatcher[] = [];
   private readonly open = new Set<ServerResponse>();
@@ -126,6 +147,7 @@ export class Core {
       session: (chat, run) => this.sessionFor(chat, run),
       isFree: (chat, call) => this.isFree(chat, call),
     });
+    this.terminals = new Terminals(options.agents, (profile) => this.loginsOf(profile));
     this.offersFile = path.join(options.home, 'data', 'agents.json');
     if (options.agent) this.points.add('base', AgentKind, { title: 'Custom', command: () => options.agent!, careful: options.agent.careful }, { name: 'custom', order: -100 });
     this.own();
@@ -190,16 +212,20 @@ export class Core {
    * have the login of another profile.
    */
   private loginsOf(profile: string): Record<string, string | null> {
-    const { profiles } = this;
     const env: Record<string, string | null> = {};
     for (const { feature, value } of this.points.read(AgentKind).get().values()) {
       try {
-        Object.assign(env, value.env?.({ settings: this.settingsOf(feature, profile), get folder() { return profiles.privateFolder(profile, feature); } }));
+        Object.assign(env, value.env?.(this.loginOf(feature, profile)));
       } catch (error) {
         throw new Error(`${value.title}: ${error instanceof Error ? error.message : error}`);
       }
     }
     return env;
+  }
+
+  private loginOf(feature: string, profile: string): LoginOf {
+    const { profiles } = this;
+    return { settings: this.settingsOf(feature, profile), get folder() { return profiles.privateFolder(profile, feature); } };
   }
 
   private settingsOf(feature: string, profile: string): Settings {
@@ -209,14 +235,14 @@ export class Core {
   /** Which agents there are. */
   private lookAtAgents(): void {
     this.agents.set(
-      [...this.points.read(AgentKind).get().values()].map(({ key: id, value: { title, env } }) => {
+      [...this.points.read(AgentKind).get().values()].map(({ key: id, value: { title, env, signIn = null } }) => {
         let missing: string | null = null;
         try {
           this.commandOf(id);
         } catch (error) {
           missing = error instanceof Error ? error.message : String(error);
         }
-        return { id, title, missing, oneLogin: !env };
+        return { id, title, missing, oneLogin: !env, signIn };
       }),
     );
   }
@@ -230,12 +256,16 @@ export class Core {
   }
 
   /** What an agent offers belongs to the agent and the account; what is chosen, to the chat. */
-  private keepOffer({ agent, profile, options }: Chat): void {
+  private offerOf = (profile: string, agent: string | undefined): Offer => ({ ...NOTHING, ...this.offers.get()[profile]?.[agent ?? ''] });
+
+  private keepOffer({ agent, profile, options, commands }: Chat): void {
     const id = agent ?? this.agents.get()[0]?.id;
-    if (!id || options.length === 0) return;
-    const known = options.map(({ refused: _, ...option }) => ({ ...option }));
+    if (!id) return;
+    const before = this.offerOf(profile, id);
+    // One comes after the other.
+    const known: Offer = { options: options.length > 0 ? options.map(({ refused: _, ...option }) => ({ ...option })) : before.options, commands: commands.length > 0 ? commands : before.commands };
     const offers = this.offers.get();
-    if (JSON.stringify(offers[profile]?.[id]) === JSON.stringify(known)) return;
+    if (JSON.stringify(before) === JSON.stringify(known)) return;
     const next = { ...offers, [profile]: { ...offers[profile], [id]: known } };
     writeFileSync(`${this.offersFile}.tmp`, JSON.stringify(next));
     renameSync(`${this.offersFile}.tmp`, this.offersFile);
@@ -249,7 +279,7 @@ export class Core {
     const agents = this.agents.get();
     if (agent !== undefined && !agents.some((a) => a.id === agent)) throw new Refused(404, `There is no agent ${agent}`);
     const id = agent ?? (agents.some((a) => a.id === usual) ? usual : agents[0]?.id);
-    const options = this.offers.get()[profile]?.[id ?? ''] ?? [];
+    const { options } = this.offerOf(profile, id);
     const may = ([option]: [string, string]) => this.mayWant(client, options, option);
     if (!Object.entries(wants ?? {}).every(may)) throw new Refused(403, 'Only the owner chooses that');
     // Whatever a page or a website says about itself: only the owner makes a chat for somebody else.
@@ -404,6 +434,13 @@ export class Core {
           }),
         ),
       action: (name, run) => this.offer(scope, `${id}.${name}`, { feature: id, run: run as Action['run'] }),
+      stream: (name, start) => {
+        const full = `${id}.${name}`;
+        if (this.streams.has(full)) throw new Error(`Stream ${full} exists already`);
+        this.streams.set(full, { feature: id, start: start as Stream['start'] });
+        scope.onStop(() => this.streams.delete(full));
+      },
+      terminals: this.terminals,
       every: (ms, run) => {
         const timer = setInterval(() => void Promise.resolve().then(run).catch(failed), ms);
         scope.onStop(() => clearInterval(timer));
@@ -480,7 +517,7 @@ export class Core {
     );
     this.forProfiles(null, (profile) => {
       const own = (name: string, state: Readable<any>, view: State['view']) => this.share(null, `${name}@${profile}`, { cell: state as Cell<any>, feature: null, profile, view });
-      own('base.agents', derived(() => this.agents.get().map((a): AgentInfo => ({ ...a, options: this.offers.get()[profile]?.[a.id] ?? [] }))), (all, client) => (client.kind === 'guest' ? [] : all));
+      own('base.agents', derived(() => this.agents.get().map((a): AgentInfo => ({ ...a, ...this.offerOf(profile, a.id) }))), (all, client) => (client.kind === 'guest' ? [] : all));
       // Of a secret, only whether there is one.
       const settings = derived(() =>
         Object.fromEntries(
@@ -515,6 +552,51 @@ export class Core {
       if (!this.mayWant(client, options, option)) throw new Refused(403, 'Only the owner chooses that');
       if (from && options.find((o) => o.id === option)?.kind === 'mode') throw new Refused(400, 'The agent of this chat always asks, because others can write in it');
       this.chats.configure(chat, option, value);
+    });
+    chat<{ chat: string; message: string }>('take', ({ chat, message }) => this.chats.takeBack(chat, message));
+    chat<{ chat: string; message: string }>('now', ({ chat, message }) => this.chats.sendNow(chat, message));
+    this.streams.set('chats.journal', {
+      feature: null,
+      start: ({ chat, after }: { chat: string; after: number }, send, client) => {
+        if (!this.chats.has(chat) || !seesChat(client, this.chats.get(chat))) throw new Refused(404, 'There is no such chat');
+        return this.chats.journal(chat, after, (line) => send(this.shown(line, client)));
+      },
+    });
+    this.offer(null, 'base.follow', {
+      feature: null,
+      run: async ({ window, part, name, args }: { window: string; part: number; name: string; args: unknown }, client, profile) => {
+        const line = this.lines.get(window);
+        if (line?.client !== client) throw new Refused(410, 'This window has no connection');
+        const stream = this.streams.get(name);
+        if (!stream || !this.mayUse(client, stream.feature)) throw new Refused(404, `There is no stream ${name}`);
+        line.parts.get(part)?.();
+        let over = false;
+        let stop = () => {};
+        // Set at once: the window may go while it begins.
+        line.parts.set(part, () => {
+          over = true;
+          stop();
+        });
+        stop = await stream.start(args ?? {}, (data) => void (over || line.write({ type: 'part', part, data })), client, profile);
+        if (over) stop();
+      },
+    });
+    this.offer(null, 'base.unfollow', {
+      feature: null,
+      run: ({ window, part }: { window: string; part: number }, client) => {
+        const line = this.lines.get(window);
+        if (line?.client !== client) return;
+        line.parts.get(part)?.();
+        line.parts.delete(part);
+      },
+    });
+    this.offer(null, 'agents.account', {
+      feature: null,
+      run: ({ agent }: { agent: string }, client, profile) => {
+        if (client.kind !== 'owner') throw new Refused(403, 'Only in the window of the owner');
+        const { feature, value } = this.kindOf(agent);
+        return value.account ? within(10_000, Promise.resolve(value.account(this.loginOf(feature, profile)))) : null;
+      },
     });
     this.offer(null, 'chats.create', {
       feature: null,
@@ -642,7 +724,7 @@ export class Core {
         if (!found || !this.mayUse(client, found.feature)) throw new Refused(404, `There is no action ${action}`);
         return json(res, 200, { result: (await found.run(args ?? {}, client, this.profileOf(client) ?? this.profiles.get(profile ?? FIRST).id)) ?? null });
       }
-      if (at === '/events') return this.follow(req, res, this.clientOf(req, url));
+      if (at === '/events') return this.follow(req, res, this.clientOf(req, url), url.searchParams.get('window'));
       if (at === '/journal') return this.journal(req, res, this.clientOf(req, url), url);
       if (at === '/file') {
         const client = this.clientOf(req, url);
@@ -697,8 +779,16 @@ export class Core {
   }
 
   /** All state this client may see, then every change of it. */
-  private follow(req: IncomingMessage, res: ServerResponse, client: Client): true {
+  private follow(req: IncomingMessage, res: ServerResponse, client: Client, window: string | null): true {
     const stream = this.stream(req, res);
+    if (window) {
+      const line: WindowLine = { client, write: stream.write, parts: new Map() };
+      this.lines.set(window, line);
+      stream.onEnd(() => {
+        for (const stop of line.parts.values()) stop();
+        if (this.lines.get(window) === line) this.lines.delete(window);
+      });
+    }
     stream.write({ type: 'hello', version: this.options.version, window: this.windowHash, safe: this.options.safe ?? false, client, profile: this.profileOf(client) });
     const followed = new Map<string, { state: State; stop(): void }>();
     const last = new Map<string, string>();
@@ -816,6 +906,8 @@ function forWebsite(event: ChatEvent): Array<Partial<ChatEvent>> {
     case 'ready':
     case 'session':
     case 'renamed':
+    case 'taken':
+    case 'first':
       return [event];
     default:
       return [];

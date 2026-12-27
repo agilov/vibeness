@@ -1,6 +1,6 @@
 /** What the window half of a feature may import. Built into every feature; only React exists once. */
 import { Component, useMemo, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
-import { isActive, statusOf, type Ask, type Chat, type ChatStatus, type ChatSummary, type FileRef, type Message, type Option, type Part, type PlanEntry, type Rpc, type Subagent } from '../base/chat.ts';
+import { EMPTY, isActive, statusOf, type Ask, type Chat, type ChatStatus, type ChatSummary, type Command as AgentCommand, type FileRef, type Message, type Option, type Part, type PlanEntry, type Rpc, type Subagent } from '../base/chat.ts';
 import type { Client } from '../base/clients.ts';
 import type { AgentInfo } from '../base/core.ts';
 import type { FeatureInfo } from '../base/features.ts';
@@ -8,8 +8,8 @@ import type { Profile, Setting, Settings, Value } from '../base/profiles.ts';
 import { cell, derived, type Cell, type Readable } from '../kernel/cell.ts';
 import { point, type AddOptions, type Choices, type Entry, type Point, type Verdict } from '../kernel/point.ts';
 
-export { cell, derived, isActive, point, statusOf };
-export type { AddOptions, AgentInfo, Ask, Cell, Chat, ChatStatus, ChatSummary, Choices, Client, Entry, FeatureInfo, FileRef, Message, Option, Part, PlanEntry, Point, Profile, Readable, Rpc, Setting, Settings, Subagent, Value, Verdict };
+export { cell, derived, EMPTY as NO_CHAT, isActive, point, statusOf };
+export type { AddOptions, AgentCommand, AgentInfo, Ask, Cell, Chat, ChatStatus, ChatSummary, Choices, Client, Entry, FeatureInfo, FileRef, Message, Option, Part, PlanEntry, Point, Profile, Readable, Rpc, Setting, Settings, Subagent, Value, Verdict };
 
 export interface WindowApi {
   readonly id: string;
@@ -17,6 +17,11 @@ export interface WindowApi {
   read<V, R>(point: Point<V, R>): Readable<R>;
   /** The state `name` of the half in the core, for the profile of the window if there is one for each. Undefined until it has arrived. */
   live<T>(name: string): Readable<T | undefined>;
+  /**
+   * What the half in the core tells under this name (`v.stream`), until the end that is returned. After a lost connection it
+   * is asked again, so `args` says from where.
+   */
+  follow<T>(name: string, args: () => unknown, on: (data: T) => void): () => void;
   /** An action of the half in the core. */
   call<R = unknown>(action: string, args?: unknown): Promise<R>;
   /** What the user has set at this feature, in the profile of the window. Of a secret, only whether there is one. */

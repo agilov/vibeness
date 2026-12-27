@@ -1,12 +1,11 @@
 import { useState } from 'react';
 import { Button } from '@vibeness/ui';
-import { EMPTY_CHAT } from './empty.ts';
-import { cell, Composer, feature, Feed, One, Root, useDerived, useLive } from '@vibeness/sdk/window';
+import { cell, Composer, feature, Feed, NO_CHAT, One, Root, useDerived, useLive } from '@vibeness/sdk/window';
 import { Page, Panel, Sidebar } from './api.ts';
 import './desktop.css';
 
 export default feature((v) => {
-  const none = cell(EMPTY_CHAT);
+  const none = cell(NO_CHAT);
 
   function ChatView() {
     const id = useLive(v.app.chat);

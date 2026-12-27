@@ -42,7 +42,11 @@ export function nextStep(chat: Chat, newRun: () => string, session: (run: string
   const message = chat.messages.find((m) => m.id === waiting[0])!;
   const prompt = [
     ...(message.context ?? []).map((c) => ({ type: 'text', text: `<context from="${c.feature}">\n${c.text}\n</context>` })),
-    ...(message.files ?? []).map((f) => ({ type: 'image', mimeType: f.type, data: `${FILE}${f.id}` })),
+    ...(message.files ?? []).map((f) =>
+      f.type.startsWith('image/')
+        ? { type: 'image', mimeType: f.type, data: `${FILE}${f.id}` }
+        : { type: 'resource', resource: { uri: `attachment:///${encodeURIComponent(f.name)}`, mimeType: f.type, text: `${FILE}${f.id}` } },
+    ),
     { type: 'text', text: message.parts.map((p) => (p.type === 'text' ? p.text : '')).join('') },
   ];
   return {
@@ -55,8 +59,15 @@ export function nextStep(chat: Chat, newRun: () => string, session: (run: string
 
 /** In the journal a file is only named; it is filled in on the way to the agent. */
 const FILE = 'vibeness-file:';
-export const fillIn = (text: string, read: (id: string) => string): string =>
-  text.replace(/"data":"vibeness-file:([0-9a-f]+)"/g, (_, id: string) => `"data":"${read(id)}"`);
+export const fillIn = (line: string, read: (id: string) => Buffer): string =>
+  line.replace(/"(data|text)":"vibeness-file:([0-9a-f]{32})"/g, (whole, key: string, id: string) => {
+    try {
+      return `"${key}":${JSON.stringify(read(id).toString(key === 'data' ? 'base64' : 'utf8'))}`;
+    } catch {
+      // Somebody has written just that, or the file was deleted.
+      return whole;
+    }
+  });
 
 function setOption(chat: Chat, option: Option, value: string): ChatEvent {
   const { sent, session } = chat.run!;
@@ -260,6 +271,8 @@ function readUpdate(update: Row, chat: Chat): ChatEvent[] {
         type: 'plan',
         entries: rows(update.entries).filter((e) => text(e.content)).map((e): PlanEntry => ({ text: e.content, status: PLAN.includes(e.status) ? e.status : 'pending' })),
       }];
+    case 'available_commands_update':
+      return [{ type: 'commands', commands: rows(update.availableCommands).filter((c) => text(c.name)).map((c) => ({ name: c.name, about: text(c.description), hint: text(c.input?.hint) })) }];
     case 'usage_update':
       return update.size > 0 && update.used >= 0 ? [{ type: 'usage', used: update.used, size: update.size }] : [];
     default:

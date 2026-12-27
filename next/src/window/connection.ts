@@ -14,11 +14,15 @@ export class Connection {
   readonly safe = cell(false);
   private readonly states = new Map<string, Cell<any>>();
   private readonly chats = new Map<string, Readable<Chat>>();
+  /** Everything this window follows comes through one connection, under this name. */
+  private readonly window = `${Date.now()}-${Math.random()}`;
+  private readonly parts = new Map<number, { name: string; args(): unknown; on(data: any): void; asked: Promise<unknown> }>();
+  private count = 0;
 
   /** `outdated`: the core has come with another window than this one. */
   constructor(readonly base: string, readonly token: string, outdated: () => void) {
     // Reconnects by itself, also while the core is being changed.
-    const events = new EventSource(this.address('/events'));
+    const events = new EventSource(this.address(`/events?window=${this.window}`));
     events.onmessage = ({ data }) => {
       const message = JSON.parse(data);
       if (message.type === 'hello') {
@@ -33,7 +37,12 @@ export class Connection {
         if (message.profile) this.profile.set(message.profile);
       } else if (message.type === 'state') this.state(message.name).set(message.value);
       else if (message.type === 'gone') this.state(message.name).set(undefined);
-      else if (message.type === 'ready') this.connected.set(true);
+      else if (message.type === 'part') this.parts.get(message.part)?.on(message.data);
+      else if (message.type === 'ready') {
+        this.connected.set(true);
+        // This core has not heard of them.
+        for (const part of this.parts.keys()) this.ask(part);
+      }
     };
     events.onerror = () => {
       this.connected.set(false);
@@ -75,6 +84,26 @@ export class Connection {
     return result;
   }
 
+  /** From now on and after every new connection, until the end that is returned. */
+  follow<T>(name: string, args: () => unknown, on: (data: T) => void): () => void {
+    const part = ++this.count;
+    this.parts.set(part, { name, args, on, asked: Promise.resolve() });
+    if (this.connected.get()) this.ask(part);
+    return () => {
+      const known = this.parts.get(part);
+      if (!known) return;
+      this.parts.delete(part);
+      // Calls can overtake each other, and an end before its beginning would end nothing.
+      void known.asked.then(() => this.connected.get() && this.call('base.unfollow', { window: this.window, part })).catch(() => {});
+    };
+  }
+
+  /** What cannot be followed now is asked for again with the next connection. */
+  private ask(part: number): void {
+    const known = this.parts.get(part)!;
+    known.asked = this.call('base.follow', { window: this.window, part, name: known.name, args: known.args() }).catch(() => {});
+  }
+
   /** Followed only while somebody looks at it. */
   chat(id: string): Readable<Chat> {
     let found = this.chats.get(id);
@@ -82,7 +111,7 @@ export class Connection {
     const chat = cell<Chat>(EMPTY);
     let last = 0;
     let lookers = 0;
-    let source: EventSource | null = null;
+    let end: (() => void) | null = null;
     // Many lines may arrive at once; the window draws once.
     let pending: JournalLine[] = [];
     const take = () => {
@@ -96,18 +125,16 @@ export class Connection {
       subscribe: (listener) => {
         const stop = chat.subscribe(listener);
         if (++lookers === 1) {
-          source = new EventSource(this.address(`/journal?chat=${id}&after=${last}`));
-          source.onmessage = ({ data }) => {
-            const line = JSON.parse(data) as JournalLine;
+          end = this.follow<JournalLine>('chats.journal', () => ({ chat: id, after: last }), (line) => {
             if (line.n <= last) return;
             last = line.n;
             if (pending.push(line) === 1) setTimeout(take, 16);
-          };
+          });
         }
         return () => {
           stop();
           if (--lookers > 0) return;
-          source?.close();
+          end?.();
           take();
         };
       },

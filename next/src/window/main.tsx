@@ -80,6 +80,11 @@ const api = (id: string, scope: Scope): WindowApi => ({
   live: (name) => connection.own(`${id}.${name}`),
   settings: derived(() => settings.get()[id] ?? NONE),
   call: (action, args) => connection.call(`${id}.${action}`, args),
+  follow: (name, args, on) => {
+    const end = connection.follow(`${id}.${name}`, args, on);
+    scope.onStop(end);
+    return end;
+  },
   onStop: (end) => scope.onStop(end),
   base: {
     client: connection.client,

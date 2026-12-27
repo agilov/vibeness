@@ -6,7 +6,12 @@ export interface AgentCommand {
   cwd: string;
   /** On top of the environment of the program. Null takes a variable away: a key in it would be the login of somebody else. */
   env?: Record<string, string | null>;
+  /** In a terminal of this size: what it says comes as it is and not in lines, and only the last of it is kept. */
+  terminal?: { cols: number; rows: number };
 }
+
+/** So many characters a terminal remembers, for whoever comes later. */
+const SCROLLBACK = 200_000;
 
 /** A line the agent wrote, or its end. Counted from 1. */
 export interface AgentLine {
@@ -24,6 +29,8 @@ export interface Agents {
   start(run: string, command: AgentCommand): Promise<void>;
   /** The same `nth` is written once. */
   write(run: string, nth: number, line: string): Promise<void>;
+  /** Only for terminals. */
+  resize(run: string, cols: number, rows: number): Promise<void>;
   stop(run: string): Promise<void>;
   has(run: string): Promise<boolean>;
   /** Everything after `after`, also what was written before this call. */
@@ -33,7 +40,11 @@ export interface Agents {
 }
 
 interface Run {
-  child: ChildProcessWithoutNullStreams;
+  isTerminal: boolean;
+  write(text: string): void;
+  resize(cols: number, rows: number): void;
+  kill(signal?: 'SIGKILL'): void;
+  isOver: boolean;
   lines: AgentLine[];
   last: number;
   written: number;
@@ -43,51 +54,44 @@ interface Run {
 export class AgentProcesses implements Agents {
   private readonly runs = new Map<string, Run>();
 
-  async start(id: string, { command, args, cwd, env }: AgentCommand): Promise<void> {
+  async start(id: string, { command, args, cwd, env, terminal }: AgentCommand): Promise<void> {
     if (this.runs.has(id)) return;
     const all = Object.fromEntries(Object.entries({ ...process.env, ...env }).filter(([, value]) => value !== null)) as NodeJS.ProcessEnv;
-    const child = spawn(command, args, { cwd, env: all, stdio: ['pipe', 'pipe', 'pipe'] });
-    const run: Run = { child, lines: [], last: 0, written: 0, followers: new Set() };
+    const run: Run = { isTerminal: terminal !== undefined, write: () => {}, resize: () => {}, kill: () => {}, isOver: false, lines: [], last: 0, written: 0, followers: new Set() };
     this.runs.set(id, run);
+    let kept = 0;
     const tell = (line: Omit<AgentLine, 'seq'>) => {
       const next = { seq: ++run.last, ...line };
       run.lines.push(next);
+      if (run.isTerminal) for (kept += next.line?.length ?? 0; kept > SCROLLBACK && run.lines.length > 1; ) kept -= run.lines.shift()!.line?.length ?? 0;
       for (const follower of run.followers) follower(next);
     };
-    let rest = '';
-    let errors = '';
-    let over = false;
     const gone = (reason: string) => {
-      if (over) return;
-      over = true;
-      tell({ gone: `${reason}${errors.trim() ? `: ${errors.trim()}` : ''}` });
+      if (run.isOver) return;
+      run.isOver = true;
+      tell({ gone: reason });
     };
-    child.stdin.on('error', () => {});
-    child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
-      const lines = (rest + chunk).split('\n');
-      rest = lines.pop()!;
-      for (const line of lines) if (line.trim()) tell({ line });
-    });
-    child.stderr.setEncoding('utf8').on('data', (chunk: string) => (errors = (errors + chunk).slice(-2000)));
-    child.on('error', (error) => gone(error.message));
-    child.on('close', (code, signal) => gone(`The agent has ended (${code ?? signal})`));
+    if (terminal) startTerminal(run, { command, args, cwd, env: all, terminal }, (line) => tell({ line }), gone);
+    else startAgent(run, spawn(command, args, { cwd, env: all, stdio: ['pipe', 'pipe', 'pipe'] }), (line) => tell({ line }), gone);
   }
 
   async write(id: string, nth: number, line: string): Promise<void> {
     const run = this.runs.get(id);
     if (!run || nth <= run.written) return;
     run.written = nth;
-    run.child.stdin.write(`${line}\n`);
+    run.write(run.isTerminal ? line : `${line}\n`);
+  }
+
+  async resize(id: string, cols: number, rows: number): Promise<void> {
+    this.runs.get(id)?.resize(cols, rows);
   }
 
   async stop(id: string): Promise<void> {
     const run = this.runs.get(id);
     this.runs.delete(id);
-    if (!run) return;
-    run.child.kill();
-    const timer = setTimeout(() => run.child.kill('SIGKILL'), 2_000);
-    timer.unref();
-    run.child.once('exit', () => clearTimeout(timer));
+    if (!run || run.isOver) return;
+    run.kill();
+    setTimeout(() => run.isOver || run.kill('SIGKILL'), 2_000).unref();
   }
 
   async has(id: string): Promise<boolean> {
@@ -106,10 +110,53 @@ export class AgentProcesses implements Agents {
     const run = this.runs.get(id);
     if (!run) return;
     run.lines = run.lines.filter((line) => line.seq > seq);
-    if (run.child.exitCode !== null && run.lines.length === 0) this.runs.delete(id);
+    if (run.isOver && run.lines.length === 0) this.runs.delete(id);
   }
 
   stopAll(): void {
     for (const id of [...this.runs.keys()]) void this.stop(id);
+  }
+}
+
+function startAgent(run: Run, child: ChildProcessWithoutNullStreams, say: (line: string) => void, gone: (reason: string) => void): void {
+  run.write = (text) => void child.stdin.write(text);
+  run.kill = (signal) => void child.kill(signal);
+  let rest = '';
+  let errors = '';
+  const end = (reason: string) => gone(`${reason}${errors.trim() ? `: ${errors.trim()}` : ''}`);
+  child.stdin.on('error', () => {});
+  child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+    const lines = (rest + chunk).split('\n');
+    rest = lines.pop()!;
+    for (const line of lines) if (line.trim()) say(line);
+  });
+  child.stderr.setEncoding('utf8').on('data', (chunk: string) => (errors = (errors + chunk).slice(-2000)));
+  child.on('error', (error) => end(error.message));
+  child.on('close', (code, signal) => end(`The agent has ended (${code ?? signal})`));
+}
+
+/** Bun has terminals, Node has none: in a dev server the terminal of the user is beside it anyway. */
+function startTerminal(run: Run, { command, args, cwd, env, terminal }: Omit<AgentCommand, 'env'> & { env: NodeJS.ProcessEnv }, say: (text: string) => void, gone: (reason: string) => void): void {
+  if (typeof Bun === 'undefined') return gone('There are no terminals here');
+  const decoder = new TextDecoder();
+  try {
+    const child = Bun.spawn([command, ...args], {
+      cwd,
+      env,
+      terminal: {
+        ...terminal,
+        data: (_, chunk) => {
+          const text = decoder.decode(chunk, { stream: true });
+          if (text) say(text);
+        },
+      },
+    });
+    run.write = (text) => void child.terminal!.write(text);
+    run.resize = (cols, rows) => void (run.isOver || child.terminal!.resize(cols, rows));
+    // A shell does not mind being asked politely.
+    run.kill = (signal) => void child.kill(signal ?? 'SIGHUP');
+    void child.exited.then((code) => gone(`Ended (${code})`));
+  } catch (error) {
+    gone(error instanceof Error ? error.message : String(error));
   }
 }

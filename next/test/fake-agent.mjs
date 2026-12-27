@@ -138,6 +138,8 @@ async function turn(sessionId, prompt) {
     update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId, status: 'failed', rawOutput: 'exit code 1' });
     write('It failed.');
   } else if (word === 'look') {
+    const texts = prompt.filter((p) => p.type === 'resource').map((p) => `${p.resource.uri}: ${p.resource.text}`);
+    if (texts.length > 0) return write(texts.join('\n'));
     const picture = prompt.find((p) => p.type === 'image');
     write(picture ? `${picture.mimeType}, ${Buffer.from(picture.data, 'base64').length} bytes` : 'no picture');
   } else if (word === 'team') await team(sessionId, write);
@@ -155,6 +157,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     const sessionId = `s${Object.keys(sessions).length + 1}`;
     known[sessionId] = [];
     say({ id, result: { sessionId, ...offer() } });
+    update(sessionId, { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'Make room', input: { hint: 'what to keep' } }, { name: 'review' }] });
   } else if (method === 'session/resume' || method === 'session/load') {
     const how = method.slice('session/'.length);
     const { sessionId } = params;

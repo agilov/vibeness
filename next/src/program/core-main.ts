@@ -25,6 +25,7 @@ const call = <T>(what: AgentCall): Promise<T> =>
 const agents: Agents = {
   start: (run, command) => call({ do: 'start', run, command }),
   write: (run, nth, line) => call({ do: 'write', run, nth, line }),
+  resize: (run, cols, rows) => call({ do: 'resize', run, cols, rows }),
   stop: (run) => call({ do: 'stop', run }),
   has: (run) => call({ do: 'has', run }),
   async follow(run, after, on) {

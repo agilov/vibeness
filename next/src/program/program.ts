@@ -265,8 +265,10 @@ export class Program {
       let value: unknown;
       if (call.do === 'start') await this.agents.start(call.run, call.command);
       else if (call.do === 'write') await this.agents.write(call.run, call.nth, call.line);
+      else if (call.do === 'resize') await this.agents.resize(call.run, call.cols, call.rows);
       else if (call.do === 'stop') await this.agents.stop(call.run);
       else if (call.do === 'has') value = await this.agents.has(call.run);
+      else if (call.do !== 'follow') throw new Error('This program is too old for that');
       else {
         this.unfollow.get(call.run)?.();
         this.unfollow.set(call.run, await this.agents.follow(call.run, call.after, (line) => core.send({ type: 'line', run: call.run, line })));

@@ -27,7 +27,15 @@ export interface Option {
  */
 export type Origin = { kind: 'page' } | { kind: 'guest'; site: string };
 
-/** A picture that was sent along. The file itself is beside the journal. */
+/** Something the agent does when a message begins with `/<name>`. */
+export interface Command {
+  name: string;
+  about?: string;
+  /** What to write behind it. */
+  hint?: string;
+}
+
+/** A picture or a text that was sent along. The file itself is beside the journal. */
 export interface FileRef {
   id: string;
   name: string;
@@ -76,6 +84,10 @@ export type ChatEvent =
   /** What a subagent was told by the one that has started it. */
   | { type: 'told'; of: string; id: string; text: string }
   | { type: 'usage'; used: number; size: number }
+  | { type: 'commands'; commands: Command[] }
+  /** A message that waited was taken back, or put before the others. */
+  | { type: 'taken'; user: string }
+  | { type: 'first'; user: string }
   | { type: 'turn-end'; error?: string }
   /** The process is gone. `fails`: it would be the same with another one, so waiting messages are not tried again. */
   | { type: 'gone'; reason: string; fails?: true };
@@ -157,6 +169,7 @@ export interface Chat {
   /** Key in the point `AgentKind`; null for the first one there is, in chats from before there was any. */
   agent: string | null;
   options: Option[];
+  commands: Command[];
   wants: Record<string, string>;
   /** What the agent calls this conversation. It outlives the process. */
   session: string | null;
@@ -190,7 +203,7 @@ export interface Chat {
   };
 }
 
-export const EMPTY: Chat = { id: '', folder: '', title: '', at: 0, profile: 'default', from: null, agent: null, options: [], wants: {}, session: null, messages: [], waiting: [], asks: [], subagents: [], usage: null, run: null };
+export const EMPTY: Chat = { id: '', folder: '', title: '', at: 0, profile: 'default', from: null, agent: null, options: [], commands: [], wants: {}, session: null, messages: [], waiting: [], asks: [], subagents: [], usage: null, run: null };
 
 export function replay(chat: Chat, line: JournalLine): Chat {
   let next = chat;
@@ -369,6 +382,17 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
       // Only its task says what it is for.
       const title = agent.title === 'Subagent' ? e.text.split('\n')[0]!.slice(0, 120) : agent.title;
       return changeSubagent(chat, e.of, ({ messages }) => ({ title, messages: [...done(messages, line.at), message] }));
+    }
+    case 'commands':
+      return { ...chat, commands: e.commands };
+    case 'taken':
+      return { ...chat, waiting: chat.waiting.filter((id) => id !== e.user), messages: chat.messages.filter((m) => m.id !== e.user || !chat.waiting.includes(m.id)) };
+    case 'first': {
+      const first = chat.messages.find((m) => m.id === e.user);
+      if (!first || !chat.waiting.includes(e.user)) return chat;
+      const at = chat.messages.findIndex((m) => chat.waiting.includes(m.id));
+      const rest = chat.messages.filter((m) => m !== first);
+      return { ...chat, waiting: [e.user, ...chat.waiting.filter((id) => id !== e.user)], messages: [...rest.slice(0, at), first, ...rest.slice(at)] };
     }
     case 'usage':
       return { ...chat, usage: { used: e.used, size: e.size } };

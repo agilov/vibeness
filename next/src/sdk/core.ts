@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { Chat, ChatSummary } from '../base/chat.ts';
 import type { Client } from '../base/clients.ts';
 import type { Settings } from '../base/profiles.ts';
+import type { Terminals } from '../base/terminals.ts';
 import type { Cell, Readable } from '../kernel/cell.ts';
 import { point, type AddOptions, type Point } from '../kernel/point.ts';
 
@@ -33,9 +34,13 @@ export interface CoreApi {
   settings(profile?: string): Readable<Settings>;
   /** What the window may ask this feature to do. `profile` is that of the window. */
   action<A, R>(name: string, run: (args: A, client: Client, profile: string) => R): void;
+  /** Something that goes on: the window hears of it with `follow(name)`. Returns how to stop. */
+  stream<A, T>(name: string, start: (args: A, send: (data: T) => void, client: Client, profile: string) => (() => void) | Promise<() => void>): void;
   /** An error is shown at the feature, and the timer goes on. */
   every(ms: number, run: () => unknown): void;
   onStop(end: () => unknown): void;
+  /** Shells of the user. They stay while the core changes, so remember their ids. */
+  terminals: Pick<Terminals, 'open' | 'has' | 'write' | 'resize' | 'close' | 'follow'>;
   chats: {
     list: Readable<ChatSummary[]>;
     get(id: string): Chat;
@@ -64,6 +69,12 @@ export interface LoginOf {
   readonly folder: string;
 }
 
+export interface Account {
+  signedIn: boolean;
+  /** Such as the address or the plan. */
+  name?: string;
+}
+
 /** An agent that speaks ACP. The keys of the entries are what chats remember. */
 export interface AgentKind {
   title: string;
@@ -74,6 +85,10 @@ export interface AgentKind {
    * login, and the window says so. Every agent of a profile gets the variables of all: one may start another.
    */
   env?(profile: LoginOf): Record<string, string | null>;
+  /** How to sign in, as the user would type it in a terminal of the profile. */
+  signIn?: string;
+  /** Whether somebody is signed in, and who. Without it, nobody knows before the first message. */
+  account?(profile: LoginOf): Account | Promise<Account>;
   /** The mode in which it asks before every edit and command. Without one, pages and websites cannot use it. */
   careful?: string;
   /** How it runs without any tools but those behind `mcp`, for websites. Without this, they cannot use it. */

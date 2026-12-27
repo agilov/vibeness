@@ -26,6 +26,7 @@ export type ToProgram =
 export type AgentCall =
   | { do: 'start'; run: string; command: AgentCommand }
   | { do: 'write'; run: string; nth: number; line: string }
+  | { do: 'resize'; run: string; cols: number; rows: number }
   | { do: 'stop'; run: string }
   | { do: 'has'; run: string }
   | { do: 'follow'; run: string; after: number };
