@@ -23,13 +23,14 @@ export default feature((v) => {
           <b>{f.name}</b>
           {f.origin !== 'release' && <Badge variant="accent">{f.customized ? 'Your copy' : f.origin === 'project' ? 'Project' : 'Yours'}</Badge>}
           <p>{f.description}</p>
+          {f.paused && <p className="mgr-needs">Not running in safe mode</p>}
           {f.needs && f.needs !== 'broken' && <p className="mgr-needs">{NEEDS[f.needs]}</p>}
           {refused && <p role="alert" className="mgr-needs">{refused}</p>}
           {error && <pre role="alert">{error}</pre>}
           {adds && <p className="mgr-adds">{adds.length ? adds.map((a) => a.point).join(' · ') : 'Adds nothing in the core'}</p>}
         </div>
         <div className="mgr-actions">
-          {(f.needs === 'new' || f.needs === 'changed') && <Button size="sm" variant="primary" onClick={() => act('accept', { origin: f.origin, hash: f.offered })}>{f.needs === 'new' ? 'Approve' : 'Use the change'}</Button>}
+          {f.offered && <Button size="sm" variant="primary" onClick={() => act('accept', { origin: f.origin, hash: f.offered })}>{f.needs === 'new' ? 'Approve' : 'Use the change'}</Button>}
           {f.origin === 'release' && !f.customized && <Button size="sm" variant="ghost" onClick={() => act('customize')}>Customize</Button>}
           {f.customized && <Button size="sm" variant="ghost" onClick={() => act('restore')}>Back to the original</Button>}
           <Button size="sm" variant="ghost" onClick={() => void (adds ? setAdds(null) : v.base.call<typeof adds>('features.adds', { id: f.id }).then(setAdds))}>Details</Button>
@@ -42,6 +43,7 @@ export default feature((v) => {
   function View() {
     const all = useLive(v.base.features);
     const failed = useLive(v.base.failed);
+    const safe = useLive(v.base.safe);
     const [filter, setFilter] = useState<Filter>('all');
     const [query, setQuery] = useState('');
     const shown = all.filter(
@@ -62,6 +64,12 @@ export default feature((v) => {
           <Input aria-label="Find a feature" placeholder="Find a feature" value={query} onChange={(e) => setQuery(e.target.value)} />
           {FILTERS.map(([id, name]) => <Button key={id} size="sm" variant={filter === id ? 'secondary' : 'ghost'} aria-pressed={filter === id} onClick={() => setFilter(id)}>{name}</Button>)}
         </div>
+        {safe && (
+          <p role="note" className="mgr-safe">
+            Vibeness did not start with your features. Turn off the one that is to blame, then try again.
+            <Button size="sm" variant="outline" onClick={() => void v.base.call('core.restart')}>Leave safe mode</Button>
+          </p>
+        )}
         {list('Features', shown.filter((f) => !f.required))}
         {list('Parts of the window', shown.filter((f) => f.required))}
         {shown.length === 0 && <p>Nothing here.</p>}

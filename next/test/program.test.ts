@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:test';
-import { appendFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { statusOf } from '../src/base/chat.ts';
 import { Program } from '../src/program/program.ts';
@@ -159,4 +159,9 @@ test('a feature with an endless loop leads to safe mode', async () => {
   const states = await core.states();
   expect(states.hello.safe).toBe(true);
   expect(states['base.chats']).toHaveLength(1);
+  // The culprit can be turned off, and then the way out of safe mode stays open.
+  await core.call('features.set', { id: 'loop', on: false });
+  await core.call('core.restart');
+  await until('the normal mode', async () => program.running?.safe === false && (await core.states()));
+  expect(JSON.parse(readFileSync(path.join(home, 'release.json'), 'utf8'))).toEqual({ current: one, previous: null });
 }, 25_000);

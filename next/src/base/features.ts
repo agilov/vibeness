@@ -36,6 +36,8 @@ export interface FeatureInfo {
    */
   needs: null | 'new' | 'changed' | 'broken';
   error: string | null;
+  /** Of the user or the project, in safe mode: it does not run, whatever `on` says. */
+  paused: boolean;
   /** The version that waits for the user. Only this one can be approved. */
   offered: string | null;
   /** What runs, or nothing. */
@@ -153,9 +155,9 @@ export class Features {
 
   /** A mistake in one feature must not hide the others, so nothing here throws. */
   async resolve(): Promise<Map<string, Resolved>> {
-    const { product, safe, trustProject } = this.options;
-    const user = safe ? [] : this.idsIn(this.userFolder);
-    const project = safe ? [] : this.idsIn(this.projectFolder);
+    const { product, trustProject } = this.options;
+    const user = this.idsIn(this.userFolder);
+    const project = this.idsIn(this.projectFolder);
     const found = new Map<string, Resolved>();
     for (const id of product) {
       const original = await this.examine(id, 'release', this.inRelease(id), true);
@@ -177,7 +179,7 @@ export class Features {
   private async examine(id: string, origin: Origin, folder: string, trusted: boolean): Promise<Resolved> {
     const info: FeatureInfo = {
       id, origin, name: id, description: '', required: false, customized: false, on: false,
-      needs: null, error: null, offered: null, hash: null, ui: null, css: null, clients: ['owner'],
+      needs: null, error: null, paused: this.options.safe && origin !== 'release', offered: null, hash: null, ui: null, css: null, clients: ['owner'],
     };
     let built: Built | null = null;
     try {
@@ -193,7 +195,7 @@ export class Features {
       info.on = info.required || wants;
       if (manifest.id !== id) throw new Error(`The folder is called ${id}, but the feature ${manifest.id}`);
       if (manifest.api !== API) throw new Error(`Made for version ${manifest.api} of the API; this is ${API}`);
-      built = await this.build(id, origin, folder, text);
+      if (!info.paused) built = await this.build(id, origin, folder, text);
     } catch (error) {
       info.needs = 'broken';
       info.error = error instanceof Error ? error.message : String(error);
@@ -206,7 +208,8 @@ export class Features {
         info.offered = built.source;
         built = null;
       }
-      if (!built && approved) built = this.cached(approved);
+      if (info.paused) info.needs ??= approved ? null : 'new';
+      else if (!built && approved) built = this.cached(approved);
       if (!approved && !this.free.has(id)) info.on = false;
       // Rights are approved together with the code.
       if (built) info.clients = built.clients as FeatureInfo['clients'];
@@ -306,7 +309,7 @@ export class Features {
 }
 
 /** What the page of features says about a copy, while the original still runs. */
-const pick = ({ origin, customized, on, needs, error, offered }: FeatureInfo) => ({ origin, customized, on, needs, error, offered });
+const pick = ({ origin, customized, on, needs, error, paused, offered }: FeatureInfo) => ({ origin, customized, on, needs, error, paused, offered });
 
 const clientsOf = ({ clients = [] }: Manifest): FeatureInfo['clients'] => [...new Set(['owner' as const, ...clients])];
 

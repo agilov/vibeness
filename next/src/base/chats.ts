@@ -14,6 +14,8 @@ interface Live {
   unfollow: (() => void) | null;
   /** Why the journal cannot be read to its end. What could be read is shown, and the file stays as it is. */
   broken: string | null;
+  /** Runs out when the agent is silent before it has a session. */
+  patience: { step: string; timer: ReturnType<typeof setTimeout> } | null;
 }
 
 export interface ChatsOptions {
@@ -21,6 +23,7 @@ export interface ChatsOptions {
   agents: Agents;
   command(chat: Chat): AgentCommand;
   mcp(run: string): unknown[];
+  startWithinMs: number;
 }
 
 /** The chats. Everything goes through `append`: first the journal, then the deed. */
@@ -40,7 +43,7 @@ export class Chats {
 
   private load(file: string): void {
     const id = path.basename(file, '.jsonl');
-    const live: Live = { chat: { ...EMPTY, id, title: 'Damaged chat' }, lines: [], file, followers: new Set(), unfollow: null, broken: null };
+    const live: Live = { chat: { ...EMPTY, id, title: 'Damaged chat' }, lines: [], file, followers: new Set(), unfollow: null, broken: null, patience: null };
     try {
       const text = readFileSync(file, 'utf8');
       // A line without an end was cut off by a crash. What it told of has not been done yet.
@@ -93,6 +96,7 @@ export class Chats {
       for (const event of live.lines.slice(from).flatMap((l) => l.events))
         if (event.type === 'out') await this.options.agents.write(run.id, ++nth, event.line);
       await this.follow(live);
+      this.wait(live);
     }
     await this.drive(live);
   }
@@ -102,6 +106,7 @@ export class Chats {
     for (const live of this.live.values()) {
       live.unfollow?.();
       live.unfollow = null;
+      clearTimeout(live.patience?.timer);
     }
   }
 
@@ -139,7 +144,7 @@ export class Chats {
 
   create({ folder, title }: { folder: string; title: string }): string {
     const id = randomUUID();
-    const live: Live = { chat: EMPTY, lines: [], file: path.join(this.options.folder, `${id}.jsonl`), followers: new Set(), unfollow: null, broken: null };
+    const live: Live = { chat: EMPTY, lines: [], file: path.join(this.options.folder, `${id}.jsonl`), followers: new Set(), unfollow: null, broken: null, patience: null };
     this.live.set(id, live);
     this.append(live, [{ type: 'created', id, folder, title }]);
     return id;
@@ -163,14 +168,36 @@ export class Chats {
 
   stop(id: string): void {
     const live = this.writable(id);
-    if (!live.chat.run?.working) return;
+    const { run } = live.chat;
+    if (run && !run.session) return this.end(live, 'Stopped');
+    if (!run?.working) return;
     this.perform(live, [...live.chat.asks.map((a) => answerAsk(a.rpc, null)), cancel(live.chat)]);
+  }
+
+  /** The agent does not get as far as to be asked. */
+  private end(live: Live, reason: string): void {
+    const { id } = live.chat.run!;
+    this.append(live, [{ type: 'gone', reason }]);
+    live.unfollow?.();
+    live.unfollow = null;
+    void this.options.agents.stop(id);
+  }
+
+  /** Every step of the start has its own time, and every sign of life begins it again. */
+  private wait(live: Live, again = false): void {
+    const { run } = live.chat;
+    const step = run && !run.session ? `${run.id} ${run.sent}` : null;
+    if (!again && step === (live.patience?.step ?? null)) return;
+    clearTimeout(live.patience?.timer);
+    const ms = this.options.startWithinMs;
+    live.patience = step === null ? null : { step, timer: setTimeout(() => this.end(live, `The agent did not start: it said nothing for ${ms / 1000} s`), ms) };
   }
 
   /** The journal stays on the disk under another name. */
   async remove(id: string): Promise<void> {
     const live = this.find(id);
     live.unfollow?.();
+    clearTimeout(live.patience?.timer);
     this.live.delete(id);
     if (live.chat.run) await this.options.agents.stop(live.chat.run.id);
     if (existsSync(live.file)) renameSync(live.file, `${live.file}.removed`);
@@ -184,6 +211,7 @@ export class Chats {
     const before = summaryOf(live.chat);
     live.lines.push(line);
     live.chat = replay(live.chat, line);
+    this.wait(live);
     for (const follower of [...live.followers]) follower(line);
     if (JSON.stringify(before) !== JSON.stringify(summaryOf(live.chat))) this.summarize();
   }
@@ -213,15 +241,20 @@ export class Chats {
   }
 
   private async follow(live: Live): Promise<void> {
-    const { id: run, seq } = live.chat.run!;
+    // It may have been stopped while it was being started.
+    if (!live.chat.run) return;
+    const { id: run, seq } = live.chat.run;
     live.unfollow?.();
-    live.unfollow = await this.options.agents.follow(run, seq, (line) => this.read(live, run, line));
+    const unfollow = await this.options.agents.follow(run, seq, (line) => this.read(live, run, line));
+    if (live.chat.run?.id === run) live.unfollow = unfollow;
+    else unfollow();
   }
 
   private read(live: Live, run: string, { seq, line, gone }: AgentLine): void {
     if (live.chat.run?.id !== run || seq <= live.chat.run.seq) return;
     const events: ChatEvent[] = gone !== undefined ? [{ type: 'gone', reason: gone }] : readLine(live.chat, line!);
     if (events.length > 0) this.perform(live, events, seq);
+    this.wait(live, true);
     this.options.agents.seen(run, seq);
     if (events.some((e) => e.type === 'gone') && gone === undefined) void this.options.agents.stop(run);
     void this.drive(live);

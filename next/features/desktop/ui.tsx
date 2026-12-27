@@ -33,6 +33,7 @@ export default feature((v) => {
     const chatId = useLive(v.app.chat);
     const title = useLive(v.base.chats).find((c) => c.id === chatId)?.title;
     const connected = useLive(v.base.connected);
+    const safe = useLive(v.base.safe);
     const [open, setOpen] = useState<string | null>(null);
     const current = page ? pages.get(page) : undefined;
     const panel = panels.find((p) => p.key === open);
@@ -44,6 +45,7 @@ export default feature((v) => {
         <main className="desk-main">
           <header>
             <span>{current?.value.title ?? title ?? 'New chat'}</span>
+            {safe && <em role="status">Safe mode: your features do not run</em>}
             {!connected && <em>Connecting…</em>}
             <nav aria-label="Panels">
               {panels.map(({ key, value: { icon: Icon, title: name } }, i) => (

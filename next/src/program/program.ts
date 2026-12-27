@@ -168,7 +168,9 @@ export class Program {
         await this.startAny();
         return false;
       }
-      this.remember(release, old?.release ?? null);
+      const { current, previous } = this.releases();
+      this.remember(release, release === current ? previous : current);
+      this.crashes = [];
       return true;
     });
   }

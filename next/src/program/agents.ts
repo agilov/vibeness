@@ -80,7 +80,11 @@ export class AgentProcesses implements Agents {
   async stop(id: string): Promise<void> {
     const run = this.runs.get(id);
     this.runs.delete(id);
-    run?.child.kill();
+    if (!run) return;
+    run.child.kill();
+    const timer = setTimeout(() => run.child.kill('SIGKILL'), 2_000);
+    timer.unref();
+    run.child.once('exit', () => clearTimeout(timer));
   }
 
   async has(id: string): Promise<boolean> {

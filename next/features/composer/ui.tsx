@@ -1,7 +1,7 @@
 import { Button } from '@vibeness/ui';
 import { ArrowUp, Square } from 'lucide-react';
 import { useState } from 'react';
-import { All, Composer, feature, useLive, type Chat } from '@vibeness/sdk/window';
+import { All, Composer, feature, statusOf, useLive, type Chat } from '@vibeness/sdk/window';
 import { AboveComposer, ComposerAction } from './api.ts';
 import './composer.css';
 
@@ -49,7 +49,7 @@ export default feature((v) => {
           <div className="comp-actions">
             <All entries={actions} props={{ chat }} />
             <span />
-            {chat?.run?.working && (
+            {chat && ['working', 'asks'].includes(statusOf(chat)) && (
               <Button size="icon" variant="secondary" aria-label="Stop" onClick={() => void v.base.call('chats.stop', { chat: chat.id })}>
                 <Square size={13} />
               </Button>

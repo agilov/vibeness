@@ -19,7 +19,8 @@ export interface CoreApi {
   state<T>(name: string, initial: T, options?: { view?(value: T, client: Client): T }): Cell<T>;
   /** What the window may ask this feature to do. */
   action<A, R>(name: string, run: (args: A, client: Client) => R): void;
-  every(ms: number, run: () => void): void;
+  /** An error is shown at the feature, and the timer goes on. */
+  every(ms: number, run: () => unknown): void;
   onStop(end: () => unknown): void;
   chats: {
     list: Readable<ChatSummary[]>;

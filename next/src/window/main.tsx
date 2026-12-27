@@ -50,6 +50,7 @@ const api = (id: string, scope: Scope): WindowApi => ({
   base: {
     client: connection.client,
     connected: connection.connected,
+    safe: connection.safe,
     chats,
     chat: (chat) => connection.chat(chat),
     features,

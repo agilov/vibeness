@@ -4,7 +4,7 @@ import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Program } from '../src/program/program.ts';
 import { startSite, SITE } from './devtools.ts';
-import { AGENT, drop, freePort, releases, temp } from './help.ts';
+import { AGENT, drop, freePort, releases, startCore, temp, writeFeature } from './help.ts';
 
 /** Pictures go here when it is set. */
 const SHOTS = process.env.SHOTS;
@@ -139,3 +139,24 @@ test('the panel on a page: chat, picked element, tools', async () => {
   expect(problems).toEqual([]);
   site.stop();
 }, 40_000);
+
+test('safe mode says so, and an agent that is silent at its start can be stopped', async () => {
+  const home = path.join(folder, 'safe');
+  writeFeature(path.join(home, 'user-features'), 'mine', { 'ui.tsx': 'export default () => {};' });
+  const running = await startCore({ release: one, home, safe: true, agent: { command: 'sleep', args: ['60'] } });
+  const { page, problems } = await open(`${running.url}/#owner`);
+  await page.getByRole('status').getByText('Safe mode').waitFor();
+  await page.getByRole('button', { name: 'Features' }).click();
+  await page.locator('[data-feature=mine]').getByText('Not running in safe mode').waitFor();
+  await page.getByRole('button', { name: 'Leave safe mode' }).waitFor();
+  await shot(page, 'safe');
+  await page.getByRole('button', { name: 'New chat' }).click();
+  await page.getByLabel('Message', { exact: true }).fill('hello');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await page.getByRole('alert').getByText('Stopped').waitFor();
+  await page.getByRole('button', { name: 'Stop' }).waitFor({ state: 'detached' });
+  expect(problems).toEqual([]);
+  await page.close();
+  await running.stop();
+}, 20_000);

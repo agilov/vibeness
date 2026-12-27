@@ -24,7 +24,7 @@ export interface CoreOptions {
   product: string[];
   project?: string;
   trustProject?: boolean;
-  /** Without features of the user. */
+  /** Features of the user are shown and do not run. */
   safe?: boolean;
   /** Of the owner. */
   token: string;
@@ -33,6 +33,8 @@ export interface CoreOptions {
   agents: Agents;
   agent: { command: string; args: string[] };
   build: Build;
+  /** How long an agent may be silent before it has a session. */
+  startWithinMs?: number;
   /** Asks the program to change to another release. */
   useRelease?(folder: string): Promise<void>;
 }
@@ -69,6 +71,10 @@ export class Core {
   private readonly watchers: FSWatcher[] = [];
   private readonly open = new Set<ServerResponse>();
   private resolved = new Map<string, Resolved>();
+  /** What went wrong in a feature that runs. */
+  private readonly troubles = new Map<string, string>();
+  private updates: Promise<void> = Promise.resolve();
+  private nextUpdate: Promise<void> | null = null;
   private stopped = false;
 
   constructor(private readonly options: CoreOptions) {
@@ -81,6 +87,7 @@ export class Core {
       folder: path.join(options.home, 'data', 'chats'),
       agents: options.agents,
       command: (chat): AgentCommand => ({ ...options.agent, cwd: existsSync(chat.folder) ? chat.folder : options.home }),
+      startWithinMs: options.startWithinMs ?? 120_000,
       mcp: (run) => [{ type: 'http', name: 'vibeness', url: `${options.address}/mcp/${run}/${this.keyOf(run)}`, headers: [] }],
     });
     this.own();
@@ -121,10 +128,21 @@ export class Core {
     for (const response of this.open) response.end();
   }
 
-  async refresh(): Promise<void> {
-    if (this.stopped) return;
-    this.resolved = await this.features.resolve();
-    await this.run();
+  /**
+   * One at a time, or a slow one would bring back what a later one has changed. Whoever asks while one is under way
+   * shares the next, which sees everything that was set until it begins.
+   */
+  refresh(): Promise<void> {
+    this.nextUpdate ??= this.updates.then(async () => {
+      this.nextUpdate = null;
+      if (this.stopped) return;
+      const resolved = await this.features.resolve();
+      if (this.stopped) return;
+      this.resolved = resolved;
+      await this.run();
+    });
+    this.updates = this.nextUpdate.catch(() => {});
+    return this.nextUpdate;
   }
 
   private async run(): Promise<void> {
@@ -132,8 +150,14 @@ export class Core {
     for (const [id, { built }] of this.resolved)
       if (built) wanted.set(id, { hash: built.hash, start: (scope) => this.begin(id, built.core && path.join(built.dir, built.core), scope) });
     await this.loader.sync(wanted);
+    this.tell();
+  }
+
+  private tell(): void {
     const status = this.loader.status.get();
-    this.infos.set([...this.resolved].map(([id, { info }]) => ({ ...info, error: info.error ?? status[id]?.error ?? null })));
+    this.infos.set(
+      [...this.resolved].map(([id, { info }]) => ({ ...info, error: info.error ?? status[id]?.error ?? this.troubles.get(id) ?? null })),
+    );
   }
 
   private async begin(id: string, file: string | undefined, scope: Scope): Promise<void> {
@@ -165,8 +189,17 @@ export class Core {
       },
       action: (name, run) => this.offer(scope, `${id}.${name}`, { feature: id, run: run as Action['run'] }),
       every: (ms, run) => {
-        const timer = setInterval(run, ms);
-        scope.onStop(() => clearInterval(timer));
+        const failed = (error: unknown) => {
+          const message = error instanceof Error ? error.message : String(error);
+          if (scope.stopped || this.troubles.get(id) === message) return;
+          this.troubles.set(id, message);
+          this.tell();
+        };
+        const timer = setInterval(() => void Promise.resolve().then(run).catch(failed), ms);
+        scope.onStop(() => {
+          clearInterval(timer);
+          this.troubles.delete(id);
+        });
       },
       onStop: (end) => scope.onStop(end),
       chats: {
@@ -255,11 +288,14 @@ export class Core {
     change<{ id: string }>('restore', ({ id }) => this.features.restore(id));
     change<Parameters<Features['choose']>[0]>('choose', (choices) => this.features.choose(choices));
     owner<{ id: string }>('features.adds', ({ id }) => this.points.of(id));
-    owner<{ folder: string }>('release.use', ({ folder }) => {
-      if (!this.options.useRelease) throw new Refused(400, 'This core has no program that could change it');
-      // The answer leaves first: this core will be gone.
-      setTimeout(() => void this.options.useRelease!(folder), 20);
-    });
+    owner('core.restart', () => this.change(this.options.release));
+    owner<{ folder: string }>('release.use', ({ folder }) => this.change(folder));
+  }
+
+  private change(folder: string): void {
+    if (!this.options.useRelease) throw new Refused(400, 'This core has no program that could change it');
+    // The answer leaves first: this core will be gone.
+    setTimeout(() => void this.options.useRelease!(folder), 20);
   }
 
   /** Features may add to a message. One that is late or fails adds nothing. */
