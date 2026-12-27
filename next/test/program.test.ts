@@ -81,9 +81,9 @@ test('the same when the core is killed', async () => {
   const id = await chat('count 300 4');
   for (let i = 1; i <= 2; i++) {
     await until('some of the answer', () => textOf(chatOf(home, id)).length > i * 80);
-    const { pid } = await until('the core', () => findCore(home));
+    const { pid } = program.running!;
     process.kill(pid, 'SIGKILL');
-    await until('another core', async () => (await findCore(home))?.pid !== pid && (await core.states()));
+    await until('another core', () => program.running && program.running.pid !== pid);
   }
   await done(id);
   expect(textOf(chatOf(home, id))).toBe(numbers(300));
@@ -160,9 +160,3 @@ test('a feature with an endless loop leads to safe mode', async () => {
   expect(states.hello.safe).toBe(true);
   expect(states['base.chats']).toHaveLength(1);
 }, 25_000);
-
-async function findCore(home: string): Promise<{ pid: number } | null> {
-  const out = await Bun.$`ps -Ao pid=,ppid=,command=`.quiet().text();
-  const line = out.split('\n').find((l) => l.includes('/core/main.js') && l.trim().split(/\s+/)[1] === String(process.pid));
-  return line ? { pid: Number(line.trim().split(/\s+/)[0]) } : null;
-}

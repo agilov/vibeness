@@ -30,5 +30,5 @@ test('the compiled program needs neither Bun nor the repository', async () => {
   await until('the answer', () => textOf(chatOf(home, chat)) === 'built here');
   child.kill('SIGTERM');
   expect(await child.exited).toBe(0);
-  expect((await Bun.$`ps -Ao command=`.quiet().text()).includes(release)).toBe(false);
+  expect(Bun.spawnSync(['ps', '-Ao', 'command=']).stdout.toString()).not.toContain(release);
 }, 30_000);

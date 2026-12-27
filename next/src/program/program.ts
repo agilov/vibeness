@@ -25,6 +25,8 @@ interface CoreProcess {
   live: Promise<void>;
   ended: Promise<void>;
   lastSeen: number;
+  pid: number;
+  over: boolean;
 }
 
 const PREPARE_WITHIN_MS = 15_000;
@@ -55,8 +57,8 @@ export class Program {
     return `http://127.0.0.1:${this.options.port}`;
   }
 
-  get running(): { release: string; safe: boolean } | null {
-    return this.core && { release: this.core.release, safe: this.core.safe };
+  get running(): { release: string; safe: boolean; pid: number } | null {
+    return this.core && { release: this.core.release, safe: this.core.safe, pid: this.core.pid };
   }
 
   private log(text: string): void {
@@ -118,6 +120,8 @@ export class Program {
     core.lastSeen = Date.now();
     core.send({ type: 'go' });
     await Promise.race([core.live, this.silence(core)]);
+    // From here on `crashed` looks after it.
+    if (core.over) throw new Error('The core has ended');
     this.core = core;
   }
 
@@ -219,7 +223,10 @@ export class Program {
       kill: () => child.kill('SIGKILL'),
       prepared: prepared.promise,
       live: live.promise,
+      pid: child.pid,
+      over: false,
       ended: child.exited.then(() => {
+        core.over = true;
         const reason = new Error('The core has ended');
         prepared.reject(reason);
         live.reject(reason);

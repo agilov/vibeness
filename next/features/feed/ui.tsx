@@ -32,6 +32,7 @@ export default feature((v) => {
   }, (a, b) => a.message === b.message && a.waits === b.waits);
 
   function View({ chat }: { chat: Chat }) {
+    const guest = useLive(v.base.client).kind === 'guest';
     const end = useRef<HTMLDivElement>(null);
     useEffect(() => {
       end.current?.scrollIntoView({ block: 'end' });
@@ -45,7 +46,8 @@ export default feature((v) => {
           {chat.asks.map((ask) => (
             <div key={ask.rpc} className="feed-ask" role="group" aria-label={ask.title}>
               <b>{ask.title}</b>
-              {ask.options.map((o) => (
+              {guest && <span>The owner has to answer.</span>}
+              {!guest && ask.options.map((o) => (
                 <Button key={o.id} size="sm" variant={o.kind?.startsWith('allow') ? 'primary' : 'outline'} onClick={() => void v.base.call('chats.answer', { chat: chat.id, rpc: ask.rpc, option: o.id })}>
                   {o.name}
                 </Button>

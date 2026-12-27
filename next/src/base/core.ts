@@ -10,9 +10,9 @@ import type { Scope } from '../kernel/scope.ts';
 import type { Build } from '../platform/builder.ts';
 import type { AgentCommand, Agents } from '../program/agents.ts';
 import { AgentTool, CanRemoveChat, PromptContext, type CoreApi } from '../sdk/core.ts';
-import { summaryOf, type Chat, type Rpc } from './chat.ts';
+import { summaryOf, type Chat, type ChatEvent, type JournalLine, type Rpc } from './chat.ts';
 import { Chats } from './chats.ts';
-import { OWNER, seesChat, seesFolder, type Client } from './clients.ts';
+import { OWNER, seesChat, startsIn, type Client } from './clients.ts';
 import { Features, type FeatureInfo, type Origin, type Resolved } from './features.ts';
 
 export interface CoreOptions {
@@ -203,21 +203,25 @@ export class Core {
     share('base.features', this.infos, (all: FeatureInfo[], client) => all.filter((f) => f.clients.includes(client.kind)));
     share('base.choices', this.features.choices, (value) => value);
     share('base.chats', this.chats.summaries, (all: Chat[], client) => all.filter((c) => seesChat(client, c)));
-    const chat = <A extends { chat: string }>(name: string, run: (args: A) => unknown) =>
+    const chat = <A extends { chat: string }>(name: string, run: (args: A, client: Client) => unknown) =>
       this.offer(null, `chats.${name}`, {
         feature: null,
         run: (args: A, client) => {
           if (!this.chats.has(args.chat) || !seesChat(client, this.chats.get(args.chat))) throw new Refused(404, 'There is no such chat');
-          return run(args);
+          return run(args, client);
         },
       });
     chat<{ chat: string; text: string }>('send', ({ chat, text }) => this.send(chat, text));
     chat('stop', ({ chat }) => this.chats.stop(chat));
-    chat<{ chat: string; rpc: Rpc; option: string | null }>('answer', ({ chat, rpc, option }) => this.chats.answer(chat, rpc, option));
+    chat<{ chat: string; rpc: Rpc; option: string | null }>('answer', ({ chat, rpc, option }, client) => {
+      // The agent asks whether it may do something on the owner's computer.
+      if (client.kind === 'guest') throw new Refused(403, 'Only the owner answers the agent');
+      this.chats.answer(chat, rpc, option);
+    });
     this.offer(null, 'chats.create', {
       feature: null,
       run: ({ folder, title }: { folder: string; title: string }, client) => {
-        if (!seesFolder(client, folder)) throw new Refused(403, 'Not in this folder');
+        if (!startsIn(client, folder)) throw new Refused(403, 'Not in this folder');
         return this.chats.create({ folder, title });
       },
     });
@@ -396,8 +400,21 @@ export class Core {
     if (!this.chats.has(id) || !seesChat(client, this.chats.get(id))) throw new Refused(404, 'There is no such chat');
     const stream = this.stream(req, res);
     const after = Number(req.headers['last-event-id'] ?? url.searchParams.get('after') ?? 0);
-    stream.onEnd(this.chats.journal(id, after, (line) => stream.write(line, line.n)));
+    stream.onEnd(this.chats.journal(id, after, (line) => stream.write(this.shown(line, client), line.n)));
     return true;
+  }
+
+  /**
+   * A line of the journal as a client may see it. What was sent to the agent stays here: it holds the key to the
+   * tools. What a feature has told the agent is for those who may use the feature.
+   */
+  private shown(line: JournalLine, client: Client): object {
+    const events = line.events.map((event): Partial<ChatEvent> => {
+      if (event.type === 'out') return { ...event, line: undefined };
+      if (event.type === 'user') return { ...event, context: event.context.filter((c) => client.kind === 'owner' || this.mayUse(client, c.feature)) };
+      return event;
+    });
+    return { ...line, events };
   }
 
   /** The tools of features, for the agent of one chat. */
