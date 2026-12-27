@@ -22,7 +22,13 @@ if (!given) {
 }
 
 startAppearance();
-const connection = new Connection(given?.base ?? '', token);
+/** What is being typed outlives loading the window again. */
+const draft = cell(sessionStorage.getItem('draft') ?? '');
+sessionStorage.removeItem('draft');
+const connection = new Connection(given?.base ?? '', token, () => {
+  sessionStorage.setItem('draft', draft.get());
+  location.reload();
+});
 const points = new Points();
 const loader = new Loader();
 const infos = connection.state<FeatureInfo[]>('base.features');
@@ -38,7 +44,7 @@ const remembered = (name: string) => {
 const folder = cell(given?.folder ?? '');
 const start = cell<ReturnType<WindowApi['app']['start']['get']>>({ wants: {} });
 const chat = remembered('chat');
-const app: WindowApi['app'] = { profile: connection.profile, chat, page: cell<string | null>(null), draft: cell(''), folder, start };
+const app: WindowApi['app'] = { profile: connection.profile, chat, page: cell<string | null>(null), draft, folder, start };
 
 const profiles = derived(() => connection.state<Profile[]>('base.profiles').get() ?? []);
 const allChats = connection.state<ReturnType<WindowApi['base']['chats']['get']>>('base.chats');

@@ -184,3 +184,18 @@ test('a feature with an endless loop leads to safe mode', async () => {
   await until('the normal mode', async () => program.running?.safe === false && (await core.states()));
   expect(JSON.parse(readFileSync(path.join(home, 'release.json'), 'utf8'))).toEqual({ current: one, previous: null });
 }, 25_000);
+
+test('a core that no longer listens does not bring down the program', async () => {
+  // As in the moment between the end of a core and the word of it.
+  const deaf = path.join(folder, `deaf-${Date.now()}`);
+  await Bun.$`cp -R ${one} ${deaf}`.quiet();
+  writeFileSync(
+    path.join(deaf, 'core', 'main.js'),
+    'process.on("message", () => { process.send({ type: "live", port: 9 }); setTimeout(() => process.disconnect(), 20); }); process.send({ type: "prepared" }); setTimeout(() => {}, 5_000)',
+  );
+  program = new Program({ home, release: deaf, port: await freePort(), agent: AGENT });
+  await program.start();
+  await Bun.sleep(150);
+  expect(program.running).not.toBeNull();
+  await program.stop();
+});

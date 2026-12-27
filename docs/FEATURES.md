@@ -199,7 +199,8 @@ A release says which version of the protocol between program and core it needs (
 newer program is refused.
 
 The agents notice nothing, because the program holds their processes, **and the port**: a connection that arrives while there
-is no core waits for the next one. The window reconnects by itself and keeps what is being typed. A core that crashes is
+is no core waits for the next one. The window reconnects by itself and keeps what is being typed. If the release brings another window, it loads itself again
+before it gets the new features, which may count on what only the new one has. A core that crashes is
 replaced in the same way. One that hangs is ended and started again without the features of the user.
 
 ## Who is connected

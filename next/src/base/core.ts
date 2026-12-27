@@ -105,7 +105,11 @@ export class Core {
   private secondLook: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
 
+  /** Which window belongs to this release. */
+  private readonly windowHash: string | undefined;
+
   constructor(private readonly options: CoreOptions) {
+    this.windowHash = /data-window="(\w+)"/.exec(readFileSync(path.join(options.release, 'window', 'index.html'), 'utf8'))?.[1];
     mkdirSync(options.home, { recursive: true });
     this.clients.set(options.token, OWNER);
     this.features = new Features({ ...options, project: options.project ?? null, trustProject: options.trustProject ?? false, safe: options.safe ?? false });
@@ -644,7 +648,7 @@ export class Core {
   /** All state this client may see, then every change of it. */
   private follow(req: IncomingMessage, res: ServerResponse, client: Client): true {
     const stream = this.stream(req, res);
-    stream.write({ type: 'hello', version: this.options.version, safe: this.options.safe ?? false, client, profile: this.profileOf(client) });
+    stream.write({ type: 'hello', version: this.options.version, window: this.windowHash, safe: this.options.safe ?? false, client, profile: this.profileOf(client) });
     const followed = new Map<string, { state: State; stop(): void }>();
     const last = new Map<string, string>();
     const tell = (name: string, state: State) => {

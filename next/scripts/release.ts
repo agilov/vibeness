@@ -2,7 +2,7 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { writeBuilt } from '../src/base/features.ts';
-import { REACT, SHARED } from '../src/platform/builder.ts';
+import { REACT, SHARED, hashOf } from '../src/platform/builder.ts';
 import { bunBuild } from '../src/platform/bun-build.ts';
 import { PROTOCOL } from '../src/program/messages.ts';
 
@@ -54,8 +54,10 @@ export async function buildRelease(out: string, version: string): Promise<string
   for (const [name, entry] of Object.entries(sdk))
     await bundle({ entrypoints: [path.resolve(ROOT, entry)], outdir: path.join(out, 'sdk'), naming: `${name}.js`, target: name === 'core' ? 'node' : 'browser', external: SHARED });
 
+  const files = [...new Bun.Glob('**/*').scanSync(path.join(out, 'window'))].sort();
+  const windowHash = hashOf(...files.flatMap((name) => [name, readFileSync(path.join(out, 'window', name), 'utf8')]));
   const page = (map: Record<string, string>) =>
-    `<!doctype html><html lang="en" data-theme="vibeness" data-mode="dark"><head><meta charset="utf-8"><title>Vibeness</title>\n<script type="importmap">${JSON.stringify({ imports: map })}</script>\n<link rel="stylesheet" href="/assets/window.css"></head><body><div id="root"></div><script type="module" src="/assets/main.js"></script></body></html>`;
+    `<!doctype html><html lang="en" data-theme="vibeness" data-mode="dark" data-window="${windowHash}"><head><meta charset="utf-8"><title>Vibeness</title>\n<script type="importmap">${JSON.stringify({ imports: map })}</script>\n<link rel="stylesheet" href="/assets/window.css"></head><body><div id="root"></div><script type="module" src="/assets/main.js"></script></body></html>`;
   writeFileSync(path.join(out, 'window', 'index.html'), page(imports));
 
   cpSync(path.join(ROOT, 'features'), path.join(out, 'features'), { recursive: true });

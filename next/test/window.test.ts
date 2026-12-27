@@ -286,3 +286,28 @@ test('two profiles in the window, and another window beside it', async () => {
   await page.close();
   await running.stop();
 }, 30_000);
+
+test('a window from an older release loads itself again and keeps what is being typed', async () => {
+  const program = new Program({ home: path.join(folder, 'newer'), release: one, port: await freePort(), agent: AGENT });
+  await program.start();
+  const { page, problems } = await open(`${program.url}/#${program.token}`);
+  await page.getByRole('button', { name: 'Features' }).click();
+  await page.evaluate(() => void ((window as any).same = true));
+  await page.getByRole('button', { name: 'New chat' }).click();
+  await page.getByLabel('Message', { exact: true }).fill('a draft');
+  // Its features may count on what only the new window has.
+  const newer = path.join(folder, 'newer-release');
+  cpSync(two, newer, { recursive: true });
+  const html = path.join(newer, 'window/index.html');
+  writeFileSync(html, readFileSync(html, 'utf8').replace(/data-window="\w+"/, 'data-window="another"'));
+  expect(await program.use(newer)).toBe(true);
+  await page.waitForFunction(() => !(window as any).same && document.documentElement.dataset.window === 'another');
+  await page.waitForFunction(() => document.querySelector('textarea')?.value === 'a draft');
+  // And only once.
+  await page.evaluate(() => void ((window as any).same = true));
+  await Bun.sleep(500);
+  expect(await page.evaluate(() => (window as any).same)).toBe(true);
+  expect(problems).toEqual([]);
+  await page.close();
+  await program.stop();
+}, 20_000);

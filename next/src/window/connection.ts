@@ -15,12 +15,18 @@ export class Connection {
   private readonly states = new Map<string, Cell<any>>();
   private readonly chats = new Map<string, Readable<Chat>>();
 
-  constructor(readonly base: string, readonly token: string) {
+  /** `outdated`: the core has come with another window than this one. */
+  constructor(readonly base: string, readonly token: string, outdated: () => void) {
     // Reconnects by itself, also while the core is being changed.
     const events = new EventSource(this.address('/events'));
     events.onmessage = ({ data }) => {
       const message = JSON.parse(data);
       if (message.type === 'hello') {
+        // Before its features arrive: they may count on what this window does not have.
+        if (message.window !== document.documentElement.dataset.window) {
+          events.close();
+          return outdated();
+        }
         this.version.set(message.version);
         this.safe.set(message.safe);
         this.client.set(message.client);

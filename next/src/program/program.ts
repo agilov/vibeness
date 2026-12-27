@@ -233,7 +233,12 @@ export class Program {
       release,
       safe,
       send: (message) => {
-        if (child.exitCode === null && !child.killed) child.send(message);
+        // It may be gone without our having heard of it. The next core reads on from the journal.
+        try {
+          child.send(message);
+        } catch {
+          // Its end is told by `ended`.
+        }
       },
       kill: () => child.kill('SIGKILL'),
       prepared: prepared.promise,
