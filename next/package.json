@@ -9,6 +9,7 @@
     "release": "bun scripts/release.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test ./test",
-    "real": "bun test/real.ts"
+    "real": "bun test/real.ts",
+    "real:work": "bun test/real-work.ts"
   }
 }

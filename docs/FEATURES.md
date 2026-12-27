@@ -51,6 +51,10 @@ written down before it is done. That is how a window catches up after a lost con
 - An event that a core does not know is passed over, so an older core can read the journal of a newer one. What it would
   misunderstand raises the **format** (`v` in the journal), and then it leaves that chat alone.
 - A damaged journal is shown up to the damage, with the reason. Nothing is written to it, and the other chats open.
+- **Subagents** are part of the chat that has started them, with messages of their own.
+- Pictures are files beside the journal, which only names them. Long texts of tools are cut at 20,000 characters.
+- **A chat at rest is not read.** An index has its line for the sidebar; the journal is read when somebody looks, searches or writes, and
+  let go after five minutes. Whether the index is still right shows in the size and time of the journal.
 - After the end of its process, an agent goes on with its session: `session/resume`, else `session/load`, else a new one.
   What the agent repeats while it loads does not go into the journal a second time. If it has to begin anew, the window
   says so.
@@ -100,6 +104,16 @@ actions, chats, timers. That is all; new abilities are new points and not new me
 
 If the API is not enough: copy the feature and change the copy, or add a point to the core. Patching the core from a
 feature is not possible, because every update would break it.
+
+### Data
+
+What a feature keeps has a **format**: the number of `steps` it declares, plus one. When the shape changes, the feature adds a step
+that makes the new one of the old one, and never changes a step that was there.
+
+- Before the steps run, the data is copied. If a step fails, everything is as it was, and the feature does not start.
+- **An older version cannot understand newer data.** After going back, it works with the copy from before the update, and the page of
+  features says so and where the newer data is. Without a copy it does not start. Nothing is ever overwritten that was not understood.
+- After another update, what was done last counts.
 
 ### Settings
 
@@ -209,10 +223,32 @@ replaced in the same way. One that hangs is ended and started again without the 
 | --- | --- |
 | **Owner**: the window | everything |
 | **Project**: the panel on a page | chats of one profile in its folder, features that name `project` in `clients` |
-| **Guest**: a website | one chat, and does not answer when the agent asks for a permission |
+| **Guest**: a website | one chat that was made for it: what was said, and that something is being done, but not what |
 
 The mode of an agent decides what it may do without asking, so only the owner sets it. Folders are compared by where they really lead, without `..` and links. The journal goes out without what was sent to the
 agent, which holds its key to the tools, and what a feature has told the agent only to those who may use that feature.
+
+### What agents may do for others
+
+Whoever can write to an agent can have it do things. So it matters who has begun a chat (`from` in the journal):
+
+| Chat of | The agent |
+| --- | --- |
+| the owner | has the mode that the owner has chosen |
+| a page | always asks first, and nothing is allowed for ever |
+| a website | the same, has no tools of its own, no subagents, and only tools of features that name `guest` in `clients` |
+
+- **How an agent is limited, its feature knows** (`AgentKind`): `careful` is the mode in which it asks, `confined` starts it without
+  tools of its own. An agent without them cannot be used by pages or websites. For websites that is only Claude Code so far.
+- The base brings the agent into that mode before the first message, and back into it if it leaves. If that does not work, the
+  agent is ended.
+- **Every script on a page can do what the panel can**, also one from elsewhere. So the panel cannot answer the agent. The question is
+  in a frame with an address of its own, which the browser keeps those scripts out of. It takes only clicks of a person, on
+  something that was visible for a moment. `trustPage: true` in the Vite config turns this off.
+- A website sends neither commands (`/…`) nor files by their path (`@…`).
+- **Tools of features** are asked about like those of the agent. A tool that says it is `free` is allowed without a question, but only in
+  a feature as it came with Vibeness, not in a copy or one of the user. The feature with the agent says which tool a question is
+  about, by what the agent itself reports and not the model.
 
 The base checks this for every state and action. The state of a feature can have a `view` per client. Agents have an
 address of their own per process, which leads to the tools of features and nothing else.
@@ -229,6 +265,12 @@ A second window with another list of features (`products.json`), and not a secon
 | Only there | sidebar, search, tasks | `page`: picking elements, *planned:* pictures, console, undo |
 | The same | kernel, base, chat, composer, notes | |
 | Features of the project | *planned* | yes |
+
+**The feed is that of today's desktop**: plan, thoughts and tools in one line, diffs, Markdown, pictures, subagents. It is an ordinary
+feature that both products use. It needed nothing new from the kernel, and one point more: `ToolLook`, for features that show
+calls of their tools in their own way. Questions of the agent are an addition of the feed to `AboveComposer`. Markdown is a shared
+module (`@vibeness/markdown`), so a copy of the feed needs no packages. It loads no pictures from elsewhere: their address could carry
+away what the agent knows.
 
 A tool of today is a feature that adds to `Card` of the panel. If it also adds to `Panel` of the desktop, it shows there,
 too: where a frame is missing, nobody reads that addition. Kernel and base use nothing of Bun; what differs is handed in
@@ -269,8 +311,6 @@ and the features the user has approved, already built.
 - **Features of a project** run at once in its own dev server, as `vite.config.ts` does. In the desktop they are *planned* and
   open: a core takes one project, and the desktop has many.
 - *Planned:* releases are signed with a key that is not on the server that delivers them; older ones are refused.
-- *Planned:* tools of features ask for permission. Today's rule, that Vibeness approves its own tools, stays only for unchanged
-  features of a release.
 
 ## A copy of a feature
 
@@ -295,7 +335,10 @@ If the window itself is broken, a small page outside all features names the culp
 **With the real Claude Code**, by hand (`bun run real`, Dec 27, 2026): three changes of the core during one answer, a tool of a
 feature, a session that goes on after a new start, a chosen model, and stopping.
 
-Also: rights of clients, approval, copies, damaged files, sessions after a restart, silent agents, going back to an old
+**What it does and may not do**, also by hand (`bun run real:work`, Dec 28, 2026): a diff, a picture, a subagent; for a page it asks before
+a command, for a website it has no tools.
+
+Also: data of features there and back, rights of clients, approval, copies, damaged files, sessions after a restart, silent agents, going back to an old
 release, and the compiled program without Bun or repository.
 
 **Two mistakes it has found**, both now rules above: the new core read the journals while the old one still wrote, and
@@ -304,26 +347,22 @@ the SDK kept a variable of its own, so a feature did not notice changes in anoth
 ## Not solved
 
 - **A call of a tool when the core crashes** is lost if it was running; one that comes later waits.
-- **Guests have the agent of the owner**, with the mode it starts in, which may be one that asks for nothing. Before websites are
-  connected, their agents need the limits they have in today's desktop.
+- **Websites:** the limits are there; links, their end and the way through the relay are not. Codex and Antigravity still need `confined`
+  (`guest-session.ts` has it), and the tools of the website itself are missing.
 - **A feature that hangs** stops the core until the program notices, five seconds later. Real isolation needs a process per feature.
 - **Which feature is on, on which server.** Proposal: every core keeps its own list; a new server gets a copy of the desktop's.
-- **Who answers for a project.** The panel may answer when the agent asks for a permission, although code of the page can get
-  at its key. Without that, nobody could answer: a dev server has no window of the owner.
 - **Uncaught errors in the dev server.** There the process belongs to Vite, so such an error of a feature still ends it.
-- **Old journals.** They only grow, and all of them are read at the start. They need summaries.
+- **Old journals** only grow. A chat with 1,500 questions (12 MB) opens in one to two seconds; much longer ones need a beginning that was
+  put together before.
 - **npm packages** in features of the user: they work if they are in the folder; nothing installs them yet.
 
-- **Data of a feature after an update.** An older version may not understand it when the user goes back. Proposal: a number for the
-  format, a step from one to the next, and a copy before it.
-
-Not tried: a separate login with the real Claude Code, Codex and Antigravity, the window of Tauri, Windows and Linux, long chats.
+Not tried: a separate login with the real Claude Code, Codex and Antigravity, the window of Tauri, Windows and Linux.
 
 ## The way there
 
-1. **Base:** what `agent-core` knows about agents (subagents, plans, usage, limits, pictures), signing in. The journal replaces both
+1. **Base:** the rest of what `agent-core` knows about agents (commands, moving and copying chats), signing in. The journal replaces both
    `acp-session.ts`.
-2. **Window:** chat, composer and sidebar with everything they do today; the e2e tests describe it. From here on it can
+2. **Window:** composer and sidebar with everything they do today; the e2e tests describe it. From here on it can
    be used every day, next to the old one and with a home of its own.
 3. **Features:** tasks with their working copies, terminal, import, hosts, websites; the chats of today are imported.
 4. **Web DevTools** with its own core, then connected.

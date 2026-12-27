@@ -1,6 +1,6 @@
 /** What the window half of a feature may import. Built into every feature; only React exists once. */
 import { Component, useMemo, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
-import { statusOf, type Chat, type ChatStatus, type ChatSummary, type Message, type Option, type Part, type Rpc } from '../base/chat.ts';
+import { isActive, statusOf, type Ask, type Chat, type ChatStatus, type ChatSummary, type FileRef, type Message, type Option, type Part, type PlanEntry, type Rpc, type Subagent } from '../base/chat.ts';
 import type { Client } from '../base/clients.ts';
 import type { AgentInfo } from '../base/core.ts';
 import type { FeatureInfo } from '../base/features.ts';
@@ -8,8 +8,8 @@ import type { Profile, Setting, Settings, Value } from '../base/profiles.ts';
 import { cell, derived, type Cell, type Readable } from '../kernel/cell.ts';
 import { point, type AddOptions, type Choices, type Entry, type Point, type Verdict } from '../kernel/point.ts';
 
-export { cell, derived, point, statusOf };
-export type { AddOptions, AgentInfo, Cell, Chat, ChatStatus, ChatSummary, Choices, Client, Entry, FeatureInfo, Message, Option, Part, Point, Profile, Readable, Rpc, Setting, Settings, Value, Verdict };
+export { cell, derived, isActive, point, statusOf };
+export type { AddOptions, AgentInfo, Ask, Cell, Chat, ChatStatus, ChatSummary, Choices, Client, Entry, FeatureInfo, FileRef, Message, Option, Part, PlanEntry, Point, Profile, Readable, Rpc, Setting, Settings, Subagent, Value, Verdict };
 
 export interface WindowApi {
   readonly id: string;
@@ -35,6 +35,8 @@ export interface WindowApi {
     /** Those of the profile of the window. */
     chats: Readable<ChatSummary[]>;
     chat(id: string): Readable<Chat>;
+    /** The address of a picture that was sent in a chat. */
+    file(chat: string, id: string): string;
     features: Readable<FeatureInfo[]>;
     /** Of the window: features that failed here. */
     failed: Readable<Record<string, string>>;

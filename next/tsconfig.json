@@ -7,6 +7,7 @@
     "paths": {
       "@vibeness/sdk": ["./src/sdk/core.ts"],
       "@vibeness/sdk/window": ["./src/sdk/window.tsx"],
+      "@vibeness/markdown": ["./src/window/markdown.tsx"],
       "@features/*": ["./features/*/api.ts"]
     }
   },

@@ -241,10 +241,18 @@ function say(messages: Message[], e: Said, line: JournalLine, going: boolean, op
   return answer(messages, line, going, ({ parts }) => ({ parts: addText(parts, e.type, e.text) }));
 }
 
+/** What the user has written in the meantime waits below the answer in progress. */
+function inAnswer(chat: Chat, change: (messages: Message[]) => Message[]): Message[] {
+  const first = chat.messages.findIndex((m) => chat.waiting.includes(m.id));
+  if (first === -1) return change(chat.messages);
+  return [...change(chat.messages.slice(0, first)), ...chat.messages.slice(first)];
+}
+
 function endTurn(chat: Chat, line: JournalLine, error?: string): Chat {
   if (!chat.run?.working) return chat;
-  const going = chat.messages.at(-1)?.role === 'agent';
-  const messages = going || error ? answer(chat.messages, line, true, () => ({ doneAt: line.at, ...(error && { error }) })) : chat.messages;
+  const messages = inAnswer(chat, (said) =>
+    said.at(-1)?.role === 'agent' || error ? answer(said, line, true, () => ({ doneAt: line.at, ...(error && { error }) })) : said,
+  );
   return { ...chat, messages, asks: [], run: { ...chat.run, working: false } };
 }
 
@@ -346,7 +354,7 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
       let next = chat;
       // The caller is known by the subagent it has started, to hear of its end.
       if (e.type === 'tool' && e.subagent) next = changeSubagent(next, e.subagent, () => ({ call: e.id }));
-      if (e.of === undefined) return { ...next, messages: say(next.messages, e, line, run?.working ?? false) };
+      if (e.of === undefined) return { ...next, messages: inAnswer(next, (said) => say(said, e, line, run?.working ?? false)) };
       return changeSubagent(next, e.of, ({ messages }) => {
         const last = messages.at(-1);
         return { messages: say(messages, e, line, last?.role === 'agent' && last.doneAt === undefined, true) };

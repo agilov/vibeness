@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, truncateSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { cell, type Cell } from '../kernel/cell.ts';
 import type { AgentCommand, AgentLine, Agents } from '../program/agents.ts';
@@ -51,9 +51,23 @@ export interface ChatsOptions {
   offered(chat: Chat): void;
 }
 
+/** A chat at rest: what the list shows of it, as long as nobody has touched its journal. */
+interface AtRest {
+  size: number;
+  mtime: number;
+  summary: ChatSummary;
+}
+/** Of the list of chats at rest. Another number, and all journals are read once. */
+const INDEX = 1;
+/** So long after nobody looks at a chat, only its line in the list stays. */
+const REST_AFTER_MS = 5 * 60_000;
+
 /** The chats. Everything goes through `append`: first the journal, then the deed. */
 export class Chats {
   private readonly live = new Map<string, Live>();
+  private readonly resting = new Map<string, AtRest>();
+  private readonly usedAt = new Map<string, number>();
+  private timer: ReturnType<typeof setInterval> | undefined;
   readonly summaries: Cell<ChatSummary[]> = cell<ChatSummary[]>([]);
 
   constructor(private readonly options: ChatsOptions) {}
@@ -62,8 +76,66 @@ export class Chats {
   open(): void {
     const { folder } = this.options;
     mkdirSync(folder, { recursive: true });
-    for (const name of readdirSync(folder)) if (name.endsWith('.jsonl')) this.load(path.join(folder, name));
+    const known = this.readIndex();
+    for (const name of readdirSync(folder)) {
+      if (!name.endsWith('.jsonl')) continue;
+      const file = path.join(folder, name);
+      const id = path.basename(name, '.jsonl');
+      const { size, mtimeMs } = statSync(file);
+      if (known[id]?.size === size && known[id].mtime === mtimeMs) this.resting.set(id, known[id]);
+      else this.load(file);
+    }
     this.summarize();
+    this.timer = setInterval(() => this.rest(), REST_AFTER_MS / 5);
+    this.timer.unref?.();
+  }
+
+  private get index(): string {
+    return path.join(this.options.folder, 'index.json');
+  }
+
+  /** Nothing is lost without it. */
+  private readIndex(): Record<string, AtRest> {
+    try {
+      const { v, chats } = JSON.parse(readFileSync(this.index, 'utf8'));
+      return v === INDEX ? chats : {};
+    } catch {
+      return {};
+    }
+  }
+
+  /** Only to be faster the next time, so whatever goes wrong here does not matter: an old list is noticed. */
+  private writeIndex(): void {
+    try {
+      const atRest = [...this.live].flatMap(([id, live]) => (this.canRest(live) ? [[id, this.atRest(live)] as const] : []));
+      writeFileSync(`${this.index}.tmp`, JSON.stringify({ v: INDEX, chats: Object.fromEntries([...this.resting, ...atRest]) }));
+      renameSync(`${this.index}.tmp`, this.index);
+    } catch {
+      // Every journal that has changed since is read.
+    }
+  }
+
+  private canRest = ({ chat, broken, followers }: Live) => broken === null && !chat.run && chat.waiting.length === 0 && followers.size === 0;
+
+  private atRest({ chat, file }: Live): AtRest {
+    const { size, mtimeMs } = statSync(file);
+    return { size, mtime: mtimeMs, summary: summaryOf(chat) };
+  }
+
+  /** Lets go of chats that nobody has looked at for a while. They are read again when somebody does. */
+  rest(after = REST_AFTER_MS): void {
+    for (const [id, live] of this.live) {
+      if (!this.canRest(live) || Date.now() - (this.usedAt.get(id) ?? 0) < after) continue;
+      this.resting.set(id, this.atRest(live));
+      this.live.delete(id);
+      this.usedAt.delete(id);
+    }
+    this.writeIndex();
+  }
+
+  /** How many chats are in memory. */
+  get awake(): number {
+    return this.live.size;
   }
 
   private load(file: string): void {
@@ -128,6 +200,8 @@ export class Chats {
 
   /** Lets go of the agents without stopping them. */
   release(): void {
+    clearInterval(this.timer);
+    this.writeIndex();
     for (const live of this.live.values()) {
       live.unfollow?.();
       live.unfollow = null;
@@ -136,8 +210,13 @@ export class Chats {
   }
 
   private find(id: string): Live {
+    if (this.resting.has(id)) {
+      this.load(path.join(this.options.folder, `${id}.jsonl`));
+      this.resting.delete(id);
+    }
     const live = this.live.get(id);
     if (!live) throw new Error('There is no such chat');
+    this.usedAt.set(id, Date.now());
     return live;
   }
 
@@ -152,7 +231,7 @@ export class Chats {
   }
 
   has(id: string): boolean {
-    return this.live.has(id);
+    return this.live.has(id) || this.resting.has(id);
   }
 
   /** The chat that an agent process works for. */
@@ -274,7 +353,7 @@ export class Chats {
   }
 
   private summarize(): void {
-    this.summaries.set([...this.live.values()].map((l) => summaryOf(l.chat, l.broken)).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1)));
+    this.summaries.set([...[...this.resting.values()].map((r) => r.summary), ...[...this.live.values()].map((l) => summaryOf(l.chat, l.broken))].sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1)));
   }
 
   /** Writes down what is about to happen, then does it. */

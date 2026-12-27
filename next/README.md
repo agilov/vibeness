@@ -7,12 +7,14 @@ products do not depend on it, and it writes only to `dist/` and temporary folder
 bun run dev          # on http://127.0.0.1:1520/#dev
 bun run typecheck
 bun run test
-bun run real claude haiku   # with the real agent: uses your login and a little of your limit
+bun run real claude haiku        # with the real agent: uses your login and a little of your limit
+bun run real:work claude haiku   # what it does, and what it may not do for pages and websites
 ```
 
 `dev` turns every change in `src` and `features` into a release and changes the core under the open window.
 
-The fake agent does what a message says: `count 300 20`, `ask`, `tools`, `tool notes_add {"text":"hi"}`, `context`, `remember`, `crash`.
+The fake agent does what a message says: `count 300 20`, `ask`, `tools`, `tool notes_add {"text":"hi"}`, `context`, `remember`, `crash`,
+`plan`, `edit src/a.ts`, `run make`, `team` (subagents), `look` (with a pasted picture).
 It is the agent *Custom* in a new chat; Claude Code, Codex and Antigravity are beside it and work with your real login, in
 `/tmp`.
 

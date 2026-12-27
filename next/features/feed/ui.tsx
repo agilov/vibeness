@@ -1,66 +1,165 @@
-import { Button } from '@vibeness/ui';
-import { Fragment, memo, useEffect, useRef } from 'react';
-import { All, feature, Feed, useLive, type Chat, type Message, type Part } from '@vibeness/sdk/window';
-import { MessageFooter } from './api.ts';
+import { ArrowDown, ArrowLeft } from 'lucide-react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { All, cell, feature, Feed, isActive, useLive, type Chat, type FileRef, type Message, type Subagent } from '@vibeness/sdk/window';
+import { AboveComposer } from '@features/composer';
+import { MessageFooter, ToolLook, type ToolCall } from './api.ts';
+import { AskCard, AskFrame } from './asks.tsx';
+import { Lightbox, type Picture } from './lightbox.tsx';
+import { Busy, MessageView, type Looks } from './message.tsx';
 import './feed.css';
 
+/** So many messages are there at once; the others come when they are asked for. */
+const STEP = 18;
+const ENDS = { running: null, waiting: null, done: 'Finished.', failed: 'Failed.', stopped: 'Stopped.' };
+
 export default feature((v) => {
-  function PartView({ part }: { part: Part }) {
-    if (part.type === 'tool')
-      return (
-        <details className="feed-tool">
-          <summary>
-            {part.title} <em>{part.status}</em>
-          </summary>
-          {part.output && <pre>{part.output}</pre>}
-        </details>
-      );
-    return <p className={part.type === 'thought' ? 'feed-thought' : undefined}>{part.text}</p>;
+  function useLooks(): Looks {
+    const all = useLive(v.read(ToolLook));
+    return useMemo(() => {
+      const lookOf = (call: ToolCall) => all.find((l) => l.value.match(call))?.value;
+      return {
+        doing: (call) => lookOf(call)?.label?.(call) ?? (call.kind === 'execute' ? `Running ${call.title}` : call.title),
+        bodyOf: (call) => lookOf(call)?.Body,
+      };
+    }, [all]);
   }
 
-  const MessageView = memo(function MessageView({ chat, message, waits }: { chat: Chat; message: Message; waits: boolean }) {
-    const footers = useLive(v.read(MessageFooter));
-    return (
-      <article data-role={message.role} data-waits={waits}>
-        {message.parts.map((part, i) => (
-          <PartView key={i} part={part} />
-        ))}
-        {message.error && <p role="alert" className="feed-error">{message.error}</p>}
-        <All entries={footers} props={{ chat, message }} />
-      </article>
-    );
-  }, (a, b) => a.message === b.message && a.waits === b.waits);
-
-  function View({ chat }: { chat: Chat }) {
-    const guest = useLive(v.base.client).kind === 'guest';
-    const end = useRef<HTMLDivElement>(null);
+  /** Stays at the end while the user is there, and nowhere else. */
+  function useEnd(changes: unknown) {
+    const viewport = useRef<HTMLDivElement>(null);
+    const follows = useRef(true);
+    const [away, setAway] = useState(false);
+    const toEnd = useCallback(() => {
+      const at = viewport.current;
+      if (at) at.scrollTop = at.scrollHeight;
+    }, []);
+    useLayoutEffect(() => {
+      if (follows.current) toEnd();
+    }, [changes, toEnd]);
     useEffect(() => {
-      end.current?.scrollIntoView({ block: 'end' });
-    }, [chat]);
+      const at = viewport.current!;
+      // Its own height changes with what is above the composer, and pictures and closed messages get theirs late.
+      const observer = new ResizeObserver(() => follows.current && toEnd());
+      observer.observe(at);
+      const onScroll = () => {
+        const left = at.scrollHeight - at.clientHeight - at.scrollTop;
+        follows.current = left < 40;
+        setAway(left > 200);
+      };
+      at.addEventListener('scroll', onScroll, { passive: true });
+      return () => {
+        observer.disconnect();
+        at.removeEventListener('scroll', onScroll);
+      };
+    }, [toEnd]);
+    return { viewport, away, toEnd };
+  }
+
+  function Messages({ chat, messages, going, children }: { chat: Chat; messages: Message[]; going: Message | undefined; children?: React.ReactNode }) {
+    const footers = useLive(v.read(MessageFooter));
+    const looks = useLooks();
+    const { viewport, away, toEnd } = useEnd(messages);
+    const [most, setMost] = useState(STEP);
+    const [picture, setPicture] = useState<Picture | null>(null);
+    const hidden = Math.max(0, messages.length - most);
+    const before = useRef(0);
+    const showEarlier = () => {
+      before.current = viewport.current!.scrollHeight;
+      setMost(most + STEP * 3);
+    };
+    // What was being read stays where it is.
+    useLayoutEffect(() => {
+      if (before.current > 0) viewport.current!.scrollTop += viewport.current!.scrollHeight - before.current;
+      before.current = 0;
+    }, [most, viewport]);
+    const { id } = chat;
+    const addressOf = useCallback((file: FileRef) => v.base.file(id, file.id), [id]);
+    const openSubagent = useCallback((agent: string) => shown.set({ chat: id, id: agent }), [id]);
+    const close = useCallback(() => setPicture(null), []);
     return (
-      <div className="feed" role="log" aria-label="Messages">
-        <div className="feed-column">
-          {chat.messages.map((m) => (
+      <>
+        <div ref={viewport} className="dt-viewport" role="log" aria-label="Messages">
+          {hidden > 0 && (
+            <div className="vn-load-earlier-wrap">
+              <button type="button" className="vn-load-earlier-btn" onClick={showEarlier}>Show earlier messages ({hidden} hidden)</button>
+            </div>
+          )}
+          {messages.slice(hidden).map((m) => (
             <Fragment key={m.id}>
               {m.anew && <p className="feed-anew">The agent has started anew and does not know what was said before.</p>}
-              <MessageView chat={chat} message={m} waits={chat.waiting.includes(m.id)} />
+              <MessageView message={m} waits={chat.waiting.includes(m.id)} going={m === going} looks={looks} addressOf={addressOf} onOpenPicture={setPicture} onOpenSubagent={openSubagent} />
+              {footers.length > 0 && <All entries={footers} props={{ chat, message: m }} />}
             </Fragment>
           ))}
-          {chat.asks.map((ask) => (
-            <div key={ask.rpc} className="feed-ask" role="group" aria-label={ask.title}>
-              <b>{ask.title}</b>
-              {guest && <span>The owner has to answer.</span>}
-              {!guest && ask.options.map((o) => (
-                <Button key={o.id} size="sm" variant={o.kind?.startsWith('allow') ? 'primary' : 'outline'} onClick={() => void v.base.call('chats.answer', { chat: chat.id, rpc: ask.rpc, option: o.id })}>
-                  {o.name}
-                </Button>
-              ))}
-            </div>
-          ))}
-          <div ref={end} />
+          {children}
         </div>
+        {away && (
+          <button type="button" className="vn-scroll-bottom-btn" aria-label="Scroll to bottom" onClick={toEnd}><ArrowDown size={15} /></button>
+        )}
+        {picture && <Lightbox picture={picture} onClose={close} />}
+      </>
+    );
+  }
+
+  /** The subagent on screen, by chat. The composer below stays: what is written there goes to the agent of the chat. */
+  const shown = cell<{ chat: string; id: string } | null>(null);
+
+  function SubagentView({ chat, agent }: { chat: Chat; agent: Subagent }) {
+    const back = agent.parent;
+    const from = chat.subagents.find((a) => a.id === back);
+    const goBack = useCallback(() => shown.set(back === null ? null : { chat: chat.id, id: back }), [back, chat.id]);
+    useEffect(() => {
+      const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !e.defaultPrevented && goBack();
+      window.addEventListener('keydown', onKey);
+      return () => window.removeEventListener('keydown', onKey);
+    }, [goBack]);
+    const last = agent.messages.at(-1);
+    return (
+      <section className="feed" aria-label={`Subagent ${agent.number}`}>
+        <div className="vn-subagent-head">
+          <button type="button" onClick={goBack}><ArrowLeft size={13} /><span>{from?.title ?? chat.title}</span></button>
+          <strong>Subagent {agent.number}: {agent.title}</strong>
+        </div>
+        <Messages chat={chat} messages={agent.messages} going={isActive(agent) && last?.role === 'agent' && last.doneAt === undefined ? last : undefined}>
+          {agent.messages.length === 0 && <p className="vn-subagent-note">It has not said anything yet.</p>}
+          {isActive(agent) && last?.role !== 'agent' && <Busy text="Thinking…" />}
+          {ENDS[agent.state] && <p className="vn-subagent-note" data-state={agent.state}>{ENDS[agent.state]} {agent.error}</p>}
+        </Messages>
+      </section>
+    );
+  }
+
+  function View({ chat }: { chat: Chat }) {
+    const open = useLive(shown);
+    const agent = open?.chat === chat.id ? chat.subagents.find((a) => a.id === open.id) : undefined;
+    if (agent) return <SubagentView key={agent.id} chat={chat} agent={agent} />;
+    const answered = chat.messages.filter((m) => !chat.waiting.includes(m.id)).at(-1);
+    const works = chat.run?.working ?? false;
+    const going = works && answered?.role === 'agent' ? answered : undefined;
+    // Before the first word of the answer there is no message yet.
+    const busy = !going && (works || chat.waiting.length > 0) ? (chat.run?.session ? 'Thinking…' : 'Starting the agent…') : null;
+    return (
+      <div className="feed">
+        <Messages key={chat.id} chat={chat} messages={chat.messages} going={going}>
+          {busy && <Busy text={busy} />}
+        </Messages>
       </div>
     );
   }
+
+  function Asks({ chat }: { chat: Chat | null }) {
+    const client = useLive(v.base.client);
+    if (!chat || chat.asks.length === 0) return null;
+    if (client.kind === 'guest') return <p className="feed-anew">The owner has to answer the agent.</p>;
+    const inFrame = client.kind === 'project' && !client.answers;
+    return (
+      <div className="feed-asks">
+        {inFrame && client.askAt && <AskFrame key={chat.id} at={client.askAt} chat={chat.id} />}
+        {!inFrame && chat.asks.map((ask) => <AskCard key={ask.rpc} ask={ask} chat={chat} onAnswer={(option) => void v.base.call('chats.answer', { chat: chat.id, rpc: ask.rpc, option })} />)}
+      </div>
+    );
+  }
+
   v.add(Feed, View);
+  v.add(AboveComposer, Asks, { order: 10 });
 });

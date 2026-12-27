@@ -160,7 +160,7 @@ test('tasks use everything and import nothing of the core', async () => {
   const sources = new Bun.Glob('**/*.{ts,tsx}').scanSync(path.join(import.meta.dir, '../features'));
   for (const name of sources) {
     const text = readFileSync(path.join(import.meta.dir, '../features', name), 'utf8');
-    for (const [, from] of text.matchAll(/from '([^']+)'/g)) expect(from).toMatch(/^(react|lucide-react|@vibeness\/(sdk|sdk\/window|ui)|@features\/\w+|\.\/[\w.]+)$/);
+    for (const [, from] of text.matchAll(/from '([^']+)'/g)) expect(from).toMatch(/^(react|react-dom|lucide-react|@vibeness\/(sdk|sdk\/window|ui|markdown)|@features\/\w+|\.\/[\w.]+)$/);
   }
 });
 
@@ -196,3 +196,10 @@ test('everybody sees only what is theirs', async () => {
   expect(await status('/assets/..%2f..%2frelease.json')).toBe(404);
   expect(await status('/mcp/x/y', { method: 'POST', body: '{}' })).toBe(403);
 });
+
+test('every feature of the release can be copied and built again', async () => {
+  const { owner } = await start();
+  for (const id of DESKTOP) await owner.call('features.customize', { id });
+  const infos = (await owner.states())['base.features'];
+  expect(infos.filter((f: any) => f.error || f.needs || !f.customized)).toEqual([]);
+}, 20_000);

@@ -90,6 +90,7 @@ const api = (id: string, scope: Scope): WindowApi => ({
     agents,
     chats,
     chat: (chat) => connection.chat(chat),
+    file: (chat, file) => connection.address(`/file?chat=${chat}&id=${file}`),
     features,
     failed,
     choices: derived(() => choices.get() ?? {}),

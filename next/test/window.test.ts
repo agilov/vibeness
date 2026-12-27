@@ -4,7 +4,7 @@ import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Program } from '../src/program/program.ts';
 import { startSite, SITE } from './devtools.ts';
-import { AGENT, drop, freePort, releases, startCore, temp, writeFeature } from './help.ts';
+import { AGENT, drop, freePort, releases, Remote, startCore, temp, writeFeature } from './help.ts';
 
 /** Pictures go here when it is set. */
 const SHOTS = process.env.SHOTS;
@@ -311,3 +311,102 @@ test('a window from an older release loads itself again and keeps what is being 
   await page.close();
   await program.stop();
 }, 20_000);
+
+test('the feed: plan, activity, diff, Markdown, pictures and subagents', async () => {
+  const running = await startCore({ release: one, home: path.join(folder, 'feed') });
+  const { page, problems } = await open(`${running.url}/#owner`);
+  const feed = page.getByRole('log');
+  const send = async (text: string) => {
+    await page.getByLabel('Message', { exact: true }).fill(text);
+    await page.keyboard.press('Enter');
+  };
+  await send('plan');
+  await feed.getByLabel('Plan').getByText('2/3').waitFor();
+  await feed.getByText('Planned.').waitFor();
+
+  await send('edit src/a.ts');
+  await feed.locator('table').getByText('src/a.ts').waitFor();
+  await feed.locator('pre').getByText('const a = 2;').waitFor();
+  expect(await feed.locator('.dt-diff-new').count()).toBe(0);
+  await feed.getByText('Thought & used 1 tool').click();
+  await feed.locator('.dt-tool-summary').click();
+  await feed.locator('.dt-diff-new').getByText('const a = 2;').waitFor();
+  await shot(page, 'feed-diff');
+  await send('run make');
+  await feed.locator('.dt-activity[data-error=true]').getByText('Used 1 tool').waitFor();
+
+  // A picture is pasted, sent, shown small and opened large.
+  await page.getByLabel('Message', { exact: true }).fill('look');
+  await page.evaluate(async () => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 40, height: 30 });
+    canvas.getContext('2d')!.fillRect(0, 0, 20, 30);
+    const blob = await new Promise<Blob>((r) => canvas.toBlob((b) => r(b!)));
+    const data = new DataTransfer();
+    data.items.add(new File([blob], 'drawing.png', { type: 'image/png' }));
+    document.querySelector('textarea')!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await page.getByRole('button', { name: 'Remove drawing.png' }).waitFor();
+  await page.getByLabel('Message', { exact: true }).press('Enter');
+  await feed.getByText(/^image\/png, \d+ bytes$/).waitFor();
+  await feed.getByRole('button', { name: 'drawing.png' }).click();
+  const large = page.getByRole('dialog', { name: 'drawing.png' }).locator('img');
+  expect(await large.evaluate((img: HTMLImageElement) => img.decode().then(() => img.naturalWidth))).toBe(40);
+  await page.keyboard.press('Escape');
+  await large.waitFor({ state: 'detached' });
+
+  await send('team');
+  await page.getByRole('group', { name: 'Run the tests' }).getByText('Subagent 2 (Try it)').waitFor();
+  await feed.locator('.dt-activity').last().locator('summary').first().click();
+  await feed.locator('.dt-tool-card').filter({ hasText: 'Read the docs' }).getByRole('button', { name: 'Open' }).click();
+  const sub = page.getByRole('region', { name: 'Subagent 1' });
+  await sub.getByText('The docs are short.').waitFor();
+  await sub.getByText('Finished.').waitFor();
+  await shot(page, 'feed-subagent');
+  await page.keyboard.press('Escape');
+  await sub.waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Allow' }).click();
+  await feed.getByText('Both are back.').waitFor();
+  await shot(page, 'feed');
+
+  // A message written in the meantime waits below, and the answer stays in one piece.
+  await send('count 60 10');
+  await feed.getByText('1 2 3').waitFor();
+  await send('remember');
+  await feed.locator('[data-waits=true]').getByText('remember').waitFor();
+  await feed.getByText('59 60').waitFor();
+  await feed.getByText(/count 60 10\|remember$/).waitFor();
+  expect(await feed.locator('article').filter({ hasText: /^1 2 3/ }).innerText()).toContain('59 60');
+  expect(problems).toEqual([]);
+  await page.close();
+  await running.stop();
+}, 40_000);
+
+test('a page asks in a frame that its scripts cannot reach', async () => {
+  const home = path.join(folder, 'asking');
+  const site = await startSite(one, home);
+  const { page, problems } = await open(site.url);
+  const panel = page.frameLocator('iframe[title=Vibeness]');
+  await panel.getByLabel('Message', { exact: true }).fill('ask');
+  await panel.getByLabel('Message', { exact: true }).press('Enter');
+  const frame = panel.frameLocator('iframe[title=Permission]');
+  await frame.getByRole('button', { name: 'Allow' }).waitFor();
+  await shot(page, 'panel-asks');
+  // What a script of the page could try: to reach into it, to press for the user, to read the key.
+  const inner = await page.evaluate(async () => {
+    const ask = document.querySelector('iframe')!.contentDocument!.querySelector('iframe')!;
+    const read = await fetch(ask.src).then((r) => r.text(), () => 'blocked');
+    return { document: ask.contentDocument, read };
+  });
+  expect(inner).toEqual({ document: null, read: 'blocked' });
+  await Bun.sleep(700);
+  await frame.getByRole('button', { name: 'Allow' }).evaluate((button: HTMLButtonElement) => button.click());
+  await Bun.sleep(200);
+  expect(await panel.getByText('You said').count()).toBe(0);
+  await frame.getByRole('button', { name: 'Allow' }).click();
+  await panel.getByText('You said yes').waitFor();
+  // Under another name nobody gets anything.
+  const askAt = (await new Remote(site.core, site.token).states()).hello.client.askAt as string;
+  expect((await fetch(`${askAt}?chat=x`, { headers: { host: 'evil.example' } })).status).toBe(403);
+  expect(problems.filter((p) => !/CORS|Failed to load/.test(p))).toEqual([]);
+  site.stop();
+}, 40_000);

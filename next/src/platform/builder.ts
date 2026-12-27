@@ -82,7 +82,7 @@ export const TEXT = /\.(?:[cm]?[jt]sx?|json|css)$/;
 
 /** Exist once in a window: React has to, the design system and the icons would be in every feature otherwise. */
 export const REACT = ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom', 'react-dom/client'];
-export const SHARED = [...REACT, '@vibeness/ui', 'lucide-react'];
+export const SHARED = [...REACT, '@vibeness/ui', '@vibeness/markdown', 'lucide-react'];
 
 function resolveAlias(name: string, aliases: Aliases): string | null {
   if (name === '@vibeness/sdk') return aliases.sdk.core;

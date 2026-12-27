@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { EMPTY, replay, statusOf, type Chat, type ChatEvent } from '../src/base/chat.ts';
 import { Program } from '../src/program/program.ts';
@@ -110,5 +110,41 @@ test('long texts of tools are cut in the journal', async () => {
   expect((call as any).input.file_path).toHaveLength(20_001);
   expect(linesOf(home, id).length).toBeGreaterThan(0);
   expect(existsSync(path.join(home, 'data/chats/files'))).toBe(false);
-  expect(readdirSync(path.join(home, 'data/chats')).every((name) => name.endsWith('.jsonl'))).toBe(true);
+  expect(readdirSync(path.join(home, 'data/chats')).every((name) => /\.jsonl$|^index\.json$/.test(name))).toBe(true);
 });
+
+test('chats at rest are not read until somebody looks, and nothing about them changes', async () => {
+  const at = path.join(folder, 'rest');
+  let run = await startCore({ release: one, home: at });
+  const { id: first } = await run.say('the first');
+  const { id: second } = await run.say('the second');
+  const { id: third } = await run.say('the third');
+  const before = (await run.owner.states())['base.chats'];
+  await run.stop();
+  // The agents have gone with that core; this one writes it down.
+  run = await startCore({ release: one, home: at });
+  await run.stop();
+  run = await startCore({ release: one, home: at });
+  expect(run.core.chats.awake).toBe(0);
+  expect((await run.owner.states())['base.chats']).toEqual(before);
+  expect((await run.say('more', second)).answer).toBe('more (1)');
+  expect(run.core.chats.awake).toBe(1);
+  expect((await run.owner.call<unknown[]>('search.find', { query: 'the first' }))).toHaveLength(1);
+  await run.owner.call('chats.rename', { chat: first, title: 'Another name' });
+  run.core.chats.rest(0);
+  // The one with a process stays.
+  expect(run.core.chats.awake).toBe(1);
+  expect((await run.owner.states())['base.chats'].find((c: any) => c.id === first).title).toBe('Another name');
+  await run.owner.call('chats.remove', { chat: third });
+  await run.stop();
+  // A list from another time, or a damaged one, is not believed.
+  appendFileSync(chatFile(at, first), `${JSON.stringify({ n: linesOf(at, first).length + 1, at: 1, events: [{ type: 'renamed', title: 'By hand' }] })}\n`);
+  run = await startCore({ release: one, home: at });
+  const titles = async () => (await run.owner.states())['base.chats'].map((c: any) => c.title).sort();
+  expect(await titles()).toEqual(['By hand', 'the second']);
+  await run.stop();
+  writeFileSync(path.join(at, 'data/chats/index.json'), '{"v":');
+  run = await startCore({ release: one, home: at });
+  expect(await titles()).toEqual(['By hand', 'the second']);
+  await run.stop();
+}, 20_000);
