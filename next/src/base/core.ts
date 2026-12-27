@@ -9,9 +9,10 @@ import { Points, within } from '../kernel/point.ts';
 import type { Scope } from '../kernel/scope.ts';
 import type { Build } from '../platform/builder.ts';
 import type { AgentCommand, Agents } from '../program/agents.ts';
-import { AgentKind, AgentTool, CanRemoveChat, PromptContext, type CoreApi } from '../sdk/core.ts';
+import { AgentKind, AgentTool, CanRemoveChat, PromptContext, type CoreApi, type StateOptions } from '../sdk/core.ts';
 import { summaryOf, type Chat, type ChatEvent, type JournalLine, type Option, type Rpc } from './chat.ts';
 import { Chats } from './chats.ts';
+import { readData, writeData } from './data.ts';
 import { OWNER, seesChat, startsIn, type Client } from './clients.ts';
 import { Features, type FeatureInfo, type Origin, type Resolved } from './features.ts';
 import { FIRST, Profiles, type Profile, type Settings } from './profiles.ts';
@@ -349,8 +350,8 @@ export class Core {
       id,
       add: (point, value, options) => scope.onStop(this.points.add(id, point, value, options)),
       read: (point) => followed(this.points.read(point)),
-      state: (name, initial, { view } = {}) => followed(this.keep(scope, id, name, null, initial, view)),
-      stateOf: (name, initial, { view } = {}) => this.forProfiles(scope, (profile) => followed(this.keep(scope, id, name, profile, initial, view))),
+      state: (name, initial, options) => followed(this.keep(scope, id, name, null, initial, options)),
+      stateOf: (name, initial, options) => this.forProfiles(scope, (profile) => followed(this.keep(scope, id, name, profile, initial, options))),
       settings: (profile) =>
         followed(
           derived(() => {
@@ -382,17 +383,11 @@ export class Core {
   }
 
   /** A state of a feature: on the disk, and for the windows. */
-  private keep<T>(scope: Scope, feature: string, name: string, profile: string | null, initial: T, view: State['view'] = (value) => value): Cell<T> {
+  private keep<T>(scope: Scope, feature: string, name: string, profile: string | null, initial: T, { view = (value) => value, steps = [] }: StateOptions<T> = {}): Cell<T> {
     const folder = profile === null ? ['features', feature] : ['profiles', profile, 'features', feature];
     const file = path.join(this.options.home, 'data', ...folder, `${name}.json`);
-    const state = cell<T>(existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : initial);
-    scope.onStop(
-      state.subscribe(() => {
-        mkdirSync(path.dirname(file), { recursive: true });
-        writeFileSync(`${file}.tmp`, JSON.stringify(state.get()));
-        renameSync(`${file}.tmp`, file);
-      }),
-    );
+    const state = cell<T>(readData(file, initial, steps, (text) => this.troubles.set(feature, text)));
+    scope.onStop(state.subscribe(() => writeData(file, state.get(), steps)));
     this.share(scope, `${feature}.${name}${profile === null ? '' : `@${profile}`}`, { cell: state, feature, view, ...(profile !== null && { profile }) });
     return state;
   }

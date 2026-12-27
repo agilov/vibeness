@@ -10,18 +10,25 @@ import { point, type AddOptions, type Point } from '../kernel/point.ts';
 export { point };
 export type { AddOptions, Cell, Chat, ChatSummary, Client, Point, Readable, Settings };
 
+export interface StateOptions<T> {
+  /** What a client other than the owner gets to see. */
+  view?(value: T, client: Client): T;
+  /**
+   * When what is kept takes another shape, add a step that makes the new one of the old one, and never change or remove
+   * a step. The number of steps is the format. Before a step a copy is made, for a user who goes back.
+   */
+  steps?: Array<(old: any) => unknown>;
+}
+
 export interface CoreApi {
   /** The id of the feature. */
   readonly id: string;
   add<V, R>(point: Point<V, R>, value: V, options?: AddOptions): void;
   read<V, R>(point: Point<V, R>): Readable<R>;
-  /**
-   * State that belongs to this feature: kept on the disk, followed by its half in the window as `live(name)`.
-   * `view` says what a client other than the owner gets to see.
-   */
-  state<T>(name: string, initial: T, options?: { view?(value: T, client: Client): T }): Cell<T>;
+  /** State that belongs to this feature: kept on the disk, followed by its half in the window as `live(name)`. */
+  state<T>(name: string, initial: T, options?: StateOptions<T>): Cell<T>;
   /** The same for each profile. The window gets that of its own profile, also as `live(name)`. */
-  stateOf<T>(name: string, initial: T, options?: { view?(value: T, client: Client): T }): (profile: string) => Cell<T>;
+  stateOf<T>(name: string, initial: T, options?: StateOptions<T>): (profile: string) => Cell<T>;
   /** What the user has set at this feature. Without a profile, only what is the same in all of them. */
   settings(profile?: string): Readable<Settings>;
   /** What the window may ask this feature to do. `profile` is that of the window. */
