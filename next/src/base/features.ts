@@ -63,6 +63,25 @@ const hashOf = (...parts: Array<string | undefined>) => {
   return hash.digest('hex').slice(0, 16);
 };
 
+/** Null when there is none, and also when it is damaged. */
+function readJson<T>(file: string): T | null {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8')) as T;
+  } catch {
+    return null;
+  }
+}
+
+const isRecord = (value: unknown, of?: string): boolean =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) && (!of || Object.values(value).every((v) => typeof v === of));
+
+function isSettings(value: any): value is Partial<Settings> {
+  if (!isRecord(value)) return false;
+  const { on = {}, approved = {}, choices = {} } = value;
+  if (!isRecord(on, 'boolean') || !isRecord(approved, 'string') || !isRecord(choices)) return false;
+  return isRecord(choices.pick ?? {}, 'string') && isRecord(choices.order ?? {}) && Object.values(choices.order ?? {}).every(Array.isArray);
+}
+
 export interface FeaturesOptions {
   release: string;
   home: string;
@@ -91,12 +110,22 @@ export class Features {
     mkdirSync(this.userFolder, { recursive: true });
   }
 
+  /** Damaged settings count as none. */
   private readSettings(): Settings {
-    return { on: {}, approved: {}, choices: {}, ...this.readJson<Settings>(this.file) };
+    const kept = readJson<Settings>(this.file);
+    return { on: {}, approved: {}, choices: {}, ...(isSettings(kept) ? kept : {}) };
   }
 
-  /** Whether the settings are others than those read before. */
+  /**
+   * Reads again what the core before may have changed, and says whether it has. Only now are damaged settings put
+   * aside: until then the file is not ours.
+   */
   reread(): boolean {
+    if (existsSync(this.file) && !isSettings(readJson(this.file))) {
+      const aside = `${this.file}.damaged-${Date.now()}`;
+      renameSync(this.file, aside);
+      console.error(`The settings of the features are damaged and now in ${aside}`);
+    }
     const now = this.readSettings();
     if (JSON.stringify(now) === JSON.stringify(this.settings)) return false;
     this.settings = now;
@@ -110,10 +139,6 @@ export class Features {
 
   get projectFolder(): string | null {
     return this.options.project && path.join(this.options.project, '.vibeness', 'features');
-  }
-
-  private readJson<T>(file: string): T | null {
-    return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as T) : null;
   }
 
   private save(change: Partial<Settings>): void {
@@ -192,13 +217,13 @@ export class Features {
 
   private cached(hash: string): Built | null {
     const dir = path.join(this.options.home, 'cache', hash);
-    return this.readJson<Built>(path.join(dir, 'built.json'));
+    return readJson<Built>(path.join(dir, 'built.json'));
   }
 
   private async build(id: string, origin: Origin, folder: string): Promise<Built> {
     if (origin === 'release') {
       const ready = path.join(this.options.release, 'built', id);
-      const known = this.readJson<Built>(path.join(ready, 'built.json'));
+      const known = readJson<Built>(path.join(ready, 'built.json'));
       if (known) return { ...known, dir: ready };
     }
     const sdk = path.join(this.options.release, 'sdk');
@@ -275,7 +300,7 @@ export function writeBuilt(folder: string, { core, ui, css }: { core?: string; u
   const hash = hashOf(core, ui, css);
   const dir = path.join(folder, as ?? hash);
   const built: Built = { hash, dir, ...(core !== undefined && { core: 'core.mjs' }), ...(ui !== undefined && { ui: 'ui.js' }), ...(css !== undefined && { css: 'ui.css' }) };
-  if (!as && existsSync(path.join(dir, 'built.json'))) return built;
+  if (!as && readJson(path.join(dir, 'built.json'))) return built;
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   if (core !== undefined) writeFileSync(path.join(dir, 'core.mjs'), core);

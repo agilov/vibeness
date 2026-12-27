@@ -4,7 +4,7 @@ import path from 'node:path';
 import { cell, type Cell } from '../kernel/cell.ts';
 import type { AgentCommand, AgentLine, Agents } from '../program/agents.ts';
 import { answerAsk, cancel, nextStep, readLine } from './acp.ts';
-import { EMPTY, replay, statusOf, summaryOf, type Chat, type ChatEvent, type ChatSummary, type JournalLine, type Rpc } from './chat.ts';
+import { EMPTY, FORMAT, replay, summaryOf, type Chat, type ChatEvent, type ChatSummary, type JournalLine, type Rpc } from './chat.ts';
 
 interface Live {
   chat: Chat;
@@ -12,6 +12,8 @@ interface Live {
   file: string;
   followers: Set<(line: JournalLine) => void>;
   unfollow: (() => void) | null;
+  /** Why the journal cannot be read to its end. What could be read is shown, and the file stays as it is. */
+  broken: string | null;
 }
 
 export interface ChatsOptions {
@@ -37,36 +39,62 @@ export class Chats {
   }
 
   private load(file: string): void {
-    const text = readFileSync(file, 'utf8');
-    // A line without an end was cut off by a crash. What it told of has not been done yet.
-    const whole = text.slice(0, text.lastIndexOf('\n') + 1);
-    if (whole.length < text.length) truncateSync(file, Buffer.byteLength(whole));
-    const lines = whole.split('\n').filter(Boolean).map((l) => JSON.parse(l) as JournalLine);
-    const chat = lines.reduce(replay, EMPTY);
-    if (chat.id) this.live.set(chat.id, { chat, lines, file, followers: new Set(), unfollow: null });
+    const id = path.basename(file, '.jsonl');
+    const live: Live = { chat: { ...EMPTY, id, title: 'Damaged chat' }, lines: [], file, followers: new Set(), unfollow: null, broken: null };
+    try {
+      const text = readFileSync(file, 'utf8');
+      // A line without an end was cut off by a crash. What it told of has not been done yet.
+      const whole = text.slice(0, text.lastIndexOf('\n') + 1);
+      if (whole === '') return;
+      whole.slice(0, -1).split('\n').forEach((line, i) => this.take(live, line, i + 1));
+      if (whole.length < text.length) truncateSync(file, Buffer.byteLength(whole));
+    } catch (error) {
+      live.broken = messageOf(error);
+    }
+    this.live.set(id, live);
+  }
+
+  private take(live: Live, text: string, n: number): void {
+    let line: JournalLine;
+    try {
+      line = JSON.parse(text) as JournalLine;
+      if (line.n !== n || !Array.isArray(line.events)) throw new Error('not a line of a journal');
+      if ((line.v ?? 0) <= FORMAT) live.chat = replay(live.chat, line);
+      if (live.chat.id !== path.basename(live.file, '.jsonl')) throw new Error('of another chat');
+    } catch (error) {
+      throw new Error(`The journal is damaged in line ${n}: ${messageOf(error)}`);
+    }
+    if ((line.v ?? 0) > FORMAT) throw new Error('A newer Vibeness has written this chat');
+    live.lines.push(line);
   }
 
   /** Takes over what the core before has left. */
   async resume(): Promise<void> {
     for (const live of this.live.values()) {
-      const { run } = live.chat;
-      if (!run) {
-        await this.drive(live);
-        continue;
+      // An agent of a chat that a newer core has written waits for that core.
+      if (live.broken !== null) continue;
+      try {
+        await this.resumeOne(live);
+      } catch (error) {
+        live.broken = `It could not go on: ${messageOf(error)}`;
+        this.summarize();
       }
-      if (!(await this.options.agents.has(run.id))) {
-        this.append(live, [{ type: 'gone', reason: 'The agent was stopped together with Vibeness' }]);
-        await this.drive(live);
-        continue;
-      }
+    }
+  }
+
+  private async resumeOne(live: Live): Promise<void> {
+    const { run } = live.chat;
+    if (run && !(await this.options.agents.has(run.id)))
+      this.append(live, [{ type: 'gone', reason: 'The agent was stopped together with Vibeness' }]);
+    else if (run) {
       // Whether the last messages have arrived is unknown; those that have are not written again.
       const from = live.lines.findLastIndex((l) => l.events.some((e) => e.type === 'start'));
       let nth = 0;
       for (const event of live.lines.slice(from).flatMap((l) => l.events))
         if (event.type === 'out') await this.options.agents.write(run.id, ++nth, event.line);
       await this.follow(live);
-      await this.drive(live);
     }
+    await this.drive(live);
   }
 
   /** Lets go of the agents without stopping them. */
@@ -80,6 +108,12 @@ export class Chats {
   private find(id: string): Live {
     const live = this.live.get(id);
     if (!live) throw new Error('There is no such chat');
+    return live;
+  }
+
+  private writable(id: string): Live {
+    const live = this.find(id);
+    if (live.broken !== null) throw new Error(`This chat cannot be read. ${live.broken}`);
     return live;
   }
 
@@ -105,30 +139,30 @@ export class Chats {
 
   create({ folder, title }: { folder: string; title: string }): string {
     const id = randomUUID();
-    const live: Live = { chat: EMPTY, lines: [], file: path.join(this.options.folder, `${id}.jsonl`), followers: new Set(), unfollow: null };
+    const live: Live = { chat: EMPTY, lines: [], file: path.join(this.options.folder, `${id}.jsonl`), followers: new Set(), unfollow: null, broken: null };
     this.live.set(id, live);
     this.append(live, [{ type: 'created', id, folder, title }]);
     return id;
   }
 
   send(id: string, text: string, context: Array<{ feature: string; text: string }> = []): void {
-    const live = this.find(id);
+    const live = this.writable(id);
     this.append(live, [{ type: 'user', id: randomUUID(), text, context }]);
     void this.drive(live);
   }
 
   rename(id: string, title: string): void {
-    this.append(this.find(id), [{ type: 'renamed', title }]);
+    this.append(this.writable(id), [{ type: 'renamed', title }]);
   }
 
   answer(id: string, rpc: Rpc, option: string | null): void {
-    const live = this.find(id);
+    const live = this.writable(id);
     if (!live.chat.asks.some((a) => a.rpc === rpc)) return;
     this.perform(live, [answerAsk(rpc, option)]);
   }
 
   stop(id: string): void {
-    const live = this.find(id);
+    const live = this.writable(id);
     if (!live.chat.run?.working) return;
     this.perform(live, [...live.chat.asks.map((a) => answerAsk(a.rpc, null)), cancel(live.chat)]);
   }
@@ -144,7 +178,8 @@ export class Chats {
   }
 
   private append(live: Live, events: ChatEvent[], seq?: number): void {
-    const line: JournalLine = { n: live.lines.length + 1, at: Date.now(), seq, events };
+    const format = live.lines.findLast((l) => l.v !== undefined)?.v;
+    const line: JournalLine = { n: live.lines.length + 1, ...(format !== FORMAT && { v: FORMAT }), at: Date.now(), seq, events };
     appendFileSync(live.file, `${JSON.stringify(line)}\n`);
     const before = summaryOf(live.chat);
     live.lines.push(line);
@@ -154,7 +189,7 @@ export class Chats {
   }
 
   private summarize(): void {
-    this.summaries.set([...this.live.values()].map((l) => summaryOf(l.chat)).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1)));
+    this.summaries.set([...this.live.values()].map((l) => summaryOf(l.chat, l.broken)).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1)));
   }
 
   /** Writes down what is about to happen, then does it. */
@@ -191,8 +226,6 @@ export class Chats {
     if (events.some((e) => e.type === 'gone') && gone === undefined) void this.options.agents.stop(run);
     void this.drive(live);
   }
-
-  status(id: string) {
-    return statusOf(this.get(id));
-  }
 }
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));

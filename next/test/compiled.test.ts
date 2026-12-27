@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import path from 'node:path';
 import { buildRelease } from '../scripts/release.ts';
-import { AGENT, chatOf, drop, freePort, Remote, temp, textOf, until, writeFeature } from './help.ts';
+import { accept, AGENT, chatOf, drop, freePort, Remote, temp, textOf, until, writeFeature } from './help.ts';
 
 let folder: string;
 beforeAll(() => void (folder = temp()));
@@ -24,7 +24,7 @@ test('the compiled program needs neither Bun nor the repository', async () => {
   const { value } = await child.stdout.getReader().read();
   const [url, token] = new TextDecoder().decode(value).trim().split('/#');
   const core = new Remote(url!, token!);
-  await core.call('features.accept', { id: 'mine', origin: 'user' });
+  await accept(core, 'mine');
   const chat = await core.call<string>('chats.create', { folder: '/', title: 'x' });
   await core.call('chats.send', { chat, text: 'tool mine_say' });
   await until('the answer', () => textOf(chatOf(home, chat)) === 'built here');

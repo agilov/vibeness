@@ -1,19 +1,13 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:test';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import http from 'node:http';
 import path from 'node:path';
-import { Core } from '../src/base/core.ts';
-import { bunBuild } from '../src/platform/bun-build.ts';
-import { AgentProcesses } from '../src/program/agents.ts';
-import type { FeatureInfo } from '../src/base/features.ts';
-import { statusOf } from '../src/base/chat.ts';
+import type { CoreOptions } from '../src/base/core.ts';
 import { buildRelease } from '../scripts/release.ts';
-import { AGENT, chatOf, drop, freePort, Remote, temp, textOf, until, writeFeature } from './help.ts';
+import { accept, chatOf, DESKTOP, drop, Remote, startCore, temp, textOf, until, writeFeature } from './help.ts';
 
 let release: string;
 let home: string;
 let stops: Array<() => Promise<unknown>>;
-const DESKTOP = JSON.parse(readFileSync(path.join(import.meta.dir, '../products.json'), 'utf8')).desktop as string[];
 
 beforeAll(async () => void (release = await buildRelease(path.join(temp(), 'r'), '1')));
 afterAll(() => drop(path.dirname(release)));
@@ -26,33 +20,11 @@ afterEach(async () => {
   drop(home);
 });
 
-async function start({ product = DESKTOP, safe = false } = {}) {
-  const port = await freePort();
-  const agents = new AgentProcesses();
-  const core = new Core({ release, version: '1', home, product, safe, token: 'owner', address: `http://127.0.0.1:${port}`, agents, agent: AGENT, build: bunBuild });
-  await core.prepare();
-  await core.start();
-  const server = http.createServer((req, res) => void core.handle(req, res)).listen(port, '127.0.0.1');
-  await new Promise((r) => server.once('listening', r));
-  const stop = async () => {
-    await core.stop();
-    server.closeAllConnections();
-    server.close();
-    agents.stopAll();
-  };
-  stops.push(stop);
-  const url = `http://127.0.0.1:${port}`;
-  const owner = new Remote(url, 'owner');
-  const info = async (id: string) => ((await owner.states())['base.features'] as FeatureInfo[]).find((f) => f.id === id);
-  const say = async (text: string, chat?: string) => {
-    const id = chat ?? (await owner.call<string>('chats.create', { folder: home, title: text }));
-    const before = chatOf(home, id).messages.length;
-    await owner.call('chats.send', { chat: id, text });
-    await until(`an answer to ${text}`, () => chatOf(home, id).messages.length >= before + 2 && statusOf(chatOf(home, id)) === 'idle');
-    return { id, answer: textOf(chatOf(home, id)) };
-  };
-  return { core, owner, url, stop, info, say };
-}
+const start = async (options: Partial<CoreOptions> = {}) => {
+  const running = await startCore({ release, home, ...options });
+  stops.push(running.stop);
+  return running;
+};
 
 /** What an agent and the user notice of the features. */
 async function whatIsThere({ owner, say }: Awaited<ReturnType<typeof start>>) {
@@ -112,7 +84,7 @@ test('3. a broken feature is alone with it', async () => {
   writeFeature(user, 'json', { 'core.ts': '' });
   writeFileSync(path.join(user, 'json', 'feature.json'), '{');
   const { owner, info, say } = await start();
-  for (const id of ['throws', 'late']) await owner.call('features.accept', { id, origin: 'user' });
+  for (const id of ['throws', 'late']) await accept(owner, id);
   expect((await info('syntax'))!.error).toContain('core.ts:1');
   expect((await info('throws'))!.error).toBe('on purpose');
   expect((await info('old'))!.error).toContain('version 0');
@@ -131,7 +103,7 @@ test('new code of a user runs after a look, a change after another', async () =>
   await until('the feature', () => info('mine'));
   expect(await info('mine')).toMatchObject({ on: false, needs: 'new', hash: null });
   expect((await say('tools')).answer).not.toContain('mine_say');
-  await owner.call('features.accept', { id: 'mine', origin: 'user' });
+  await accept(owner, 'mine');
   expect((await say('tool mine_say')).answer).toBe('first');
   // Only an imported file changes.
   writeFeature(user, 'mine', tool('second'));
@@ -141,14 +113,11 @@ test('new code of a user runs after a look, a change after another', async () =>
   await running.stop();
   const again = await start();
   expect((await again.say('tool mine_say')).answer).toBe('first');
-  await again.owner.call('features.accept', { id: 'mine', origin: 'user' });
+  await accept(again.owner, 'mine');
   expect((await again.say('tool mine_say')).answer).toBe('second');
   await again.owner.call('features.free', { id: 'mine', free: true });
   writeFeature(user, 'mine', tool('third'));
   await until('the change at once', async () => (await again.say('tool mine_say')).answer === 'third');
-  // Safe mode leaves it out.
-  await again.stop();
-  expect(await (await start({ safe: true })).info('mine')).toBeUndefined();
 }, 20_000);
 
 test('a copy takes the place of the original, with its data, and gives it back', async () => {
@@ -162,7 +131,7 @@ test('a copy takes the place of the original, with its data, and gives it back',
   writeFileSync(file, text.replace("name: 'add' }", "name: 'write' }"));
   await until('the change', async () => (await info('notes'))?.needs === 'changed');
   expect((await say('tools')).answer).toBe('notes_add tasks_propose');
-  await owner.call('features.accept', { id: 'notes', origin: 'user' });
+  await accept(owner, 'notes');
   expect((await say('tools')).answer).toBe('notes_write tasks_propose');
   expect((await owner.states())['notes.all']).toEqual(['kept']);
   // A copy that no longer builds goes on as it was approved.

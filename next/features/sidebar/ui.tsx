@@ -50,7 +50,7 @@ export default feature((v) => {
         {chats.map((c) => (
           <div key={c.id} className="side-chat" data-current={!page && chat === c.id}>
             <button className="side-row" onClick={() => open(c.id)}>
-              <i data-status={c.status} title={c.status} />
+              <i data-status={c.status} title={c.error ?? c.status} />
               <span>{c.title}</span>
             </button>
             <button className="side-remove" aria-label={`Remove ${c.title}`} onClick={() => void remove(c)}>

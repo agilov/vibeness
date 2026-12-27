@@ -11,6 +11,7 @@ export default feature((v) => {
     const above = useLive(v.read(AboveComposer));
     const actions = useLive(v.read(ComposerAction));
     const [error, setError] = useState<string | null>(null);
+    const broken = useLive(v.base.chats).find((c) => c.id === chat?.id)?.error;
 
     const send = async () => {
       const message = text.trim();
@@ -27,6 +28,7 @@ export default feature((v) => {
         setError(e instanceof Error ? e.message : String(e));
       }
     };
+    if (broken) return <div className="comp"><p role="alert">{broken}</p></div>;
     return (
       <div className="comp">
         <All entries={above} props={{ chat }} />

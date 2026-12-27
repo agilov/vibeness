@@ -28,9 +28,17 @@ export type ChatEvent =
 
 export type Rpc = string | number;
 
+/**
+ * The format of the journal. An event or a field that older cores can do without is passed over by them and changes
+ * nothing here. Whatever they would misunderstand raises it, and they leave the chat alone.
+ */
+export const FORMAT = 1;
+
 /** One line of the journal: what one cause has led to, all or nothing. */
 export interface JournalLine {
   n: number;
+  /** On the first line, and where a newer core has gone on: the format from here. */
+  v?: number;
   at: number;
   /** The line of the agent this came from. After a change of the core, reading goes on behind it. */
   seq?: number;
@@ -160,10 +168,13 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
         return { ...chat, messages: [...chat.messages, failed], waiting: [], asks: [], run: null };
       }
       return { ...endTurn(chat, line, e.reason), asks: [], run: null };
+    default:
+      // From a newer core.
+      return chat;
   }
 }
 
-export type ChatStatus = 'idle' | 'working' | 'asks' | 'failed';
+export type ChatStatus = 'idle' | 'working' | 'asks' | 'failed' | 'broken';
 
 export function statusOf(chat: Chat): ChatStatus {
   if (chat.asks.length > 0) return 'asks';
@@ -177,12 +188,15 @@ export interface ChatSummary {
   title: string;
   at: number;
   status: ChatStatus;
+  /** Why the journal cannot be read to its end. Nothing is written to it any more. */
+  error: string | null;
 }
 
-export const summaryOf = (chat: Chat): ChatSummary => ({
+export const summaryOf = (chat: Chat, error: string | null = null): ChatSummary => ({
   id: chat.id,
   folder: chat.folder,
   title: chat.title,
   at: chat.at,
-  status: statusOf(chat),
+  status: error === null ? statusOf(chat) : 'broken',
+  error,
 });

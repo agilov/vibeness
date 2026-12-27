@@ -3,7 +3,7 @@ import { appendFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { statusOf } from '../src/base/chat.ts';
 import { Program } from '../src/program/program.ts';
-import { AGENT, chatFile, chatOf, drop, freePort, linesOf, releases, Remote, temp, textOf, until, writeFeature } from './help.ts';
+import { accept, AGENT, chatFile, chatOf, drop, freePort, linesOf, releases, Remote, temp, textOf, until, writeFeature } from './help.ts';
 
 let folder: string;
 let one: string;
@@ -154,7 +154,7 @@ test('a feature with an endless loop leads to safe mode', async () => {
   await until('the new feature', async () => (await core.states())['base.features'].find((f: any) => f.id === 'loop'));
   await program.stop();
   await begin({ hangsAfterMs: 700 });
-  void core.call('features.accept', { id: 'loop', origin: 'user' }).catch(() => {});
+  void accept(core, 'loop').catch(() => {});
   await until('safe mode', () => program.running?.safe, 15_000);
   const states = await core.states();
   expect(states.hello.safe).toBe(true);

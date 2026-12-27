@@ -1,9 +1,14 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { buildRelease } from '../scripts/release.ts';
-import { EMPTY, replay, type Chat, type JournalLine } from '../src/base/chat.ts';
+import { EMPTY, replay, statusOf, type Chat, type JournalLine } from '../src/base/chat.ts';
+import { Core, type CoreOptions } from '../src/base/core.ts';
+import type { FeatureInfo } from '../src/base/features.ts';
+import { bunBuild } from '../src/platform/bun-build.ts';
+import { AgentProcesses } from '../src/program/agents.ts';
 
 export const AGENT = { command: 'node', args: [path.join(import.meta.dir, 'fake-agent.mjs')] };
 
@@ -80,4 +85,63 @@ export function writeFeature(folder: string, id: string, files: Record<string, s
     writeFileSync(path.join(at, 'feature.json'), JSON.stringify({ id, name: id, description: '', api: 1, ...manifest }));
   for (const [name, text] of Object.entries(files)) writeFileSync(path.join(at, name), text);
   return at;
+}
+
+export const DESKTOP = JSON.parse(readFileSync(path.join(import.meta.dir, '../products.json'), 'utf8')).desktop as string[];
+
+/** A core in this process, without a program. */
+export async function startCore({ release, home, ...options }: { release: string; home: string } & Partial<CoreOptions>) {
+  const port = await freePort();
+  const agents = new AgentProcesses();
+  const url = `http://127.0.0.1:${port}`;
+  const core = new Core({ release, version: '1', home, product: DESKTOP, token: 'owner', address: url, agents, agent: AGENT, build: bunBuild, ...options });
+  await core.prepare();
+  await core.start();
+  const server = http.createServer(async (req, res) => {
+    if (await core.handle(req, res)) return;
+    res.writeHead(200, { 'content-type': 'text/html' }).end(readFileSync(path.join(release, 'window', 'index.html')));
+  });
+  server.listen(port, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  const stop = async () => {
+    await core.stop();
+    server.closeAllConnections();
+    server.close();
+    agents.stopAll();
+  };
+  const owner = new Remote(url, 'owner');
+  const say = async (text: string, chat?: string) => {
+    const id = chat ?? (await owner.call<string>('chats.create', { folder: home, title: text }));
+    const before = chatOf(home, id).messages.length;
+    await owner.call('chats.send', { chat: id, text });
+    await until(`an answer to ${text}`, () => chatOf(home, id).messages.length >= before + 2 && statusOf(chatOf(home, id)) === 'idle');
+    return { id, answer: textOf(chatOf(home, id)) };
+  };
+  return { core, owner, url, stop, info: (id: string) => infoOf(owner, id), say };
+}
+
+export const infoOf = async (owner: Remote, id: string) => ((await owner.states())['base.features'] as FeatureInfo[]).find((f) => f.id === id);
+
+/** What the button does: approves the version that the window shows. */
+export async function accept(owner: Remote, id: string): Promise<void> {
+  const { origin, offered } = await until(`${id} to be offered`, () => infoOf(owner, id));
+  await owner.call('features.accept', { id, origin, hash: offered });
+}
+
+/** A feature with one tool, `<id>_say`. */
+export const saying = (expression: string, imports = '') => ({
+  'core.ts': `import { AgentTool, feature } from '@vibeness/sdk';\n${imports}\nexport default feature((v) => v.add(AgentTool, { description: '', input: {}, run: () => String(${expression}) }, { name: 'say' }));\n`,
+});
+
+/** Everything a client gets to see of a chat, as text. */
+export async function journalText(client: Remote, chat: string, lines: number): Promise<string> {
+  const stop = new AbortController();
+  const response = await fetch(`${client.url}/journal?chat=${chat}&token=${client.token}`, { signal: stop.signal });
+  let text = '';
+  for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
+    text += new TextDecoder().decode(chunk);
+    if (text.includes(`id: ${lines}\n`) && text.endsWith('\n\n')) break;
+  }
+  stop.abort();
+  return text;
 }
