@@ -67,7 +67,7 @@ export async function buildRelease(out: string, version: string): Promise<string
       sdk: { core: of('core'), window: of('window') },
       feature: (other) => (existsSync(path.join(feature(other), 'api.ts')) ? feature(other) : null),
     });
-    writeBuilt(path.join(out, 'built'), built, id);
+    writeBuilt(path.join(out, 'built'), built, readFileSync(path.join(feature(id), 'feature.json'), 'utf8'), id);
   }
   writeFileSync(path.join(out, 'release.json'), JSON.stringify({ version }));
   return out;

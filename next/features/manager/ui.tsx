@@ -14,7 +14,9 @@ export default feature((v) => {
 
   function Row({ f, error }: { f: FeatureInfo; error: string | null }) {
     const [adds, setAdds] = useState<Array<{ point: string; key: string }> | null>(null);
-    const act = (name: string, args = {}) => void v.base.call(`features.${name}`, { id: f.id, ...args });
+    const [refused, setRefused] = useState<string | null>(null);
+    const act = (name: string, args = {}) =>
+      void v.base.call(`features.${name}`, { id: f.id, ...args }).then(() => setRefused(null), (e: Error) => setRefused(e.message));
     return (
       <li data-feature={f.id}>
         <div className="mgr-text">
@@ -22,11 +24,12 @@ export default feature((v) => {
           {f.origin !== 'release' && <Badge variant="accent">{f.customized ? 'Your copy' : f.origin === 'project' ? 'Project' : 'Yours'}</Badge>}
           <p>{f.description}</p>
           {f.needs && f.needs !== 'broken' && <p className="mgr-needs">{NEEDS[f.needs]}</p>}
+          {refused && <p role="alert" className="mgr-needs">{refused}</p>}
           {error && <pre role="alert">{error}</pre>}
           {adds && <p className="mgr-adds">{adds.length ? adds.map((a) => a.point).join(' · ') : 'Adds nothing in the core'}</p>}
         </div>
         <div className="mgr-actions">
-          {(f.needs === 'new' || f.needs === 'changed') && <Button size="sm" variant="primary" onClick={() => act('accept', { origin: f.origin })}>{f.needs === 'new' ? 'Approve' : 'Use the change'}</Button>}
+          {(f.needs === 'new' || f.needs === 'changed') && <Button size="sm" variant="primary" onClick={() => act('accept', { origin: f.origin, hash: f.offered })}>{f.needs === 'new' ? 'Approve' : 'Use the change'}</Button>}
           {f.origin === 'release' && !f.customized && <Button size="sm" variant="ghost" onClick={() => act('customize')}>Customize</Button>}
           {f.customized && <Button size="sm" variant="ghost" onClick={() => act('restore')}>Back to the original</Button>}
           <Button size="sm" variant="ghost" onClick={() => void (adds ? setAdds(null) : v.base.call<typeof adds>('features.adds', { id: f.id }).then(setAdds))}>Details</Button>

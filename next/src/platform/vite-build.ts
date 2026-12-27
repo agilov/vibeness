@@ -2,12 +2,13 @@ import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { resolveAlias, SHARED, type Build } from './builder.ts';
+import { SHARED, Sources, TEXT, type Build } from './builder.ts';
 
 /** On Node, in a dev server: features of the project are built by the Vite that is there anyway. */
 export const viteBuild = (project: string): Build => async (folder, aliases) => {
   const found = createRequire(path.join(project, 'package.json')).resolve('vite');
   const vite = (await import(pathToFileURL(found).href)) as typeof import('vite');
+  const sources = new Sources(folder, aliases);
   const half = async (file: string, browser: boolean) => {
     const entry = path.join(folder, file);
     if (!existsSync(entry)) return {};
@@ -18,7 +19,19 @@ export const viteBuild = (project: string): Build => async (folder, aliases) => 
       publicDir: false,
       logLevel: 'silent',
       define: { 'process.env.NODE_ENV': '"production"' },
-      plugins: [{ name: 'vibeness', enforce: 'pre', resolveId: (name: string) => resolveAlias(name, aliases) }],
+      plugins: [
+        {
+          name: 'vibeness',
+          enforce: 'pre',
+          resolveId: (name: string) => sources.resolve(name),
+          load(id: string) {
+            const file = id.split('?')[0]!;
+            if (!path.isAbsolute(file)) return null;
+            const text = file.endsWith('.css') ? readStyles(file, sources) : sources.read(file);
+            return TEXT.test(file) ? text : null;
+          },
+        },
+      ],
       build: {
         write: false,
         minify: false,
@@ -35,5 +48,16 @@ export const viteBuild = (project: string): Build => async (folder, aliases) => 
     };
   };
   const [core, ui] = await Promise.all([half('core.ts', false), half('ui.tsx', true)]);
-  return { core: core.js, ui: ui.js, css: ui.css };
+  return { core: core.js, ui: ui.js, css: ui.css, sources: sources.files };
 };
+
+/** What styles import, Vite reads by itself and tells nobody. */
+function readStyles(file: string, sources: Sources, seen = new Set<string>()): string {
+  seen.add(file);
+  const text = sources.read(file);
+  for (const [, name] of text.matchAll(/@import\s+(?:url\(\s*)?['"]?([^'")\s;]+)/g)) {
+    const next = path.resolve(path.dirname(file), name!);
+    if (!/^\w+:|^\/\//.test(name!) && existsSync(next) && !seen.has(next)) readStyles(next, sources, seen);
+  }
+  return text;
+}

@@ -1,9 +1,8 @@
-import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { cell, type Cell } from '../kernel/cell.ts';
 import type { Choices } from '../kernel/point.ts';
-import type { Aliases, Build, Built } from '../platform/builder.ts';
+import { hashOf, type Aliases, type Build, type Built, type Output } from '../platform/builder.ts';
 import type { Client } from './clients.ts';
 
 export interface Manifest {
@@ -37,6 +36,8 @@ export interface FeatureInfo {
    */
   needs: null | 'new' | 'changed' | 'broken';
   error: string | null;
+  /** The version that waits for the user. Only this one can be approved. */
+  offered: string | null;
   /** What runs, or nothing. */
   hash: string | null;
   ui: string | null;
@@ -46,6 +47,7 @@ export interface FeatureInfo {
 
 interface Settings {
   on: Record<string, boolean>;
+  /** The sources the user has approved, by hash. */
   approved: Record<string, string>;
   choices: Choices;
 }
@@ -56,12 +58,6 @@ export interface Resolved {
 }
 
 const API = 1;
-
-const hashOf = (...parts: Array<string | undefined>) => {
-  const hash = createHash('sha256');
-  for (const part of parts) hash.update(`${part?.length ?? -1}:${part ?? ''}`);
-  return hash.digest('hex').slice(0, 16);
-};
 
 /** Null when there is none, and also when it is damaged. */
 function readJson<T>(file: string): T | null {
@@ -181,46 +177,55 @@ export class Features {
   private async examine(id: string, origin: Origin, folder: string, trusted: boolean): Promise<Resolved> {
     const info: FeatureInfo = {
       id, origin, name: id, description: '', required: false, customized: false, on: false,
-      needs: null, error: null, hash: null, ui: null, css: null, clients: ['owner'],
+      needs: null, error: null, offered: null, hash: null, ui: null, css: null, clients: ['owner'],
     };
     let built: Built | null = null;
     try {
-      const manifest = JSON.parse(readFileSync(path.join(folder, 'feature.json'), 'utf8')) as Manifest;
+      const text = readFileSync(path.join(folder, 'feature.json'), 'utf8');
+      const manifest = JSON.parse(text) as Manifest;
       Object.assign(info, {
         name: manifest.name ?? id,
         description: manifest.description ?? '',
         required: origin === 'release' && manifest.required === true,
-        clients: [...new Set(['owner', ...(manifest.clients ?? [])])],
+        ...(trusted && { clients: clientsOf(manifest) }),
       });
       const wants = this.settings.on[id] ?? (trusted && manifest.on !== false);
       info.on = info.required || wants;
       if (manifest.id !== id) throw new Error(`The folder is called ${id}, but the feature ${manifest.id}`);
       if (manifest.api !== API) throw new Error(`Made for version ${manifest.api} of the API; this is ${API}`);
-      built = await this.build(id, origin, folder);
+      built = await this.build(id, origin, folder, text);
     } catch (error) {
       info.needs = 'broken';
       info.error = error instanceof Error ? error.message : String(error);
     }
     if (!trusted) {
       const approved = this.settings.approved[id];
-      if (built && this.free.has(id)) this.approve(id, built.hash);
-      else if (built && approved !== built.hash) {
+      if (built && this.free.has(id)) this.approve(id, built.source);
+      else if (built && approved !== built.source) {
         info.needs = approved ? 'changed' : 'new';
+        info.offered = built.source;
         built = null;
       }
       if (!built && approved) built = this.cached(approved);
       if (!approved && !this.free.has(id)) info.on = false;
+      // Rights are approved together with the code.
+      if (built) info.clients = built.clients as FeatureInfo['clients'];
     }
     if (built) Object.assign(info, { hash: built.hash, ui: built.ui ?? null, css: built.css ?? null });
     return { info, built };
   }
 
-  private cached(hash: string): Built | null {
-    const dir = path.join(this.options.home, 'cache', hash);
-    return readJson<Built>(path.join(dir, 'built.json'));
+  private get cache(): string {
+    return path.join(this.options.home, 'cache');
   }
 
-  private async build(id: string, origin: Origin, folder: string): Promise<Built> {
+  /** The last build of these sources. Its files may have changed since, so it cannot always be built again. */
+  private cached(source: string): Built | null {
+    const last = readJson<{ hash: string }>(path.join(this.cache, 'sources', `${source}.json`));
+    return last && readJson<Built>(path.join(this.cache, last.hash, 'built.json'));
+  }
+
+  private async build(id: string, origin: Origin, folder: string, manifest: string): Promise<Built> {
     if (origin === 'release') {
       const ready = path.join(this.options.release, 'built', id);
       const known = readJson<Built>(path.join(ready, 'built.json'));
@@ -234,9 +239,12 @@ export class Features {
           (f) => path.basename(f) === other && existsSync(path.join(f, 'api.ts')),
         ) ?? null,
     };
-    const { core, ui, css } = await this.options.build(folder, aliases);
-    if (core === undefined && ui === undefined) throw new Error('It has neither core.ts nor ui.tsx');
-    return writeBuilt(path.join(this.options.home, 'cache'), { core, ui, css });
+    const output = await this.options.build(folder, aliases);
+    if (output.core === undefined && output.ui === undefined) throw new Error('It has neither core.ts nor ui.tsx');
+    const built = writeBuilt(this.cache, output, manifest);
+    mkdirSync(path.join(this.cache, 'sources'), { recursive: true });
+    writeFileSync(path.join(this.cache, 'sources', `${built.source}.json`), JSON.stringify({ hash: built.hash }));
+    return built;
   }
 
   /** The file of a half that runs or may run. The hash comes from outside. */
@@ -245,8 +253,8 @@ export class Features {
     return dir ? path.join(dir, name) : null;
   }
 
-  private approve(id: string, hash: string): void {
-    this.save({ approved: { ...this.settings.approved, [id]: hash } });
+  private approve(id: string, source: string): void {
+    this.save({ approved: { ...this.settings.approved, [id]: source } });
   }
 
   // ── What the user can do ──
@@ -255,12 +263,16 @@ export class Features {
     this.save({ on: { ...this.settings.on, [id]: on } });
   }
 
-  /** The user has looked at the files as they are now. */
-  async accept(id: string, origin: Origin): Promise<void> {
-    const folder = origin === 'project' ? path.join(this.projectFolder!, id) : path.join(this.userFolder, id);
-    const built = await this.build(id, origin, folder);
-    this.approve(id, built.hash);
+  /** The user approves `source`, the version that the window has offered, and no other. */
+  async accept(id: string, origin: Origin, source: string): Promise<void> {
+    if ((await this.sourceOf(id, origin)) !== source) throw new Error('The files have changed in the meantime. Look at them again.');
+    this.approve(id, source);
     this.save({ on: { ...this.settings.on, [id]: true } });
+  }
+
+  private async sourceOf(id: string, origin: Origin): Promise<string> {
+    const folder = origin === 'project' ? path.join(this.projectFolder!, id) : path.join(this.userFolder, id);
+    return (await this.build(id, origin, folder, readFileSync(path.join(folder, 'feature.json'), 'utf8'))).source;
   }
 
   setFree(id: string, free: boolean): void {
@@ -274,7 +286,7 @@ export class Features {
     cpSync(this.inRelease(id), copy, { recursive: true });
     // For an agent that later merges what the original has become.
     cpSync(this.inRelease(id), path.join(copy, '.base'), { recursive: true });
-    await this.accept(id, 'user');
+    await this.accept(id, 'user', await this.sourceOf(id, 'user'));
     return copy;
   }
 
@@ -294,12 +306,25 @@ export class Features {
 }
 
 /** What the page of features says about a copy, while the original still runs. */
-const pick = ({ origin, customized, on, needs, error }: FeatureInfo) => ({ origin, customized, on, needs, error });
+const pick = ({ origin, customized, on, needs, error, offered }: FeatureInfo) => ({ origin, customized, on, needs, error, offered });
 
-export function writeBuilt(folder: string, { core, ui, css }: { core?: string; ui?: string; css?: string }, as?: string): Built {
-  const hash = hashOf(core, ui, css);
+const clientsOf = ({ clients = [] }: Manifest): FeatureInfo['clients'] => [...new Set(['owner' as const, ...clients])];
+
+/** The manifest is part of what is approved. `as`: a folder with a name of its own, for a release. */
+export function writeBuilt(folder: string, { core, ui, css, sources }: Output, manifest: string, as?: string): Built {
+  const all = { ...sources, 'feature.json': hashOf(manifest) };
+  const source = hashOf(...Object.entries(all).sort(([a], [b]) => (a < b ? -1 : 1)).flat());
+  const hash = hashOf(source, core, ui, css);
   const dir = path.join(folder, as ?? hash);
-  const built: Built = { hash, dir, ...(core !== undefined && { core: 'core.mjs' }), ...(ui !== undefined && { ui: 'ui.js' }), ...(css !== undefined && { css: 'ui.css' }) };
+  const built: Built = {
+    hash,
+    source,
+    dir,
+    clients: clientsOf(JSON.parse(manifest) as Manifest),
+    ...(core !== undefined && { core: 'core.mjs' }),
+    ...(ui !== undefined && { ui: 'ui.js' }),
+    ...(css !== undefined && { css: 'ui.css' }),
+  };
   if (!as && readJson(path.join(dir, 'built.json'))) return built;
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });

@@ -241,12 +241,15 @@ export class Core {
     owner<{ chat: string; title: string }>('chats.rename', ({ chat, title }) => this.chats.rename(chat, title));
     const change = <A>(name: string, run: (args: A) => unknown) =>
       owner<A>(`features.${name}`, async (args) => {
-        const result = await run(args);
-        await this.refresh();
-        return result;
+        try {
+          return await run(args);
+        } finally {
+          // Also after a refusal: the window then shows why.
+          await this.refresh();
+        }
       });
     change<{ id: string; on: boolean }>('set', ({ id, on }) => this.features.set(id, on));
-    change<{ id: string; origin: Origin }>('accept', ({ id, origin }) => this.features.accept(id, origin));
+    change<{ id: string; origin: Origin; hash: string }>('accept', ({ id, origin, hash }) => this.features.accept(id, origin, hash));
     change<{ id: string; free: boolean }>('free', ({ id, free }) => this.features.setFree(id, free));
     change<{ id: string }>('customize', ({ id }) => this.features.customize(id));
     change<{ id: string }>('restore', ({ id }) => this.features.restore(id));

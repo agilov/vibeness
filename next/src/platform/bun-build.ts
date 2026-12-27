@@ -1,8 +1,9 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { resolveAlias, SHARED, type Build } from './builder.ts';
+import { SHARED, Sources, TEXT, type Build } from './builder.ts';
 
 export const bunBuild: Build = async (folder, aliases) => {
+  const sources = new Sources(folder, aliases);
   const half = async (file: string, target: 'browser' | 'node') => {
     const entry = path.join(folder, file);
     if (!existsSync(entry)) return {};
@@ -17,8 +18,12 @@ export const bunBuild: Build = async (folder, aliases) => {
           name: 'vibeness',
           setup: (build) => {
             build.onResolve({ filter: /^(@vibeness\/sdk|@features\/)/ }, ({ path: name }) => {
-              const found = resolveAlias(name, aliases);
+              const found = sources.resolve(name);
               return found ? { path: found } : undefined;
+            });
+            build.onLoad({ filter: /.*/ }, ({ path: file, loader }) => {
+              const contents = sources.read(file);
+              return TEXT.test(file) ? { contents, loader } : undefined;
             });
           },
         },
@@ -30,7 +35,7 @@ export const bunBuild: Build = async (folder, aliases) => {
     return { js: await js?.text(), css: await css?.text() };
   };
   const [core, ui] = await Promise.all([half('core.ts', 'node'), half('ui.tsx', 'browser')]);
-  return { core: core.js, ui: ui.js, css: ui.css };
+  return { core: core.js, ui: ui.js, css: ui.css, sources: sources.files };
 };
 
 function describe(log: BuildMessage | ResolveMessage): string {
