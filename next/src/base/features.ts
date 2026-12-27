@@ -61,6 +61,10 @@ export interface Resolved {
 
 const API = 1;
 
+/** This version and the one before; an addition does not raise it. */
+export const supports = (api: unknown, current = API): boolean =>
+  typeof api === 'number' && api >= 1 && (api === current || api === current - 1);
+
 /** Null when there is none, and also when it is damaged. */
 function readJson<T>(file: string): T | null {
   try {
@@ -194,7 +198,7 @@ export class Features {
       const wants = this.settings.on[id] ?? (trusted && manifest.on !== false);
       info.on = info.required || wants;
       if (manifest.id !== id) throw new Error(`The folder is called ${id}, but the feature ${manifest.id}`);
-      if (manifest.api !== API) throw new Error(`Made for version ${manifest.api} of the API; this is ${API}`);
+      if (!supports(manifest.api)) throw new Error(`Made for version ${manifest.api} of the API; this is ${API}`);
       if (!info.paused) built = await this.build(id, origin, folder, text);
     } catch (error) {
       info.needs = 'broken';

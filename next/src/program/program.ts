@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { AgentProcesses } from './agents.ts';
-import type { AgentCall, CoreConfig, ToCore, ToProgram } from './messages.ts';
+import { PROTOCOL, type AgentCall, type CoreConfig, type ToCore, type ToProgram } from './messages.ts';
 
 export interface ProgramOptions {
   home: string;
@@ -101,16 +101,17 @@ export class Program {
     ];
     let reason: unknown;
     for (const way of ways) {
-      const core = this.spawn(way.release, way.safe);
+      let core: CoreProcess | null = null;
       try {
+        core = this.spawn(way.release, way.safe);
         await core.prepared;
         await this.goLive(core);
         return;
       } catch (error) {
         this.log(`${way.release}${way.safe ? ' (safe mode)' : ''} did not start: ${error}`);
         reason = error;
-        core.kill();
-        await core.ended;
+        core?.kill();
+        await core?.ended;
       }
     }
     throw reason;
@@ -141,12 +142,13 @@ export class Program {
   use(release: string): Promise<boolean> {
     return this.inTurn(async () => {
       const old = this.core;
-      const next = this.spawn(release, false);
+      let next: CoreProcess | null = null;
       try {
+        next = this.spawn(release, false);
         await next.prepared;
       } catch (error) {
         this.log(`${release} is not usable, nothing has changed: ${error}`);
-        next.kill();
+        next?.kill();
         return false;
       }
       // From here on the journal has a single writer: the old core is gone before the new one starts.
@@ -198,8 +200,9 @@ export class Program {
   }
 
   private spawn(release: string, safe: boolean): CoreProcess {
-    const version = (JSON.parse(readFileSync(path.join(release, 'release.json'), 'utf8')) as { version: string }).version;
-    const config: CoreConfig = { release, version, safe, home: this.options.home, port: this.options.port, token: this.token, agent: this.options.agent };
+    const { version, protocol } = JSON.parse(readFileSync(path.join(release, 'release.json'), 'utf8')) as { version: string; protocol: number };
+    if (!(protocol <= PROTOCOL)) throw new Error(`Version ${version} needs a newer program`);
+    const config: CoreConfig = { protocol: PROTOCOL, release, version, safe, home: this.options.home, port: this.options.port, token: this.token, agent: this.options.agent };
     const prepared = Promise.withResolvers<void>();
     const live = Promise.withResolvers<void>();
     const child = Bun.spawn({

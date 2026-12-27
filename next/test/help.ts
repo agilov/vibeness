@@ -9,6 +9,7 @@ import { Core, type CoreOptions } from '../src/base/core.ts';
 import type { FeatureInfo } from '../src/base/features.ts';
 import { bunBuild } from '../src/platform/bun-build.ts';
 import { AgentProcesses } from '../src/program/agents.ts';
+import { PROTOCOL } from '../src/program/messages.ts';
 
 export const AGENT = { command: 'node', args: [path.join(import.meta.dir, 'fake-agent.mjs')] };
 
@@ -28,7 +29,7 @@ export async function releases(folder: string): Promise<{ one: string; two: stri
   const one = await buildRelease(path.join(folder, '1'), '1');
   const two = path.join(folder, '2');
   cpSync(one, two, { recursive: true });
-  writeFileSync(path.join(two, 'release.json'), JSON.stringify({ version: '2' }));
+  writeFileSync(path.join(two, 'release.json'), JSON.stringify({ version: '2', protocol: PROTOCOL }));
   return { one, two };
 }
 

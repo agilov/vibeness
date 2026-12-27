@@ -4,6 +4,7 @@ import path from 'node:path';
 import { writeBuilt } from '../src/base/features.ts';
 import { REACT, SHARED } from '../src/platform/builder.ts';
 import { bunBuild } from '../src/platform/bun-build.ts';
+import { PROTOCOL } from '../src/program/messages.ts';
 
 const ROOT = path.join(import.meta.dir, '..');
 const define = { 'process.env.NODE_ENV': '"production"' };
@@ -69,7 +70,7 @@ export async function buildRelease(out: string, version: string): Promise<string
     });
     writeBuilt(path.join(out, 'built'), built, readFileSync(path.join(feature(id), 'feature.json'), 'utf8'), id);
   }
-  writeFileSync(path.join(out, 'release.json'), JSON.stringify({ version }));
+  writeFileSync(path.join(out, 'release.json'), JSON.stringify({ version, protocol: PROTOCOL }));
   return out;
 }
 
