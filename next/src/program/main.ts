@@ -21,6 +21,8 @@ const program = new Program({
   token: process.env.VIBENESS_NEXT_TOKEN,
   log: (text) => console.error(`[program] ${text}`),
 });
+// Agents inherit the environment, and this key is not for them.
+delete process.env.VIBENESS_NEXT_TOKEN;
 await program.start();
 console.log(`${program.url}/#${program.token}`);
 for (const signal of ['SIGINT', 'SIGTERM'] as const)

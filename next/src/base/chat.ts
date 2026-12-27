@@ -61,6 +61,8 @@ export interface Message {
   parts: Part[];
   context?: Array<{ feature: string; text: string }>;
   error?: string;
+  /** The agent got this in a new session and knows nothing of what was said before. */
+  anew?: boolean;
 }
 
 export interface Chat {
@@ -151,7 +153,13 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
     case 'ready':
       return run ? { ...chat, run: { ...run, ready: true, can: e.can ?? [] } } : chat;
     case 'session':
-      return run ? { ...chat, session: e.id, run: { ...run, session: e.id, opening: null } } : chat;
+      if (!run) return chat;
+      return {
+        ...chat,
+        session: e.id,
+        messages: chat.session && run.opening === 'new' ? chat.messages.map((m) => (m.id === chat.waiting[0] ? { ...m, anew: true } : m)) : chat.messages,
+        run: { ...run, session: e.id, opening: null },
+      };
     case 'session-failed':
       return run ? { ...chat, run: { ...run, opening: null, can: run.can.filter((how) => how !== e.how) } } : chat;
     case 'text':

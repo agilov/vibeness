@@ -1,6 +1,7 @@
 /** The core as a process of its own, started by the program. */
 import { readFileSync } from 'node:fs';
 import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { Core } from '../base/core.ts';
 import { bunBuild } from '../platform/bun-build.ts';
@@ -52,7 +53,16 @@ const server = http.createServer(async (req, res) => {
 });
 
 const listen = () =>
-  new Promise<void>((resolve, reject) => server.once('error', reject).listen(config.port, '127.0.0.1', () => resolve()));
+  new Promise<number>((resolve, reject) => {
+    server.once('error', reject).listen(0, '127.0.0.1', () => resolve((server.address() as AddressInfo).port));
+  });
+
+for (const event of ['uncaughtException', 'unhandledRejection'] as const)
+  process.on(event, (error: unknown) => {
+    if (core.blame(error)) return;
+    console.error(error);
+    process.exit(1);
+  });
 
 process.on('message', async (message: ToCore) => {
   switch (message.type) {
@@ -65,10 +75,10 @@ process.on('message', async (message: ToCore) => {
     }
     case 'go':
       await core.start();
-      await listen();
-      tell({ type: 'live' });
+      tell({ type: 'live', port: await listen() });
       return;
     case 'stop':
+      await core.finishCalls(5_000);
       await core.stop();
       process.exit(0);
   }

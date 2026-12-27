@@ -59,6 +59,7 @@ for (const [can, breaks, ways] of [
     // What the agent repeats while it loads is in the journal already.
     expect(chatOf(home, id).messages.map((m) => m.role)).toEqual(['user', 'agent', 'user', 'agent', 'user', 'agent']);
     expect(JSON.stringify(linesOf(home, id))).not.toContain('replayed');
+    expect(chatOf(home, id).messages.some((m) => m.anew)).toBe(false);
     // And once more, from a session that was itself gone on with.
     await again('--can', can);
     expect((await say('remember', id)).answer).toBe('hello|more|remember|remember');
@@ -70,6 +71,7 @@ for (const [can, breaks] of [['', ''], ['resume,load', 'resume,load']] as const)
     const { id } = await say('hello');
     await again('--can', can, '--breaks', breaks);
     expect((await say('remember', id)).answer).toBe('remember');
+    expect(chatOf(home, id).messages.map((m) => m.anew ?? false)).toEqual([false, false, true, false]);
     // The next one goes on with the new session.
     await again('--can', 'resume');
     expect((await say('remember', id)).answer).toBe('remember|remember');

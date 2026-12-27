@@ -70,7 +70,7 @@ test('the core changes while the agent answers, and nothing is lost or doubled',
   expect(textOf(chatOf(home, id))).toBe(numbers(400));
   // The same agent goes on with the next message.
   await core.call('chats.send', { chat: id, text: 'hello' });
-  await until('the second answer', () => textOf(chatOf(home, id)) === 'hello (2)');
+  await until('the second answer', () => textOf(chatOf(home, id)) === 'hello (2)' && statusOf(chatOf(home, id)) === 'idle');
   const seqs = linesOf(home, id).flatMap((l) => l.seq ?? []);
   expect(new Set(seqs).size).toBe(seqs.length);
   await inOrder(id);
@@ -88,6 +88,25 @@ test('the same when the core is killed', async () => {
   await done(id);
   expect(textOf(chatOf(home, id))).toBe(numbers(300));
   await inOrder(id);
+}, 20_000);
+
+test('tools can be called all the time while the core changes', async () => {
+  writeFeature(path.join(home, 'user-features'), 'slow', {
+    'core.ts': `import { AgentTool, feature } from '@vibeness/sdk';
+      export default feature((v) => v.add(AgentTool, { description: '', input: {}, run: () => new Promise((r) => setTimeout(() => r('slowly'), 400)) }, { name: 'call' }));`,
+  });
+  await begin();
+  await accept(core, 'slow');
+  const id = await chat('tool slow_call');
+  await until('the call', () => chatOf(home, id).messages.at(-1)?.parts.some((p) => p.type === 'tool'));
+  // One call is running, and another chat calls without a break.
+  const busy = await chat('storm 250');
+  for (const release of [two, one, two]) expect(await program.use(release)).toBe(true);
+  await done(id);
+  expect(textOf(chatOf(home, id))).toBe('slowly');
+  expect(statusOf(chatOf(home, busy))).toBe('working');
+  await done(busy);
+  expect(textOf(chatOf(home, busy))).toBe('250 calls, 0 failed');
 }, 20_000);
 
 test('a question of the agent outlives the core', async () => {

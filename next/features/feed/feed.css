@@ -12,3 +12,4 @@
 .feed-tool pre { margin: 6px 0 0; white-space: pre-wrap; font-family: var(--font-mono); }
 .feed-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border: 1px solid var(--warning-border); background: var(--warning-bg); border-radius: var(--radius-md); }
 .feed-ask b { flex: 1; font-weight: 500; }
+.feed-anew { margin: 6px 0; color: var(--text-muted); font-size: var(--font-size-sm); line-height: var(--leading-sm); text-align: center; }

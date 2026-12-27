@@ -99,6 +99,9 @@ test('the desktop: chat, tasks, features, a change of the core', async () => {
   await page.getByRole('alert').getByText('cannot draw').waitFor();
   expect(await page.getByLabel('Message', { exact: true }).isVisible()).toBe(true);
   await shot(page, 'broken');
+  await page.getByRole('button', { name: 'Features' }).click();
+  await page.getByRole('button', { name: 'Needs attention' }).click();
+  await page.locator('[data-feature=bad]').getByText('cannot draw').waitFor();
 
   await page.keyboard.press('Meta+k');
   await page.getByLabel('Search', { exact: true }).fill('shed');
@@ -139,6 +142,19 @@ test('the panel on a page: chat, picked element, tools', async () => {
   expect(problems).toEqual([]);
   site.stop();
 }, 40_000);
+
+test('an agent that begins anew says so in the window', async () => {
+  const running = await startCore({ release: one, home: path.join(folder, 'anew') });
+  const { id } = await running.say('hello');
+  await running.stop();
+  const again = await startCore({ release: one, home: path.join(folder, 'anew') });
+  await again.say('more', id);
+  const { page } = await open(`${again.url}/#owner`);
+  await page.getByRole('button', { name: 'idle hello' }).click();
+  await page.getByRole('log').getByText('does not know what was said before').waitFor();
+  await page.close();
+  await again.stop();
+}, 20_000);
 
 test('safe mode says so, and an agent that is silent at its start can be stopped', async () => {
   const home = path.join(folder, 'safe');

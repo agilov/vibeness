@@ -1,6 +1,7 @@
 /**
  * An agent that speaks ACP and does what the message says:
- * `count <n> <ms>`, `ask`, `tool <name> <json>`, `context`, `remember`, `crash`; anything else is repeated.
+ * `count <n> <ms>`, `ask`, `tool <name> <json>`, `context`, `remember`,
+ * `storm <n>`, `crash`; anything else is repeated.
  *
  * `--memory <file>` keeps sessions, `--can resume,load` says how to go on with one, `--breaks resume,load` fails at it,
  * `--slow <ms>` takes that long for every message while it loads.
@@ -54,6 +55,13 @@ async function turn(sessionId, prompt) {
       update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: `t${prompts}`, status: 'completed', content: [{ type: 'content', content: content[0] }] });
       write(content[0].text);
     }
+  } else if (word === 'storm') {
+    let failed = 0;
+    for (let i = 0; i < Number(rest[0]); i++) {
+      await fetch(mcp, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: i, method: 'tools/list' }) }).then((r) => r.ok || failed++, () => failed++);
+      await sleep(4);
+    }
+    write(`${rest[0]} calls, ${failed} failed`);
   } else if (word === 'context') write(prompt.slice(0, -1).map((p) => p.text).join('\n') || 'none');
   else if (word === 'remember') write(known[sessionId].join('|'));
   else if (word === 'crash') process.exit(3);

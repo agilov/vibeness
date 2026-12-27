@@ -1,5 +1,5 @@
 import { Button } from '@vibeness/ui';
-import { memo, useEffect, useRef } from 'react';
+import { Fragment, memo, useEffect, useRef } from 'react';
 import { All, feature, Feed, useLive, type Chat, type Message, type Part } from '@vibeness/sdk/window';
 import { MessageFooter } from './api.ts';
 import './feed.css';
@@ -41,7 +41,10 @@ export default feature((v) => {
       <div className="feed" role="log" aria-label="Messages">
         <div className="feed-column">
           {chat.messages.map((m) => (
-            <MessageView key={m.id} chat={chat} message={m} waits={chat.waiting.includes(m.id)} />
+            <Fragment key={m.id}>
+              {m.anew && <p className="feed-anew">The agent has started anew and does not know what was said before.</p>}
+              <MessageView chat={chat} message={m} waits={chat.waiting.includes(m.id)} />
+            </Fragment>
           ))}
           {chat.asks.map((ask) => (
             <div key={ask.rpc} className="feed-ask" role="group" aria-label={ask.title}>

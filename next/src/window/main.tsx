@@ -5,7 +5,7 @@ import { cell, derived } from '../kernel/cell.ts';
 import { Loader, type Wanted } from '../kernel/loader.ts';
 import { Points, type Choices } from '../kernel/point.ts';
 import type { Scope } from '../kernel/scope.ts';
-import { Guard, One, Root, type WindowApi } from '../sdk/window.tsx';
+import { DRAWING_FAILED, Guard, One, Root, type DrawingFailed, type WindowApi } from '../sdk/window.tsx';
 import { startAppearance } from '../../../packages/ui/src/theme.ts';
 import { Connection } from './connection.ts';
 
@@ -36,8 +36,21 @@ const app: WindowApi['app'] = { chat: remembered('chat'), page: cell<string | nu
 
 const chats = derived(() => connection.state<ReturnType<WindowApi['base']['chats']['get']>>('base.chats').get() ?? []);
 const features = derived(() => infos.get() ?? []);
+/** Errors while drawing, each with the version of the feature: another one begins without them. */
+const undrawn = cell<Record<string, { hash: string; error: string }>>({});
+window.addEventListener(DRAWING_FAILED, (event) => {
+  const { feature, error } = (event as CustomEvent<DrawingFailed>).detail;
+  const hash = loader.status.get()[feature]?.hash;
+  if (hash) undrawn.set({ ...undrawn.get(), [feature]: { hash, error } });
+});
 const failed = derived(() =>
-  Object.fromEntries(Object.entries(loader.status.get()).flatMap(([id, s]) => (s.error ? [[id, s.error]] : []))),
+  Object.fromEntries(
+    Object.entries(loader.status.get()).flatMap(([id, { hash, error }]) => {
+      const drawing = undrawn.get()[id];
+      const reason = error ?? (drawing?.hash === hash ? drawing.error : null);
+      return reason ? [[id, reason]] : [];
+    }),
+  ),
 );
 
 const api = (id: string, scope: Scope): WindowApi => ({

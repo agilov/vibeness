@@ -73,6 +73,10 @@ export class Core {
   private resolved = new Map<string, Resolved>();
   /** What went wrong in a feature that runs. */
   private readonly troubles = new Map<string, string>();
+  /** Errors that the core threw at a feature, which may not have caught them. */
+  private readonly thrownAt = new WeakMap<object, string>();
+  /** Calls of tools that have no answer yet. */
+  private readonly calls = new Set<Promise<unknown>>();
   private updates: Promise<void> = Promise.resolve();
   private nextUpdate: Promise<void> | null = null;
   private secondLook: ReturnType<typeof setTimeout> | undefined;
@@ -120,6 +124,11 @@ export class Core {
         timer = setTimeout(() => void this.refresh(), 80);
       }),
     );
+  }
+
+  /** Waits for tools that agents are using: their answers would be lost. */
+  async finishCalls(ms: number): Promise<void> {
+    await within(ms, Promise.allSettled(this.calls)).catch(() => {});
   }
 
   /** Lets go of everything and leaves the agents alone. */
@@ -173,10 +182,27 @@ export class Core {
 
   private api(id: string, scope: Scope): CoreApi {
     const { chats } = this;
+    const failed = (error: unknown) => scope.stopped || this.trouble(id, error);
+    scope.onStop(() => this.troubles.delete(id));
+    /** Following ends with the feature, and a listener that fails does not disturb whoever has made the change. */
+    const followed = <R extends Readable<any>>(source: R): R => ({
+      ...source,
+      subscribe: (listener: () => void) => {
+        const stop = source.subscribe(() => {
+          try {
+            listener();
+          } catch (error) {
+            failed(error);
+          }
+        });
+        scope.onStop(stop);
+        return stop;
+      },
+    });
     return {
       id,
       add: (point, value, options) => scope.onStop(this.points.add(id, point, value, options)),
-      read: (point) => this.points.read(point),
+      read: (point) => followed(this.points.read(point)),
       state: (name, initial, { view } = {}) => {
         const file = path.join(this.options.home, 'data', 'features', id, `${name}.json`);
         const kept = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : initial;
@@ -189,32 +215,46 @@ export class Core {
           }),
         );
         this.share(scope, `${id}.${name}`, { cell: state, feature: id, view: view ?? ((value) => value) });
-        return state;
+        return followed(state);
       },
       action: (name, run) => this.offer(scope, `${id}.${name}`, { feature: id, run: run as Action['run'] }),
       every: (ms, run) => {
-        const failed = (error: unknown) => {
-          const message = error instanceof Error ? error.message : String(error);
-          if (scope.stopped || this.troubles.get(id) === message) return;
-          this.troubles.set(id, message);
-          this.tell();
-        };
         const timer = setInterval(() => void Promise.resolve().then(run).catch(failed), ms);
-        scope.onStop(() => {
-          clearInterval(timer);
-          this.troubles.delete(id);
-        });
+        scope.onStop(() => clearInterval(timer));
       },
       onStop: (end) => scope.onStop(end),
       chats: {
-        list: chats.summaries,
+        list: followed(chats.summaries),
         get: (chat) => chats.get(chat),
         has: (chat) => chats.has(chat),
         create: (chat) => chats.create(chat),
-        send: (chat, text) => this.send(chat, text),
+        send: (chat, text) =>
+          this.send(chat, text).catch((error: object) => {
+            this.thrownAt.set(error, id);
+            throw error;
+          }),
         stop: (chat) => chats.stop(chat),
       },
     };
+  }
+
+  private trouble(id: string, error: unknown): void {
+    const message = error instanceof Error ? error.message : String(error);
+    if (this.troubles.get(id) === message) return;
+    this.troubles.set(id, message);
+    this.tell();
+  }
+
+  /**
+   * An error that nobody has caught. Says whether it comes from a feature: then it is shown there, and the core can go
+   * on. The code of a feature is known by its folder.
+   */
+  blame(error: unknown): boolean {
+    const [, folder] = /[\\/](?:cache|built)[\\/]([\w-]+)[\\/]core\.mjs/.exec((error as Error | null)?.stack ?? '') ?? [];
+    const id = this.thrownAt.get(Object(error)) ?? [...this.resolved].find(([, { built }]) => built && path.basename(built.dir) === folder)?.[0];
+    if (id && this.loader.status.get()[id]) this.trouble(id, error);
+    // Without an id, it was turned off in the meantime.
+    return Boolean(id ?? folder);
   }
 
   private share(scope: Scope | null, name: string, state: State): void {
@@ -347,7 +387,13 @@ export class Core {
     const at = url.pathname.slice(base.length);
     try {
       if (at.startsWith('/assets/')) return this.sendFile(res, path.join(this.options.release, 'window'), at.slice('/assets/'.length));
-      if (at.startsWith('/mcp/')) return await this.mcp(req, res, at);
+      if (at.startsWith('/mcp/')) {
+        // Every call finds the core that is there; an open connection would lead to the one before.
+        res.setHeader('connection', 'close');
+        const call = this.mcp(req, res, at);
+        this.calls.add(call);
+        return await call.finally(() => this.calls.delete(call));
+      }
       if (at === '/call' && req.method === 'POST') {
         const client = this.clientOf(req, url);
         const { action, args } = (await body(req)) as { action: string; args: unknown };

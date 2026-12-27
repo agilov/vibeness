@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { AgentProcesses } from './agents.ts';
+import { Door } from './door.ts';
 import { PROTOCOL, type AgentCall, type CoreConfig, type ToCore, type ToProgram } from './messages.ts';
 
 export interface ProgramOptions {
@@ -22,7 +23,7 @@ interface CoreProcess {
   send(message: ToCore): void;
   kill(): void;
   prepared: Promise<void>;
-  live: Promise<void>;
+  live: Promise<number>;
   ended: Promise<void>;
   lastSeen: number;
   pid: number;
@@ -38,6 +39,7 @@ const PREPARE_WITHIN_MS = 15_000;
 export class Program {
   readonly token: string;
   readonly agents = new AgentProcesses();
+  private readonly door = new Door();
   private readonly file: string;
   private readonly unfollow = new Map<string, () => void>();
   private core: CoreProcess | null = null;
@@ -88,7 +90,10 @@ export class Program {
   }
 
   start(): Promise<void> {
-    return this.inTurn(() => this.startAny());
+    return this.inTurn(async () => {
+      await this.door.listen(this.options.port);
+      await this.startAny();
+    });
   }
 
   /** As it was; without features of the user; the release before. */
@@ -120,10 +125,11 @@ export class Program {
   private async goLive(core: CoreProcess): Promise<void> {
     core.lastSeen = Date.now();
     core.send({ type: 'go' });
-    await Promise.race([core.live, this.silence(core)]);
+    const port = await Promise.race([core.live, this.silence(core)]);
     // From here on `crashed` looks after it.
     if (core.over) throw new Error('The core has ended');
     this.core = core;
+    this.door.open(port);
   }
 
   /** Fails when the core stops giving signs of life, as with an endless loop in a feature. */
@@ -153,9 +159,11 @@ export class Program {
       }
       // From here on the journal has a single writer: the old core is gone before the new one starts.
       this.core = null;
+      this.door.shut();
       if (old) {
         old.send({ type: 'stop' });
-        const slow = setTimeout(() => old.kill(), 3_000);
+        // It may still answer a call of a tool.
+        const slow = setTimeout(() => old.kill(), 8_000);
         await old.ended;
         clearTimeout(slow);
       }
@@ -194,6 +202,7 @@ export class Program {
   private crashed(core: CoreProcess): void {
     if (this.closed || this.core !== core) return;
     this.core = null;
+    this.door.shut();
     this.letGo();
     this.crashes = [...this.crashes.filter((at) => Date.now() - at < 60_000), Date.now()];
     void this.inTurn(() => this.startAny(this.crashes.length > 2 ? 'safe' : 'normal')).catch((error) => this.log(`No core starts: ${error}`));
@@ -204,7 +213,7 @@ export class Program {
     if (!(protocol <= PROTOCOL)) throw new Error(`Version ${version} needs a newer program`);
     const config: CoreConfig = { protocol: PROTOCOL, release, version, safe, home: this.options.home, port: this.options.port, token: this.token, agent: this.options.agent };
     const prepared = Promise.withResolvers<void>();
-    const live = Promise.withResolvers<void>();
+    const live = Promise.withResolvers<number>();
     const child = Bun.spawn({
       // The program is Bun itself, also when it was compiled.
       cmd: [process.execPath, path.join(release, 'core', 'main.js')],
@@ -213,7 +222,7 @@ export class Program {
       ipc: (message: ToProgram) => {
         core.lastSeen = Date.now();
         if (message.type === 'prepared') prepared.resolve();
-        else if (message.type === 'live') live.resolve();
+        else if (message.type === 'live') live.resolve(message.port);
         else if (message.type === 'seen') this.agents.seen(message.run, message.seq);
         else if (message.type === 'use-release') void this.use(message.folder);
         else if (message.type === 'call') void this.answer(core, message.id, message.call);
@@ -270,6 +279,7 @@ export class Program {
     this.core = null;
     core?.send({ type: 'stop' });
     if (core) await Promise.race([core.ended, Bun.sleep(2_000).then(() => core.kill())]);
+    this.door.close();
     this.agents.stopAll();
   }
 }

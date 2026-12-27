@@ -83,6 +83,29 @@ test('a slow update does not undo what came after it', async () => {
   expect(Object.keys(await running.owner.states())).not.toContain('tasks.all');
 });
 
+test('no error of a feature ends the core, wherever it comes from', async () => {
+  const program = new Program({ home, release, port: await freePort(), agent: AGENT });
+  await program.start();
+  stop = () => program.stop();
+  const core = new Remote(program.url, program.token);
+  const { pid } = program.running!;
+  const ways = {
+    timeout: "setTimeout(() => { throw new Error('timeout'); }, 10)",
+    promise: "void (async () => { await 0; throw new Error('promise'); })()",
+    api: "void v.chats.send('nobody', 'x')",
+    listener: "v.chats.list.subscribe(() => { throw new Error('listener'); })",
+  };
+  for (const [id, code] of Object.entries(ways)) {
+    writeFeature(user, id, { 'core.ts': `export default (v) => { ${code}; };` });
+    await accept(core, id);
+  }
+  await core.call('chats.create', { folder: home, title: 'x' });
+  for (const [id, error] of [['timeout', 'timeout'], ['promise', 'promise'], ['api', 'There is no such chat'], ['listener', 'listener']] as const)
+    await until(`the error of ${id}`, async () => (await infoOf(core, id))?.error === error, 3_000);
+  expect((await core.states())['base.chats']).toHaveLength(1);
+  expect(program.running).toMatchObject({ pid, safe: false });
+}, 20_000);
+
 const SILENT = { command: 'sleep', args: ['60'] };
 
 test('an agent that says nothing at its start can be stopped', async () => {

@@ -16,7 +16,8 @@ export type ToCore =
 export type ToProgram =
   /** Everything is loaded; nothing has been touched yet. */
   | { type: 'prepared' }
-  | { type: 'live' }
+  /** It answers at this port, to which the program leads all connections. */
+  | { type: 'live'; port: number }
   | { type: 'alive' }
   | { type: 'seen'; run: string; seq: number }
   | { type: 'use-release'; folder: string }
@@ -35,6 +36,7 @@ export interface CoreConfig {
   release: string;
   version: string;
   home: string;
+  /** Of the program, for everybody outside. */
   port: number;
   token: string;
   safe: boolean;
