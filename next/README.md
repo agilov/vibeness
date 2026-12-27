@@ -11,7 +11,7 @@ bun run test
 
 `dev` turns every change in `src` and `features` into a release and changes the core under the open window.
 
-The fake agent does what a message says: `count 300 20`, `ask`, `tools`, `tool notes_add {"text":"hi"}`, `context`, `crash`.
+The fake agent does what a message says: `count 300 20`, `ask`, `tools`, `tool notes_add {"text":"hi"}`, `context`, `remember`, `crash`.
 Another agent that speaks ACP: `bun run dev --agent "<command>"`. It then works with your real login, in `/tmp`.
 
 ```text

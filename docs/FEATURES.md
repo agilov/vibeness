@@ -48,6 +48,12 @@ itself, under the id of the chat.
 the core does next (`nextStep` in `base/acp.ts`). Both are pure, and the first one also runs in the window. Everything is
 written down before it is done. That is how a window catches up after a lost connection and a new core after an old one.
 
+- An event that a core does not know is passed over, so an older core can read the journal of a newer one. What it would
+  misunderstand raises the **format** (`v` in the journal), and then it leaves that chat alone.
+- A damaged journal is shown up to the damage, with the reason. Nothing is written to it, and the other chats open.
+- After the end of its process, an agent goes on with its session: `session/resume`, else `session/load`, else a new one.
+  What the agent repeats while it loads does not go into the journal a second time.
+
 ### Lifetimes
 
 All that a feature adds belongs to its scope and goes with it: entries, actions, states, timers, styles. Its data stays.
@@ -102,9 +108,12 @@ Being on is data, in `features.json`; no code is generated from it. `sync` compa
 changes the difference. A switch, a changed file, a new release, *Customize* and safe mode are the same to it. The core
 decides, and every window follows its list with its own `sync`.
 
-- A feature is known by the **hash of what was built**, so a change in an imported file counts.
+- What runs is known by a hash of what went into the build and what came out. Updates run one at a time, and the last
+  settings win.
+- `api` is one number. An addition keeps it; a feature for the version before still runs.
 - Features of a release come built, with their sources beside them. Those of the user are built on the computer.
-- One that does not build, does not start or fails while it draws shows its error in its own place.
+- One that does not build, does not start, or fails while it draws or in a timer (`v.every`) shows its error at its own place.
+- **Safe mode** shows features of the user and does not run them. They can be turned off there, and one button leaves it.
 - React, `@vibeness/ui` and the icons exist once in the window. The SDK is built into each feature, so a feature made for an
   older one keeps working. **Hence the SDK must not hold state of its own.**
 
@@ -115,7 +124,7 @@ decides, and every window follows its list with its own `sync`.
   release.json            the release in use, and the one before
   releases/<version>/     core/  window/  sdk/  features/ (sources)  built/
   user-features/<id>/     belongs to the user; updates never touch it
-  features.json           what is on, what was approved, what the user picked
+  features.json           what is on, what was approved, what the user picked; put aside when it is damaged
   data/chats/*.jsonl      journals
   data/features/<id>/     states of features
   cache/<hash>/           features that were built here
@@ -131,6 +140,9 @@ decides, and every window follows its list with its own `sync`.
    on behind the last line in the journal.
 4. If it does not start, the program goes back to the one before.
 
+A release says which version of the protocol between program and core it needs (`program/messages.ts`). One that needs a
+newer program is refused.
+
 The agents notice nothing, because the program holds their processes. In the prototype a change takes about 60 ms, for
 15 to 20 of which nobody answers; the window reconnects by itself and keeps what is being typed. A core that crashes is
 replaced in the same way. One that hangs is ended and started again without the features of the user.
@@ -141,7 +153,10 @@ replaced in the same way. One that hangs is ended and started again without the 
 | --- | --- |
 | **Owner**: the window | everything |
 | **Project**: the panel on a page | chats in its folder, features that name `project` in `clients` |
-| **Guest**: a website | one chat |
+| **Guest**: a website | one chat, and does not answer when the agent asks for a permission |
+
+Folders are compared by where they really lead, without `..` and links. The journal goes out without what was sent to the
+agent, which holds its key to the tools, and what a feature has told the agent only to those who may use that feature.
 
 The base checks this for every state and action. The state of a feature can have a `view` per client. Agents have an
 address of their own per process, which leads to the tools of features and nothing else.
@@ -156,7 +171,8 @@ A second window with another list of features (`products.json`), and not a secon
 | Features are built by | Bun | the Vite of the project |
 | Frame | `desktop` | `panel` |
 | Only there | sidebar, search, tasks | `page`: picking elements, *planned:* pictures, console, undo |
-| The same | kernel, base, chat, composer, notes, features of the project | |
+| The same | kernel, base, chat, composer, notes | |
+| Features of the project | *planned* | yes |
 
 A tool of today is a feature that adds to `Card` of the panel. If it also adds to `Panel` of the desktop, it shows there,
 too: where a frame is missing, nobody reads that addition. Kernel and base use nothing of Bun; what differs is handed in
@@ -185,9 +201,17 @@ and the features the user has approved, already built.
 
 **A feature can do whatever the user can.** There is no list of permissions, because nothing would enforce it.
 
-- **New is off, changed is asked about.** A feature of the user runs as it was approved, by hash. Otherwise an agent in a
-  sandbox could write a file and have it run outside. While working on one, it can follow every change until Vibeness is closed.
-- **Features of a project** need the same in the desktop. In its own dev server they run at once, as `vite.config.ts` does.
+- **New is off, changed is asked about.** Otherwise an agent in a sandbox could write a file and have it run outside. While
+  working on a feature, it can follow every change until Vibeness is closed.
+- **Approval is for the sources**, by hash: every imported file, also the `api.ts` of others and packages, and
+  `feature.json` with its `clients`. It lasts over releases; the feature is only built again for the new SDK. If an `api.ts`
+  that it imports has changed in the release, the user is asked.
+- **Only what the user saw** can be approved: the window sends the hash of that version, and another one is refused.
+- An import from outside the feature is an error, because nobody would notice that it changes. An address that the code works
+  out while it runs is beyond this check.
+- Until a change is approved, the last approved build runs, also in the next release.
+- **Features of a project** run at once in its own dev server, as `vite.config.ts` does. In the desktop they are *planned* and
+  open: a core takes one project, and the desktop has many.
 - *Planned:* releases are signed with a key that is not on the server that delivers them; older ones are refused.
 - *Planned:* tools of features ask for permission. Today's rule, that Vibeness approves its own tools, stays only for unchanged
   features of a release.
@@ -210,7 +234,8 @@ If the window itself is broken, a small page outside all features names the culp
 4. The core is changed three times and killed twice during an answer: nothing is lost or doubled.
 5. The same folder of a feature runs in the desktop on Bun and in the panel on Node.
 
-Also: rights of clients, approval, copies, going back to an old release, and the compiled program without Bun or repository.
+Also: rights of clients, approval, copies, damaged files, sessions after a restart, silent agents, going back to an old
+release, and the compiled program without Bun or repository.
 
 **Two mistakes it has found**, both now rules above: the new core read the journals while the old one still wrote, and
 the SDK kept a variable of its own, so a feature did not notice changes in another.
@@ -221,6 +246,11 @@ the SDK kept a variable of its own, so a feature did not notice changes in anoth
   no call is running, or hold the port itself.
 - **A feature that hangs** stops the core until the program notices, five seconds later. Real isolation needs a process per feature.
 - **Which feature is on, on which server.** Proposal: every core keeps its own list; a new server gets a copy of the desktop's.
+- **Who answers for a project.** The panel may answer when the agent asks for a permission, although code of the page can get
+  at its key. Without that, nobody could answer: a dev server has no window of the owner.
+- **Other errors that nobody catches.** `v.every` is looked after. A plain `setTimeout` or a forgotten promise in a feature still
+  ends the core, and three times in a minute lead to safe mode.
+- **An agent that begins anew**, because it can neither resume nor load, has forgotten the conversation, and nobody says so.
 - **Old journals.** They only grow, and all of them are read at the start. They need summaries.
 - **npm packages** in features of the user: they work if they are in the folder; nothing installs them yet.
 - **Errors while drawing** are shown in place, but not on the page of features.
