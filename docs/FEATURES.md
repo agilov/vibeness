@@ -10,11 +10,11 @@ feature: a folder of TypeScript that can be turned off, copied and changed, with
 
 | Layer | Responsible for | The user can |
 | --- | --- | --- |
-| **Program** | agent processes, releases, changing the core, safe mode; *planned:* signatures | – |
+| **Program** | the port, agent processes, releases, changing the core, safe mode; *planned:* signatures | – |
 | **Kernel** | points, state, lifetimes, the loader | – |
 | **Base** | chats, agents, connections and their rights; *planned:* profiles, secrets | – |
 | **Required features** | window, sidebar, chat, composer, the page of features | replace with a copy |
-| **Other features** | tasks, search, notes, terminal, import, … | anything |
+| **Other features** | agents (Claude Code, Codex, Antigravity), tasks, search, notes, terminal, import, … | anything |
 
 Each layer knows only those above it in this table. The kernel has never heard of chats, the base of no feature.
 The core is kernel and base. It comes with the features as one **release**: one version, tested together.
@@ -29,7 +29,7 @@ for several additions belongs to the point.** Features do not know of each other
 | Kind | Several additions | Example |
 | --- | --- | --- |
 | `list` | side by side, in the user's order | `AboveComposer`, `SearchSource`, `PromptContext` |
-| `map` | by key, `<feature>.<name>` | `AgentTool`, `Panel`, `Page`, `Command` |
+| `map` | by key, `<feature>.<name>` | `AgentKind`, `AgentTool`, `Panel`, `Page`, `Command` |
 | `one` | the user picks, or else the first | `Root`, `Feed`, `Composer` |
 | `decision` | the strictest answer; none in a second is a no | `CanRemoveChat` |
 
@@ -52,7 +52,10 @@ written down before it is done. That is how a window catches up after a lost con
   misunderstand raises the **format** (`v` in the journal), and then it leaves that chat alone.
 - A damaged journal is shown up to the damage, with the reason. Nothing is written to it, and the other chats open.
 - After the end of its process, an agent goes on with its session: `session/resume`, else `session/load`, else a new one.
-  What the agent repeats while it loads does not go into the journal a second time.
+  What the agent repeats while it loads does not go into the journal a second time. If it has to begin anew, the window
+  says so.
+- **Model, effort and mode** are what the agent offers, in one list for all agents. The choice of the user is in the journal
+  and is told to every new process of the chat. If the agent refuses it, or changes it later by itself, that is shown and stays.
 
 ### Lifetimes
 
@@ -112,7 +115,8 @@ decides, and every window follows its list with its own `sync`.
   settings win.
 - `api` is one number. An addition keeps it; a feature for the version before still runs.
 - Features of a release come built, with their sources beside them. Those of the user are built on the computer.
-- One that does not build, does not start, or fails while it draws or in a timer (`v.every`) shows its error at its own place.
+- One that does not build, does not start, or fails later shows its error at its own place and on the page of features. That
+  holds for errors that nobody has caught, too: the core knows a feature by the folder of its code.
 - **Safe mode** shows features of the user and does not run them. They can be turned off there, and one button leaves it.
 - React, `@vibeness/ui` and the icons exist once in the window. The SDK is built into each feature, so a feature made for an
   older one keeps working. **Hence the SDK must not hold state of its own.**
@@ -135,7 +139,7 @@ decides, and every window follows its list with its own `sync`.
 
 1. The program starts the new core next to the old one. It loads and builds everything. If that fails, it is dropped
    and nothing has happened.
-2. The old core ends. Only now does the new one read journals and settings: **there is never a second writer**.
+2. The old core finishes the calls of tools that are running, for five seconds at most, and ends. Only now does the new one read journals and settings: **there is never a second writer**.
 3. It writes the messages of running agents again, by number; the program ignores those that have arrived. Then it reads
    on behind the last line in the journal.
 4. If it does not start, the program goes back to the one before.
@@ -143,8 +147,8 @@ decides, and every window follows its list with its own `sync`.
 A release says which version of the protocol between program and core it needs (`program/messages.ts`). One that needs a
 newer program is refused.
 
-The agents notice nothing, because the program holds their processes. In the prototype a change takes about 60 ms, for
-15 to 20 of which nobody answers; the window reconnects by itself and keeps what is being typed. A core that crashes is
+The agents notice nothing, because the program holds their processes, **and the port**: a connection that arrives while there
+is no core waits for the next one. The window reconnects by itself and keeps what is being typed. A core that crashes is
 replaced in the same way. One that hangs is ended and started again without the features of the user.
 
 ## Who is connected
@@ -155,7 +159,7 @@ replaced in the same way. One that hangs is ended and started again without the 
 | **Project**: the panel on a page | chats in its folder, features that name `project` in `clients` |
 | **Guest**: a website | one chat, and does not answer when the agent asks for a permission |
 
-Folders are compared by where they really lead, without `..` and links. The journal goes out without what was sent to the
+The mode of an agent decides what it may do without asking, so only the owner sets it. Folders are compared by where they really lead, without `..` and links. The journal goes out without what was sent to the
 agent, which holds its key to the tools, and what a feature has told the agent only to those who may use that feature.
 
 The base checks this for every state and action. The state of a feature can have a `view` per client. Agents have an
@@ -233,6 +237,10 @@ If the window itself is broken, a small page outside all features names the culp
 3. A broken feature stands alone with it: syntax, start, drawing, no answer, an endless loop.
 4. The core is changed three times and killed twice during an answer: nothing is lost or doubled.
 5. The same folder of a feature runs in the desktop on Bun and in the panel on Node.
+6. Agents call tools without a break while the core changes: no call is lost.
+
+**With the real Claude Code**, by hand (`bun run real`, Dec 27, 2026): three changes of the core during one answer, a tool of a
+feature, a session that goes on after a new start, a chosen model, and stopping.
 
 Also: rights of clients, approval, copies, damaged files, sessions after a restart, silent agents, going back to an old
 release, and the compiled program without Bun or repository.
@@ -242,24 +250,22 @@ the SDK kept a variable of its own, so a feature did not notice changes in anoth
 
 ## Not solved
 
-- **A call of a tool during a change.** An agent that calls just then gets no connection. The program should wait until
-  no call is running, or hold the port itself.
+- **A call of a tool when the core crashes** is lost if it was running; one that comes later waits.
+- **Guests have the agent of the owner**, with the mode it starts in, which may be one that asks for nothing. Before websites are
+  connected, their agents need the limits they have in today's desktop.
 - **A feature that hangs** stops the core until the program notices, five seconds later. Real isolation needs a process per feature.
 - **Which feature is on, on which server.** Proposal: every core keeps its own list; a new server gets a copy of the desktop's.
 - **Who answers for a project.** The panel may answer when the agent asks for a permission, although code of the page can get
   at its key. Without that, nobody could answer: a dev server has no window of the owner.
-- **Other errors that nobody catches.** `v.every` is looked after. A plain `setTimeout` or a forgotten promise in a feature still
-  ends the core, and three times in a minute lead to safe mode.
-- **An agent that begins anew**, because it can neither resume nor load, has forgotten the conversation, and nobody says so.
+- **Uncaught errors in the dev server.** There the process belongs to Vite, so such an error of a feature still ends it.
 - **Old journals.** They only grow, and all of them are read at the start. They need summaries.
 - **npm packages** in features of the user: they work if they are in the folder; nothing installs them yet.
-- **Errors while drawing** are shown in place, but not on the page of features.
 
-Not tried: a real agent, the window of Tauri, Windows and Linux, long chats.
+Not tried: Codex and Antigravity, the window of Tauri, Windows and Linux, long chats.
 
 ## The way there
 
-1. **Base:** real agents with what `agent-core` knows about them, login, profiles, rights. The journal replaces both
+1. **Base:** what `agent-core` knows about agents (subagents, plans, usage, limits, pictures), login, profiles. The journal replaces both
    `acp-session.ts`.
 2. **Window:** chat, composer and sidebar with everything they do today; the e2e tests describe it. From here on it can
    be used every day, next to the old one and with a home of its own.

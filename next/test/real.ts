@@ -1,5 +1,5 @@
 /**
- * The same with a real agent, by hand: `bun run real "<command>"`. It uses your login and a little of your limit, so it
+ * The same with a real agent, by hand: `bun run real [claude|codex|antigravity] [<model>]`. It uses your login and a little of your limit, so it
  * is no part of `bun run test`.
  */
 import path from 'node:path';
@@ -7,7 +7,7 @@ import { statusOf } from '../src/base/chat.ts';
 import { Program } from '../src/program/program.ts';
 import { chatOf, drop, freePort, linesOf, releases, Remote, temp, textOf, until } from './help.ts';
 
-const [command = 'npx', ...args] = (process.argv[2] ?? 'npx -y @agentclientprotocol/claude-agent-acp').split(' ');
+const [, , agent = 'claude', model] = process.argv;
 const folder = temp();
 const home = path.join(folder, 'home');
 const { one, two } = await releases(folder);
@@ -15,7 +15,7 @@ const port = await freePort();
 let program!: Program;
 let core!: Remote;
 const begin = async () => {
-  program = new Program({ home, release: one, port, agent: { command, args }, log: (t) => console.log('[program]', t) });
+  program = new Program({ home, release: one, port, log: (t) => console.log('[program]', t) });
   await program.start();
   core = new Remote(program.url, program.token);
 };
@@ -26,7 +26,7 @@ const show = (id: string) => JSON.stringify(textOf(chatOf(home, id)).slice(0, 16
 
 try {
   await begin();
-  const id = await core.call<string>('chats.create', { folder, title: 'Count' });
+  const id = await core.call<string>('chats.create', { folder, title: 'Count', agent: `${agent}.agent`, wants: model ? { model } : {} });
   await core.call('chats.send', { chat: id, text: 'Remember the word kestrel. Then write the numbers from 1 to 200, separated by single spaces, and nothing else.' });
   await until('the first numbers', () => /\b5 6/.test(textOf(chatOf(home, id))) || statusOf(chatOf(home, id)) === 'failed', 60_000);
   let during = 0;
@@ -38,6 +38,9 @@ try {
   await ended(id);
   const numbers = (textOf(chatOf(home, id)).match(/\d+/g) ?? []).map(Number);
   say('the core changes during an answer', during > 0 && numbers.join() === Array.from({ length: 200 }, (_, i) => i + 1).join(), `${during} changes while it worked, ${show(id)}`);
+
+  const { options } = chatOf(home, id);
+  say('it offers a choice', options.length > 0 && (!model || options.find((o) => o.kind === 'model')?.current === model), options.map((o) => `${o.name}: ${o.current}`).join(', '));
 
   await core.call('chats.send', { chat: id, text: 'Use the tool notes_add of the MCP server vibeness to write the note "from a real agent". Then say done.' });
   await until('a question or the end', () => statusOf(chatOf(home, id)) !== 'working', 90_000);

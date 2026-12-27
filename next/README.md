@@ -4,20 +4,22 @@ The architecture of [docs/FEATURES.md](../docs/FEATURES.md) in about as little c
 products do not depend on it, and it writes only to `dist/` and temporary folders.
 
 ```bash
-bun run dev          # with a fake agent, on http://127.0.0.1:1520/#dev
+bun run dev          # on http://127.0.0.1:1520/#dev
 bun run typecheck
 bun run test
+bun run real claude haiku   # with the real agent: uses your login and a little of your limit
 ```
 
 `dev` turns every change in `src` and `features` into a release and changes the core under the open window.
 
 The fake agent does what a message says: `count 300 20`, `ask`, `tools`, `tool notes_add {"text":"hi"}`, `context`, `remember`, `crash`.
-Another agent that speaks ACP: `bun run dev --agent "<command>"`. It then works with your real login, in `/tmp`.
+It is the agent *Custom* in a new chat; Claude Code, Codex and Antigravity are beside it and work with your real login, in
+`/tmp`.
 
 ```text
 src/kernel     points, cells, scopes, the loader: no platform, no chats
 src/base       chats as journals, agents, clients and rights, features, HTTP
-src/program    what holds the agents and changes cores
+src/program    what holds the port and the agents, and changes cores
 src/platform   building features with Bun or with Vite
 src/sdk        what features import
 src/window     the window without its content
