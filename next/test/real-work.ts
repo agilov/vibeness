@@ -72,6 +72,18 @@ const tests: Record<string, () => Promise<void>> = {
     const { now, calls, said } = await chat('Use your Agent tool to start exactly one subagent. Its task: answer how much 2+2 is, without tools. Tell me its answer.');
     say('it starts a subagent', now.subagents.length === 1 && now.subagents[0]!.messages.length > 1, `${JSON.stringify(now.subagents.map(({ messages, ...a }) => ({ ...a, messages: messages.length })))} ${calls.map((c) => `${c.title}/${c.status}`)} | ${said}`);
   },
+  async 'it says what it offers before the first message'() {
+    await core.call('agents.ask', { agent: `${agent}.agent` });
+    const { options, commands } = (await core.states())['base.agents'].find((a: any) => a.id === `${agent}.agent`);
+    say('it says what it offers before the first message', options.length > 0 && commands.length > 0, `${options.map((o: any) => `${o.name}: ${o.choices.map((c: any) => c.name).join('/')}`).join('; ')} | ${commands.length} commands`);
+  },
+  async 'it reads a mentioned file and an attached text'() {
+    writeFileSync(path.join(folder, 'colour.txt'), 'The secret colour is turquoise.');
+    const { said } = await chat('Which colour does \uFFFC name, and which animal does \uFFFC name? Answer with these two words only.', {
+      chips: [{ kind: 'path', path: 'colour.txt' }, { kind: 'file', name: 'animal.md', type: 'text/plain', data: Buffer.from('The secret animal is a walrus.').toString('base64') }],
+    });
+    say('it reads a mentioned file and an attached text', /turquoise/i.test(said) && /walrus/i.test(said), said);
+  },
   async 'for a page it asks first'() {
     const made = path.join(folder, 'made.txt');
     const { asked, mode, said } = await chat(`Run this shell command: touch ${made}`, { from: PAGE, answer: 'reject_once' });
@@ -86,7 +98,8 @@ const tests: Record<string, () => Promise<void>> = {
     say('for a website it has no tools', calls.length === 0 && asked === 0 && !/three|two/.test(said), `mode ${mode} | ${said}`);
   },
 };
-await Promise.all(Object.entries(tests).map(([name, run]) => run().catch((error) => say(name, false, String(error)))));
+const only = process.argv[4];
+await Promise.all(Object.entries(tests).filter(([name]) => !only || name.includes(only)).map(([name, run]) => run().catch((error) => say(name, false, String(error)))));
 await program.stop();
 drop(folder);
 process.exit(0);
