@@ -55,6 +55,9 @@ written down before it is done. That is how a window catches up after a lost con
 - Pictures are files beside the journal, which only names them. Long texts of tools are cut at 20,000 characters.
 - **A chat at rest is not read.** An index has its line for the sidebar; the journal is read when somebody looks, searches or writes, and
   let go after five minutes. Whether the index is still right shows in the size and time of the journal.
+- **A message has chips in it** (`CHIP` in the text): files of the project, pictures and texts that were sent along, and notes in which a
+  feature describes something, such as an element of the page. They reach the agent where the user has put them.
+- What waits behind an answer can be taken back or sent at once.
 - After the end of its process, an agent goes on with its session: `session/resume`, else `session/load`, else a new one.
   What the agent repeats while it loads does not go into the journal a second time. If it has to begin anew, the window
   says so.
@@ -96,6 +99,8 @@ export default feature((v) => {
   v.add(Panel, { title: 'Tasks', icon: ListTodo, count: () => waiting(tasks.get()), render: List });
 });
 ```
+
+(Shortened: the real tasks have working copies, scopes and reviews, see [TASKS.md](TASKS.md).)
 
 `v` is `CoreApi` in `next/src/sdk/core.ts` and `WindowApi` in `next/src/sdk/window.tsx`: add to a point, read one, state,
 actions, chats, timers. That is all; new abilities are new points and not new methods. A feature imports the SDK,
@@ -149,6 +154,10 @@ Features are the same everywhere, because habits belong to the person, and the p
   The program does that, so it is part of its protocol.
 - **An agent gets the variables of all agents**, because one may start another. If one of them cannot say its own, nothing starts.
   The variables of a feature that is off are missing.
+- **Signing in:** the feature of an agent says how (`signIn`) and who is there (`account`). The page of features shows it for the profile
+  of the window, and has the command typed into a shell. It knows no agent by name. Without the terminal, it shows the command.
+- What an agent offers (models, commands) is asked for before the first chat: a session is opened, nothing is said, and the process
+  ends (`base/probe.ts`).
 - An agent without `env` has one login for all profiles, and the window says so. Antigravity is one: it uses the keychain.
 - **Another login begins with the next process.** The session is then unknown there; the agent begins anew, and the window says so.
 - What new chats begin with (agent, model, effort) is kept in the profile and holds for tasks, too. The mode of the profile
@@ -160,7 +169,7 @@ Features are the same everywhere, because habits belong to the person, and the p
 
 What an agent keeps in its own folder (skills, MCP servers, `CLAUDE.md`) is its own; Vibeness does not write there.
 
-*Planned:* signing in from the window (it needs the terminal), and removing a profile. On a server, a profile is the same one, but
+*Planned:* removing a profile. On a server, a profile is the same one, but
 logins and secrets are not copied there.
 
 ## Loading
@@ -193,6 +202,8 @@ decides, and every window follows its list with its own `sync`.
   features.json           what is on, what was approved, what the user picked; put aside when it is damaged
   data/chats/*.jsonl      journals
   data/features/<id>/     states of features
+  data/chats/files/       what was sent along in chats
+  files/<id>/             files of a feature that are not data (`v.folder`), such as working copies
   data/profiles.json      profiles and settings; put aside when it is damaged
   data/secrets.json       secrets, readable only for the user
   data/profiles/<id>/     features/ (states of this profile)  private/<feature>/ (its login)
@@ -211,6 +222,12 @@ decides, and every window follows its list with its own `sync`.
 
 A release says which version of the protocol between program and core it needs (`program/messages.ts`). One that needs a
 newer program is refused.
+
+**The terminals of the user** are held by the program like agents (`v.terminals`): the shells go on, and what they have said is still
+there.
+
+**Nothing is done twice.** When a core goes, a browser repeats a request by itself. Every call of a window has a number; the core
+remembers the answers for half a minute and hands them on to the next one.
 
 The agents notice nothing, because the program holds their processes, **and the port**: a connection that arrives while there
 is no core waits for the next one. The window reconnects by itself and keeps what is being typed. If the release brings another window, it loads itself again
@@ -252,6 +269,9 @@ Whoever can write to an agent can have it do things. So it matters who has begun
 
 The base checks this for every state and action. The state of a feature can have a `view` per client. Agents have an
 address of their own per process, which leads to the tools of features and nothing else.
+
+**A window has one connection**, whatever it follows: chats, states and streams of features (`v.stream`, `v.follow`). A browser allows six for
+all windows together, so with one for each chat the third window would have waited for ever.
 
 ## Web DevTools
 
@@ -356,15 +376,14 @@ the SDK kept a variable of its own, so a feature did not notice changes in anoth
   put together before.
 - **npm packages** in features of the user: they work if they are in the folder; nothing installs them yet.
 
-Not tried: a separate login with the real Claude Code, Codex and Antigravity, the window of Tauri, Windows and Linux.
+Not tried: signing in for real, a separate login with the real Claude Code, Codex and Antigravity, the window of Tauri, Windows and Linux.
 
 ## The way there
 
-1. **Base:** the rest of what `agent-core` knows about agents (commands, moving and copying chats), signing in. The journal replaces both
-   `acp-session.ts`.
-2. **Window:** composer and sidebar with everything they do today; the e2e tests describe it. From here on it can
-   be used every day, next to the old one and with a home of its own.
-3. **Features:** tasks with their working copies, terminal, import, hosts, websites; the chats of today are imported.
+1. **Base** and **window** are there: chats, agents, profiles, signing in, feed, composer, sidebar, tasks, terminal. Missing in the base:
+   moving and copying chats between Vibeness, Web DevTools and the agents' own programs.
+2. **Use it every day**, next to the old one and with a home of its own, first in a browser and then in the window of Tauri.
+3. **Features:** settings of the look, import, hosts, websites; the chats of today are imported.
 4. **Web DevTools** with its own core, then connected.
 5. **Releases:** signatures, servers. Then the old app, tools, extensions and the update through git go.
 
