@@ -69,6 +69,9 @@ written down before it is done. That is how a window catches up after a lost con
 **What was typed and not sent belongs to the window** (`v.app.draft`), for every chat and profile: the feature with the field may be
 replaced at any moment. Widths and the like a feature keeps with `v.kept`, under a name of its own.
 
+**A right click on anything that a feature has put into the window offers to turn it off** (`features/desktop/off.tsx`), with an Undo. `All` marks what it draws with the id of the feature
+(`data-of-feature`), and whoever draws additions in another way, such as a list of buttons, does the same. What has a menu of its own keeps it, and so do fields, links and selected text.
+
 All that a feature adds belongs to its scope and goes with it: entries, actions, states, timers, styles. Its data stays.
 
 ## A feature

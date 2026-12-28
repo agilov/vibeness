@@ -1,6 +1,6 @@
 import { ArrowUp, Paperclip, Plus, SlashSquare, Square, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
-import { AboveComposer, All, cell, CHIP, Composer, ComposerAction, ComposerCommand, ComposerFooter, ComposerMenu, ComposerPlace, feature, hostOf, isMac, isShortcut, keepInView, shortcut, statusOf, useLive, usePopover, wordsOf, type AgentCommand, type Chat, type Draft, type NewChip } from '@vibeness/sdk/window/internal';
+import { AboveComposer, All, cell, CHIP, Composer, ComposerAction, ComposerCommand, ComposerFooter, ComposerMenu, ComposerPlace, feature, hostOf, isMac, isShortcut, keepInView, OF, shortcut, statusOf, useLive, usePopover, wordsOf, type AgentCommand, type Chat, type Draft, type NewChip } from '@vibeness/sdk/window/internal';
 import { BeforeSend, Pasted } from '@vibeness/sdk/window/preview';
 import { Editor, type Word } from './editor.ts';
 import { asBase64, readFiles } from './files.ts';
@@ -175,10 +175,10 @@ export default feature((v) => {
     const { ref, isOpen, setOpen, close } = usePopover();
     const more = [...useLive(v.read(ComposerMenu)).values()];
     const items = [
-      ...more.map(({ key, value }) => ({ ...value, id: key })),
+      ...more.map(({ key, feature: of, value }) => ({ ...value, id: key, of })),
       { id: 'files', title: 'Add files or photos', icon: Paperclip, key: 'u', run: onFiles },
       { id: 'commands', title: 'Slash commands', icon: SlashSquare, key: '/', run: onCommands },
-    ] as Array<{ id: string; title: string; icon: typeof Paperclip; key?: string; run(): void }>;
+    ] as Array<{ id: string; title: string; icon: typeof Paperclip; key?: string; of?: string; run(): void }>;
     const all = useRef(items);
     all.current = items;
     useEffect(() => {
@@ -196,8 +196,8 @@ export default feature((v) => {
         <button type="button" className="dt-plus-btn" data-open={isOpen} aria-label="Add to the message" aria-expanded={isOpen} onMouseDown={(e) => e.preventDefault()} onClick={() => setOpen(!isOpen)}><Plus size={15} /></button>
         {isOpen && (
           <div ref={keepInView} className="dt-menu-popover" data-dir="up" role="menu">
-            {items.map(({ id, title, icon: Icon, key, run }) => (
-              <button key={id} type="button" className="dt-menu-item" role="menuitem" onClick={() => { close(); run(); }}>
+            {items.map(({ id, title, icon: Icon, key, of, run }) => (
+              <button key={id} {...{ [OF]: of }} type="button" className="dt-menu-item" role="menuitem" onClick={() => { close(); run(); }}>
                 <Icon size={14} className="dt-menu-icon" /><span className="dt-menu-label">{title}</span>{key && <span className="dt-menu-hint">{shortcut(key)}</span>}
               </button>
             ))}

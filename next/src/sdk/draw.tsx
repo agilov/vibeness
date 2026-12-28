@@ -54,7 +54,14 @@ export function One<P extends object>({ entry, props }: { entry: Entry<Component
   );
 }
 
-/** Everything in a point, in its order. */
+/** On an element: which feature it is from. A right click on it offers to turn that feature off. */
+export const OF = 'data-of-feature';
+
+/** Everything in a point, in its order. Each stands in an element that says whose it is, and takes no part in the layout. */
 export function All<P extends object>({ entries, props }: { entries: Array<Entry<ComponentType<P>>>; props: P }) {
-  return entries.map((entry) => <One key={entry.key} entry={entry} props={props} />);
+  return entries.map((entry) => (
+    <div key={entry.key} {...{ [OF]: entry.feature }} style={{ display: 'contents' }}>
+      <One entry={entry} props={props} />
+    </div>
+  ));
 }

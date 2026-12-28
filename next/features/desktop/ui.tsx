@@ -1,7 +1,8 @@
 import { ArrowLeft, PanelLeft, PanelRight, Plus, Settings } from 'lucide-react';
 import { type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
-import { All, Banner, cell, Command, Composer, feature, Feed, isShortcut, NO_CHAT, One, Page, Panel, shortcut, TopAction, useDerived, useLive, usePopover } from '@vibeness/sdk/window/internal';
+import { All, Banner, cell, Command, Composer, feature, Feed, isShortcut, NO_CHAT, OF, One, Page, Panel, shortcut, TopAction, useDerived, useLive, usePopover } from '@vibeness/sdk/window/internal';
 import { First, OverWindow, Root, Sidebar, Top } from '@vibeness/sdk/window/preview';
+import { FeatureMenu } from './off.tsx';
 import './desktop.css';
 
 /** The key of no panel: the list of them. */
@@ -73,8 +74,8 @@ export default feature((v) => {
     const counts = useCounts();
     return (
       <div className="desk-choices">
-        {panels.map(({ key, value: { icon: Icon, title, keys } }, i) => (
-          <button key={key} type="button" role={role} aria-label={counts[i] ? `${title}, ${counts[i]}` : title} onClick={() => onChoose(key)}>
+        {panels.map(({ key, feature: of, value: { icon: Icon, title, keys } }, i) => (
+          <button key={key} {...{ [OF]: of }} type="button" role={role} aria-label={counts[i] ? `${title}, ${counts[i]}` : title} onClick={() => onChoose(key)}>
             <Icon size={15} /> {title}
             {counts[i]! > 0 ? <span className="desk-count">{counts[i]}</span> : keys && <kbd>{keys}</kbd>}
           </button>
@@ -111,8 +112,8 @@ export default feature((v) => {
           <button type="button" className="desk-icon" data-active={side > 0} aria-label={side ? 'Fold the sidebar' : 'Show the sidebar'} title={`${side ? 'Fold' : 'Show'} the sidebar (${shortcut('b')})`} onClick={fold}><PanelLeft size={15} /></button>
           <All entries={top} props={{}} />
           <div className="desk-top-actions">
-            {actions.map(({ key, value: { icon: Icon, title: action, keys, run } }) => (
-              <button key={key} type="button" className="desk-icon" aria-label={action} title={keys ? `${action} (${keys})` : action} onClick={run}><Icon size={15} /></button>
+            {actions.map(({ key, feature: of, value: { icon: Icon, title: action, keys, run } }) => (
+              <button key={key} {...{ [OF]: of }} type="button" className="desk-icon" aria-label={action} title={keys ? `${action} (${keys})` : action} onClick={run}><Icon size={15} /></button>
             ))}
             <button type="button" className="desk-icon" aria-label="New chat" title={`New chat (${shortcut('n')})`} onClick={newChat}><Plus size={15} /></button>
           </div>
@@ -141,8 +142,8 @@ export default feature((v) => {
       <div className="desk-nav">
         <h2>Settings</h2>
         <nav aria-label="Settings">
-          {[...useLive(v.read(Page)).values()].map(({ key, value: { title, icon: Icon } }) => (
-            <button key={key} type="button" aria-current={now === key ? 'page' : undefined} onClick={() => page.set(key)}><Icon size={14} /> {title}</button>
+          {[...useLive(v.read(Page)).values()].map(({ key, feature: of, value: { title, icon: Icon } }) => (
+            <button key={key} {...{ [OF]: of }} type="button" aria-current={now === key ? 'page' : undefined} onClick={() => page.set(key)}><Icon size={14} /> {title}</button>
           ))}
         </nav>
       </div>
@@ -198,7 +199,7 @@ export default feature((v) => {
     // Without its feature, there are the others. It comes back with it.
     const inside: ReactNode = found ? <One entry={{ ...found, value: found.value.render }} props={{}} /> : <Choices onChoose={(key) => panel.set(key)} />;
     return (
-      <section className="desk-panel" data-fills={found?.value.fills ?? false} data-menu={!found} aria-label={found?.value.title ?? 'Panels'}>
+      <section className="desk-panel" {...(found && { [OF]: found.feature })} data-fills={found?.value.fills ?? false} data-menu={!found} aria-label={found?.value.title ?? 'Panels'}>
         <Edge side="right" label="Width of the panel" now={own} set={setPanelWidth} onDoubleClick={() => panelWidth.set(0)} />
         <div className="desk-panel-body">{inside}</div>
       </section>
@@ -222,11 +223,12 @@ export default feature((v) => {
         <div className="desk-body">
           <Side width={side} inSettings={current !== undefined} />
           <main className="desk-main" data-stage={!current && !chatId ? 'welcome' : 'chat'}>
-            {current ? <section className="desk-page"><One entry={{ ...current, value: current.value.render }} props={{}} /></section> : <ChatView />}
+            {current ? <section className="desk-page" {...{ [OF]: current.feature }}><One entry={{ ...current, value: current.value.render }} props={{}} /></section> : <ChatView />}
           </main>
           {open !== null && <OpenPanel name={open} />}
         </div>
         <All entries={over} props={{}} />
+        <FeatureMenu v={v} />
       </div>
     );
   }
