@@ -266,9 +266,15 @@ Whoever can write to an agent can have it do things. So it matters who has begun
 - The base brings the agent into that mode before the first message, and back into it if it leaves. If that does not work, the
   agent is ended. What the user or the project allows by rule does not hold for pages.
 - A page reads the chats of the owner in its folder and does not write in them.
+- **The key of the panel is for the page it is on.** Nothing is answered to another website, another port of the same computer, the network, or a
+  tunnel that says whom it passes on (`x-forwarded-for`). A tunnel that says nothing cannot be told from a browser here.
+- **Reading is not asked about.** An agent of a page asks before it changes something or runs a command, but it reads what its mode lets it read, and
+  every script of the page can ask it and see the answer. So DevTools are for pages whose scripts one trusts as much as the dependencies of the project.
+- At most twelve agents work for a page at a time; the one idle for the longest makes room.
 - **Every script on a page can do what the panel can**, also one from elsewhere. So the panel cannot answer the agent. The question is
   in a frame with an address of its own, which the browser keeps those scripts out of. It takes only clicks of a person, on
-  something that was visible as a whole for a moment. `trustPage: true` in the Vite config turns this off.
+  something that was visible as a whole for a moment, and was read to its end. Only Chromium can tell that a page has covered the frame or made it
+  invisible, so in Safari and Firefox the frame shows the question, and the answer is given in a small window of its own. `trustPage: true` in the Vite config turns this off.
 - **Agents may read other chats** of their profile (`search`) only where the user allows it, and only in chats of the owner. What they get is marked as a quote.
 - **Tools of features** are asked about like those of the agent. A tool that says it is `free` is allowed without a question, but only in
   a feature as it came with Vibeness, not in a copy or one of the user. The feature with the agent says which tool a question is

@@ -49,7 +49,7 @@ test('in front of any server: its pages with the panel, a chat, and a tool, with
     'ui.tsx': "import { feature } from '@vibeness/sdk/window'; import { Card } from '@features/panel'; export default feature((v) => { v.add(Card, { title: 'Hello', render: () => <button onClick={() => void v.call('hi')}>{window.parent.document.title}</button> }); });",
     'core.ts': "import { feature } from '@vibeness/sdk'; export default feature((v) => v.action('hi', () => 1));",
   });
-  const { url, stop } = await startProxy({ target: at, port: 0, project, release, home: path.join(folder, 'home'), agent: { ...AGENT, args: [...AGENT.args, '--offers', 'config'], careful: { mode: 'ask' } } });
+  const { url, stop } = await startProxy({ target: at, port: 0, project, trust: true, release, home: path.join(folder, 'home'), agent: { ...AGENT, args: [...AGENT.args, '--offers', 'config'], careful: { mode: 'ask' } } });
   const page = await browser.newPage();
   page.setDefaultTimeout(5_000);
   const problems: string[] = [];
@@ -72,7 +72,7 @@ test('in front of any server: its pages with the panel, a chat, and a tool, with
 }, 30_000);
 
 test('what the server gets and gives goes through as it is', async () => {
-  const { url, stop } = await startProxy({ target: at, port: 0, project: folder, release, home: path.join(folder, 'home-2') });
+  const { url, stop } = await startProxy({ target: at, port: 0, project: folder, trust: true, release, home: path.join(folder, 'home-2') });
   const { origin: here, port } = new URL(url);
   const get = (name: string, init: RequestInit = {}) => fetch(`${here}${name}`, { redirect: 'manual', ...init });
   const data = await get('/data');
@@ -93,7 +93,7 @@ test('what the server gets and gives goes through as it is', async () => {
   expect(await status({})).toBe(200);
   expect(await status({ host: 'evil.example' })).toBe(403);
   expect(await status({ 'sec-fetch-site': 'cross-site' })).toBe(403);
-  for (const target of ['https://example.com', 'http://192.168.0.1:80', 'http://localhost.evil.example', 'file:///etc/passwd', 'ftp://localhost']) await expect(startProxy({ target, port: 0, project: folder, release })).rejects.toThrow(/not on this computer|no address/);
+  for (const target of ['https://example.com', 'http://192.168.0.1:80', 'http://localhost.evil.example', 'file:///etc/passwd', 'ftp://localhost']) await expect(startProxy({ target, port: 0, project: folder, trust: true, release })).rejects.toThrow(/not on this computer|no address/);
   await stop();
 }, 20_000);
 
@@ -110,7 +110,7 @@ test('what the page keeps open, such as live reload, goes through', async () => 
   });
   await new Promise<void>((r) => live.listen(0, '127.0.0.1', r));
   const at = `http://127.0.0.1:${(live.address() as AddressInfo).port}`;
-  const { url, stop } = await startProxy({ target: at, port: 0, project: folder, release, home: path.join(folder, 'home-4') });
+  const { url, stop } = await startProxy({ target: at, port: 0, project: folder, trust: true, release, home: path.join(folder, 'home-4') });
   const { origin: here, port } = new URL(url);
   const answer = await new Promise<string>((resolve, reject) => {
     let text = '';
@@ -130,7 +130,7 @@ test('what the page keeps open, such as live reload, goes through', async () => 
 });
 
 test('a server that is not there says so, and the panel is there', async () => {
-  const { url, stop } = await startProxy({ target: 'http://127.0.0.1:9', port: 0, project: folder, release, home: path.join(folder, 'home-3') });
+  const { url, stop } = await startProxy({ target: 'http://127.0.0.1:9', port: 0, project: folder, trust: true, release, home: path.join(folder, 'home-3') });
   const answer = await fetch(url);
   expect([answer.status, await answer.text()]).toEqual([502, expect.stringContaining('http://127.0.0.1:9 does not answer')]);
   await until('the panel', async () => (await fetch(`${url}__vibeness/panel`)).ok);

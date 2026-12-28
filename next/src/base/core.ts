@@ -714,9 +714,10 @@ export class Core {
           return run(args, client, call);
         },
       });
-    chat<{ chat: string; text: string; chips?: unknown }>('send', ({ chat, text, chips }, client, call) =>
-      this.send(chat, String(text), readChips(chips, (at) => seesFolder(client, path.resolve(this.chats.get(chat).folder, at))), call),
-    );
+    chat<{ chat: string; text: string; chips?: unknown }>('send', async ({ chat, text, chips }, client, call) => {
+      if (client.kind === 'project' && !(await this.chats.makeRoom(chat, MOST_AGENTS_OF_PAGES))) throw new Refused(429, `${MOST_AGENTS_OF_PAGES} agents are at work already. Wait for one, or stop it`);
+      return this.send(chat, String(text), readChips(chips, (at) => seesFolder(client, path.resolve(this.chats.get(chat).folder, at))), call);
+    });
     chat('stop', ({ chat }) => this.chats.stop(chat));
     chat('offer', ({ chat }) => this.moves.offer(chat));
     chat('keep', ({ chat }) => this.moves.keep(chat));
@@ -1027,7 +1028,8 @@ export class Core {
     const client = this.clients.get(String(req.headers['x-token'] ?? url.searchParams.get('token')));
     if (!client) throw new Refused(403, 'Unknown client');
     const { origin, 'sec-fetch-site': site } = req.headers;
-    if (site === 'cross-site' || (origin && !/^https?:\/\/(([\w-]+\.)*localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))) throw new Refused(403, 'Not from this website');
+    // Also another page of this computer: it may be the site of another project.
+    if (site === 'cross-site' || site === 'same-site' || (origin && (!URL.canParse(String(origin)) || new URL(String(origin)).host !== req.headers.host))) throw new Refused(403, 'Not from this website');
     return client;
   }
 
@@ -1347,9 +1349,19 @@ function readChips(chips: unknown, maySee: (path: string) => boolean): NewChip[]
   });
 }
 
+/** A message with many pictures. */
+const MOST_BYTES = 200 * 1024 * 1024;
+/** Each is a process, and a script could begin any number of chats. */
+const MOST_AGENTS_OF_PAGES = 12;
+
 async function body(req: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
-  for await (const chunk of req) chunks.push(chunk as Buffer);
+  let size = 0;
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > MOST_BYTES) throw new Refused(413, 'This is too much at once');
+    chunks.push(chunk as Buffer);
+  }
   return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
 }
 

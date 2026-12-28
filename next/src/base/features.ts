@@ -1,4 +1,4 @@
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { cell, type Cell } from '../kernel/cell.ts';
 import type { Choices } from '../kernel/point.ts';
@@ -161,11 +161,17 @@ export class Features {
     const { project } = this.options;
     if (!project) return null;
     try {
+      // A link in a cloned project may lead anywhere, and nothing is made there.
+      const real = realpathSync(project);
+      for (const place of ['.vibeness', '.vibeness/local', ...Object.values(PLACES)]) {
+        const at = path.join(project, place);
+        if (lstatSync(at, { throwIfNoEntry: false }) && !`${realpathSync(at)}${path.sep}`.startsWith(real + path.sep)) throw new Error(`${place} leads out of the project`);
+      }
       for (const place of Object.values(PLACES)) mkdirSync(path.join(project, place), { recursive: true });
       const ignore = path.join(project, '.vibeness/local/.gitignore');
       if (!existsSync(ignore)) writeFileSync(ignore, '# Of one person. Git does not see this folder, nor this file.\n*\n');
     } catch {
-      // It can only be read. What is there works all the same.
+      // It can only be read, or is a link. What is there works all the same.
     }
     const folder = path.join(project, '.vibeness');
     return existsSync(folder) ? folder : null;

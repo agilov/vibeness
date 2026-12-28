@@ -107,7 +107,7 @@ test('its command goes in front of a server without Vite, on Node and on Bun', a
     mkdirSync(project);
     writeFeature(path.join(project, '.vibeness/features'), 'page-theme', readme(), { name: 'Page theme' });
     const port = await freePort();
-    const child = Bun.spawn([runtime, cli, '--proxy', target, '--port', String(port), '--cwd', project], { env: { ...process.env, VIBENESS_NEXT_HOME: path.join(folder, `user-${runtime}`) }, stdout: 'pipe', stderr: 'inherit' });
+    const child = Bun.spawn([runtime, cli, '--proxy', target, '--port', String(port), '--cwd', project, '--trust'], { env: { ...process.env, VIBENESS_NEXT_HOME: path.join(folder, `user-${runtime}`) }, stdout: 'pipe', stderr: 'inherit' });
     children.push(child);
     await until('the panel', async () => (await fetch(`http://localhost:${port}/__vibeness/panel`)).ok, 15_000);
     const page = await browser.newPage();

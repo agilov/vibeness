@@ -3,8 +3,12 @@ import { EMPTY, replay, type Chat } from '../base/chat.ts';
 
 const { token } = (window as unknown as { __ASK__: { token: string } }).__ASK__;
 const id = new URLSearchParams(location.search).get('chat') ?? '';
-/** A click counts only on something the user has been able to see for a moment. */
-const SEEN_MS = 500;
+/** In a window of its own. A page can put a frame where nobody sees it, and a window it cannot. */
+const isOwnWindow = window.parent === window;
+/** Whether the browser can tell that something covers the question, or that it is invisible. Chromium does. */
+const canTell = 'isVisible' in IntersectionObserverEntry.prototype;
+/** A click counts only on something the user has been able to see for a moment. A window may open under a click that was meant for the page. */
+const SEEN_MS = isOwnWindow ? 1_000 : 500;
 let chat: Chat = EMPTY;
 let shown = '';
 /** Since when a question was to be seen as a whole. */
@@ -21,46 +25,93 @@ const answer = (rpc: string | number, option: string) =>
   fetch('/call', { method: 'POST', headers: { 'x-token': token }, body: JSON.stringify({ action: 'chats.answer', args: { chat: id, rpc, option } }) });
 
 // As the panel around it.
-document.documentElement.dataset.mode = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+const light = matchMedia('(prefers-color-scheme: light)');
+const paint = () => void (document.documentElement.dataset.mode = light.matches ? 'light' : 'dark');
+light.addEventListener('change', paint);
+paint();
 document.documentElement.style.height = document.body.style.height = 'auto';
+if (isOwnWindow) document.body.style.padding = '12px';
+
+/** As the agent has written it, with real line breaks: what runs has to be readable. */
+function wordsOf(input: unknown): string {
+  if (typeof input === 'string') return input;
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) return JSON.stringify(input, null, 2);
+  return Object.entries(input).map(([name, value]) => `${name}: ${typeof value === 'string' ? value : JSON.stringify(value, null, 2)}`).join('\n');
+}
+
+function boxOf(ask: Chat['asks'][number]): HTMLElement {
+  // It is small enough to be seen as a whole in a small panel: nobody could answer it otherwise.
+  const box = make('section', 'margin:0 0 8px;padding:8px 10px;border:1px solid var(--warning-border);border-radius:var(--radius-sm);background:var(--warning-bg)');
+  const words = ask.input === undefined ? '' : wordsOf(ask.input);
+  // Often the title is the beginning of what follows.
+  const isRepeated = words.replace(/\s+/g, ' ').includes(ask.title.replace(/\s+/g, ' '));
+  const long = 'overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere';
+  const title = make('b', `display:block;font-weight:550;${isRepeated ? 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap' : `max-height:60px;${long}`}`, ask.title);
+  const text = words && make('pre', `margin:6px 0 0;max-height:${isOwnWindow ? '50vh' : '100px'};${long};font:var(--font-size-xs)/var(--leading-xs) var(--font-mono)`, words);
+  const parts = [isRepeated ? null : title, text || null].filter((p) => p !== null);
+  box.append(title, ...(text ? [text] : []));
+
+  // What is cut off is not seen, and the end of a command matters as much as its beginning.
+  const read = new Set<Element>();
+  const isRead = () => parts.every((p) => read.has(p) || p.scrollHeight <= p.clientHeight + 1);
+  const hint = make('small', 'display:block;margin-top:6px;color:var(--text-secondary)', 'Scroll to its end to allow it');
+  const allows: HTMLButtonElement[] = [];
+  const look = () => {
+    for (const p of parts) if (p.scrollTop + p.clientHeight >= p.scrollHeight - 2) read.add(p);
+    const may = isRead();
+    hint.hidden = may || allows.length === 0;
+    for (const button of allows) button.disabled = !may;
+  };
+
+  const row = make('div', 'display:flex;flex-wrap:wrap;gap:6px;margin-top:8px');
+  const add = (name: string, isAllow: boolean, run: () => void) => {
+    const button = make('button', '', name);
+    button.className = `ds-btn ds-btn-sm ds-btn-${isAllow ? 'primary' : 'outline'}`;
+    button.onclick = (e) => void (e.isTrusted && run());
+    row.append(button);
+    return button;
+  };
+  const isSeen = () => Date.now() - (seen.get(box) ?? Infinity) > SEEN_MS;
+  for (const option of ask.options) {
+    const isNo = option.kind?.startsWith('reject') ?? false;
+    if (!isNo && !canTell && !isOwnWindow) continue;
+    const button = add(option.name, !isNo && (option.kind?.startsWith('allow') ?? false), () => isSeen() && (isNo || isRead()) && void answer(ask.rpc, option.id));
+    if (!isNo) allows.push(button);
+  }
+  // Here a page could have the user click on what they do not see, and nobody would notice.
+  if (!canTell && !isOwnWindow) row.prepend(add('Open to answer…', true, () => void window.open(location.href, 'vibeness-ask', 'popup,width=480,height=420')));
+  box.append(hint, row);
+  for (const p of parts) p.addEventListener('scroll', look);
+  sizes.observe(box);
+  looks.set(box, look);
+  return box;
+}
+
+const looks = new WeakMap<Element, () => void>();
+/** The panel may be folded while a question comes, and then nothing has a size yet. */
+const sizes = new ResizeObserver((changes) => {
+  for (const { target } of changes) looks.get(target)?.();
+  if (!isOwnWindow) parent.postMessage({ vibeness: { askHeight: chat.asks.length > 0 ? document.body.offsetHeight : 0 } }, '*');
+});
+sizes.observe(document.body);
 
 function draw(): void {
   const now = JSON.stringify(chat.asks);
   if (now === shown) return;
   shown = now;
   watcher.disconnect();
-  document.body.replaceChildren(
-    // Each is small enough to be seen as a whole in a small panel: nobody could answer it otherwise.
-    ...chat.asks.map((ask) => {
-      const box = make('section', 'margin:0 0 8px;padding:8px 10px;border:1px solid var(--warning-border);border-radius:var(--radius-sm);background:var(--warning-bg)');
-      box.append(make('b', 'display:block;max-height:60px;overflow:auto;font-weight:550;white-space:pre-wrap;overflow-wrap:anywhere', ask.title));
-      if (ask.input !== undefined) {
-        const input = typeof ask.input === 'string' ? ask.input : JSON.stringify(ask.input, null, 2);
-        box.append(make('pre', 'margin:6px 0 0;max-height:100px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:var(--font-size-xs)/var(--leading-xs) var(--font-mono)', input));
-      }
-      const row = make('div', 'display:flex;flex-wrap:wrap;gap:6px;margin-top:8px');
-      for (const option of ask.options) {
-        const button = make('button', '', option.name);
-        button.className = `ds-btn ds-btn-sm ds-btn-${option.kind?.startsWith('allow') ? 'primary' : 'outline'}`;
-        button.onclick = (e) => {
-          if (e.isTrusted && Date.now() - (seen.get(box) ?? Infinity) > SEEN_MS) void answer(ask.rpc, option.id);
-        };
-        row.append(button);
-      }
-      box.append(row);
-      return box;
-    }),
-  );
-  parent.postMessage({ vibeness: { askHeight: chat.asks.length > 0 ? document.body.offsetHeight : 0 } }, '*');
+  // There was one, and it has its answer.
+  if (isOwnWindow && chat.asks.length === 0 && document.querySelector('section')) window.close();
+  document.body.replaceChildren(...chat.asks.map(boxOf));
   for (const box of document.body.children) watcher.observe(box);
 }
 
-// A page could show only the button, in an advert of its own. So the whole question has to be there, words and all. Where the
-// browser can tell, being covered by something else counts as not seen.
+// A page could show only the button, in an advert of its own. So the whole question has to be there, words and all, and nothing
+// over it.
 const watcher = new IntersectionObserver(
   (entries) => {
     for (const entry of entries as Array<IntersectionObserverEntry & { isVisible?: boolean }>) {
-      if (entry.intersectionRatio < 0.99 || entry.isVisible === false) seen.delete(entry.target);
+      if (entry.intersectionRatio < 0.99 || (canTell && !isOwnWindow && entry.isVisible !== true)) seen.delete(entry.target);
       else if (!seen.has(entry.target)) seen.set(entry.target, Date.now());
     }
   },

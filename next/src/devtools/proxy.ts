@@ -3,10 +3,11 @@ import http, { type IncomingHttpHeaders, type IncomingMessage, type OutgoingHttp
 import https from 'node:https';
 import net, { type AddressInfo } from 'node:net';
 import tls from 'node:tls';
-import { brotliDecompressSync, gunzipSync, inflateSync } from 'node:zlib';
+import { Transform, type Duplex } from 'node:stream';
+import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { bunBuild } from '../platform/bun-build.ts';
 import { viteBuild } from '../platform/vite-build.ts';
-import { SCRIPT, startDevtools, type DevtoolsOptions } from './start.ts';
+import { isHere, SCRIPT, startDevtools, type DevtoolsOptions } from './start.ts';
 
 export interface ProxyOptions extends DevtoolsOptions {
   /** The server that is there. */
@@ -14,6 +15,8 @@ export interface ProxyOptions extends DevtoolsOptions {
   /** 0 takes any. */
   port: number;
   project: string;
+  /** The tools that the project brings along may run. Unlike a dev server, the one behind may have nothing to do with these files. */
+  trust: boolean;
   say?(text: string): void;
 }
 
@@ -29,7 +32,7 @@ const listen = (server: net.Server, port: number) => new Promise<void>((resolve,
 
 const LOCAL = /^(([\w-]+\.)*localhost|127\.\d+\.\d+\.\d+|\[::1\]|0\.0\.0\.0)$/;
 
-export async function startProxy({ target: address, port, project, say = console.warn, ...options }: ProxyOptions): Promise<{ url: string; stop(): Promise<void> }> {
+export async function startProxy({ target: address, port, project, trust, say = console.warn, ...options }: ProxyOptions): Promise<{ url: string; stop(): Promise<void> }> {
   const target = new URL(address);
   if (!/^https?:$/.test(target.protocol)) throw new Error(`${address} is no address of a website`);
   // Every script on the page can use the panel. Those of a website somewhere else are nobody we know.
@@ -37,10 +40,13 @@ export async function startProxy({ target: address, port, project, say = console
   const isSafe = target.protocol === 'https:';
   const host = target.hostname.replace(/^\[|\]$/g, '');
   const at = { host, port: Number(target.port) || (isSafe ? 443 : 80), rejectUnauthorized: false };
-  const devtools = startDevtools({ ...options, project, build: typeof Bun === 'undefined' ? viteBuild(project) : bunBuild, say });
+  const devtools = startDevtools({ ...options, project, trustProject: trust, build: typeof Bun === 'undefined' ? viteBuild(trust ? project : null) : bunBuild, say });
+  /** The one behind sees its own name, and could not tell any more that a website has led another one here. */
+  const isForUs = (name = '') => isHere(name.replace(/:\d+$/, '').toLowerCase());
 
   const server = http.createServer(async (req, res) => {
     try {
+      if (!isForUs(req.headers.host)) return void res.writeHead(403, { 'content-type': 'text/plain' }).end('Vibeness is only for this computer');
       if (!(await devtools.handle(req, res))) pass(req, res);
     } catch (error) {
       fail(res, error as Error);
@@ -80,18 +86,17 @@ export async function startProxy({ target: address, port, project, say = console
         res.writeHead(status, headers);
         return void answer.pipe(res);
       }
-      const chunks: Buffer[] = [];
-      answer.on('data', (chunk: Buffer) => chunks.push(chunk));
-      answer.on('end', () => {
-        const whole = Buffer.concat(chunks);
-        const text = unpack(whole, answer.headers['content-encoding']);
-        // Packed in a way that nobody knows here: it goes on as it is, without the panel.
-        if (text === null) return void res.writeHead(status, headers).end(whole);
-        for (const name of ['content-length', 'content-encoding', 'etag', 'last-modified']) delete headers[name];
-        const end = text.toLowerCase().lastIndexOf('</body>');
+      const unpack = UNPACK[(answer.headers['content-encoding'] ?? '').toLowerCase()];
+      // Packed in a way that nobody knows here: it goes on as it is, without the panel.
+      if (!unpack) {
         res.writeHead(status, headers);
-        res.end(end === -1 ? text + TAG : text.slice(0, end) + TAG + text.slice(end));
-      });
+        return void answer.pipe(res);
+      }
+      for (const name of ['content-length', 'content-encoding', 'etag', 'last-modified']) delete headers[name];
+      res.writeHead(status, headers);
+      const plain = unpack();
+      const end = () => void res.destroy();
+      (plain ? answer.pipe(plain).on('error', end) : answer).pipe(withPanel()).on('error', end).pipe(res);
     });
     asked.on('error', (error) => fail(res, error));
     res.on('close', () => asked.destroy());
@@ -123,6 +128,7 @@ export async function startProxy({ target: address, port, project, say = console
       socket.pause();
       const head = begun.subarray(0, Math.max(end, 0)).toString('latin1');
       const isLive = /^upgrade:/im.test(head);
+      if (isLive && !isForUs(/^host: *(\S+)/im.exec(head)?.[1])) return void socket.end('HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\n\r\n');
       const there = !isLive ? net.connect(inside) : isSafe ? tls.connect(at) : net.connect(at);
       there.once(isLive && isSafe ? 'secureConnect' : 'connect', () => {
         there.write(isLive ? Buffer.concat([Buffer.from(forLive(head), 'latin1'), begun.subarray(end)]) : begun);
@@ -148,11 +154,30 @@ export async function startProxy({ target: address, port, project, say = console
   return { url: `http://localhost:${(front.address() as AddressInfo).port}/`, stop };
 }
 
-function unpack(bytes: Buffer, how = ''): string | null {
-  try {
-    const packed = { '': (b: Buffer) => b, identity: (b: Buffer) => b, gzip: gunzipSync, br: brotliDecompressSync, deflate: inflateSync }[how.toLowerCase()];
-    return packed ? packed(bytes).toString('utf8') : null;
-  } catch {
-    return null;
-  }
+const UNPACK: Record<string, (() => Duplex) | (() => null)> = { '': () => null, identity: () => null, gzip: createGunzip, br: createBrotliDecompress, deflate: createInflate };
+const POLICY = /<meta\s[^>]*http-equiv\s*=\s*["']?content-security-policy[^>]*>/gi;
+
+/** Adds the script before the end of the page. What the server sends at once goes on at once: a page may arrive in pieces. */
+function withPanel(): Transform {
+  // As single bytes: whatever the text is written in, a tag is the same.
+  let rest = '';
+  let isEmpty = true;
+  const bytes = (text: string) => Buffer.from(text.replace(POLICY, ''), 'latin1');
+  return new Transform({
+    transform(chunk: Buffer, _, done) {
+      isEmpty = false;
+      rest += chunk.toString('latin1');
+      // The last end of the body may be the one, and a tag may be cut in two.
+      const open = rest.lastIndexOf('<');
+      const last = rest.toLowerCase().lastIndexOf('</body');
+      const at = Math.min(rest.indexOf('>', open) === -1 && open !== -1 ? open : rest.length, last === -1 ? rest.length : last);
+      const ready = rest.slice(0, at);
+      rest = rest.slice(at);
+      done(null, bytes(ready));
+    },
+    flush(done) {
+      const isBody = rest.toLowerCase().startsWith('</body');
+      done(null, isEmpty ? undefined : bytes(isBody ? TAG + rest : rest + TAG));
+    },
+  });
 }

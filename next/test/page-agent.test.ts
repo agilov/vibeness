@@ -169,6 +169,9 @@ test('a long question can be answered in a small panel', async () => {
   const allow = frame.locator('.ds-btn-primary');
   await allow.waitFor();
   if (SHOTS) await context.pages()[0]!.screenshot({ path: path.join(SHOTS, 'page-long-question.png') });
+  // What it asks for is longer than what is to be seen, so it has to be read first.
+  expect(await allow.isDisabled()).toBe(true);
+  await frame.locator('pre, b').evaluateAll((all) => all.forEach((e) => (e.scrollTop = e.scrollHeight)));
   await context.pages()[0]!.waitForTimeout(900);
   await allow.click();
   const id = await chat();

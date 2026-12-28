@@ -6,7 +6,7 @@ import { cell, type Cell } from '../kernel/cell.ts';
 import type { AgentCommand, AgentLine, Agents } from '../program/agents.ts';
 import { check, journalOf, type BroughtChat } from './bring.ts';
 import { answerAsk, cancel, fillIn, nextStep, readLine, type Judgement } from './acp.ts';
-import { CHIP, EMPTY, FORMAT, replay, summaryOf, type Chat, type ChatEvent, type ChatSummary, type Chip, type JournalLine, type Origin, type Rpc } from './chat.ts';
+import { CHIP, EMPTY, FORMAT, isActive, replay, statusOf, summaryOf, type Chat, type ChatEvent, type ChatSummary, type Chip, type JournalLine, type Origin, type Rpc } from './chat.ts';
 
 interface Live {
   chat: Chat;
@@ -441,6 +441,16 @@ export class Chats {
     // Nothing is written to a journal that cannot be read.
     if (live.broken !== null) return this.options.agents.stop(live.chat.run.id);
     await this.end(live, 'The agent was not needed any more');
+  }
+
+  /** Room for one more agent of a page: the one that has been idle the longest ends, and its chat goes on when it is needed. */
+  async makeRoom(id: string, most: number): Promise<boolean> {
+    const others = [...this.live.values()].filter((l) => l.chat.run && l.chat.from && l.chat.id !== id);
+    if (others.length < most) return true;
+    const [idle] = others.filter((l) => statusOf(l.chat) !== 'working' && l.chat.asks.length === 0 && !l.chat.subagents.some(isActive)).sort((a, b) => a.chat.at - b.chat.at);
+    if (!idle) return false;
+    await this.leave(idle.chat.id);
+    return true;
   }
 
   /** The agent does not get as far as to be asked. */

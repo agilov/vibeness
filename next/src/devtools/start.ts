@@ -1,6 +1,6 @@
 /** What a dev server and the proxy have in common: a core for one project, the panel, and who may come near them. */
 import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync, realpathSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import http, { type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -31,6 +31,8 @@ export interface DevtoolsOptions {
 
 export interface Start extends DevtoolsOptions {
   project: string;
+  /** Tools of the project run without a question. A dev server runs the code of its project anyway. */
+  trustProject?: boolean;
   build: Build;
   say(text: string): void;
   /** Of the page around the panel, which decides what may be in it. */
@@ -50,8 +52,8 @@ interface Running {
   /** Ends its core and leaves the agents alone. */
   leave(): Promise<void>;
 }
-/** Vite reads this file again with its config, so this is kept once for all copies. `all`: by project. */
-const kept = ((globalThis as any)[Symbol.for('vibeness.devtools')] ??= { all: new Map(), live: new Set(), isWatched: false }) as { all: Map<string, Promise<Running>>; live: Set<Running>; isWatched: boolean };
+/** Vite reads this file again with its config, so this is kept once for all copies. By project: what runs, and how many servers use it. */
+const kept = ((globalThis as any)[Symbol.for('vibeness.devtools')] ??= { all: new Map(), users: new Map(), live: new Set(), isWatched: false }) as { all: Map<string, Promise<Running>>; users: Map<string, number>; live: Set<Running>; isWatched: boolean };
 
 export interface Devtools {
   /** Answers what is for DevTools. False for everything else. */
@@ -62,8 +64,10 @@ export interface Devtools {
 /** Begins at once and lets nobody wait: what arrives before the core is there waits for it. */
 export function startDevtools(options: Start): Devtools {
   const { project } = options;
+  let isOver = false;
   const own = begin(options, kept.all.get(project));
   kept.all.set(project, own);
+  kept.users.set(project, (kept.users.get(project) ?? 0) + 1);
   own.catch((error) => options.say(`Vibeness could not start: ${error instanceof Error ? error.message : error}`));
   const page = own.then(({ tokens }) => panelPage(options, tokens[1])).catch(() => '');
   let told = false;
@@ -71,6 +75,8 @@ export function startDevtools(options: Start): Devtools {
     async handle(req, res) {
       const at = req.url?.split('?')[0] ?? '';
       if (!at.startsWith(`${BASE}/`)) return false;
+      // The dev server may say that every page on this computer can read what comes from it. Not this.
+      for (const name of res.getHeaderNames()) if (name.startsWith('access-control-')) res.removeHeader(name);
       const no = refusal(req);
       if (no) {
         if (!told) options.say(`Vibeness is only for this computer, so it did not answer: ${no}`);
@@ -80,7 +86,8 @@ export function startDevtools(options: Start): Devtools {
       }
       let core: Core;
       try {
-        ({ core } = await own);
+        // Another server of the same project may have begun since: a framework can have two, and a changed config makes a new one.
+        ({ core } = await (kept.all.get(project) ?? own));
       } catch {
         res.writeHead(503, { 'content-type': 'text/plain' }).end('Vibeness could not start. The dev server says why.');
         return true;
@@ -92,12 +99,18 @@ export function startDevtools(options: Start): Devtools {
       return true;
     },
     async stop() {
-      const mine = await own.catch(() => null);
-      await mine?.leave();
-      // Another one has taken over.
-      if (kept.all.get(project) !== own) return;
+      if (isOver) return;
+      isOver = true;
+      const users = (kept.users.get(project) ?? 1) - 1;
+      kept.users.set(project, users);
+      // Another one uses it, or has taken over.
+      if (users > 0) return;
+      kept.users.delete(project);
+      const last = kept.all.get(project);
       kept.all.delete(project);
+      const mine = await last?.catch(() => null);
       if (!mine) return;
+      await mine.leave();
       kept.live.delete(mine);
       mine.side.close();
       await mine.agents.stopAll();
@@ -106,10 +119,12 @@ export function startDevtools(options: Start): Devtools {
   };
 }
 
-async function begin({ agent, trustPage = false, home: asked, release = fileURLToPath(new URL('..', import.meta.url)), project, build, say, site }: Start, earlier: Promise<Running> | undefined): Promise<Running> {
+async function begin({ agent, trustPage = false, home: asked, release = fileURLToPath(new URL('..', import.meta.url)), project, trustProject = true, build, say, site }: Start, earlier: Promise<Running> | undefined): Promise<Running> {
   // After a change of its config, Vite begins anew before the server before is gone. Two cores would write the same
   // journals, so this one waits for that one, and takes over its agents.
   const before = await earlier?.catch(() => null);
+  // Agents ask the next one.
+  before?.side.pause();
   await before?.leave();
   if (before) kept.live.delete(before);
   const read = (file: string) => JSON.parse(readFileSync(path.join(release, file), 'utf8'));
@@ -123,7 +138,7 @@ async function begin({ agent, trustPage = false, home: asked, release = fileURLT
     home,
     product: read('products.json').panel,
     project,
-    trustProject: true,
+    trustProject,
     token: tokens[0],
     // Not that of the dev server: it may have another port than it was told, a certificate, or no port at all.
     address: side.url,
@@ -147,6 +162,7 @@ async function begin({ agent, trustPage = false, home: asked, release = fileURLT
     await core.start();
   } catch (error) {
     side.close();
+    await agents.stopAll();
     unlock();
     throw error;
   }
@@ -172,6 +188,22 @@ export function homeOf(project: string): string {
   const at = realpathSync(project);
   const name = path.basename(at).replace(/[^\w.-]+/g, '-') || 'project';
   return path.join(ofUser(), 'devtools', `${name}-${createHash('sha256').update(at).digest('hex').slice(0, 10)}`);
+}
+
+const trustedFile = () => path.join(ofUser(), 'devtools', 'trusted.json');
+const trusted = (): string[] => {
+  try {
+    const all = JSON.parse(readFileSync(trustedFile(), 'utf8'));
+    return Array.isArray(all) ? all : [];
+  } catch {
+    return [];
+  }
+};
+/** Whether the user has said that the tools of this project may run without a dev server that runs its code anyway. */
+export const isTrusted = (project: string): boolean => trusted().includes(realpathSync(project));
+export function trust(project: string): void {
+  mkdirSync(path.dirname(trustedFile()), { recursive: true });
+  writeFileSync(trustedFile(), JSON.stringify([...new Set([...trusted(), realpathSync(project)])], null, 2), { mode: 0o600 });
 }
 
 /** Two never write in one home. A dev server that is just ending gets a moment; one that stays has the chats, and this one others. */
@@ -210,10 +242,18 @@ function refusal(req: IncomingMessage): string | null {
   const from = req.socket.remoteAddress ?? '';
   if (!/^(::1|(::ffff:)?127\.\d+\.\d+\.\d+)$/.test(from)) return `a request from ${from}`;
   const host = (req.headers.host ?? '').replace(/:\d+$/, '').toLowerCase();
-  if (!/^(([\w-]+\.)*localhost|127\.0\.0\.1)$/.test(host)) return `a page under the name ${host}`;
-  if (req.headers['sec-fetch-site'] === 'cross-site') return 'a request of another website';
-  return null;
+  if (!isHere(host)) return `a page under the name ${host}`;
+  // Another port is another site: whatever runs there has no business with the chats of this project.
+  if (['cross-site', 'same-site'].includes(String(req.headers['sec-fetch-site'])) || (req.headers.origin && hostOf(req.headers.origin) !== req.headers.host)) return 'a request of another website';
+  // A tunnel comes from this computer, and brings whoever has its address. One that does not say so cannot be told.
+  const { forwarded, 'x-forwarded-for': by, 'x-forwarded-host': as } = req.headers;
+  const names = [...[by, as].flatMap((v) => String(v ?? '').split(',')), ...[...String(forwarded ?? '').matchAll(/(?:for|host)="?([^;,"]+)/gi)].map((m) => m[1]!)].map((n) => n.trim()).filter(Boolean);
+  const far = names.find((n) => !isHere(n.replace(/^::ffff:/, '').replace(/^::1$/, '[::1]').replace(/(?<!:):\d+$/, '').toLowerCase()));
+  return far ? `a request that was passed on from ${far}` : null;
 }
+
+export const isHere = (host: string): boolean => /^(([\w-]+\.)*localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(host);
+const hostOf = (origin: string): string | null => (URL.canParse(origin) ? new URL(origin).host : null);
 
 const pick = (headers: OutgoingHttpHeaders, names: string[]) => Object.fromEntries(Object.entries(headers).filter(([name]) => names.includes(name.toLowerCase())));
 
@@ -232,6 +272,8 @@ const askPage = (release: string, token: string) =>
 interface Side {
   url: string;
   serve(core: Core, ask: string | null): void;
+  /** Until the next core is there, everybody waits. */
+  pause(): void;
   close(): void;
 }
 
@@ -240,9 +282,12 @@ async function openSide(): Promise<Side> {
   let host = '';
   let core: Core | null = null;
   let ask: string | null = null;
+  let go = () => {};
+  let ready = Promise.resolve();
   const server = http.createServer(async (req, res) => {
     // A website could lead its own name here.
     if (req.headers.host !== host) return void res.writeHead(403).end();
+    await ready;
     if (ask && req.method === 'GET' && req.url?.startsWith('/?')) {
       res.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store', 'content-security-policy': HERE, 'cross-origin-embedder-policy': 'require-corp', 'cross-origin-resource-policy': 'cross-origin' });
       return void res.end(ask);
@@ -256,8 +301,13 @@ async function openSide(): Promise<Side> {
     serve: (next, page) => {
       core = next;
       ask = page;
+      go();
+    },
+    pause: () => {
+      ready = new Promise((r) => (go = r));
     },
     close: () => {
+      go();
       server.close();
       server.closeAllConnections();
     },

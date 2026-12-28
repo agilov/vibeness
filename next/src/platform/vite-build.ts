@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { SHARED, Sources, TEXT, type Build } from './builder.ts';
 
 /** On Node, in a dev server: features of the project are built by the Vite that is there anyway. */
-export const viteBuild = (project: string): Build => async (folder, aliases) => {
+export const viteBuild = (project: string | null): Build => async (folder, aliases) => {
   const found = findVite(project);
   const vite = (await import(pathToFileURL(found).href)) as typeof import('vite');
   const sources = new Sources(folder, aliases);
@@ -64,8 +64,9 @@ function readable(message: string, folder: string): string {
 }
 
 /** That of the project, the one that is running, or the one that came with DevTools: there may be a server without Vite. */
-function findVite(project: string): string {
-  for (const from of [path.join(project, 'package.json'), process.argv[1] ?? '', import.meta.url]) {
+/** `project`: null if nothing of it may run. */
+function findVite(project: string | null): string {
+  for (const from of [...(project === null ? [] : [path.join(project, 'package.json')]), process.argv[1] ?? '', import.meta.url]) {
     try {
       return createRequire(from).resolve('vite');
     } catch {
