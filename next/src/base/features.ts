@@ -4,13 +4,25 @@ import { cell, type Cell } from '../kernel/cell.ts';
 import type { Choices } from '../kernel/point.ts';
 import { hashOf, type Aliases, type Build, type Built, type Output } from '../platform/builder.ts';
 import type { Client } from './clients.ts';
+import { isNewer, isVersion } from '../platform/versions.ts';
 import { settingsOf, type Setting } from './profiles.ts';
 
+/** `feature.json`. A field that is not known is passed over: it may be of a later version. */
 export interface Manifest {
+  /** One word for those of Vibeness and what somebody keeps to themself, `owner--name` for what is shared. It stays for ever. */
   id: string;
   name: string;
   description: string;
   api: number;
+  version?: string;
+  /** The least version of Vibeness, for one that uses something that was not always there. */
+  needs?: string;
+  author?: string;
+  license?: string;
+  /** Where its sources are. */
+  repository?: string;
+  /** What it says it reaches outside of Vibeness. Nothing enforces that. */
+  uses?: Uses;
   /** Until the user has chosen. */
   on?: boolean;
   /** The product does not work without it. It can be replaced, not turned off. */
@@ -24,6 +36,18 @@ export interface Manifest {
    */
   hosts?: 'there' | 'both';
 }
+
+export interface Uses {
+  /** Addresses on the internet. */
+  network?: string[];
+  /** Programs that it starts. */
+  programs?: string[];
+  /** Files outside of its own folder, in words. */
+  files?: string;
+}
+
+/** What a feature says about itself, for the user to read. */
+export type About = Pick<Manifest, 'version' | 'author' | 'license' | 'repository' | 'uses'>;
 
 export type Origin = 'release' | 'user' | 'project';
 
@@ -62,6 +86,11 @@ export interface FeatureInfo {
   hosts: 'there' | 'both' | null;
   /** Of a feature of the project: its folder, as seen from there. */
   at: string | null;
+  about: About;
+  /** Uses what only the features of Vibeness itself are meant to, and gets it. */
+  internal: boolean;
+  /** Not of Vibeness itself, and uses what is not public: it may stop working with the next version. */
+  fragile: boolean;
 }
 
 interface Settings {
@@ -78,9 +107,29 @@ export interface Resolved {
 
 const API = 1;
 
-/** This version and the one before; an addition does not raise it. */
-export const supports = (api: unknown, current = API): boolean =>
-  typeof api === 'number' && api >= 1 && (api === current || api === current - 1);
+/**
+ * Every version there ever was, see docs/HUB.md. An addition does not raise it. When it has to be raised, what a feature for an
+ * older one is handed (`Core.api`, and `api` in the window) is made out of the new one.
+ */
+export const supports = (api: unknown, current = API): boolean => Number.isInteger(api) && (api as number) >= 1 && (api as number) <= current;
+
+/** Words of lower case letters and digits with single dashes between them; two dashes come after the owner. */
+export const isId = (id: string): boolean => /^(?:[a-z0-9]+(?:-[a-z0-9]+)*--)?[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id);
+
+function aboutOf(manifest: Manifest): About {
+  const text = (value: unknown, most = 200) => (typeof value === 'string' && value !== '' ? value.slice(0, most) : undefined);
+  const list = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string').slice(0, 50) : undefined);
+  const { uses } = manifest;
+  const about: About = {
+    version: text(manifest.version, 50),
+    author: text(manifest.author),
+    license: text(manifest.license),
+    // It becomes a link.
+    repository: /^https:\/\//.test(manifest.repository ?? '') ? text(manifest.repository) : undefined,
+    uses: isRecord(uses) ? { network: list(uses!.network), programs: list(uses!.programs), files: text(uses!.files) } : undefined,
+  };
+  return JSON.parse(JSON.stringify(about)) as About;
+}
 
 /** Null when there is none, and also when it is damaged. */
 function readJson<T>(file: string): T | null {
@@ -103,6 +152,8 @@ function isSettings(value: any): value is Partial<Settings> {
 
 export interface FeaturesOptions {
   release: string;
+  /** Of this Vibeness. */
+  version: string;
   home: string;
   /** Ids of the release that make up this product. */
   product: string[];
@@ -210,6 +261,13 @@ export class Features {
         found.set(id, original);
         continue;
       }
+      // Only what was made out of the original takes its place, and its data.
+      if (!existsSync(path.join(this.userFolder, id, '.base'))) {
+        found.set(id, original);
+        const own = await this.examine(id, 'user', path.join(this.userFolder, id), false);
+        found.set(`user-${id}`, taken(own.info, `user-${id}`));
+        continue;
+      }
       const copy = await this.examine(id, 'user', path.join(this.userFolder, id), false);
       const info = { ...copy.info, customized: true, required: original.info.required, on: original.info.on };
       // Until the copy can run, the original does its work.
@@ -219,9 +277,7 @@ export class Features {
     for (const [id, at] of this.inProject()) {
       const own = await this.examine(id, 'project', path.join(this.options.project!, at), trustProject);
       Object.assign(own.info, { at });
-      // It would never run, and nobody would know why.
-      const taken = { ...own.info, id: `project-${id}`, needs: 'broken' as const, error: `There is a feature ${id} already. Give this one another id, and its folder the same name`, hash: null, ui: null, css: null };
-      if (found.has(id)) found.set(taken.id, { built: null, info: taken });
+      if (found.has(id)) found.set(`project-${id}`, taken(own.info, `project-${id}`));
       else found.set(id, own);
     }
     return new Map([...found].map(([id, r]) => [id, r.info.on ? r : { built: null, info: { ...r.info, hash: null, ui: null, css: null, settings: [] } }]));
@@ -230,7 +286,7 @@ export class Features {
   private async examine(id: string, origin: Origin, folder: string, trusted: boolean): Promise<Resolved> {
     const info: FeatureInfo = {
       id, origin, name: id, description: '', required: false, customized: false, on: false,
-      needs: null, error: null, paused: this.options.safe && origin !== 'release', offered: null, hash: null, ui: null, css: null, clients: ['owner'], settings: [], hosts: null, at: null,
+      needs: null, error: null, paused: this.options.safe && origin !== 'release', offered: null, hash: null, ui: null, css: null, clients: ['owner'], settings: [], hosts: null, at: null, about: {}, internal: false, fragile: false,
     };
     // Nobody else could use it there. If its feature.json cannot be read, the panel has to say so.
     if (origin === 'project' && trusted) info.clients = ['owner', 'project'];
@@ -242,12 +298,16 @@ export class Features {
         name: manifest.name ?? id,
         description: manifest.description ?? '',
         required: origin === 'release' && manifest.required === true,
+        about: aboutOf(manifest),
         ...(trusted && (origin !== 'project' || manifest.clients) && { clients: clientsOf(manifest) }),
       });
       const wants = this.settings.on[id] ?? (trusted && manifest.on !== false);
       info.on = info.required || wants;
       if (manifest.id !== id) throw new Error(`The folder is called ${id}, but the feature ${manifest.id}`);
-      if (!supports(manifest.api)) throw new Error(`Made for version ${manifest.api} of the API; this is ${API}`);
+      if (!isId(id)) throw new Error('An id is made of lower case letters and digits, with single dashes between them');
+      if (!supports(manifest.api)) throw new Error(Number.isInteger(manifest.api) && manifest.api > API ? `Made for a newer Vibeness, with version ${manifest.api} of the API; this one has ${API}` : '`api` in feature.json has to be a version of the API, such as 1');
+      if (manifest.needs !== undefined && !isVersion(String(manifest.needs))) throw new Error('`needs` in feature.json has to be a version of Vibeness, such as 1.4');
+      if (manifest.needs !== undefined && isNewer(String(manifest.needs), this.options.version)) throw new Error(`Needs Vibeness ${manifest.needs}; this is ${this.options.version}`);
       if (!info.paused) built = await this.build(id, origin, folder, text);
     } catch (error) {
       info.needs = 'broken';
@@ -267,7 +327,7 @@ export class Features {
       // Rights are approved together with the code.
       if (built) info.clients = built.clients as FeatureInfo['clients'];
     }
-    if (built) Object.assign(info, { hash: built.hash, ui: built.ui ?? null, css: built.css ?? null, settings: built.settings, hosts: built.hosts ?? null });
+    if (built) Object.assign(info, { hash: built.hash, ui: built.ui ?? null, css: built.css ?? null, settings: built.settings, hosts: built.hosts ?? null, internal: built.internal === true, fragile: origin !== 'release' && Boolean(built.internal || built.preview) });
     return { info, built };
   }
 
@@ -287,13 +347,10 @@ export class Features {
       const known = readJson<Built>(path.join(ready, 'built.json'));
       if (known) return { ...known, dir: ready };
     }
-    const sdk = path.join(this.options.release, 'sdk');
+    // Those of the release have none: what can be added to there is in the SDK, which is no part of what is approved.
     const aliases: Aliases = {
-      sdk: { core: `${sdk}/core.js`, window: `${sdk}/window.js` },
-      feature: (other) =>
-        [folder, this.inRelease(other), path.join(this.userFolder, other)].find(
-          (f) => path.basename(f) === other && existsSync(path.join(f, 'api.ts')),
-        ) ?? null,
+      sdk: path.join(this.options.release, 'sdk'),
+      feature: (other) => [folder, path.join(this.userFolder, other)].find((f) => path.basename(f) === other && existsSync(path.join(f, 'api.ts'))) ?? null,
     };
     const output = await this.options.build(folder, aliases);
     if (output.core === undefined && output.ui === undefined) throw new Error('It has neither core.ts nor ui.tsx');
@@ -340,7 +397,8 @@ export class Features {
 
   async customize(id: string): Promise<string> {
     const copy = path.join(this.userFolder, id);
-    if (existsSync(copy)) return copy;
+    if (existsSync(path.join(copy, '.base'))) return copy;
+    if (existsSync(copy)) throw new Error(`There is another feature in ${copy}. Move it away first`);
     cpSync(this.inRelease(id), copy, { recursive: true });
     // For an agent that later merges what the original has become.
     cpSync(this.inRelease(id), path.join(copy, '.base'), { recursive: true });
@@ -350,7 +408,7 @@ export class Features {
 
   restore(id: string): void {
     const copy = path.join(this.userFolder, id);
-    if (!existsSync(this.inRelease(id)) || !existsSync(copy)) return;
+    if (!existsSync(this.inRelease(id)) || !existsSync(path.join(copy, '.base'))) return;
     const kept = path.join(this.options.home, 'removed', `${id}-${Date.now()}`);
     mkdirSync(path.dirname(kept), { recursive: true });
     renameSync(copy, kept);
@@ -401,6 +459,12 @@ export class Features {
   }
 }
 
+/** It would never run, and nobody would know why. */
+const taken = (info: FeatureInfo, id: string): Resolved => ({
+  built: null,
+  info: { ...info, id, on: true, needs: 'broken', offered: null, error: `There is a feature ${info.id} already. Give this one another id, and its folder the same name`, hash: null, ui: null, css: null },
+});
+
 /** What the page of features says about a copy, while the original still runs. */
 const pick = ({ origin, customized, on, needs, error, paused, offered }: FeatureInfo) => ({ origin, customized, on, needs, error, paused, offered });
 
@@ -409,7 +473,7 @@ const clientsOf = ({ clients = [] }: Manifest): FeatureInfo['clients'] => [...ne
 const hostsOf = ({ hosts }: Manifest): FeatureInfo['hosts'] => (hosts === 'there' || hosts === 'both' ? hosts : null);
 
 /** The manifest is part of what is approved. `as`: a folder with a name of its own, for a release. */
-export function writeBuilt(folder: string, { core, ui, css, sources }: Output, manifest: string, as?: string): Built {
+export function writeBuilt(folder: string, { core, ui, css, sources, doors }: Output, manifest: string, as?: string): Built {
   const all = { ...sources, 'feature.json': hashOf(manifest) };
   const source = hashOf(...Object.entries(all).sort(([a], [b]) => (a < b ? -1 : 1)).flat());
   const hash = hashOf(source, core, ui, css);
@@ -421,6 +485,8 @@ export function writeBuilt(folder: string, { core, ui, css, sources }: Output, m
     clients: clientsOf(JSON.parse(manifest) as Manifest),
     settings: settingsOf(JSON.parse(manifest)),
     hosts: hostsOf(JSON.parse(manifest) as Manifest),
+    ...(doors.some((d) => d.endsWith('/internal')) && { internal: true }),
+    ...(doors.some((d) => d.endsWith('/preview')) && { preview: true }),
     ...(core !== undefined && { core: 'core.mjs' }),
     ...(ui !== undefined && { ui: 'ui.js' }),
     ...(css !== undefined && { css: 'ui.css' }),

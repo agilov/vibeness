@@ -1,14 +1,27 @@
 import { Badge, Button, Input, Select, Switch } from '@vibeness/ui';
 import { Blocks, ChevronRight } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { AgentMark, feature, FolderField, useLive, type Account, type AgentInfo, type FeatureInfo, type Setting, type Value } from '@vibeness/sdk/window';
-import { Page } from '@features/desktop';
-import { Shell } from '@features/terminal';
+import { AgentMark, feature, FolderField, Page, Shell, useLive, type Account, type AgentInfo, type FeatureInfo, type Setting, type Value } from '@vibeness/sdk/window/internal';
 import './manager.css';
 
 type Filter = 'all' | 'mine' | 'attention';
 const FILTERS: Array<[Filter, string]> = [['all', 'All'], ['mine', 'Mine'], ['attention', 'Needs attention']];
 const NEEDS = { new: 'New, waits for you to look at it', changed: 'The files have changed; the approved version runs', broken: 'Does not build' };
+
+/** Places with room for one, as the user would call them. */
+const ROOMS: Record<string, string> = { 'window.root': 'the whole window', 'window.feed': 'the messages', 'window.composer': 'the message field', 'desktop.sidebar': 'the sidebar', 'terminal.shell': 'running commands', 'panel.log': 'the account of what tools do' };
+
+/** What it says about itself. Nobody has checked that. */
+function About({ f: { about: { version, author, license, repository, uses } } }: { f: FeatureInfo }) {
+  const said = [version && `Version ${version}`, author && `by ${author}`, license].filter(Boolean).join(' · ');
+  const reaches = [uses?.network?.length && `the internet (${uses.network.join(', ')})`, uses?.programs?.length && `programs (${uses.programs.join(', ')})`, uses?.files && `files (${uses.files})`].filter(Boolean).join(', ');
+  return (
+    <>
+      {(said || repository) && <p className="mgr-said">{said}{repository && <>{said && ' · '}<a href={repository} target="_blank" rel="noreferrer">Source</a></>}</p>}
+      {uses && <p className="mgr-said">{reaches ? `It says that it reaches ${reaches}.` : 'It says that it reaches nothing outside of Vibeness.'}</p>}
+    </>
+  );
+}
 
 export default feature((v) => {
   const troubles = (f: FeatureInfo, failed: Record<string, string>) => f.error ?? failed[f.id] ?? null;
@@ -45,7 +58,7 @@ export default feature((v) => {
   function Fields({ f }: { f: FeatureInfo }) {
     const values = useLive(v.base.settings)[f.id] ?? {};
     const at = useLive(v.app.profile);
-    const all = useLive(v.base.profiles);
+    const all = useLive(v.profiles);
     const shown = f.settings.filter((s) => s.id in values && (!s.when || values[s.when.id] === s.when.is));
     const group = (title: string | null, settings: Setting[]) =>
       settings.length > 0 && (
@@ -64,7 +77,7 @@ export default feature((v) => {
 
   /** Undefined while it is being asked. `again` is anything after which to look again. */
   function useAccount(agent: AgentInfo | undefined, again: string): Account | null | undefined {
-    const connected = useLive(v.base.connected);
+    const connected = useLive(v.connected);
     const at = useLive(v.app.profile);
     const [found, setFound] = useState<{ of: string; account: Account | null } | null>(null);
     const id = agent && !agent.missing ? agent.id : null;
@@ -125,13 +138,15 @@ export default feature((v) => {
 
   function Row({ f, error }: { f: FeatureInfo; error: string | null }) {
     const settings = JSON.stringify(useLive(v.base.settings)[f.id]);
-    const agents = useLive(v.base.agents).filter((a) => a.id.split('.')[0] === f.id);
+    const agents = useLive(v.agents).filter((a) => a.id.split('.')[0] === f.id);
     const [adds, setAdds] = useState<Array<{ point: string; key: string }> | null>(null);
     // What needs the user is open by itself.
     const [chosen, setOpen] = useState<boolean | null>(null);
     const open = chosen ?? (error !== null || f.needs !== null || f.paused);
     const [refused, setRefused] = useState<string | null>(null);
     const [ended, setEnded] = useState(0);
+    const isGuest = f.origin !== 'release' && !f.customized;
+    const rooms = useLive(v.base.rooms).filter((r) => isGuest && r.features.includes(f.id));
     const account = useAccount(agents[0], `${settings} ${open} ${ended}`);
     const trouble = troubleOf(f, error, agents[0], account);
     const act = (name: string, args = {}) =>
@@ -158,11 +173,24 @@ export default feature((v) => {
             <td colSpan={4}>
               <div className="mgr-inside">
                 <p>{f.description}</p>
+                {isGuest && <About f={f} />}
+                {isGuest && f.needs === 'new' && <p>A feature can do whatever you can: read your files, run programs, use your logins. Approve only what you know or have read.</p>}
+                {isGuest && f.fragile && <p>Uses parts of Vibeness that may change, so it may stop working with the next version.</p>}
                 {f.paused && <p className="mgr-needs">Not running in safe mode</p>}
                 {f.needs && f.needs !== 'broken' && <p className="mgr-needs">{NEEDS[f.needs]}</p>}
                 {error && <pre role="alert">{error}</pre>}
                 {agents.map((a) => <Login key={a.id} agent={a} account={account} onEnd={() => setEnded((n) => n + 1)} />)}
                 <Fields f={f} />
+                {rooms.map((r) => {
+                  const isUsed = r.features[0] === f.id;
+                  const name = ROOMS[r.point] ?? r.point;
+                  return (
+                    <p key={r.point} className="mgr-room">
+                      <span>{isUsed ? `Is used for ${name}` : `Can be used for ${name}`}</span>
+                      <Button size="sm" variant="outline" onClick={() => void v.base.call('features.choose', { pick: { [r.point]: isUsed ? r.features[1]! : f.id } }).then(() => setRefused(null), (e: Error) => setRefused(e.message))}>{isUsed ? 'Use that of Vibeness' : 'Use this one'}</Button>
+                    </p>
+                  );
+                })}
                 {adds && <p className="mgr-adds">{adds.length ? adds.map((a) => a.point).join(' · ') : 'Adds nothing in the core'}</p>}
                 <footer>
                   {f.offered && <Button size="sm" variant="primary" onClick={() => act('accept', { origin: f.origin, hash: f.offered })}>{f.needs === 'new' ? 'Approve' : 'Use the change'}</Button>}
@@ -182,9 +210,9 @@ export default feature((v) => {
     const all = useLive(v.base.features);
     const failed = useLive(v.base.failed);
     const safe = useLive(v.base.safe);
-    const agents = useLive(v.base.agents);
+    const agents = useLive(v.agents);
     const at = useLive(v.app.profile);
-    const profile = useLive(v.base.profiles).find((p) => p.id === at)?.name;
+    const profile = useLive(v.profiles).find((p) => p.id === at)?.name;
     const [filter, setFilter] = useState<Filter>('all');
     const [query, setQuery] = useState('');
     // One that is off adds no agent, and should not go elsewhere for that.

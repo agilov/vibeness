@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { CoreApi } from '../sdk/core.ts';
+import type { CoreApi } from '../sdk/internal.ts';
 import type { Cloud } from './cloud.ts';
 import { checkUrl } from './dial.ts';
 import { takeDirect, type Socket } from './direct.ts';

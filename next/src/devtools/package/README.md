@@ -71,8 +71,7 @@ The menu of a tool moves it from one to the other, and puts it beside the chat. 
 ```tsx
 // .vibeness/features/page-theme/ui.tsx, beside the feature.json above
 import { Button } from '@vibeness/ui';
-import { feature } from '@vibeness/sdk/window';
-import { Card, log } from '@features/panel';
+import { Card, feature, log } from '@vibeness/sdk/window';
 
 export default feature((v) => {
   const set = (theme: string) => {

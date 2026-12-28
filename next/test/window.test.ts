@@ -85,7 +85,7 @@ test('the desktop: chat, tasks, features, a change of the core', async () => {
   writeFileSync(path.join(bad, 'feature.json'), JSON.stringify({ id: 'bad', name: 'Bad', description: 'Breaks while it draws', api: 1 }));
   writeFileSync(
     path.join(bad, 'ui.tsx'),
-    `import { feature } from '@vibeness/sdk/window'; import { AboveComposer } from '@features/composer';
+    `import { feature } from '@vibeness/sdk/window'; import { AboveComposer } from '@vibeness/sdk/window';
      export default feature((v) => v.add(AboveComposer, () => { throw new Error('cannot draw'); }));`,
   );
   await openSettings(page, 'Features');

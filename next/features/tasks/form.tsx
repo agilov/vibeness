@@ -1,6 +1,6 @@
 import { Button, Input, Select, Textarea } from '@vibeness/ui';
 import { useCallback, useState, type ReactNode } from 'react';
-import { useLive, type WindowApi } from '@vibeness/sdk/window';
+import { useLive, type WindowApi } from '@vibeness/sdk/window/internal';
 
 export interface Fields {
   brief: string;
@@ -39,7 +39,7 @@ export function useStep(v: WindowApi) {
 }
 
 export function TaskFields({ v, draft, onChange }: { v: WindowApi; draft: Fields; onChange(patch: Partial<Fields>): void }) {
-  const agents = useLive(v.base.agents).map((a) => ({ value: a.id, label: a.title }));
+  const agents = useLive(v.agents).map((a) => ({ value: a.id, label: a.title }));
   return (
     <>
       <label className="task-field">
@@ -64,7 +64,7 @@ const nameOf = (folder: string) => folder.split('/').filter(Boolean).pop() ?? fo
 
 /** A task that is being written. It outlives a look at a chat or at another panel. */
 export type NewDraft = Fields & { title: string; folder: string };
-export const emptyDraft = (v: WindowApi, folder: string): NewDraft => ({ folder, title: '', brief: '', scope: '', agent: v.app.start.get().agent ?? v.base.agents.get()[0]?.id ?? '' });
+export const emptyDraft = (v: WindowApi, folder: string): NewDraft => ({ folder, title: '', brief: '', scope: '', agent: v.app.start.get().agent ?? v.agents.get()[0]?.id ?? '' });
 
 export function NewTask({ v, draft, onChange, onCancel, onCreated }: { v: WindowApi; draft: NewDraft; onChange(draft: NewDraft): void; onCancel(): void; onCreated(id: string): void }) {
   const { running, error, run } = useStep(v);

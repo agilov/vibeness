@@ -1,4 +1,4 @@
-import { feature } from '@vibeness/sdk';
+import { feature } from '@vibeness/sdk/internal';
 import type { OpenShell, Place, Said } from './types.ts';
 
 /** The last line there is, and the last that a window has got. */

@@ -1,8 +1,8 @@
 import { Button } from '@vibeness/ui';
 import { Hand } from 'lucide-react';
 import { feature, useLive } from '@vibeness/sdk/window';
-import { Panel } from '@features/desktop';
-import { Card } from '@features/panel';
+import { Panel } from '@vibeness/sdk/window';
+import { Card } from '@vibeness/sdk/window';
 import './greeting.css';
 
 export default feature((v) => {

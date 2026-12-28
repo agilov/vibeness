@@ -1,5 +1,5 @@
 import type { Cell } from '../kernel/cell.ts';
-import { CHIP, type Draft } from '../sdk/window.tsx';
+import { CHIP, type Draft } from '../sdk/window-internal.tsx';
 
 export const NO_DRAFT: Draft = { text: '', chips: [] };
 export const isEmpty = ({ text, chips }: Draft): boolean => chips.length === 0 && text.trim() === '';

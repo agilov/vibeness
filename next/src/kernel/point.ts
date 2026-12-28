@@ -64,7 +64,7 @@ export const point = {
     combine: (entries) => new Map(entries.map((e) => [e.key, e])),
   }),
 
-  /** Room for one: the user's choice, or else the first. */
+  /** Room for one: the user's choice, or else that of Vibeness, or else the first. */
   one: <V>(id: string): Point<V, Entry<V> | null> => ({
     id,
     kind: 'one',
@@ -112,6 +112,9 @@ export class Points {
   private readonly kinds = new Map<string, string>();
   readonly choices: Cell<Choices> = cell<Choices>({});
 
+  /** `isOwn`: a feature of Vibeness itself. Nobody else takes a place with room for one without being picked by the user. */
+  constructor(private readonly isOwn: (feature: string) => boolean = () => false) {}
+
   private at(id: string): Cell<Added[]> {
     let found = this.added.get(id);
     if (!found) this.added.set(id, (found = cell<Added[]>([])));
@@ -121,7 +124,9 @@ export class Points {
   private check(p: Point<any, any>): void {
     const known = this.kinds.get(p.id);
     if (known && known !== p.kind) throw new Error(`Point ${p.id} is a ${known}, not a ${p.kind}`);
+    if (known) return;
     this.kinds.set(p.id, p.kind);
+    this.changed.set(this.changed.get() + 1);
   }
 
   add<V, R>(feature: string, p: Point<V, R>, value: V, { name, order = 0 }: AddOptions = {}): () => void {
@@ -142,8 +147,9 @@ export class Points {
     if (!found) {
       const at = this.at(p.id);
       found = derived(() => {
+        const first = p.kind === 'one' ? (e: Added) => Number(this.isOwn(e.feature)) : () => 0;
         const entries = [...at.get()].sort(
-          (a, b) => a.order - b.order || (a.feature < b.feature ? -1 : a.feature > b.feature ? 1 : a.nth - b.nth),
+          (a, b) => first(b) - first(a) || a.order - b.order || (a.feature < b.feature ? -1 : a.feature > b.feature ? 1 : a.nth - b.nth),
         );
         return p.combine(entries as Array<Entry<V>>, this.choices.get());
       });
@@ -151,6 +157,20 @@ export class Points {
     }
     return found as Readable<R>;
   }
+
+  private readonly changed = cell(0);
+
+  /** Places with room for one that more than one feature would fill, that which does first. */
+  readonly rooms: Readable<Array<{ point: string; features: string[] }>> = derived(() => {
+    this.changed.get();
+    const { pick } = this.choices.get();
+    return [...this.kinds].flatMap(([point, kind]) => {
+      if (kind !== 'one') return [];
+      const all = [...new Set([...this.at(point).get()].sort((a, b) => Number(this.isOwn(b.feature)) - Number(this.isOwn(a.feature)) || a.order - b.order || (a.feature < b.feature ? -1 : 1)).map((e) => e.feature))];
+      const chosen = pick?.[point];
+      return all.length < 2 ? [] : [{ point, features: chosen && all.includes(chosen) ? [chosen, ...all.filter((f) => f !== chosen)] : all }];
+    });
+  });
 
   /** What a feature adds, for the page of features. */
   of(feature: string): Array<{ point: string; key: string }> {

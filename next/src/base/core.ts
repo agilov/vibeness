@@ -14,13 +14,15 @@ import type { Socket } from '../hosts/direct.ts';
 import { Hosts } from '../hosts/hosts.ts';
 import { ServerSetup } from '../hosts/setup.ts';
 import { identityIn } from '../hosts/identity.ts';
+import { hashOf } from '../platform/builder.ts';
+import type { CoreApi as OpenApi } from '../sdk/core.ts';
 import { hostOf, idThere } from '../hosts/ids.ts';
 import { TALK } from '../hosts/link.ts';
 import { lineOf } from '../hosts/wire.ts';
 import type { Build } from '../platform/builder.ts';
 import { closeDialog, pickFolder } from '../platform/pick-folder.ts';
 import type { AgentCommand, Agents } from '../program/agents.ts';
-import { AgentKind, AgentTool, CanRemoveChat, PromptContext, type CoreApi, type LoginOf, type Mark, type McpServer, type Site, type StateOptions, type Tool, type ToolContent } from '../sdk/core.ts';
+import { AgentKind, AgentTool, CanRemoveChat, PromptContext, type CoreApi, type LoginOf, type Mark, type McpServer, type Site, type StateOptions, type ToolContent } from '../sdk/internal.ts';
 import type { Judgement } from './acp.ts';
 import { summaryOf, type Chat, type ChatEvent, type ChatSummary, type Command, type JournalLine, type Option, type Rpc } from './chat.ts';
 import { Moves, type Settle } from './moves.ts';
@@ -148,7 +150,7 @@ const FOR_DEVICES = new Set([...['create', 'send', 'stop', 'answer', 'configure'
 const MIME: Record<string, string> = { '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.svg': 'image/svg+xml' };
 
 export class Core {
-  readonly points = new Points();
+  readonly points = new Points((id) => this.resolved.get(id)?.info.origin === 'release' || this.resolved.get(id)?.info.customized === true);
   readonly chats: Chats;
   private readonly moves: Moves;
   readonly features: Features;
@@ -209,7 +211,7 @@ export class Core {
     this.chats = new Chats({
       folder: path.join(options.home, 'data', 'chats'),
       agents: options.agents,
-      command: (chat, run) => this.commandFor(chat, run),
+      command: (chat) => this.commandFor(chat),
       offered: (chat) => this.keepOffer(chat),
       startWithinMs: options.startWithinMs ?? 120_000,
       session: (chat, run) => this.sessionFor(chat, run),
@@ -262,16 +264,17 @@ export class Core {
     return kind;
   }
 
-  private commandOf(id: string | null): Omit<AgentCommand, 'cwd'> {
-    const found = this.kindOf(id).value.command();
+  private async commandOf(id: string | null): Promise<Omit<AgentCommand, 'cwd'>> {
+    const { title, command } = this.kindOf(id).value;
+    const found = await answered(title, () => command());
     if ('missing' in found) throw new Error(found.missing);
     return found;
   }
 
-  private commandFor(chat: Chat, run: string): { command: AgentCommand; mode?: string } {
+  private async commandFor(chat: Chat): Promise<{ command: AgentCommand; mode?: string }> {
     this.profiles.get(chat.profile);
-    const { args, env, ...command } = this.commandOf(chat.agent);
-    const logins = { ...this.loginsOf(chat.profile), ...(chat.login !== null && this.kindOf(chat.agent).value.login?.env(chat.login)) };
+    const { args, env, ...command } = await this.commandOf(chat.agent);
+    const logins = { ...(await this.loginsOf(chat.profile)), ...(chat.login !== null && this.kindOf(chat.agent).value.login?.env(chat.login)) };
     const cwd = existsSync(chat.folder) ? chat.folder : this.options.home;
     if (!chat.from) return { command: { ...command, args, env: { ...logins, ...env }, cwd } };
     const { title, careful } = this.kindOf(chat.agent).value;
@@ -286,11 +289,20 @@ export class Core {
   }
 
   /** The tools this chat has, by the name that agents know. Names may not contain dots everywhere. */
-  private toolsOf(chat: Chat): Map<string, Entry<Tool>> {
-    const mine = [...this.points.read(AgentTool).get().values()].filter(
-      (entry) => this.hear(entry.feature, () => entry.value.offered?.(chat) ?? true, false),
+  private async toolsOf(chat: Chat, only?: unknown): Promise<Map<string, Entry<AgentTool>>> {
+    const all = [...this.points.read(AgentTool).get().values()].filter(({ key }) => only === undefined || toolName(key) === only);
+    const has = await Promise.all(
+      all.map(async ({ feature, value }) => {
+        if (!value.offered) return true;
+        try {
+          return await within(1_000, Promise.resolve().then(() => value.offered!(chat)));
+        } catch (error) {
+          this.trouble(feature, error);
+          return false;
+        }
+      }),
     );
-    return new Map(mine.map((entry) => [entry.key.replace('.', '_'), entry]));
+    return new Map(all.filter((_, at) => has[at]).map((entry) => [toolName(entry.key), entry]));
   }
 
   /** What an entry says of itself counts only as it came with Vibeness. */
@@ -309,7 +321,8 @@ export class Core {
   private judge(chat: Chat, toolCall: Record<string, any>): Judgement {
     const kind = this.points.read(AgentKind).get().get(chat.agent ?? '');
     const name = kind && this.hear(kind.feature, () => kind.value.toolOf?.(toolCall) ?? null, null);
-    const tool = name ? this.toolsOf(chat).get(name) : undefined;
+    // Whether this chat has it does not matter here: without it, the call only hears that there is no such tool.
+    const tool = name ? [...this.points.read(AgentTool).get().values()].find((entry) => toolName(entry.key) === name) : undefined;
     return tool && this.isFree(tool.feature, tool.value.free) ? 'free' : 'ask';
   }
 
@@ -317,13 +330,14 @@ export class Core {
    * The variables of all agents, because one may start another. If one cannot say its own, nothing starts: it would
    * have the login of another profile.
    */
-  private loginsOf(profile: string): Record<string, string | null> {
+  private async loginsOf(profile: string): Promise<Record<string, string | null>> {
     const env: Record<string, string | null> = {};
     for (const { feature, value } of this.points.read(AgentKind).get().values()) {
       try {
-        Object.assign(env, value.env?.(this.loginOf(feature, profile)));
+        Object.assign(env, await answered(value.title, () => value.env?.(this.loginOf(feature, profile))));
       } catch (error) {
-        throw new Error(`${value.title}: ${error instanceof Error ? error.message : error}`);
+        const reason = error instanceof Error ? error.message : String(error);
+        throw new Error(reason.startsWith(`${value.title}: `) ? reason : `${value.title}: ${reason}`);
       }
     }
     return env;
@@ -366,19 +380,36 @@ export class Core {
     this.profiles.set(feature, setting, profile, value);
   }
 
-  /** Which agents there are. */
-  private lookAtAgents(): void {
-    this.agents.set(
-      [...this.points.read(AgentKind).get().values()].map(({ key: id, value: { title, mark = null, env, signIn = null } }) => {
-        let missing: string | null = null;
-        try {
-          this.commandOf(id);
-        } catch (error) {
-          missing = error instanceof Error ? error.message : String(error);
+  private looks = 0;
+
+  /** Which agents there are. Those that say at once whether they are installed are in the list at once. */
+  private async lookAtAgents(): Promise<void> {
+    const look = ++this.looks;
+    const kinds = [...this.points.read(AgentKind).get().values()];
+    const missing = new Map<string, string | null>();
+    const missingOf = (found: Awaited<ReturnType<AgentKind['command']>>) => ('missing' in found ? found.missing : null);
+    const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
+    const show = () =>
+      this.agents.set(kinds.map(({ key: id, value: { title, mark = null, env, signIn = null } }) => ({ id, title, mark, missing: missing.has(id) ? missing.get(id)! : 'Nobody knows yet whether it is installed', oneLogin: !env, signIn })));
+    const later = kinds.flatMap(({ key, value }) => {
+      try {
+        const found = value.command();
+        if (found instanceof Promise) {
+          // What it was the last time, until it has answered.
+          const before = this.agents.get().find((a) => a.id === key);
+          if (before) missing.set(key, before.missing);
+          return [answered(value.title, () => found).then(missingOf, reason).then((text) => void missing.set(key, text))];
         }
-        return { id, title, mark, missing, oneLogin: !env, signIn };
-      }),
-    );
+        missing.set(key, missingOf(found));
+      } catch (error) {
+        missing.set(key, reason(error));
+      }
+      return [];
+    });
+    show();
+    if (later.length === 0) return;
+    await Promise.all(later);
+    if (look === this.looks) show();
   }
 
   private readOffers(): Offers {
@@ -397,8 +428,8 @@ export class Core {
     const key = `${profile} ${agent}`;
     let asked = this.asked.get(key);
     if (!asked) {
-      const command = { ...this.commandOf(agent), cwd: this.options.home };
-      asked = probe(this.options.agents, { ...command, env: { ...this.loginsOf(profile), ...command.env } }, 60_000)
+      asked = Promise.all([this.commandOf(agent), this.loginsOf(profile)])
+        .then(([command, logins]) => probe(this.options.agents, { ...command, cwd: this.options.home, env: { ...logins, ...command.env } }, 60_000))
         .then((chat) => this.keepOffer({ ...chat, agent, profile }))
         .finally(() => this.asked.delete(key));
       this.asked.set(key, asked);
@@ -473,8 +504,8 @@ export class Core {
     this.offers.set(this.readOffers());
     this.moves.open();
     this.chats.open();
-    this.points.read(AgentKind).subscribe(() => this.lookAtAgents());
-    this.lookAtAgents();
+    this.points.read(AgentKind).subscribe(() => void this.lookAtAgents());
+    void this.lookAtAgents();
     // Before the features: whoever has an order of the chats needs those of the hosts, too.
     this.hosts?.open();
     if (this.features.reread()) this.resolved = await this.features.resolve();
@@ -556,12 +587,12 @@ export class Core {
 
   private async begin(id: string, file: string | undefined, scope: Scope): Promise<void> {
     if (!file) return;
-    const half = (await import(pathToFileURL(file).href)) as { default?: (v: CoreApi) => unknown };
+    const half = (await import(pathToFileURL(file).href)) as { default?: (v: OpenApi) => unknown };
     if (typeof half.default !== 'function') throw new Error('core.ts has no default export');
     await half.default(this.api(id, scope));
   }
 
-  private api(id: string, scope: Scope): CoreApi {
+  private api(id: string, scope: Scope): OpenApi | CoreApi {
     const { chats } = this;
     const failed = (error: unknown) => scope.stopped || this.trouble(id, error);
     scope.onStop(() => this.troubles.delete(id));
@@ -581,7 +612,7 @@ export class Core {
       },
     });
     const { home } = this.options;
-    return {
+    const open: OpenApi = {
       id,
       get folder() {
         const folder = path.join(home, 'files', id);
@@ -612,10 +643,6 @@ export class Core {
         this.streams.set(full, { feature: id, start: start as Stream['start'] });
         scope.onStop(() => this.streams.delete(full));
       },
-      terminals: this.terminals,
-      releases: this.options.releases ?? null,
-      features: followed(this.infos),
-      site: this.options.site ?? null,
       every: (ms, run) => {
         const timer = setInterval(() => void Promise.resolve().then(run).catch(failed), ms);
         scope.onStop(() => clearInterval(timer));
@@ -623,17 +650,32 @@ export class Core {
       onStop: (end) => scope.onStop(end),
       chats: {
         list: followed(chats.summaries),
-        everywhere: followed(this.everywhere),
-        get: (chat) => chats.get(chat),
+        read: async (chat) => chats.get(chat),
         has: (chat) => chats.has(chat),
-        may: (client, chat, what) => chats.has(chat) && seesChat(client, chats.get(chat)) && (what === 'read' || mayWrite(client, chats.get(chat))),
-        create: (chat) => this.create(chat, OWNER),
+        may: async (client, chat, what) => chats.has(chat) && seesChat(client, chats.get(chat)) && (what === 'read' || mayWrite(client, chats.get(chat))),
+        create: async (chat) => this.create(chat, OWNER),
         send: (chat, text) =>
           this.send(chat, text).catch((error: object) => {
             this.thrownAt.set(error, id);
             throw error;
           }),
-        stop: (chat) => chats.stop(chat),
+        stop: async (chat) => chats.stop(chat),
+      },
+      profiles: { list: followed(this.profiles.list) },
+    };
+    if (!this.resolved.get(id)?.built?.internal) return open;
+    // What is public must not be all there is to see: whatever a feature finds, somebody would use, and then it could never change.
+    const more: Omit<CoreApi, Exclude<keyof OpenApi, 'chats' | 'profiles'>> = {
+      terminals: this.terminals,
+      releases: this.options.releases ?? null,
+      features: followed(this.infos),
+      site: this.options.site ?? null,
+      chats: {
+        ...open.chats,
+        list: followed(chats.summaries),
+        read: async (chat) => chats.get(chat),
+        everywhere: followed(this.everywhere),
+        create: async (chat) => this.create(chat, OWNER),
         leave: (chat) => chats.leave(chat),
         bring: async (chat) => {
           this.profiles.get(chat.profile);
@@ -653,6 +695,8 @@ export class Core {
         },
       },
     };
+    // Not a copy: the folder is made when it is asked for.
+    return Object.assign(Object.create(open) as CoreApi, more);
   }
 
   /** A state of a feature: on the disk, and for the windows. */
@@ -1042,7 +1086,7 @@ export class Core {
     if (!existsSync(chat.folder)) throw new Refused(410, 'The folder of this chat is gone, so it can only be read');
     const found = await Promise.all(
       this.points.read(PromptContext).get().map(async ({ feature, value }) => {
-        const said = await within(1_000, Promise.resolve().then(() => value(chat, text, isTyped))).catch(() => null);
+        const said = await within(1_000, Promise.resolve().then(() => value(chat, text, { isTyped }))).catch(() => null);
         return said ? [{ feature, text: said }] : [];
       }),
     );
@@ -1341,14 +1385,13 @@ export class Core {
       return true;
     }
     const answer = (result: unknown) => json(res, 200, { jsonrpc: '2.0', id, result });
-    const tools = this.toolsOf(chat);
-    if (method === 'initialize')
+        if (method === 'initialize')
       return answer({ protocolVersion: params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'vibeness', version: this.options.version } });
     if (method === 'tools/list')
-      return answer({ tools: [...tools].map(([name, { value }]) => ({ name, description: value.description, inputSchema: { type: 'object', properties: value.input } })) });
+      return answer({ tools: [...(await this.toolsOf(chat))].map(([name, { value }]) => ({ name, description: value.description, inputSchema: { type: 'object', properties: value.input, ...(value.required && { required: value.required }) } })) });
     if (method === 'tools/call') {
       try {
-        const tool = tools.get(params?.name);
+        const tool = (await this.toolsOf(chat, String(params?.name))).get(params?.name);
         if (!tool) throw new Error(`There is no tool ${params?.name}`);
         const result = await tool.value.run(params.arguments ?? {}, chat);
         const parts = (result as Partial<ToolContent> | null | undefined)?.mcp;
@@ -1359,6 +1402,21 @@ export class Core {
     }
     return json(res, 200, { jsonrpc: '2.0', id, error: { code: -32601, message: 'Not supported' } });
   }
+}
+
+/** What an agent's feature says of it. One that never answers must not keep a chat waiting for ever. */
+const answered = <T>(title: string, question: () => T | Promise<T>): Promise<T> =>
+  within(ANSWER_WITHIN_MS, Promise.resolve().then(question)).catch((error: Error) => {
+    throw error.message.startsWith('No answer within') ? new Error(`${title}: its feature did not answer for ${ANSWER_WITHIN_MS / 1000} s`) : error;
+  });
+const ANSWER_WITHIN_MS = 10_000;
+
+/** So long a name may be for every agent, together with what they put in front of it. */
+const LONGEST_NAME = 46;
+/** As agents know a tool. Ids have no `_`, so no two tools get the same name. */
+function toolName(key: string): string {
+  const name = key.replace('.', '_');
+  return name.length <= LONGEST_NAME ? name : `${name.slice(0, LONGEST_NAME - 9)}_${hashOf(name).slice(0, 8)}`;
 }
 
 const isSameFolder = (a: string | null, b: string | null): boolean => {

@@ -35,7 +35,7 @@ test('Bun and Vite agree on what a feature is made of', async () => {
   const release = path.join(folder, 'r');
   const at = path.join(folder, 'styled');
   writeFeature(folder, 'styled', {
-    'ui.tsx': "import { Card } from '@features/panel'; import pack from 'pack'; import './a.css'; export default () => [Card, pack];",
+    'ui.tsx': "import { Card } from '@vibeness/sdk/window'; import pack from 'pack'; import './a.css'; export default () => [Card, pack];",
     'a.css': "@import './b.css'; .a { color: red; }",
     'b.css': '.b { color: blue; }',
     'unused.ts': '',
@@ -43,12 +43,13 @@ test('Bun and Vite agree on what a feature is made of', async () => {
   mkdirSync(path.join(at, 'node_modules/pack'), { recursive: true });
   writeFileSync(path.join(at, 'node_modules/pack/index.js'), 'module.exports = 1;');
   const aliases = {
-    sdk: { core: path.join(release, 'sdk/core.js'), window: path.join(release, 'sdk/window.js') },
-    feature: (id: string) => path.join(release, 'features', id),
+    sdk: path.join(release, 'sdk'),
+    feature: () => null,
   };
   const [bun, vite] = await Promise.all([bunBuild(at, aliases), viteBuild(SITE)(at, aliases)]);
-  expect(Object.keys(bun.sources).sort()).toEqual(['@features/panel/api.ts', 'a.css', 'b.css', 'node_modules/pack/index.js', 'ui.tsx']);
+  expect(Object.keys(bun.sources).sort()).toEqual(['a.css', 'b.css', 'node_modules/pack/index.js', 'ui.tsx']);
   expect(vite.sources).toEqual(bun.sources);
+  expect([bun.doors, vite.doors]).toEqual([['@vibeness/sdk/window'], ['@vibeness/sdk/window']]);
   writeFeature(folder, 'styled', { 'b.css': "@import '../outside.css';" });
   writeFileSync(path.join(folder, 'outside.css'), '.x { color: red; }');
   await expect(bunBuild(at, aliases)).rejects.toThrow('outside');

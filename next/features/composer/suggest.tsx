@@ -1,6 +1,6 @@
 import { FileCode } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { AgentCommand } from '@vibeness/sdk/window';
+import type { AgentCommand } from '@vibeness/sdk/window/internal';
 
 export interface Suggestion {
   key: string;

@@ -1,6 +1,6 @@
 /* The place of the composer; everything below is that of the desktop. */
 .comp { width: 100%; max-width: 784px; margin: 0 auto 10px; padding: 0 12px; box-sizing: border-box; }
-.comp > p { margin: 0 0 6px; color: var(--danger); }
+.comp > p[role='alert'] { margin: 0 0 6px; color: var(--danger); }
 .comp-picture { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; padding: 48px; border: 0; background: var(--scrim); cursor: zoom-out; }
 .comp-picture img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: var(--radius-md); }
 

@@ -22,7 +22,7 @@ export interface ChatSource {
   running: boolean;
   /** Changes whenever the messages or the title do. */
   stamp: string;
-  load(): Said[];
+  load(): Said[] | Promise<Said[]>;
 }
 
 /** `id` is short, for agents: `c12`. */
@@ -189,7 +189,8 @@ export class ChatIndex {
 
   /** A long one in many small steps. Until the last, it has no stamp and would be read again. Null when it was closed in between. */
   private async take(source: ChatSource, before: ChatRow | undefined): Promise<ChatRow | null> {
-    const messages = source.load();
+    const messages = await source.load();
+    if (this.isClosed) return null;
     const id = this.db.transaction(() => {
       const own = before?.id ?? Number(this.db.run('insert into chats (key, stamp, messages) values (?, ?, 0)', [source.key, '']).lastInsertRowid);
       this.db.run("update chats set stamp = '' where id = ?", [own]);
@@ -244,10 +245,10 @@ export class ChatIndex {
       .sort((a, b) => Number(b.running) - Number(a.running) || b.at - a.at);
   }
 
-  read(id: string, filter: ChatFilter): { info: ChatInfo; messages: Said[] } | null {
+  async read(id: string, filter: ChatFilter): Promise<{ info: ChatInfo; messages: Said[] } | null> {
     const number = Number(id.replace(/^c/, ''));
     const source = this.sources.get(number);
-    return source && this.passes(number, filter) ? { info: this.info(number), messages: source.load() } : null;
+    return source && this.passes(number, filter) ? { info: this.info(number), messages: await source.load() } : null;
   }
 
   /** `near` is the folder of the chat that asks: its own project is more likely meant. */

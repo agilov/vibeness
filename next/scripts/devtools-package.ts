@@ -2,14 +2,15 @@
  * Builds what is published as `@vibeness/devtools`: `bun run devtools [--version <version>] [--out <folder>]`.
  * Nothing is published here.
  */
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { DOORS } from '../src/platform/builder.ts';
 import { buildRelease } from './release.ts';
 
 const ROOT = path.join(import.meta.dir, '..');
 const FROM = path.join(ROOT, 'src/devtools/package');
-/** Points that features of a project may add to. */
-const OPEN = ['panel', 'composer', 'feed'];
+/** What tools may import, with the file that has its types. What only the features of Vibeness need is not in the package. */
+const OPEN = { '@vibeness/sdk': 'core.ts', '@vibeness/sdk/window': 'window.tsx', '@vibeness/sdk/window/preview': 'preview.ts' };
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
 export async function buildPackage(out: string, version: string): Promise<string> {
@@ -24,12 +25,8 @@ export async function buildPackage(out: string, version: string): Promise<string
     const { panel } = JSON.parse(readFileSync(path.join(release, 'products.json'), 'utf8')) as { panel: string[] };
     writeFileSync(path.join(dist, 'products.json'), json({ panel }));
     for (const id of panel) cpSync(path.join(release, 'built', id), path.join(dist, 'built', id), { recursive: true });
-    // Of the sources, only what features are built with. Also of those that are not here: whoever adds to them may be made for the desktop, too.
-    for (const at of new Bun.Glob('*/feature.json').scanSync(path.join(release, 'features'))) {
-      const id = path.dirname(at);
-      for (const file of ['api.ts', ...(panel.includes(id) ? ['feature.json'] : [])])
-        if (existsSync(path.join(release, 'features', id, file))) cpSync(path.join(release, 'features', id, file), path.join(dist, 'features', id, file));
-    }
+    for (const name of Object.keys(DOORS)) if (!(name in OPEN)) rmSync(path.join(dist, 'sdk', `${DOORS[name]}.js`));
+    for (const id of panel) cpSync(path.join(release, 'features', id, 'feature.json'), path.join(dist, 'features', id, 'feature.json'));
     await writeTypes(work, path.join(dist, 'types'));
     for (const name of ['README.md', 'LICENSE']) cpSync(path.join(FROM, name), path.join(out, name));
     writeFileSync(path.join(out, 'package.json'), json(manifest(version)));
@@ -37,11 +34,9 @@ export async function buildPackage(out: string, version: string): Promise<string
       compilerOptions: {
         target: 'ES2022', module: 'ESNext', moduleResolution: 'bundler', lib: ['ES2023', 'DOM', 'DOM.Iterable'], jsx: 'react-jsx', strict: true, noEmit: true, skipLibCheck: true, allowImportingTsExtensions: true,
         paths: {
-          '@vibeness/sdk': ['./dist/types/next/src/sdk/core.d.ts'],
-          '@vibeness/sdk/window': ['./dist/types/next/src/sdk/window.d.ts'],
+          ...Object.fromEntries(Object.entries(OPEN).map(([name, file]) => [name, [`./dist/types/next/src/sdk/${file.replace(/\.tsx?$/, '.d.ts')}`]])),
           '@vibeness/ui': ['./dist/types/ui.d.ts'],
           'lucide-react': ['./dist/types/icons.d.ts'],
-          '@features/*': ['./dist/types/next/features/*/api.d.ts'],
         },
       },
     }));
@@ -84,7 +79,7 @@ async function writeTypes(work: string, out: string): Promise<void> {
       paths: Object.fromEntries(Object.entries(own.compilerOptions.paths).map(([name, to]) => [name, to.map((t) => path.join(ROOT, t))])),
     },
     include: [],
-    files: ['src/sdk/core.ts', 'src/sdk/window.tsx', 'src/devtools/vite.ts', ...OPEN.map((id) => `features/${id}/api.ts`)].map((file) => path.join(ROOT, file)),
+    files: ['src/devtools/vite.ts', ...Object.values(OPEN).map((file) => `src/sdk/${file}`)].map((file) => path.join(ROOT, file)),
   }));
   const child = Bun.spawn([process.execPath, 'x', 'tsc', '-p', at], { cwd: ROOT, stdout: 'pipe', stderr: 'pipe' });
   const said = await new Response(child.stdout).text();

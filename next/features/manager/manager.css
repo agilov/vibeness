@@ -39,6 +39,9 @@
 .mgr-inside { display: flex; flex-direction: column; gap: 10px; }
 .mgr-inside pre { margin: 0; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--danger-bg); color: var(--text-primary); font-family: var(--font-mono); font-size: var(--font-size-xs); line-height: var(--leading-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
 .mgr-inside h3 { margin: 4px 0 0; color: var(--text-muted); font-size: var(--font-size-xs); line-height: var(--leading-xs); font-weight: 500; }
+.mgr-inside .mgr-said { color: var(--text-muted); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.mgr-inside .mgr-said a { color: var(--accent-text); }
+.mgr-inside .mgr-room { display: flex; align-items: center; gap: 8px; }
 .mgr-inside .mgr-adds { font-family: var(--font-mono); font-size: var(--font-size-xs); line-height: var(--leading-xs); }
 .mgr-inside > footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .mgr-login, .mgr-field { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: var(--control-sm); }

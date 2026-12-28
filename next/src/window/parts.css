@@ -1,0 +1,18 @@
+/* Of `src/sdk/parts.tsx`: what features add to the message field looks like it. */
+.vx-icon-button { display: inline-flex; align-items: center; justify-content: center; width: var(--control-sm); height: var(--control-sm); padding: 0; border: none; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); cursor: pointer; }
+.vx-icon-button:hover { background: var(--bg-elevated); color: var(--text-primary); }
+.vx-icon-button:disabled { opacity: 0.45; cursor: not-allowed; }
+.vx-icon-button[data-on='true'] { background: var(--danger-bg); color: var(--danger); }
+.vx-menu { position: relative; display: inline-flex; align-items: center; }
+.vx-menu-button { display: inline-flex; align-items: center; gap: 6px; max-width: 160px; padding: 4px 6px; border: none; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); font-size: var(--font-size-md); line-height: var(--leading-md); white-space: nowrap; cursor: pointer; transition: background 0.15s ease, color 0.15s ease; }
+.vx-menu-button:hover, .vx-menu-button[data-open='true'] { background: var(--bg-elevated); color: var(--text-primary); }
+.vx-menu-button > svg { flex: none; }
+.vx-menu-list { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 60; display: flex; flex-direction: column; gap: 2px; width: 236px; max-height: min(420px, var(--menu-room, 60vh)); overflow-y: auto; box-sizing: border-box; padding: 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-surface); box-shadow: var(--shadow-popover); }
+.vx-menu-item { display: flex; flex: none; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: none; border-radius: var(--radius-sm); background: transparent; color: var(--text-primary); font-size: var(--font-size-md); line-height: var(--leading-md); text-align: left; cursor: pointer; }
+.vx-menu-item:hover { background: var(--bg-elevated); }
+.vx-menu-item:disabled { opacity: 0.45; cursor: not-allowed; }
+.vx-menu-item:disabled:hover { background: transparent; }
+.vx-menu-icon { flex: none; color: var(--text-secondary); }
+.vx-menu-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.vx-menu-hint { color: var(--text-muted); font-size: var(--font-size-xs); line-height: var(--leading-xs); }
+.vx-menu-check { flex: none; color: var(--accent); }

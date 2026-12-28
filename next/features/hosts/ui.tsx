@@ -1,11 +1,7 @@
 import { Badge, Button, Input, Progress } from '@vibeness/ui';
-import { Check, Cloud, Laptop, Pencil, Plus, RefreshCw, Server, Trash2 } from 'lucide-react';
+import { Cloud, Laptop, Pencil, Plus, RefreshCw, Server, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { AgentMark, feature, hostOf, keepInView, useLive, usePopover, type Account, type Chat, type ChatSummary, type HostInfo } from '@vibeness/sdk/window';
-import { AboveComposer, ComposerCommand, ComposerPlace } from '@features/composer';
-import { Page } from '@features/desktop';
-import { ChatMark } from '@features/sidebar';
-import { Shell } from '@features/terminal';
+import { AboveComposer, AgentMark, ChatMark, ComposerCommand, ComposerPlace, feature, hostOf, Menu, Page, Shell, useLive, type Account, type Chat, type ChatSummary, type HostInfo, type MenuItem } from '@vibeness/sdk/window/internal';
 import './hosts.css';
 
 const PAGE = 'hosts.page';
@@ -36,39 +32,19 @@ export default feature((v) => {
   function Place({ chat }: { chat: Chat | null }) {
     const hosts = useLive(v.base.hosts).filter((h) => !h.isNew);
     const here = useLive(v.app.here);
-    const { ref, isOpen, setOpen, close } = usePopover();
     const own = hosts.find((h) => h.id === here);
     const name = here === null ? 'Local' : (own?.name ?? 'Remote host');
     const isAway = here !== null && own?.state !== 'online';
-    const label = <><span className="hosts-sign" data-away={isAway}>{here === null ? <Laptop size={12} /> : <Server size={12} />}</span><span className="dt-footer-folder">{name}</span></>;
-    const end = <span className="vn-env-sep" aria-hidden="true">/</span>;
-    if (chat) return here === null ? null : <><span className="vn-footer-cwd" title={own?.url ?? undefined}>{label}</span>{end}</>;
+    const label = <><span className="hosts-sign" data-away={isAway}>{here === null ? <Laptop size={12} /> : <Server size={12} />}</span><span className="hosts-place-name">{name}</span></>;
+    const end = <span className="hosts-place-end" aria-hidden="true">/</span>;
+    if (chat) return here === null ? null : <><span className="hosts-place" title={own?.url ?? undefined}>{label}</span>{end}</>;
     if (hosts.length === 0) return null;
-    const choose = (host: string | null) => {
-      close();
-      v.app.host.set(host);
-    };
-    return (
-      <>
-        <div className="dt-dropdown-wrap" ref={ref}>
-          <button type="button" className="dt-meta-trigger vn-env-part" data-open={isOpen} aria-expanded={isOpen} aria-label={`Computer: ${name}`} title="Where the agent works" onClick={() => setOpen(!isOpen)}>{label}</button>
-          {isOpen && (
-            <div ref={keepInView} className="dt-custom-popover dt-popover-left" data-dir="up" role="menu" aria-label="Computer">
-              <button type="button" role="menuitemradio" aria-checked={here === null} className="dt-menu-item" onClick={() => choose(null)}><Laptop size={13} className="dt-menu-icon" /><span className="dt-menu-label">Local</span>{here === null && <Check size={13} className="dt-menu-check" />}</button>
-              {hosts.map((h) => (
-                <button key={h.id} type="button" role="menuitemradio" aria-checked={here === h.id} className="dt-menu-item" title={h.url ?? undefined} onClick={() => choose(h.id)}>
-                  <Server size={13} className="dt-menu-icon" /><span className="dt-menu-label">{h.name}</span>
-                  {h.state !== 'online' && <span className="dt-menu-hint">{STATES[h.state].name}</span>}
-                  {here === h.id && <Check size={13} className="dt-menu-check" />}
-                </button>
-              ))}
-              <button type="button" role="menuitem" className="dt-menu-item" onClick={() => { close(); v.app.page.set(PAGE); }}><Plus size={13} className="dt-menu-icon" /><span className="dt-menu-label">Add a remote host…</span></button>
-            </div>
-          )}
-        </div>
-        {end}
-      </>
-    );
+    const items: MenuItem[] = [
+      { title: 'Local', icon: Laptop, checked: here === null, run: () => v.app.host.set(null) },
+      ...hosts.map((h) => ({ title: h.name, icon: Server, hint: h.state === 'online' ? undefined : STATES[h.state].name, checked: here === h.id, run: () => v.app.host.set(h.id) })),
+      { title: 'Add a remote host…', icon: Plus, run: () => v.app.page.set(PAGE) },
+    ];
+    return <><Menu label={`Computer: ${name}`} about="Where the agent works" items={items}>{label}</Menu>{end}</>;
   }
 
   /** Before the chat looks as if nothing had been said in it. */
@@ -141,7 +117,7 @@ export default feature((v) => {
   }
 
   function Host({ host }: { host: HostInfo }) {
-    const profiles = useLive(v.base.profiles);
+    const profiles = useLive(v.profiles);
     const profile = useLive(v.app.profile);
     const isHere = host.profiles.includes(profile);
     const [name, setName] = useState<string | null>(null);

@@ -1,4 +1,4 @@
-import type { Option } from '@vibeness/sdk/window';
+import type { Option } from '@vibeness/sdk/window/internal';
 
 /** One model as people know it. Some agents have a model for every effort, others one option beside the model. */
 export interface Model {

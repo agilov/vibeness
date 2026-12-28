@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { Client } from '@vibeness/sdk';
+import type { Client } from '@vibeness/sdk/internal';
 
 /** What a tab tells of itself. All of it comes from a page, so it is only shown and compared. */
 export interface TabInfo {

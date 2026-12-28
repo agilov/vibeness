@@ -1,7 +1,7 @@
 import { ArrowUp, Paperclip, Plus, SlashSquare, Square, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
-import { All, cell, CHIP, Composer, feature, hostOf, isMac, isShortcut, keepInView, shortcut, statusOf, useLive, usePopover, wordsOf, type AgentCommand, type Chat, type Draft, type NewChip } from '@vibeness/sdk/window';
-import { AboveComposer, BeforeSend, ComposerAction, ComposerCommand, ComposerFooter, ComposerMenu, Pasted, ComposerPlace } from './api.ts';
+import { AboveComposer, All, cell, CHIP, Composer, ComposerAction, ComposerCommand, ComposerFooter, ComposerMenu, ComposerPlace, feature, hostOf, isMac, isShortcut, keepInView, shortcut, statusOf, useLive, usePopover, wordsOf, type AgentCommand, type Chat, type Draft, type NewChip } from '@vibeness/sdk/window/internal';
+import { BeforeSend, Pasted } from '@vibeness/sdk/window/preview';
 import { Editor, type Word } from './editor.ts';
 import { asBase64, readFiles } from './files.ts';
 import { Branch, FolderPicker, type Listing } from './folder.tsx';
@@ -15,7 +15,7 @@ export default feature((v) => {
   /** The agent that was chosen may be gone by now. */
   const settings = () => {
     const { agent, wants } = v.app.start.get();
-    if (agent !== undefined && !v.base.agents.get().some((a) => a.id === agent)) return {};
+    if (agent !== undefined && !v.agents.get().some((a) => a.id === agent)) return {};
     // Nothing chosen: the profile says what new chats begin with.
     return { agent, ...(Object.keys(wants).length > 0 && { wants }) };
   };
@@ -80,7 +80,7 @@ export default feature((v) => {
   };
 
   function useCommands(chat: Chat | null): AgentCommand[] {
-    const agents = useLive(v.base.agents);
+    const agents = useLive(v.agents);
     const { agent } = useLive(v.app.start);
     // They are of this computer, and a host has none.
     const here = useLive(v.app.here);
@@ -203,8 +203,8 @@ export default feature((v) => {
     const footer = useLive(v.read(ComposerFooter));
     const place = useLive(v.read(ComposerPlace));
     const here = useLive(v.app.here);
-    const chats = useLive(v.base.chats);
-    const kind = useLive(v.base.client).kind;
+    const chats = useLive(v.chats.list);
+    const kind = useLive(v.client).kind;
     const startFolder = useLive(v.app.folder);
     const folder = chat?.folder ?? startFolder;
     const commands = useCommands(chat);

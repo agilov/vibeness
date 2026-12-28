@@ -1,4 +1,4 @@
-import { CHIP, type Draft, type NewChip } from '@vibeness/sdk/window';
+import { CHIP, type Draft, type NewChip } from '@vibeness/sdk/window/internal';
 
 /** What is being typed at the moment after a sign that means something. */
 export interface Word {

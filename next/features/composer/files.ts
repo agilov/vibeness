@@ -1,4 +1,4 @@
-import type { NewChip } from '@vibeness/sdk/window';
+import type { NewChip } from '@vibeness/sdk/window/internal';
 
 const PICTURE = /^image\/(png|jpeg|gif|webp)$/;
 const MOST_PICTURE = 10 * 1024 * 1024;

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { AgentKind, feature, findProgram, type Client } from '@vibeness/sdk';
+import { AgentKind, feature, findProgram, type Client } from '@vibeness/sdk/internal';
 import { KNOWN, words, type Own } from './types.ts';
 
 export default feature((v) => {

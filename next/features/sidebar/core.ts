@@ -1,4 +1,4 @@
-import { feature } from '@vibeness/sdk';
+import { feature } from '@vibeness/sdk/internal';
 import { EMPTY_LAYOUT, placeNew, readLayout, type Kept } from './layout.ts';
 
 /** Keeps the user's order of the chats of each profile, gives a place to new ones and drops those that are gone. */

@@ -1,8 +1,8 @@
 import { Button, Input, setProfileColor } from '@vibeness/ui';
 import { Check, Pencil, Plus, UsersRound } from 'lucide-react';
 import { useEffect, useState, type CSSProperties } from 'react';
-import { cell, feature, FolderField, useLive, usePopover, type Profile } from '@vibeness/sdk/window';
-import { Page, Top } from '@features/desktop';
+import { cell, feature, FolderField, Page, useLive, usePopover, type Profile } from '@vibeness/sdk/window/internal';
+import { Top } from '@vibeness/sdk/window/preview';
 import './profiles.css';
 
 const COLORS = ['#8b5cf6', '#38bdf8', '#34d399', '#f59e0b', '#f472b6', '#fb7185'];
@@ -23,15 +23,15 @@ export default feature((v) => {
   };
 
   const paint = () => {
-    const own = v.base.profiles.get().find((p) => p.id === v.app.profile.get());
+    const own = v.profiles.get().find((p) => p.id === v.app.profile.get());
     if (own) setProfileColor(own.color);
   };
   paint();
-  v.onStop(v.base.profiles.subscribe(paint));
+  v.onStop(v.profiles.subscribe(paint));
   v.onStop(v.app.profile.subscribe(paint));
 
   const onKey = (e: KeyboardEvent) => {
-    const all = v.base.profiles.get();
+    const all = v.profiles.get();
     // Alt+Tab belongs to the system elsewhere.
     if (!e.altKey || e.metaKey || e.ctrlKey || (MAC ? e.key !== 'Tab' : e.code !== 'Backquote') || all.length < 2) return;
     e.preventDefault();
@@ -42,7 +42,7 @@ export default feature((v) => {
   v.onStop(() => window.removeEventListener('keydown', onKey, true));
 
   function Switcher() {
-    const all = useLive(v.base.profiles);
+    const all = useLive(v.profiles);
     const at = useLive(v.app.profile);
     const { ref, isOpen, setOpen, close } = usePopover();
     const own = all.find((p) => p.id === at);
@@ -72,7 +72,7 @@ export default feature((v) => {
   }
 
   function Editor({ p, count }: { p: Profile | null; count: number }) {
-    const all = useLive(v.base.profiles);
+    const all = useLive(v.profiles);
     const [draft, setDraft] = useState({ name: p?.name ?? '', color: p?.color ?? COLORS[count % COLORS.length]!, icon: p?.icon ?? '', folder: p?.folder ?? '' });
     const [said, setSaid] = useState<{ error: boolean; text: string } | null>(null);
     /** What goes with it, before it is removed. */
@@ -139,8 +139,8 @@ export default feature((v) => {
   }
 
   function View() {
-    const all = useLive(v.base.profiles);
-    const shared = useLive(v.base.agents).filter((a) => a.oneLogin && !a.missing);
+    const all = useLive(v.profiles);
+    const shared = useLive(v.agents).filter((a) => a.oneLogin && !a.missing);
     const now = useLive(edited);
     const chosen = all.find((p) => p.id === now) ?? null;
     // Lost in another window.

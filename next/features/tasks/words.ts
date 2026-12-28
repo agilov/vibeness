@@ -1,9 +1,9 @@
-import type { Tool } from '@vibeness/sdk';
+import type { AgentTool } from '@vibeness/sdk/internal';
 import type { Copy, Task } from './types.ts';
 
 /* What agents are told. */
 
-export const PROPOSE: Pick<Tool, 'description' | 'input'> = {
+export const PROPOSE: Pick<AgentTool, 'description' | 'input'> = {
   description:
     'Proposes a task to the user, for another agent to do in its own copy of this repository, at the same time as other work. The user decides whether and when it starts. ' +
     'Use it when the user asks to split up work, to put something aside for later, or to give work to another agent. Do not start that agent yourself, from a shell or a skill, unless the user asks for that. ' +
@@ -19,7 +19,7 @@ export const PROPOSE: Pick<Tool, 'description' | 'input'> = {
   },
 };
 
-export const REPORT: Pick<Tool, 'description' | 'input'> = {
+export const REPORT: Pick<AgentTool, 'description' | 'input'> = {
   description: 'Reports the result of your task to the user, who then looks at your changes. Call it when the task is done, or when you cannot get any further. Call it again after more changes.',
   input: { summary: { type: 'string', description: 'Short and honest: what you changed, how you checked it and with what outcome, and what is left or uncertain' } },
 };

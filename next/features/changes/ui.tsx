@@ -1,7 +1,6 @@
 import { ChevronRight, Redo2, Undo2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { cell, feature, useLive, type Chat, type Message, type Readable } from '@vibeness/sdk/window';
-import { MessageFooter } from '@features/feed';
+import { cell, feature, MessageFooter, useLive, type Chat, type Message, type Readable } from '@vibeness/sdk/window/internal';
 import type { Shown, ShownFile } from './types.ts';
 import './changes.css';
 
@@ -71,7 +70,7 @@ export default feature((v) => {
 
   function Card({ chat, message }: { chat: Chat; message: Message }) {
     const changes = useLive(changesOf(chat.id))[message.id];
-    const client = useLive(v.base.client);
+    const client = useLive(v.client);
     const [isOpen, setOpen] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);

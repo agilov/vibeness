@@ -87,7 +87,7 @@ test('installed in a project with Vite, on Node: the panel, a chat, a tool with 
   };
   expect(tsc('-p', '.vibeness')).toEqual({ exitCode: 0, out: '' });
   expect(tsc('--noEmit', '--strict', '--module', 'esnext', '--moduleResolution', 'bundler', '--target', 'es2022', '--skipLibCheck', 'vite.config.ts').out).toBe('');
-  writeFeature(path.join(project, '.vibeness/features'), 'wrong', { 'ui.tsx': "import { Button } from '@vibeness/ui'; import { feature } from '@vibeness/sdk/window'; import { Card } from '@features/panel'; export default feature((v) => { v.add(Card, { titel: 'x', render: () => <Button variant=\"loud\" /> }); });" });
+  writeFeature(path.join(project, '.vibeness/features'), 'wrong', { 'ui.tsx': "import { Button } from '@vibeness/ui'; import { Card, feature } from '@vibeness/sdk/window'; export default feature((v) => { v.add(Card, { titel: 'x', render: () => <Button variant=\"loud\" /> }); });" });
   const { out } = tsc('-p', '.vibeness');
   expect(out).toContain('titel');
   expect(out).toContain('loud');

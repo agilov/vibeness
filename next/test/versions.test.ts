@@ -11,8 +11,8 @@ let folder: string;
 beforeAll(() => void (folder = temp()));
 afterAll(() => drop(folder));
 
-test('features of the last version of the API still run', () => {
-  expect([1, 2, 3, 4, undefined, '3'].map((api) => supports(api, 3))).toEqual([false, true, true, false, false, false]);
+test('features of every version of the API run, and those of a later one do not', () => {
+  expect([1, 2, 3, 4, 0, 1.5, undefined, '3'].map((api) => supports(api, 3))).toEqual([true, true, true, false, false, false, false, false]);
   expect([0, 1, 2].map((api) => supports(api, 1))).toEqual([false, true, false]);
 });
 

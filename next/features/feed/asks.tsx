@@ -1,6 +1,6 @@
 import { ShieldAlert } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import type { Ask, Chat } from '@vibeness/sdk/window';
+import type { Ask, Chat } from '@vibeness/sdk/window/internal';
 
 const asText = (input: unknown) => (input === undefined || input === null ? '' : typeof input === 'string' ? input : JSON.stringify(input, null, 2));
 

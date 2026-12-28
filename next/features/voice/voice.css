@@ -1,5 +1,2 @@
 .voice { position: relative; display: inline-flex; }
-.voice-button { display: inline-flex; align-items: center; justify-content: center; width: var(--control-sm); height: var(--control-sm); padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); cursor: pointer; }
-.voice-button:hover { background: var(--bg-hover); color: var(--text-primary); }
-.voice-button[data-on='true'] { background: var(--danger-bg); color: var(--danger); }
 .voice-heard { position: absolute; z-index: 20; right: 0; bottom: calc(100% + 10px); width: max-content; max-width: min(420px, 60vw); padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-popover); box-shadow: var(--shadow-popover); color: var(--text-secondary); font-size: var(--font-size-sm); line-height: var(--leading-sm); }

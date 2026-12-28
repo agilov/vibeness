@@ -1,0 +1,14 @@
+{
+  "id": "museum--everything", "name": "Everything", "description": "Uses all that is public", "api": 1, "version": "1.2.3", "needs": "0.0",
+  "author": "The Museum", "license": "MIT", "repository": "https://example.com/museum/everything", "keywords": ["museum"],
+  "uses": { "network": ["example.com"], "programs": ["git"], "files": "reads the notes of the museum" },
+  "clients": ["project"],
+  "settings": [
+    { "id": "loud", "name": "Loud", "about": "Says everything twice", "type": "switch", "default": false },
+    { "id": "word", "name": "Word", "type": "text", "per": "profile", "default": "hello", "added": "hi" },
+    { "id": "size", "name": "Size", "type": "choice", "choices": [{ "id": "s", "name": "Small" }, { "id": "l", "name": "Large" }], "default": "s", "when": { "id": "loud", "is": true } },
+    { "id": "key", "name": "Key", "type": "secret" },
+    { "id": "at", "name": "Place", "type": "folder" }
+  ],
+  "of a later version": { "is": "passed over" }
+}

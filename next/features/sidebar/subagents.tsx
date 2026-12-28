@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronRight, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import { isActive, type SubagentSummary } from '@vibeness/sdk/window';
+import { isActive, type SubagentSummary } from '@vibeness/sdk/window/internal';
 import { INDENT } from './drag.ts';
 
 const STATES: Record<SubagentSummary['state'], string> = { running: 'Running', waiting: 'Waiting for approval', done: 'Finished', failed: 'Failed', stopped: 'Stopped' };

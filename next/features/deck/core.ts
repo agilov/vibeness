@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { AgentTool, feature, PromptContext } from '@vibeness/sdk';
-import type { Logged } from '@features/panel';
+import { AgentTool, feature, PromptContext } from '@vibeness/sdk/internal';
+import type { Logged } from '@vibeness/sdk/window/internal';
 import { GUIDE, INTRO, OLD } from './guide.ts';
 import type { Look } from './types.ts';
 

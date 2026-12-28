@@ -11,6 +11,9 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync
 import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { PROTOCOL } from './messages.ts';
+import { isNewer } from '../platform/versions.ts';
+
+export { isNewer };
 
 /** What `release.json` in a release says about it. */
 export interface About {
@@ -51,34 +54,6 @@ const PURPOSE = 'vibeness release 1\n';
 const MOST_BYTES = 500_000_000;
 
 const hashOf = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
-
-// ── Versions ──
-
-const partsOf = (version: string) => {
-  const [, numbers, before] = /^(\d+(?:\.\d+){0,2})(?:-([\w.-]+))?(?:\+.*)?$/.exec(version) ?? [];
-  return numbers ? { numbers: [...numbers.split('.'), '0', '0'].slice(0, 3), before: before?.split('.') ?? null } : null;
-};
-
-function inOrder(a: string[], b: string[]): number {
-  for (const [i, x] of a.entries()) {
-    const y = b[i];
-    if (y === undefined) return 1;
-    const [n, m] = [x, y].map((part) => /^\d+$/.test(part));
-    const order = n && m ? Number(x) - Number(y) : n !== m ? (n ? -1 : 1) : x < y ? -1 : x > y ? 1 : 0;
-    if (order !== 0) return order;
-  }
-  return a.length - b.length;
-}
-
-/** By the rules of semver. What is no version, such as `dev-3`, is neither newer nor older. */
-export function isNewer(version: string, than: string): boolean {
-  const [a, b] = [partsOf(version), partsOf(than)];
-  if (!a || !b) return false;
-  const order = inOrder(a.numbers, b.numbers);
-  if (order !== 0) return order > 0;
-  if (!a.before || !b.before) return !a.before && b.before !== null;
-  return inOrder(a.before, b.before) > 0;
-}
 
 /** Why this program cannot run it, or null. */
 export function unfit({ version, protocol, bun }: About): string | null {

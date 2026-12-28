@@ -30,13 +30,13 @@ for several additions belongs to the point.** Features do not know of each other
 | --- | --- | --- |
 | `list` | side by side, in the user's order | `AboveComposer`, `SearchSource`, `PromptContext` |
 | `map` | by key, `<feature>.<name>` | `AgentKind`, `AgentTool`, `Panel`, `Page`, `Command` |
-| `one` | the user picks, or else the first | `Root`, `Feed`, `Composer` |
+| `one` | the user picks, or else ours, or else the first | `Root`, `Feed`, `Composer` |
 | `decision` | the strictest answer; none in a second is a no | `CanRemoveChat` |
 
 - There is no kind that changes a value and hands it on: only there would the order of features matter. A feature
   *adds* to a message for the agent (`PromptContext`), it cannot rewrite one.
 - A point gets its additions sorted, never in the order of loading.
-- Whoever reads a point declares it: the base, or a feature in its `api.ts`. Search declares `SearchSource`, tasks add to
+- All points of Vibeness are in the SDK, whoever reads them. A feature of the user may declare its own in its `api.ts`. Search reads `SearchSource`, tasks add to
   it. With search off, nobody reads that, and tasks need no `if`. So features have no list of requirements.
 
 ### State with one owner
@@ -78,13 +78,12 @@ tasks/
   feature.json   { "id", "name", "description", "api": 1, "on", "clients", "settings" }
   core.ts        optional: runs in the core
   ui.tsx         optional: runs in the window
-  api.ts         optional: the points it declares, the only file others may import
+  api.ts         optional: points of its own for the features of others, the only file they may import. Ours have none
 ```
 
 ```ts
 // core.ts
-import { AgentTool, CanRemoveChat, feature } from '@vibeness/sdk';
-import { SearchSource } from '@features/search';
+import { AgentTool, CanRemoveChat, feature, SearchSource } from '@vibeness/sdk';
 
 export default feature((v) => {
   const tasks = v.state<Task[]>('all', []);
@@ -105,9 +104,26 @@ export default feature((v) => {
 
 (Shortened: the real tasks have working copies, scopes and reviews, see [TASKS.md](TASKS.md).)
 
+**What is public holds for ever** ([HUB.md](HUB.md)). The SDK has a door for each promise, and whatever goes through the last two is marked on the
+page of features, unless it is ours:
+
+| Import | File in `next/src/sdk` | |
+| --- | --- | --- |
+| `@vibeness/sdk`, `@vibeness/sdk/window` | `core.ts`, `window.tsx`, `types.ts` | only added to |
+| `@vibeness/sdk/window/preview` | `preview.ts` | places that are being tried |
+| `@vibeness/sdk/internal`, `@vibeness/sdk/window/internal` | `internal.ts`, `window-internal.tsx` | what only our own features need |
+
+- `next/api/1.json` is the list of all public names. `bun run --cwd next api` brings it up to date, and a test compares. After the first release (`api --released`), a name that is gone or
+  different is an error.
+- `next/test/museum` has features as they were published. They have to work in every later version, and are never changed.
+- **An id stays for ever**: settings, data and chats remember it. Ours are one word, and those that are added from now on `vibeness--<name>`, because somebody may have one of any
+  other name. Those that are shared are `<owner>--<name>`. A feature of the user with the id of one of ours does not run.
+- In the core half, whatever a feature asks for is a promise, and whatever it is asked may be one, so that it can have a process of its own one day. How an agent is started
+  may take ten seconds, everything else one. Nothing is started for a message that was taken back in the meantime.
+
 `v` is `CoreApi` in `next/src/sdk/core.ts` and `WindowApi` in `next/src/sdk/window.tsx`: add to a point, read one, state,
 actions, chats, timers. That is all; new abilities are new points and not new methods. A feature imports the SDK,
-`@vibeness/ui`, the icons, React, its own files and the `api.ts` of others; a test checks this. Styles follow
+`@vibeness/ui`, the icons, React and its own files; a test checks this. Styles follow
 [THEMES.md](THEMES.md).
 
 If the API is not enough: copy the feature and change the copy, or add a point to the core. Patching the core from a
@@ -188,7 +204,7 @@ decides, and every window follows its list with its own `sync`.
 
 - What runs is known by a hash of what went into the build and what came out. Updates run one at a time, and the last
   settings win.
-- `api` is one number. An addition keeps it; a feature for the version before still runs.
+- `api` is one number, and every version there ever was still runs. An addition keeps it, and `needs` says from which version of Vibeness on it is there.
 - Features of a release come built, with their sources beside them. Those of the user are built on the computer.
 - One that does not build, does not start, or fails later shows its error at its own place and on the page of features. That
   holds for errors that nobody has caught, too: the core knows a feature by the folder of its code.
@@ -468,9 +484,8 @@ leads there (`--direct`), through the relay of Vibeness Cloud once it has signed
 
 - **New is off, changed is asked about.** Otherwise an agent in a sandbox could write a file and have it run outside. While
   working on a feature, it can follow every change until Vibeness is closed.
-- **Approval is for the sources**, by hash: every imported file, also the `api.ts` of others and packages, and
-  `feature.json` with its `clients`. It lasts over releases; the feature is only built again for the new SDK. If an `api.ts`
-  that it imports has changed in the release, the user is asked.
+- **Approval is for the sources**, by hash: every imported file, also packages and the `api.ts` of other features of the user, and
+  `feature.json` with its `clients`. It lasts over releases: the feature is only built again for the new SDK.
 - **Nothing of a feature runs before that**, not even while it is built: macros of Bun are refused, and Vite reads no config from its
   folder.
 - **Only what the user saw** can be approved: the window sends the hash of that version, and another one is refused.
@@ -520,7 +535,7 @@ the SDK kept a variable of its own, so a feature did not notice changes in anoth
 
 ## Not solved
 
-- **Sharing features:** the proposal, and what of the API has to change before the first release, is in [HUB.md](HUB.md).
+- **Sharing features:** the hub is a proposal, see [HUB.md](HUB.md). What the API needed for it is done.
 - **In the page:** nothing is seen of what is inside its frames and closed shadow roots. If a framework removes an open modal dialog without closing it, the panel in it
   loads again; what was typed stays.
 - **A call of a tool when the core crashes** is lost if it was running; one that comes later waits.

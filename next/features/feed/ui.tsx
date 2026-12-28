@@ -1,8 +1,6 @@
 import { ArrowDown, ArrowLeft } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { All, feature, Feed, isActive, useLive, type Chat, type Message, type Subagent } from '@vibeness/sdk/window';
-import { AboveComposer } from '@features/composer';
-import { MessageFooter, ToolLook, type ToolCall } from './api.ts';
+import { AboveComposer, All, feature, Feed, isActive, MessageFooter, ToolLook, useLive, type Chat, type Message, type Subagent, type ToolCall } from '@vibeness/sdk/window/internal';
 import { AskCard, AskFrame } from './asks.tsx';
 import { Lightbox, type Picture } from './lightbox.tsx';
 import { Busy, MessageView, type Looks } from './message.tsx';
@@ -184,7 +182,7 @@ export default feature((v) => {
   }
 
   function Asks({ chat }: { chat: Chat | null }) {
-    const client = useLive(v.base.client);
+    const client = useLive(v.client);
     if (!chat || chat.asks.length === 0) return null;
     const inFrame = client.kind === 'project' && !client.answers;
     return (

@@ -1,4 +1,4 @@
-import type { CardPlace } from '@features/panel';
+import type { CardPlace } from '@vibeness/sdk/window/internal';
 
 /** What the user has arranged, by the keys of the cards. */
 export interface Look {

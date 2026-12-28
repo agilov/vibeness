@@ -26,7 +26,7 @@ afterAll(async () => {
 
 /** An agent whose login is a folder, and which remembers in it what was said. */
 const MINE = {
-  'core.ts': `import { AgentKind, feature, loginIn } from '@vibeness/sdk';
+  'core.ts': `import { AgentKind, feature, loginIn } from '@vibeness/sdk/internal';
     const { env, login } = loginIn('MEMORY', '.no-such-login', []);
     export default feature((v) => v.add(AgentKind, { title: 'Mine', env, login, careful: { mode: 'ask' }, command: () => (${JSON.stringify({ command: AGENT.command, args: [...AGENT.args, '--memory-in', 'MEMORY', '--can', 'resume', '--offers', 'config'] })}) }, { name: 'agent' }));`,
 };

@@ -1,7 +1,7 @@
 import { Button } from '@vibeness/ui';
 import { ArrowRightLeft, CircleAlert, ShieldCheck } from 'lucide-react';
-import { cell, ChatAction, feature, hostOf, useLive, type Chat, type ChatSummary } from '@vibeness/sdk/window';
-import { AboveComposer, Pasted } from '@features/composer';
+import { AboveComposer, cell, ChatAction, feature, hostOf, useLive, type Chat, type ChatSummary } from '@vibeness/sdk/window/internal';
+import { Pasted } from '@vibeness/sdk/window/preview';
 import './moves.css';
 
 const LINK = /^\s*vibeness:\/\/move\/[\w-]{22}\s*$/;
@@ -11,7 +11,7 @@ export default feature((v) => {
   /** `chat`: the one it is about; null for whichever is on screen. */
   const said = cell<{ chat: string | null; text: string; isError?: true } | null>(null);
   const failed = (chat: string | null) => (error: Error) => said.set({ chat, text: error.message, isError: true });
-  const isPanel = () => v.base.client.get().kind === 'project';
+  const isPanel = () => v.client.get().kind === 'project';
   const there = () => (isPanel() ? 'Vibeness' : 'Web DevTools');
 
   const offer = async (chat: string) => {
@@ -42,7 +42,7 @@ export default feature((v) => {
     }
   };
 
-  const isHere = (chat: ChatSummary) => hostOf(chat.id) === null && !(isPanel() && !chat.from && !(v.base.client.get() as { answers?: boolean }).answers);
+  const isHere = (chat: ChatSummary) => hostOf(chat.id) === null && !(isPanel() && !chat.from && !(v.client.get() as { answers?: boolean }).answers);
   v.add(ChatAction, { title: `Move to ${there()}`, about: `Copies a link. Paste it into the message field of ${there()}, and the chat goes there`, icon: ArrowRightLeft, isFor: isHere, run: (chat) => void offer(chat) }, { name: 'move' });
   v.add(Pasted, (text) => {
     if (!LINK.test(text)) return false;
@@ -55,8 +55,8 @@ export default feature((v) => {
   const known = new Map<string, { title: string; profile: string }>();
   const follow = () => {
     const now = v.base.offered.get();
-    const chats = v.base.chats.get();
-    if (!v.base.connected.get()) return;
+    const chats = v.chats.list.get();
+    if (!v.connected.get()) return;
     for (const id of offered) if (!now.includes(id) && !chats.some((c) => c.id === id) && known.get(id)?.profile === v.app.profile.get()) said.set({ chat: null, text: `“${known.get(id)!.title}” is in ${there()} now` });
     for (const { id, title, profile } of chats) if (now.includes(id)) known.set(id, { title, profile });
     // Either of the two may arrive first. One of another profile is only out of sight.
@@ -64,12 +64,12 @@ export default feature((v) => {
   };
   follow();
   v.onStop(v.base.offered.subscribe(follow));
-  v.onStop(v.base.chats.subscribe(follow));
+  v.onStop(v.chats.list.subscribe(follow));
 
   function Note({ chat }: { chat: Chat | null }) {
     const isOffered = useLive(v.base.offered).includes(chat?.id ?? '');
     const now = useLive(said);
-    const isOwner = useLive(v.base.client).kind === 'owner';
+    const isOwner = useLive(v.client).kind === 'owner';
     const news = now && (now.chat === null || now.chat === chat?.id) ? now : null;
     return (
       <>

@@ -1,6 +1,6 @@
 import { Check, ChevronDown, ChevronLeft, Folder, FolderOpen, GitBranch } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { keepInView, usePopover } from '@vibeness/sdk/window';
+import { keepInView, usePopover } from '@vibeness/sdk/window/internal';
 
 export interface Listing {
   folder: string;

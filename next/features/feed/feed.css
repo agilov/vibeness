@@ -944,3 +944,10 @@ button.dt-image-chip:hover {
 @keyframes feed-found {
   0%, 40% { background: color-mix(in srgb, var(--accent) 16%, transparent); }
 }
+
+/* A file or folder of the project, as it looks in the message field. */
+.dt-inline-mention-chip {
+  background: color-mix(in srgb, var(--info) 12%, var(--bg-elevated));
+  color: var(--info);
+  border-color: color-mix(in srgb, var(--info) 38%, var(--border-strong));
+}

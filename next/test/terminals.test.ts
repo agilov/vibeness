@@ -18,7 +18,7 @@ beforeAll(async () => {
   await program.start();
   owner = new Remote(program.url, program.token);
   writeFeature(path.join(home, 'user-features'), 'shell', {
-    'core.ts': `import { feature } from '@vibeness/sdk';
+    'core.ts': `import { feature } from '@vibeness/sdk/internal';
       export default feature((v) => {
         v.action('open', (_, __, profile) => v.terminals.open({ profile, folder: ${JSON.stringify(folder)}, cols: 90, rows: 20 }));
         for (const name of ['write', 'resize', 'close', 'has']) v.action(name, (args: any) => (v.terminals as any)[name](...args));

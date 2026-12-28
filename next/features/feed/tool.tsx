@@ -1,6 +1,6 @@
 import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
 import type { ComponentType } from 'react';
-import type { ToolCall } from './api.ts';
+import type { ToolPart } from '@vibeness/sdk/window/internal';
 
 const asText = (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value, null, 2));
 
@@ -13,10 +13,10 @@ function hintOf(input: unknown): string {
 }
 
 interface ToolCardProps {
-  call: ToolCall;
+  call: ToolPart;
   /** The message it belongs to is not finished. */
   going: boolean;
-  Body?: ComponentType<{ call: ToolCall }>;
+  Body?: ComponentType<{ call: ToolPart }>;
   onOpenSubagent(id: string): void;
 }
 

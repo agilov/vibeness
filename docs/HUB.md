@@ -1,49 +1,39 @@
 # The hub: features that people share
 
-A proposal (Dec 28, 2026). Nothing of it is built. How features work today is in [FEATURES.md](FEATURES.md).
+**The API is ready for it (Dec 28, 2026), the hub itself is a proposal** and nothing of it is built. How features work is in [FEATURES.md](FEATURES.md).
 
-**In short.** The core of features (points, scopes, states with steps, approval by hash) is good enough to stay. What would hurt later is
-around it: names, what counts as public, how long an old feature works, and what an approval is for. That has to change **before the first
-release**, because features and data of users will depend on it. The hub itself can come after it.
+## 1. What the API needed first
 
-## 1. What has to change before the release
+Features and data of users will depend on all of this, so it had to change before the first release.
 
-Marked **seen**: tried with the code of today. The others are from reading it.
-
-| # | Now | Why it hurts | Instead |
+| # | Was | Why it would hurt | Is now |
 | --- | --- | --- | --- |
-| 1 | An id is one word: `notes` | **Seen:** a feature of the user called `notes`, once approved, takes the place of ours as if it were a copy of it, with its data. So any feature we add later may collide with one that somebody has | Features of the hub are `owner--name`. One word is only for ours and for what the user keeps to themself. A copy is a copy only if *Customize* made it (`.base`) |
-| 2 | `api` may be the current one or the one before | **Seen:** with `api` 3, everything made for 1 stops | The core keeps every version it has ever had, see [Compatibility](#2-compatibility) |
-| 3 | The approval covers the `api.ts` of our features, too | **Seen:** a comment added to `search/api.ts` in a release makes the user approve every feature that adds to the search. With a hub: everybody, after every release | The approval covers the files of the feature itself. Our points are part of the platform, like the SDK |
-| 4 | A place with room for one goes to the first in order, and a feature sets its own order | **Seen:** a feature with `order: -1` takes the message field, or the whole window | Ours stays until the **user** picks another one |
-| 5 | The SDK has everything our own features need: `releases`, `hosts.setup`, `cloud`, SSH, messages of DevTools, and `base.call('any.action')` | All of it would be public, and could never change again | Three doors, see [What is public](#what-is-public) |
-| 6 | Much is answered at once: `chats.get`, `chats.create`, `PromptContext`, `AgentTool.offered`, `AgentKind.command` | A feature can never move into a process of its own. That is the only real protection from one that hangs, and the only way to real permissions | In the core half, whatever a feature asks for is a promise, and whatever it is asked may be one. States stay as they are: they can be copied over |
-| 7 | `lucide-react` is shared by the window | If the library drops an icon, a feature that imports it does not load at all | Icons are built into the feature: only those it uses |
-| 8 | `feature.json` has no version, author, license, or least version of Vibeness | Nothing can be updated or offered to the right people | See [feature.json](#featurejson) |
-| 9 | `_` is allowed in ids, and stands for the dot in names of tools | `a_b` with a tool `c`, and `a` with a tool `b_c`, are one name for the agent | Ids are lower case letters, digits and single dashes |
-| 10 | Fifteen files of our features use classes that belong to no single feature (`dt-…`, `vn-…`) | Whoever learns from them does the same, and every change of the look breaks them | Public are the tokens and `@vibeness/ui`. What others need of these classes becomes a component |
+| 1 | An id was one word: `notes` | A feature of the user called `notes` took the place of ours, with its data, as if it were a copy of it. So any feature we add later would collide with one that somebody has | Features of the hub are `owner--name`, and ours from now on `vibeness--name`. A copy is a copy only if *Customize* has made it |
+| 2 | `api` could be the current one or the one before | With `api` 3, everything made for 1 would have stopped | Every version runs, see [Compatibility](#2-compatibility) |
+| 3 | The approval covered the `api.ts` of our features | After a release with one comment more in it, everybody would have had to approve every feature that adds to the search | Our points are in the SDK, and that is no part of what is approved |
+| 4 | A place with room for one went to the first in order, and a feature sets its own order | An installed feature could take the message field, or the whole window | Ours stays until the **user** picks another one, on the page of features |
+| 5 | The SDK had everything our own features need, and `base.call('any.action')` | All of it would have been public, and could never have changed again | Three doors, see [What is public](#what-is-public). A feature only finds what is behind its door |
+| 6 | Much was answered at once: `chats.get`, `chats.create`, `AgentTool.offered`, `AgentKind.command` | A feature could never move into a process of its own. That is the only real protection from one that hangs, and the only way to real permissions | In the core half, whatever a feature asks for is a promise, and whatever it is asked may be one. States stay as they are: they can be copied over |
+| 7 | Icons come from `lucide-react`, once for the whole window | If the library dropped an icon, a feature that imports it would not load at all | Their names are public like everything else, and a release without one of them fails its tests. Building them into each feature would not help: it is built again with every release |
+| 8 | `feature.json` had no version, author, license, or least version of Vibeness | Nothing could be updated or offered to the right people | It has, see [feature.json](#featurejson) |
+| 9 | `_` was allowed in ids, and stands for the dot in names of tools | `a_b` with a tool `c`, and `a` with a tool `b_c`, were one name for the agent | Ids are lower case letters, digits and single dashes. Names that are too long for an agent are cut, and stay apart |
+| 10 | Remote hosts and the page tools borrowed the classes of the message field | Whoever learns from them does the same, and every change of the look breaks them | `Menu` and `IconButton` in the SDK. Public are the tokens and the controls |
 
 ### What is public
 
 | Import | For whom | Promise |
 | --- | --- | --- |
-| `@vibeness/sdk`, `@vibeness/sdk/window`, `@vibeness/ui`, `@vibeness/markdown`, the public points | everybody | Works for ever |
-| `@vibeness/sdk/preview` | whoever wants to try something new | None. The hub does not take it. After some months it becomes public or goes |
-| `@vibeness/sdk/internal` | our features and copies of them | None. The hub does not take it |
+| `@vibeness/sdk`, `@vibeness/sdk/window`, `@vibeness/ui`, `@vibeness/markdown`, `react`, `lucide-react` | everybody | Works for ever |
+| `@vibeness/sdk/window/preview` | whoever wants to try something new | None. The hub does not take it. After some months it becomes public or goes |
+| `@vibeness/sdk/internal`, `@vibeness/sdk/window/internal` | our features and copies of them | None. The hub does not take it |
 
-- **Public in the core:** `add`, `read`, `state`, `stateOf`, `settings`, `action`, `stream`, `every`, `onStop`, `folder`, `terminals`, `profiles.list`,
-  and chats: list, read, create, send, stop.
-- **Public in the window:** `add`, `read`, `live`, `follow`, `kept`, `call`, `settings`, `onStop`; to read: chats, agents, profiles, client; `app`: chat, page,
-  panel, draft, folder, profile. The actions on chats become methods with types; `base.call` with a name in a string becomes internal.
-- **Public points:** `AgentKind`, `AgentTool`, `PromptContext`, `CanRemoveChat`, `Command`, `ChatAction`, `Page`, `Panel`, `TopAction`, `Banner`, `AboveComposer`,
-  `ComposerAction`, `ComposerFooter`, `ComposerMenu`, `ComposerCommand`, `MessageFooter`, `ToolLook`, `SearchSource`, `ChatMark`, `Shell`, `Card`.
-- **Preview:** what replaces whole parts (`Root`, `Feed`, `Composer`, `Sidebar`), and `BeforeSend`, `Pasted`, `First`, `Over`.
-- **Internal:** `releases`, `features`, `hosts`, `cloud`, `site`, `bring`, SSH, logins of others.
-- `@vibeness/ui` exports 46 names, among them demos and the setters of the theme. Our features use 16, and seven of these set the
-  look. Public are the controls.
-
-A public point moves from `@features/composer` to the SDK. Then the message field can be replaced or split, and nobody who adds to it notices.
-What features of others declare stays in `@features/<id>`.
+- **In the core:** `add`, `read`, `state`, `stateOf`, `settings`, `action`, `stream`, `every`, `onStop`, `folder`, the list of profiles, and chats: list, read, create, send, stop.
+- **In the window:** `add`, `read`, `live`, `follow`, `kept`, `call`, `settings`, `onStop`; chats, agents, profiles, client; `app`: chat, page, panel, draft, folder, profile.
+- **Points:** `AgentKind`, `AgentTool`, `PromptContext`, `CanRemoveChat`, `SearchSource`; `Command`, `ChatAction`, `Page`, `Panel`, `TopAction`, `Banner`, `ChatMark`, `AboveComposer`,
+  `ComposerAction`, `ComposerFooter`, `ComposerMenu`, `ComposerCommand`, `MessageFooter`, `ToolLook`, `Shell`, `Card`, `Log`.
+- **Preview:** what replaces whole parts (`Root`, `Feed`, `Composer`, `Sidebar`), and `Top`, `First`, `SidebarTop`, `ComposerPlace`, `BeforeSend`, `Pasted`, `OverWindow`, `OverPanel`.
+- **Internal:** terminals, releases, the list of features, hosts, cloud, the dev server, bringing chats, SSH, logins of others, and `free` for tools.
+- `@vibeness/ui` exports more than is public: that is what `next/src/devtools/package/ui.d.ts` says.
 
 Less at first is the safe side: something can always be added, and never taken away.
 
@@ -53,13 +43,14 @@ Less at first is the safe side: something can always be added, and never taken a
 
 1. **Only additions.** A name, a field or a meaning that is public is not removed or changed. A new field that a feature gives is optional.
    New kinds in what it gets (parts of a message, states of a chat) are to be expected, and the types say so.
-2. **`api` goes up only when there is no other way.** Then a small layer (`compat/1.ts`) makes the old `v` out of the new one.
-   The core speaks all versions; nothing is dropped after two.
+2. **`api` goes up only when there is no other way.** Then a small layer makes the old `v` out of the new one. There is none yet, because there is only one version.
 3. **`needs`** is the least version of Vibeness, for features that use an addition. An older app is offered the last version of the feature that fits it.
 4. **A machine keeps the promise, not we.** Two checks for every release:
-   - the public types are a file in the repository, and a change that removes or narrows something fails;
-   - a **museum**: features as they were published, never touched again, which have to build, start and do their work.
-5. **Better ways do not remove the old one.** It is marked `@deprecated`, and the hub shows it to the author.
+   - `next/api/1.json` has every public name with its type, also tokens, icons and fields of `feature.json`. What is gone, different, or new and not optional in something that a feature
+     gives, fails. A type that is wider and still fits everything goes into `api/allowed.json`, with the reason;
+   - `next/test/museum`: features as they were published, never touched again, which have to build, start and do their work.
+5. **The first release turns this on:** `bun run --cwd next api --released`. Until then, the list may still change.
+6. **Better ways do not remove the old one.** It is marked `@deprecated`, and the hub shows it to the author.
 
 What we cannot promise: React is shared, so a new major version of it is the one real risk. Then `api` goes up, and the hub tells whom it concerns.
 And a feature may use Node, which is not ours.
@@ -92,7 +83,7 @@ package.json   @vibeness/sdk for types, tests and `check`
   "id": "octocat--weather", "version": "1.2.0", "api": 1, "needs": "1.4",
   "name": "Weather", "description": "One line, as in the list",
   "author": "Octo Cat", "license": "MIT", "repository": "https://github.com/octocat/weather",
-  "keywords": ["weather"], "uses": { "network": ["api.weather.example"], "programs": [], "files": "none" }
+  "keywords": ["weather"], "uses": { "network": ["api.weather.example"], "programs": ["git"] }
 }
 ```
 
@@ -100,7 +91,7 @@ package.json   @vibeness/sdk for types, tests and `check`
 - An id is for ever: settings, data and chats remember it. A feature that moves gets a new one, and the old entry in the hub names it.
 - A field that is not known is passed over, never an error.
 - **`uses` is a statement and no protection**, and the window says so. The check compares it with the code where it can, and a reviewer with the rest.
-  It is there now because nobody would add it later. With a process for each feature (6), it can be enforced.
+  It is there from the beginning because nobody would add it later. With a process for each feature, it can be enforced.
 
 ## 4. The hub
 
@@ -174,13 +165,11 @@ declared. The build on the computer of the user from sources that can be read. A
 
 ## 6. The order
 
-1. **Before the release:** the table in section 1, the public types as a file, the first features of the museum.
-2. **With the release:** `@vibeness/sdk` on npm, the template.
+1. ~~Before the release: the table in section 1, the public types as a file, the first features of the museum.~~ Done.
+2. **With the release:** `api --released`, `@vibeness/sdk` on npm, the template.
 3. **After it:** the repository of the hub, the check, the site, *Find more*. First with two or three features that we make ourselves *outside* of our
-   repository. If one of them needs something internal, the API is not finished, and we learn it before others do. So this is best done while the API is still `preview`.
+   repository. If one of them needs something internal, the API is not finished, and we learn it before others do. **At least one of them is best made before the release**, while everything can still be changed.
 4. **When there is a need:** a process for each feature, permissions that hold, search on a server.
-
-Step 1 breaks things only for features that exist today, and those are ours.
 
 ## 7. For you to decide
 

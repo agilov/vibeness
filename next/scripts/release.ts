@@ -2,7 +2,7 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { writeBuilt } from '../src/base/features.ts';
-import { REACT, SHARED, hashOf } from '../src/platform/builder.ts';
+import { DOORS, REACT, SHARED, hashOf } from '../src/platform/builder.ts';
 import { bunBuild } from '../src/platform/bun-build.ts';
 import { OLDEST_BUN, PROTOCOL } from '../src/program/messages.ts';
 
@@ -58,9 +58,9 @@ export async function buildRelease(out: string, version: string): Promise<string
   for (const name of ['vite', 'cli']) await bundle({ entrypoints: [path.join(src, `devtools/${name}.ts`)], outdir: path.join(out, 'devtools'), naming: `${name}.js`, target: 'node', external: ['vite'] });
   cpSync(path.join(src, 'devtools/logo.svg'), path.join(out, 'window', 'logo.svg'));
   // What features are built against. One file each, so a copy of a feature needs no node_modules.
-  const sdk = { core: 'src/sdk/core.ts', window: 'src/sdk/window.tsx' };
-  for (const [name, entry] of Object.entries(sdk))
-    await bundle({ entrypoints: [path.resolve(ROOT, entry)], outdir: path.join(out, 'sdk'), naming: `${name}.js`, target: name === 'core' ? 'node' : 'browser', external: SHARED });
+  const sdk: Record<string, string> = { core: 'core.ts', window: 'window.tsx', preview: 'preview.ts', internal: 'internal.ts', 'window-internal': 'window-internal.tsx' };
+  for (const name of Object.values(DOORS))
+    await bundle({ entrypoints: [path.join(src, 'sdk', sdk[name]!)], outdir: path.join(out, 'sdk'), naming: `${name}.js`, target: name === 'core' || name === 'internal' ? 'node' : 'browser', external: SHARED });
 
   const files = [...new Bun.Glob('**/*').scanSync(path.join(out, 'window'))].sort();
   const windowHash = hashOf(...files.flatMap((name) => [name, readFileSync(path.join(out, 'window', name), 'utf8')]));
@@ -72,14 +72,13 @@ export async function buildRelease(out: string, version: string): Promise<string
   cpSync(path.join(ROOT, 'products.json'), path.join(out, 'products.json'));
   const products = JSON.parse(readFileSync(path.join(ROOT, 'products.json'), 'utf8')) as Record<string, string[]>;
   const feature = (id: string) => path.join(out, 'features', id);
-  const of = (name: string) => path.join(out, 'sdk', `${name}.js`);
   // Bun names the files in comments, by the way from here to there. The same code has to be the same release, wherever it is built.
   const here = [out, realpathSync(out)].map((folder) => `${path.relative(process.cwd(), folder)}${path.sep}`);
   const anywhere = (text?: string) => here.reduce((all, way) => all?.replaceAll(way, ''), text);
   for (const id of new Set(Object.values(products).flat())) {
     const built = await bunBuild(feature(id), {
-      sdk: { core: of('core'), window: of('window') },
-      feature: (other) => (existsSync(path.join(feature(other), 'api.ts')) ? feature(other) : null),
+      sdk: path.join(out, 'sdk'),
+      feature: () => null,
     });
     writeBuilt(path.join(out, 'built'), { ...built, core: anywhere(built.core), ui: anywhere(built.ui), css: anywhere(built.css) }, readFileSync(path.join(feature(id), 'feature.json'), 'utf8'), id);
   }

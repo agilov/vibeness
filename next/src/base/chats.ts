@@ -20,6 +20,8 @@ interface Live {
   patience: { step: string; timer: ReturnType<typeof setTimeout> } | null;
   /** The user has removed it. What still arrives is for nobody. */
   removed?: true;
+  /** Its feature is being asked how the agent is started. `stopped`: the user does not want it any more. */
+  starting?: { stopped: boolean };
 }
 
 export interface NewChat {
@@ -52,7 +54,7 @@ export interface ChatsOptions {
   folder: string;
   agents: Agents;
   /** Throws when there is no such agent, or when it cannot be limited as this chat needs it. */
-  command(chat: Chat, run: string): { command: AgentCommand; mode?: string };
+  command(chat: Chat): Promise<{ command: AgentCommand; mode?: string }>;
   session(chat: Chat, run: string): { mcpServers: unknown[]; _meta?: object };
   /** What becomes of a tool that the agent asks for. */
   judge(chat: Chat, toolCall: Record<string, any>): Judgement;
@@ -429,6 +431,7 @@ export class Chats {
   stop(id: string): void {
     const live = this.writable(id);
     const { run } = live.chat;
+    if (live.starting) return void (live.starting.stopped = true);
     if (run && (!run.session || (!run.working && live.chat.waiting.length > 0))) return void this.end(live, 'Stopped');
     if (!run?.working) return;
     this.perform(live, [...live.chat.asks.map((a) => answerAsk(a.rpc, null)), cancel(live.chat)]);
@@ -437,6 +440,7 @@ export class Chats {
   /** Ends the process of an agent that has nothing to do, and waits until it is gone. */
   async leave(id: string): Promise<void> {
     const live = this.find(id);
+    if (live.starting) live.starting.stopped = true;
     if (!live.chat.run) return;
     // Nothing is written to a journal that cannot be read.
     if (live.broken !== null) return this.options.agents.stop(live.chat.run.id);
@@ -575,12 +579,23 @@ export class Chats {
         this.perform(live, [event]);
         continue;
       }
-      let found: ReturnType<ChatsOptions['command']>;
+      // Whoever comes in the meantime finds that somebody is at it.
+      if (live.starting) return;
+      const starting = (live.starting = { stopped: false });
+      let found: Awaited<ReturnType<ChatsOptions['command']>> | null = null;
+      let reason = '';
       try {
-        found = this.options.command(live.chat, event.run);
+        found = await this.options.command(live.chat);
       } catch (error) {
+        reason = messageOf(error);
+      } finally {
+        delete live.starting;
+      }
+      // Asked again: the message may have been taken back, and the core may be another one by now.
+      if (live.removed || this.isClosed || nextStep(live.chat, randomUUID, (run) => this.options.session(live.chat, run))?.type !== 'start') continue;
+      if (!found || starting.stopped) {
         this.perform(live, [event]);
-        return this.end(live, messageOf(error));
+        return this.end(live, starting.stopped ? 'Stopped' : reason);
       }
       this.perform(live, [{ ...event, mode: found.mode }]);
       await this.options.agents.start(event.run, found.command);

@@ -1,4 +1,4 @@
-import { AgentKind, askProgram, feature, findProgram, loginIn, type Account, type LoginOf } from '@vibeness/sdk';
+import { AgentKind, askProgram, feature, findProgram, loginIn, type Account, type LoginOf } from '@vibeness/sdk/internal';
 import { listSessions, readSession } from './sessions.ts';
 
 const KEYS = ['OPENAI_API_KEY', 'CODEX_API_KEY'];

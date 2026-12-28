@@ -1,7 +1,6 @@
 import { Button } from '@vibeness/ui';
-import { All, cell, ChatAction, feature, useLive, type Verdict } from '@vibeness/sdk/window';
-import { Sidebar } from '@features/desktop';
-import { ChatMark, SidebarTop } from './api.ts';
+import { All, cell, ChatAction, ChatMark, feature, useLive, type Verdict } from '@vibeness/sdk/window/internal';
+import { Sidebar, SidebarTop } from '@vibeness/sdk/window/preview';
 import { orderOf } from './order.ts';
 import { Threads } from './threads.tsx';
 import './sidebar.css';
@@ -29,7 +28,7 @@ export default feature((v) => {
   };
 
   const remove = async (chat: string, sure = false) => {
-    const title = v.base.chats.get().find((c) => c.id === chat)?.title;
+    const title = v.chats.list.get().find((c) => c.id === chat)?.title;
     try {
       const answer = await v.base.call<Verdict & { removed: boolean }>('chats.remove', { chat, sure });
       question.set(answer.removed ? null : { chat, answer });
@@ -45,7 +44,7 @@ export default feature((v) => {
 
   function Question() {
     const now = useLive(question);
-    const chats = useLive(v.base.chats);
+    const chats = useLive(v.chats.list);
     // It may have been removed in another window.
     if (!now || (now.chat && !chats.some((c) => c.id === now.chat))) return null;
     const { chat, answer } = now;
@@ -74,8 +73,8 @@ export default feature((v) => {
     const marks = useLive(v.read(ChatMark));
     const actions = [...useLive(v.read(ChatAction)).values()];
     const layout = useLive(order.layout);
-    const chats = useLive(v.base.chats);
-    const agents = useLive(v.base.agents);
+    const chats = useLive(v.chats.list);
+    const agents = useLive(v.agents);
     const profile = useLive(v.app.profile);
     return (
       <div className="side">

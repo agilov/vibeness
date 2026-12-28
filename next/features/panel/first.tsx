@@ -1,7 +1,7 @@
 import { Button } from '@vibeness/ui';
 import { ArrowLeft, ArrowRight, Check, Copy } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { AgentMark, type AgentInfo, type WindowApi } from '@vibeness/sdk/window';
+import { AgentMark, type AgentInfo, type WindowApi } from '@vibeness/sdk/window/internal';
 
 /** Something to type in a terminal. A page may not do that. */
 export function TypeThis({ text }: { text: string }) {

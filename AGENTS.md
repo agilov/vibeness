@@ -18,3 +18,5 @@ Bun workspaces monorepo: `apps/desktop` (Tauri + Bun core + React UI), `apps/rel
   usually belongs in the other, so add it to `packages/testkit/src/session-scenarios.ts`, which both run.
 - Styles: read [docs/THEMES.md](docs/THEMES.md) before changing CSS. Colours, sizes and radii come from
   tokens; a theme never moves anything.
+- `next/`: what features may use is public for ever, see [docs/FEATURES.md](docs/FEATURES.md) and [docs/HUB.md](docs/HUB.md). Run
+  `bun run --cwd next api` after a change of `next/src/sdk`, and never change `next/test/museum` once it is sealed.

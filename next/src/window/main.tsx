@@ -5,7 +5,9 @@ import { cell, derived, type Cell } from '../kernel/cell.ts';
 import { Loader, type Wanted } from '../kernel/loader.ts';
 import { Points, type Choices } from '../kernel/point.ts';
 import type { Scope } from '../kernel/scope.ts';
-import { CALLED, DRAWING_FAILED, Guard, One, Root, type Called, type Draft, type DrawingFailed, type WindowApi } from '../sdk/window.tsx';
+import { Root } from '../sdk/preview.ts';
+import { CALLED, DRAWING_FAILED, Guard, One, type Called, type Draft, type DrawingFailed, type WindowApi } from '../sdk/window-internal.tsx';
+import type { WindowApi as OpenApi } from '../sdk/window.tsx';
 import { startAppearance } from '@vibeness/ui';
 import type { Profile, Settings } from '../base/profiles.ts';
 import type { CloudState } from '../hosts/cloud.ts';
@@ -27,10 +29,11 @@ if (!given) {
 
 startAppearance();
 const connection = new Connection(given?.base ?? '', token, () => location.reload());
-const points = new Points();
 const loader = new Loader();
 const infos = connection.state<FeatureInfo[]>('base.features');
 const choices = connection.state<Choices>('base.choices');
+/** Of Vibeness itself, or made out of one of those. */
+const points = new Points((id) => infos.get()?.some((f) => f.id === id && (f.origin === 'release' || f.customized)) ?? false);
 choices.subscribe(() => points.choices.set(choices.get() ?? {}));
 
 /** Of this window, also after loading it again. A new window begins where the last one was changed, if it is for all. */
@@ -62,9 +65,9 @@ connection.here = here;
 const app: WindowApi['app'] = { profile: connection.profile, chat, host, here, subagent, found: cell<{ chat: string; message: number } | null>(null), page, panel: remembered('panel', false), draft, draftOf: (of) => draftOf(of), sent: cell<string | null>(null), folder, start };
 
 const profiles = derived(() => connection.state<Profile[]>('base.profiles').get() ?? []);
-const allChats = connection.state<ReturnType<WindowApi['base']['chats']['get']>>('base.chats');
+const allChats = connection.state<ReturnType<WindowApi['chats']['list']['get']>>('base.chats');
 const chats = derived(() => (allChats.get() ?? []).filter((c) => c.profile === connection.profile.get()));
-type Agents = WindowApi['base']['agents'];
+type Agents = WindowApi['agents'];
 const ownAgents = connection.own<ReturnType<Agents['get']>>('base.agents');
 const agentsOf = new Map<string | null, Agents>([[null, derived(() => ownAgents.get() ?? [])]]);
 /** Hosts have no signs of their own to draw, so an agent has the one it has here. */
@@ -123,7 +126,8 @@ const hereFor = (id: string) => (infos.get()?.find((f) => f.id === id)?.hosts ==
 /** What of the base depends on where it is. What is about a chat says so by itself. */
 const isThere = (action: string) => ['chats.create', 'agents.ask', 'agents.account'].includes(action);
 
-const api = (id: string, scope: Scope): WindowApi => ({
+const call = <R,>(action: string, args?: unknown, at = isThere(action) ? here.get() : null): Promise<R> => connection.call<R>(action, args, at);
+const api = (id: string, scope: Scope): Omit<WindowApi, 'base'> => ({
   id,
   add: (point, value, options) => {
     const remove = points.add(id, point, value, options);
@@ -146,28 +150,43 @@ const api = (id: string, scope: Scope): WindowApi => ({
     return end;
   },
   onStop: (end) => scope.onStop(end),
-  base: {
-    client: connection.client,
-    connected: connection.connected,
-    safe: connection.safe,
-    profiles,
-    settings,
-    agents,
-    agentsAt,
-    hosts,
-    allHosts: derived(() => allHosts.get() ?? []),
-    cloud,
-    chats,
-    chat: (chat) => connection.chat(chat),
-    offered: derived(() => offered.get() ?? NOBODY),
-    file: (chat, file) => connection.address(`/file?chat=${chat}&id=${file}`),
-    features,
-    failed,
-    choices: derived(() => choices.get() ?? {}),
-    call: (action, args, at = isThere(action) ? here.get() : null) => connection.call(action, args, at),
+  client: connection.client,
+  connected: connection.connected,
+  profiles,
+  agents,
+  chats: {
+    list: chats,
+    live: (chat) => connection.chat(chat),
+    create: (chat) => call('chats.create', chat),
+    send: (chat, text, chips) => call('chats.send', { chat, text, chips }),
+    stop: (chat) => call('chats.stop', { chat }),
+    rename: (chat, title) => call('chats.rename', { chat, title }),
   },
   app,
 });
+
+/** What is public, and no more: whatever a feature finds here, somebody would use, and then it could never change. */
+function openly(v: Omit<WindowApi, 'base'>): OpenApi {
+  const { profile, chat, page, panel, draft, folder } = v.app;
+  return { ...v, call: (action, args) => v.call(action, args), app: { profile, chat, page, panel, draft, folder } };
+}
+
+/** What the features of Vibeness itself get on top of that. */
+const base: WindowApi['base'] = {
+  safe: connection.safe,
+  settings,
+  agentsAt,
+  hosts,
+  allHosts: derived(() => allHosts.get() ?? []),
+  cloud,
+  offered: derived(() => offered.get() ?? NOBODY),
+  file: (chat, file) => connection.address(`/file?chat=${chat}&id=${file}`),
+  features,
+  failed,
+  choices: derived(() => choices.get() ?? {}),
+  rooms: points.rooms,
+  call: (action, args, at) => call(action, args, at),
+};
 
 /** Styles of features come after those of the app, and leave with the feature. */
 async function addStyles(address: string, scope: Scope): Promise<void> {
@@ -177,11 +196,12 @@ async function addStyles(address: string, scope: Scope): Promise<void> {
   scope.onStop(() => style.remove());
 }
 
-async function begin({ id, hash, ui, css }: FeatureInfo, scope: Scope): Promise<void> {
+async function begin({ id, hash, ui, css, internal }: FeatureInfo, scope: Scope): Promise<void> {
   if (css) await addStyles(connection.address(`/built/${hash}/${css}`), scope);
   const half = await import(connection.address(`/built/${hash}/${ui}`));
   if (typeof half.default !== 'function') throw new Error('ui.tsx has no default export');
-  await half.default(api(id, scope));
+  const open = api(id, scope);
+  await half.default(internal ? { ...open, base } : openly(open));
 }
 
 const sync = () => {

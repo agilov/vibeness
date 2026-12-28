@@ -1,4 +1,4 @@
-import { AgentKind, askProgram, feature, findProgram } from '@vibeness/sdk';
+import { AgentKind, askProgram, feature, findProgram } from '@vibeness/sdk/internal';
 
 export default feature((v) =>
   v.add(AgentKind, {

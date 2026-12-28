@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { feature, PromptContext, type Chat, type Client, type Part } from '@vibeness/sdk';
+import { feature, PromptContext, statusOf, type Chat, type Client, type Part } from '@vibeness/sdk';
 import { text } from './git.ts';
 import { namedBy } from './named.ts';
 import { placeOf, Shadow, type Place, type Snapshot } from './repo.ts';
@@ -60,7 +60,7 @@ export default feature((v) => {
     // The place is known by now. And one may be over, with another in its place that tells of itself.
     writeJson('going.json', Object.fromEntries(all.flatMap(([id, one], i): Array<[string, Kept]> => (going.get(id) === one ? [[id, { ...one, before: before[i]! }]] : []))));
   };
-  const works = ({ run, waiting }: Chat) => run?.working || waiting.length > 0;
+  const works = (chat: Chat) => ['working', 'asks'].includes(statusOf(chat));
   const answers = ({ messages }: Chat) => messages.filter((m) => m.role === 'agent' && m.doneAt !== undefined);
 
   // Nobody needs to know what cannot be shown.
@@ -117,30 +117,34 @@ export default feature((v) => {
     tell(chat.id);
   };
 
+  const lookAt = async (id: string): Promise<void> => {
+    const one = going.get(id);
+    if (!one) return;
+    if (!v.chats.has(id)) return void going.delete(id);
+    const chat = await v.chats.read(id);
+    if (isOver) return;
+    // Somebody else was here in the meantime. What this one has seen may be news to the next answer, too.
+    if (going.get(id) !== one) return lookAt(id);
+    const all = answers(chat);
+    if (all.length === one.done) return;
+    // The next message may be on its way already: what is after this answer is before that one.
+    // In turn at once, or it would see what is saved until the first look is over.
+    const after = one.place ? snapshot(one.place) : one.before.then(() => snapshot(one.place));
+    if (works(chat)) {
+      const next: Going = { place: one.place, before: after, done: all.length, at: Date.now() };
+      void one.before.then(() => (next.place = one.place));
+      going.set(id, next);
+    } else going.delete(id);
+    void keepGoing();
+    finishing++;
+    void Promise.all([one.before, after])
+      .then(([a, b]) => finish(chat, all.at(-1)!.id, one, a, b))
+      .catch((error) => console.error('Changes of an answer:', error))
+      .finally(() => finishing--);
+  };
   const look = () => {
-    for (const [id, one] of going) {
-      if (!v.chats.has(id)) {
-        going.delete(id);
-        continue;
-      }
-      const chat = v.chats.get(id);
-      const all = answers(chat);
-      if (all.length === one.done) continue;
-      // The next message may be on its way already: what is after this answer is before that one.
-      // In turn at once, or it would see what is saved until the first look is over.
-      const after = one.place ? snapshot(one.place) : one.before.then(() => snapshot(one.place));
-      if (works(chat)) {
-        const next: Going = { place: one.place, before: after, done: all.length, at: Date.now() };
-        void one.before.then(() => (next.place = one.place));
-        going.set(id, next);
-      } else going.delete(id);
-      void keepGoing();
-      finishing++;
-      void Promise.all([one.before, after])
-        .then(([a, b]) => finish(chat, all.at(-1)!.id, one, a, b))
-        .catch((error) => console.error('Changes of an answer:', error))
-        .finally(() => finishing--);
-    }
+    // One that was removed in this very moment has nothing to be shown any more.
+    for (const id of [...going.keys()]) void lookAt(id).catch((error) => v.chats.has(id) && console.error('Changes of an answer:', error));
   };
   for (const [id, one] of Object.entries(readJson<Record<string, Kept>>('going.json', {}))) if (one.at) going.set(id, { ...one, before: Promise.resolve(one.before) });
   look();
@@ -174,13 +178,13 @@ export default feature((v) => {
 
   // ── What a window asks ──
 
-  const find = (client: Client, chat: string, answer: string, what: 'read' | 'write'): Changes => {
-    const found = v.chats.may(client, String(chat), what) ? store.read(String(chat), String(answer)) : null;
+  const find = async (client: Client, chat: string, answer: string, what: 'read' | 'write'): Promise<Changes> => {
+    const found = (await v.chats.may(client, String(chat), what)) ? store.read(String(chat), String(answer)) : null;
     if (!found) throw new Error('There are no such changes');
     return found;
   };
-  v.stream('of', ({ chat }: { chat: string }, send: (all: Shown) => void, client) => {
-    if (!v.chats.may(client, String(chat), 'read')) throw new Error('There is no such chat');
+  v.stream('of', async ({ chat }: { chat: string }, send: (all: Shown) => void, client) => {
+    if (!(await v.chats.may(client, String(chat), 'read'))) throw new Error('There is no such chat');
     const all = followers.get(chat) ?? new Set();
     followers.set(chat, all.add(send));
     send(shown(chat));
@@ -190,7 +194,7 @@ export default feature((v) => {
     };
   });
   v.action('diff', async ({ chat, answer, file }: { chat: string; answer: string; file: string }, client) => {
-    const found = find(client, chat, answer, 'read').files.find((f) => f.path === file);
+    const found = (await find(client, chat, answer, 'read')).files.find((f) => f.path === file);
     if (!found) throw new Error('It was not changed');
     if (found.stays === 'link') return 'This is a link.';
     if (found.stays) return 'It is too large to be shown.';
@@ -203,13 +207,13 @@ export default feature((v) => {
   });
   let turn: Promise<unknown> = Promise.resolve();
   /** `also`: files that no edit of the agent names, and the user wants to have taken back with the others. */
-  v.action('toggle', ({ chat, answer, also = [] }: { chat: string; answer: string; also?: string[] }, client) => {
-    find(client, chat, answer, 'write');
+  v.action('toggle', async ({ chat, answer, also = [] }: { chat: string; answer: string; also?: string[] }, client) => {
+    await find(client, chat, answer, 'write');
     // One after the other: two clicks would both begin with the same files.
     const work = turn.then(async () => {
       // It would count as something that the agent has done.
-      if (works(v.chats.get(chat))) throw new Error('The agent is at work. Wait until it is done');
-      const changes = find(client, chat, answer, 'write');
+      if (works(await v.chats.read(chat))) throw new Error('The agent is at work. Wait until it is done');
+      const changes = await find(client, chat, answer, 'write');
       const isRedo = changes.undone.length > 0;
       const wanted = changes.files.filter((f) => !f.stays && (isRedo ? changes.undone.includes(f.path) : f.named || (Array.isArray(also) && also.includes(f.path))));
       if (wanted.length === 0) throw new Error('Choose what to take back');

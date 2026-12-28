@@ -6,10 +6,13 @@
     "types": ["bun", "node"],
     "paths": {
       "@vibeness/sdk": ["./src/sdk/core.ts"],
+      "@vibeness/sdk/internal": ["./src/sdk/internal.ts"],
       "@vibeness/sdk/window": ["./src/sdk/window.tsx"],
+      "@vibeness/sdk/window/preview": ["./src/sdk/preview.ts"],
+      "@vibeness/sdk/window/internal": ["./src/sdk/window-internal.tsx"],
       "@vibeness/markdown": ["./src/window/markdown.tsx"],
       "@vibeness/terminal": ["./src/window/terminal.ts"],
-      "@features/*": ["./features/*/api.ts"]
+      "@features/*": ["./test/museum/1/*/api.ts"]
     }
   },
   "include": ["src", "features", "scripts", "test"]

@@ -1,8 +1,7 @@
 import { Button } from '@vibeness/ui';
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronUp, FolderGit2, GripVertical, MoreHorizontal, Pencil, Pin, Trash2, User } from 'lucide-react';
 import { Component, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
-import { usePopover, type FeatureInfo } from '@vibeness/sdk/window';
-import type { CardPlace } from '@features/panel';
+import { usePopover, type CardPlace, type FeatureInfo } from '@vibeness/sdk/window/internal';
 
 export type Place = CardPlace | 'none';
 

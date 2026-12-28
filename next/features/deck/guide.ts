@@ -16,8 +16,7 @@ A tool is a small folder of TypeScript. It appears as a card in the open panel a
 // ui.tsx: runs in the panel
 import { Button } from '@vibeness/ui';
 import { useState } from 'react';
-import { feature, useLive } from '@vibeness/sdk/window';
-import { Card, log } from '@features/panel';
+import { Card, feature, log, useLive } from '@vibeness/sdk/window';
 
 export default feature((v) => {
   function Theme() {
@@ -46,7 +45,7 @@ export default feature((v) => {
 \`\`\`
 
 - The page: \`window.parent\` and \`window.parent.document\`. What a tool has changed there, it takes back in \`v.onStop(() => …)\`.
-- Imports: \`react\`, \`lucide-react\`, \`@vibeness/ui\` (Button, Input, Textarea, Select, Switch, Checkbox, Slider, Badge, Alert), \`@vibeness/sdk\` in core.ts, \`@vibeness/sdk/window\` in ui.tsx, \`@features/panel\`, own files and own CSS. Nothing else of the project: call a script of it from core.ts instead.
+- Imports: \`react\`, \`lucide-react\`, \`@vibeness/ui\` (Button, Input, Textarea, Select, Switch, Checkbox, Slider, Badge, Alert), \`@vibeness/sdk\` in core.ts, \`@vibeness/sdk/window\` in ui.tsx, own files and own CSS. Nothing else of the project: call a script of it from core.ts instead.
 - The card is about 340 pixels wide. No title inside of it, it has one. Colours, sizes and radii come from tokens: \`var(--text-secondary)\`, \`var(--border)\`, \`var(--bg-elevated)\`, \`var(--accent)\`, \`var(--radius-sm)\`, \`var(--font-size-sm)\` with \`var(--leading-sm)\`. Prefix your classes with the id.
 - Small settings of the look: \`v.kept('name', initial)\`, read with \`useLive\`.
 - \`place: 'chip' | 'above' | 'menu'\` in the card also puts it beside the button Tools, above the message or into the + menu. The user can change that.

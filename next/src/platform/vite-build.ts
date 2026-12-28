@@ -54,7 +54,7 @@ export const viteBuild = (project: string | null): Build => async (folder, alias
   const [core, ui] = await Promise.all([half('core.ts', false), half('ui.tsx', true)]).catch((error) => {
     throw new Error(readable(error instanceof Error ? error.message : String(error), folder));
   });
-  return { core: core.js, ui: ui.js, css: ui.css, sources: sources.files };
+  return { core: core.js, ui: ui.js, css: ui.css, sources: sources.files, doors: [...sources.doors].sort() };
 };
 
 /** Without the colours of a terminal, and with files as they are called in the feature. */

@@ -1,36 +1,28 @@
-/** What the window half of a feature may import. Built into every feature; only React exists once. */
-import { Component, useMemo, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
-import { CHIP, EMPTY, isActive, statusOf, wordsOf, type Ask, type Chat, type ChatStatus, type ChatSummary, type Chip, type Command as AgentCommand, type Message, type Option, type Part, type PlanEntry, type Rpc, type Subagent, type SubagentSummary } from '../base/chat.ts';
-import type { Client } from '../base/clients.ts';
-import type { AgentInfo } from '../base/core.ts';
-import type { NewChip } from '../base/chats.ts';
-import type { FeatureInfo } from '../base/features.ts';
-import type { CloudState } from '../hosts/cloud.ts';
-import type { HostInfo } from '../hosts/hosts.ts';
-import { hostOf } from '../hosts/ids.ts';
-import type { Account } from './core.ts';
-import type { Profile, Setting, Settings, Value } from '../base/profiles.ts';
+/**
+ * `@vibeness/sdk/window`: what the window half of a feature may import. Public: nothing here is ever removed or changed, only
+ * added to (docs/HUB.md). Places that may still change are in `preview.ts`, and what only the features of Vibeness itself need
+ * in `window-internal.tsx`.
+ *
+ * It is built into every feature, so it must hold no state; only React exists once.
+ */
+import { useMemo, useSyncExternalStore, type ComponentType } from 'react';
+import { CHIP, statusOf as statusIn, wordsOf as wordsIn } from '../base/chat.ts';
 import { cell, derived, type Cell, type Readable } from '../kernel/cell.ts';
-import { point, type AddOptions, type Choices, type Entry, type Point, type Verdict } from '../kernel/point.ts';
+import { point, type AddOptions, type Entry, type Point } from '../kernel/point.ts';
+import type { Icon } from './parts.tsx';
+import type { AgentInfo, Chat, ChatStart, ChatStatus, ChatSummary, Client, Draft, Message, NewChip, Profile, Settings, ToolCall } from './types.ts';
 
-export { cell, CHIP, derived, EMPTY as NO_CHAT, hostOf, isActive, point, statusOf, wordsOf };
-export { isMac, isShortcut, shortcut } from './keys.ts';
-export { FolderField } from './folder.tsx';
+export { cell, CHIP, derived, point };
+export type { AddOptions, Cell, Entry, Icon, Point, Readable };
+export type { Opinion, Verdict } from '../kernel/point.ts';
+export type * from './types.ts';
+export { All, One } from './draw.tsx';
+export { isShortcut, shortcut } from './keys.ts';
 export { AgentMark } from './mark.tsx';
-export { keepInView, usePopover } from './popover.ts';
-/** What the panel of Web DevTools and the script in the page say to each other. */
-export type { Dock, Picked, ShellState, ToPage, ToPanel } from '../devtools/messages.ts';
-export type { Account, AddOptions, AgentCommand, AgentInfo, Ask, Cell, Chat, ChatStatus, ChatSummary, Choices, Client, Chip, Entry, FeatureInfo, HostInfo, NewChip, Message, Option, Part, PlanEntry, Point, Profile, Readable, Rpc, Setting, Settings, Subagent, SubagentSummary, Value, Verdict };
-
-/** A message that is being written: `CHIP` in the text stands for the next of the chips. */
-export interface Draft {
-  text: string;
-  chips: NewChip[];
-  /** Where the cursor is; at the end without it. */
-  at?: number;
-}
+export { IconButton, Menu, type MenuItem } from './parts.tsx';
 
 export interface WindowApi {
+  /** The id of the feature. */
   readonly id: string;
   /** It goes with the feature, or earlier with what is returned. */
   add<V, R>(point: Point<V, R>, value: V, options?: AddOptions): () => void;
@@ -47,146 +39,137 @@ export interface WindowApi {
    * two use the same. With `own`, every window has its own.
    */
   kept<T>(name: string, initial: T, options?: { own?: boolean }): Cell<T>;
-  /**
-   * An action of the half in the core. With `"hosts": "there"` in `feature.json`, that is the one where the window is (`v.app.here`);
-   * the same holds for `live` and `follow`. `at` is for what goes on after the window has moved on.
-   */
-  call<R = unknown>(action: string, args?: unknown, at?: string | null): Promise<R>;
+  /** An action of the half in the core. */
+  call<R = unknown>(action: string, args?: unknown): Promise<R>;
   /** What the user has set at this feature, in the profile of the window. Of a secret, only whether there is one. */
   readonly settings: Readable<Settings>;
   onStop(end: () => unknown): void;
-  /** What the base offers to everybody. */
-  base: {
-    client: Readable<Client>;
-    connected: Readable<boolean>;
-    /** Features of the user do not run, because Vibeness could not start with them. */
-    safe: Readable<boolean>;
-    profiles: Readable<Profile[]>;
-    /** By feature, in the profile of the window. */
-    settings: Readable<Record<string, Settings>>;
-    /** Where the window is. */
-    agents: Readable<AgentInfo[]>;
-    agentsAt(host: string | null): Readable<AgentInfo[]>;
-    /** Other computers whose chats are here, too: those of the profile of the window. */
-    hosts: Readable<HostInfo[]>;
-    /** Also those of the other profiles, for whoever changes that. */
-    allHosts: Readable<HostInfo[]>;
-    /** The account at Vibeness Cloud, through which they are reached. */
-    cloud: Readable<CloudState | undefined>;
-    /** Those of the profile of the window, of this computer and of all hosts. `hostOf(id)` says where one is. */
-    chats: Readable<ChatSummary[]>;
-    chat(id: string): Readable<Chat>;
-    /** Chats that are being moved to another core. They take no messages. */
-    offered: Readable<string[]>;
-    /** The address of a picture that was sent in a chat. */
-    file(chat: string, id: string): string;
-    features: Readable<FeatureInfo[]>;
-    /** Of the window: features that failed here. */
-    failed: Readable<Record<string, string>>;
-    choices: Readable<Choices>;
-    call<R = unknown>(action: string, args?: unknown, at?: string | null): Promise<R>;
+  client: Readable<Client>;
+  connected: Readable<boolean>;
+  profiles: Readable<Profile[]>;
+  agents: Readable<AgentInfo[]>;
+  chats: {
+    /** Those of the profile of the window. */
+    list: Readable<ChatSummary[]>;
+    /** With everything that is said, while it is being said. What was said arrives only while somebody follows it, as `useLive` does. */
+    live(id: string): Readable<Chat>;
+    /** In the profile of the window. Returns its id. */
+    create(chat: ChatStart): Promise<string>;
+    /** Returns the id of the message, before the agent has got it. */
+    send(id: string, text: string, chips?: NewChip[]): Promise<string>;
+    /** The agent leaves what it does. */
+    stop(id: string): Promise<void>;
+    rename(id: string, title: string): Promise<void>;
   };
   /** What the user looks at. Every feature may read and change it. */
   app: {
     /** Each window has its own; the core knows only that of a chat. */
     profile: Cell<string>;
+    /** Null for the next new one. */
     chat: Cell<string | null>;
-    /** Where the next new chat starts: a host, or null for this computer. */
-    host: Cell<string | null>;
-    /** Where the window is: at the host of the chat on screen, or of the next one. Pages are always about this computer. */
-    here: Readable<string | null>;
-    /** One of this chat that is shown in its place. */
-    subagent: Cell<{ chat: string; id: string } | null>;
-    /** A message that the user wants to see, counted from 1. Whoever draws the chat goes there and empties it. */
-    found: Cell<{ chat: string; message: number } | null>;
     /** The key of a page, or null for the chat. */
     page: Cell<string | null>;
     /** The key of a panel beside the chat, or null for none. */
     panel: Cell<string | null>;
-    /** What is in the composer. Whoever adds to it sets a new one. */
+    /** What is in the message field. Whoever adds to it sets a new one. */
     draft: Cell<Draft>;
-    /** That of any chat of this profile; null for the next new one. */
-    draftOf(chat: string | null): Pick<Cell<Draft>, 'get' | 'set'>;
-    /** The message that this window has sent last. */
-    sent: Cell<string | null>;
     /** Where new chats start. */
     folder: Cell<string>;
-    /** What else new chats start with. In the window of the owner it is kept in the profile. */
-    start: Cell<{ agent?: string; wants: Record<string, string> }>;
   };
 }
 
 export const feature = (start: (v: WindowApi) => unknown) => start;
 
-/** The whole window. The product brings one: the desktop, or the panel on a page. */
-export const Root = point.one<ComponentType>('window.root');
-/** The messages of a chat, and the field to write in. Whoever draws a chat puts them where it likes. */
-export const Feed = point.one<ComponentType<{ chat: Chat }>>('window.feed');
-export const Composer = point.one<ComponentType<{ chat: Chat | null }>>('window.composer');
-/** What else can be done with a chat. Whoever lists chats shows it in their menu. */
-export const ChatAction = point.map<{ title: string; about?: string; icon: ComponentType<{ size?: number; className?: string }>; isFor(chat: ChatSummary): boolean; run(chat: string): void }>('window.chat-action');
-/** Something the user can do, by name. */
-export const Command = point.map<{ title: string; keys?: string; run(): void }>('window.command');
-
 export function useLive<T>(source: Readable<T>): T {
   return useSyncExternalStore(source.subscribe, source.get, source.get);
 }
+export const useDerived = <T,>(compute: () => T, inputs: unknown[]): T => useLive(useMemo(() => derived(compute), inputs));
 
-/** From any feature to the window, which knows them all. */
-export const DRAWING_FAILED = 'vibeness:drawing-failed';
-export interface DrawingFailed {
-  feature: string;
-  error: string;
-}
+export const statusOf = (chat: Chat): ChatStatus => statusIn(chat as Parameters<typeof statusIn>[0]);
+/** A message in plain words, for titles, lists and searching. */
+export const wordsOf = (message: Pick<Message, 'parts' | 'chips'>): string => wordsIn(message);
 
-/** After every action that a feature has asked its half in the core for, for whoever keeps account. */
-export const CALLED = 'vibeness:called';
-export interface Called {
+// ── Places in the window ──
+// Where nobody draws one, such as a panel on a web page, what was added to it does nothing.
+
+type InChat = ComponentType<{ chat: Chat | null }>;
+
+/** Something the user can do, by name. `keys` is only shown. */
+export const Command = point.map<{ title: string; keys?: string; run(): void }>('window.command');
+/** What else can be done with a chat. Whoever lists chats shows it in their menu. */
+export const ChatAction = point.map<{ title: string; about?: string; icon: Icon; isFor(chat: ChatSummary): boolean; run(chat: string): void }>('window.chat-action');
+
+/** A page of the settings, in place of the chat and with a line in the sidebar. `v.app.page` holds the key of the open one. */
+export const Page = point.map<{ title: string; icon: Icon; render: ComponentType }>('desktop.page');
+/**
+ * At the right of the chat, one at a time. `v.app.panel` holds the key of the open one, and any feature may set it. `count` is
+ * shown on the button of the panels when it is not 0. `fills`: without space around it.
+ */
+export const Panel = point.map<{ title: string; icon: Icon; keys?: string; fills?: boolean; count?(): number; render: ComponentType }>('desktop.panel');
+/** A button in the top bar, before the one for a new chat. */
+export const TopAction = point.map<{ title: string; icon: Icon; keys?: string; run(): void }>('desktop.action');
+/** Above the messages of the chat that is open, in its full width. */
+export const Banner = point.list<ComponentType>('desktop.banner');
+/** Before the title of a chat in the sidebar: something small that tells it from the others. */
+export const ChatMark = point.list<ComponentType<{ chat: ChatSummary }>>('sidebar.chat-mark');
+
+/** Above the message field. An entry that has nothing to say returns null. */
+export const AboveComposer = point.list<InChat>('composer.above');
+/** Buttons in the message field, such as an `IconButton`. */
+export const ComposerAction = point.list<InChat>('composer.action');
+/** Below the message field, on the right: what holds for this chat. */
+export const ComposerFooter = point.list<InChat>('composer.footer');
+/** Commands of Vibeness, by their names without the slash. They stand with those of the agent, which gets the message as it is. */
+export const ComposerCommand = point.map<{ about: string; hint?: string }>('composer.command');
+/** In the menu behind the plus. `key`: a letter, together with Ctrl or Cmd. */
+export const ComposerMenu = point.map<{ title: string; icon: Icon; key?: string; run(): void }>('composer.menu');
+
+/** Under every message. */
+export const MessageFooter = point.list<ComponentType<{ chat: Chat; message: Message }>>('feed.message-footer');
+/** How calls of some tools look. The first one that matches is used; what it leaves out stays as usual. */
+export const ToolLook = point.list<{
+  match(call: ToolCall): boolean;
+  /** What is being done, such as “Reading the page”. */
+  label?(call: ToolCall): string;
+  /** In place of input and output. */
+  Body?: ComponentType<{ call: ToolCall }>;
+}>('feed.tool');
+
+/**
+ * Lets a feature run a command where the user sees it. The terminal fills it; while that is off, it is empty, and whoever
+ * wanted it shows the command instead.
+ */
+export const Shell = point.one<{
+  /** Types the command into a new shell of the profile and runs it. Resolves when the shell has ended, which it does after the command. */
+  run(command: string): Promise<void>;
+}>('terminal.shell');
+
+/** Where a card is besides the deck: behind a button beside it, right above the message, or in the menu behind the plus. */
+export type CardPlace = 'chip' | 'above' | 'menu';
+/** A tool on the deck of Web DevTools, for the page that is being developed. */
+export const Card = point.map<{
+  title: string;
+  /** One line about what it is for. */
+  about?: string;
+  icon?: Icon;
+  render: ComponentType;
+  /** Where it is until the user has chosen. Without it, only on the deck. */
+  place?: CardPlace;
+  /** The title where there is little room. */
+  short?: string;
+  /** A state that the user should not forget: its button stands out. */
+  warns?: boolean;
+  /** What a click in the menu does. Without it, the deck opens at the card. */
+  run?(): void;
+}>('panel.card');
+export interface Logged {
   feature: string;
-  action: string;
-  args: unknown;
-  result?: unknown;
+  /** What was done, in a few words. */
+  what: string;
+  detail?: unknown;
   error?: string;
 }
-
-/** One entry of a point. If it fails, it shows that, and the rest of the window goes on. */
-export class Guard extends Component<{ feature: string; children: ReactNode }, { error: string | null }> {
-  override state = { error: null as string | null };
-  static getDerivedStateFromError(error: unknown) {
-    return { error: error instanceof Error ? error.message : String(error) };
-  }
-  override componentDidCatch(error: unknown) {
-    const detail: DrawingFailed = { feature: this.props.feature, error: error instanceof Error ? error.message : String(error) };
-    window.dispatchEvent(new CustomEvent(DRAWING_FAILED, { detail }));
-  }
-  override componentDidUpdate(before: { children: ReactNode }) {
-    // Another version of the feature gets another chance.
-    if (this.state.error && before.children !== this.props.children) this.setState({ error: null });
-  }
-  override render() {
-    if (this.state.error === null) return this.props.children;
-    return (
-      <div role="alert" className="vx-failed">
-        <b>{this.props.feature}</b> {this.state.error}
-      </div>
-    );
-  }
-}
-
-/** What fills a point with room for one. */
-export function One<P extends object>({ entry, props }: { entry: Entry<ComponentType<P>> | null; props: P }) {
-  if (!entry) return null;
-  const { value: View, feature: id, key } = entry;
-  return (
-    <Guard key={key} feature={id}>
-      <View {...props} />
-    </Guard>
-  );
-}
-
-/** Everything in a point, in its order. */
-export function All<P extends object>({ entries, props }: { entries: Array<Entry<ComponentType<P>>>; props: P }) {
-  return entries.map((entry) => <One key={entry.key} entry={entry} props={props} />);
-}
-
-export const useDerived = <T,>(compute: () => T, inputs: unknown[]): T => useLive(useMemo(() => derived(compute), inputs));
+/** Whoever keeps account of what tools do. */
+export const Log = point.one<(entry: Logged) => void>('panel.log');
+/** Something a tool did in the page, so that the agent can read of it. Actions of its half in the core are told by themselves. */
+export const log = (v: Pick<WindowApi, 'id' | 'read'>, what: string, detail?: unknown): void => v.read(Log).get()?.value({ feature: v.id, what, detail });

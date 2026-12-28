@@ -1,7 +1,7 @@
 import { Mic, Square } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { feature, useLive, type Chat } from '@vibeness/sdk/window';
-import { BeforeSend, ComposerAction } from '@features/composer';
+import { ComposerAction, feature, IconButton, useLive, type Chat } from '@vibeness/sdk/window/internal';
+import { BeforeSend } from '@vibeness/sdk/window/preview';
 import './voice.css';
 
 /** As browsers have it. TypeScript does not know it. */
@@ -18,6 +18,7 @@ interface Recognition {
 }
 type Known = { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition };
 
+const Stop = () => <Square size={12} />;
 const REASONS: Record<string, string> = {
   'not-allowed': 'The microphone is not allowed. It can be changed in the settings of the browser or of the system.',
   'service-not-allowed': 'Dictation is turned off in the settings of the system.',
@@ -103,9 +104,7 @@ export default feature((v) => {
     return (
       <span className="voice">
         {(heard || error) && <span className="voice-heard" role={error ? 'alert' : 'status'}>{error ?? heard}</span>}
-        <button type="button" className="voice-button" data-on={isOn} aria-pressed={isOn} aria-label={isOn ? 'Stop dictation' : 'Dictate'} title={isOn ? 'Stop dictation' : 'Dictate'} onClick={() => (isOn ? running.current?.stop() : start())}>
-          {isOn ? <Square size={12} /> : <Mic size={15} />}
-        </button>
+        <IconButton label={isOn ? 'Stop dictation' : 'Dictate'} icon={isOn ? Stop : Mic} isOn={isOn} onClick={() => (isOn ? running.current?.stop() : start())} />
       </span>
     );
   }

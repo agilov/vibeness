@@ -1,7 +1,7 @@
 import { Button, Input } from '@vibeness/ui';
 import { Check, ChevronDown, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { ChatAction, hostOf, useLive, usePopover, type ChatSummary, type WindowApi } from '@vibeness/sdk/window';
+import { ChatAction, hostOf, useLive, usePopover, type ChatSummary, type WindowApi } from '@vibeness/sdk/window/internal';
 
 const WORDS = { working: 'Working…', asks: 'Needs your answer', failed: 'Failed', broken: 'Cannot be read', idle: '' };
 const ago = (at: number): string => {
@@ -27,7 +27,7 @@ export function Chats({ v, chats, open, onOpen, onRename, onRemove }: Props) {
   /** The chat whose menu is open, and what is being done there. */
   const [at, setAt] = useState<{ chat: string; what: 'menu' | 'rename' | 'remove' } | null>(null);
   const actions = [...useLive(v.read(ChatAction)).values()];
-  const client = useLive(v.base.client);
+  const client = useLive(v.client);
   useEffect(() => setAt(null), [isOpen]);
   const now = chats.find((c) => c.id === open);
   if (chats.length === 0) return <span className="pan-title">Vibeness</span>;

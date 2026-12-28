@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { CoreApi } from '../sdk/core.ts';
+import type { CoreApi } from '../sdk/internal.ts';
 import type { ReleaseCall } from './wire.ts';
 
 type Releases = NonNullable<CoreApi['releases']>;

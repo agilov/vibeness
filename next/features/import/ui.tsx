@@ -1,8 +1,7 @@
 import { Input } from '@vibeness/ui';
 import { Download, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { AgentMark, feature, useLive } from '@vibeness/sdk/window';
-import { Page } from '@features/desktop';
+import { AgentMark, feature, Page, useLive } from '@vibeness/sdk/window/internal';
 import type { FoundSession } from './types.ts';
 import './import.css';
 
@@ -17,10 +16,10 @@ function when(at: number): string {
 
 export default feature((v) => {
   function View() {
-    const connected = useLive(v.base.connected);
+    const connected = useLive(v.connected);
     const profile = useLive(v.app.profile);
-    const agents = useLive(v.base.agents);
-    const profiles = useLive(v.base.profiles);
+    const agents = useLive(v.agents);
+    const profiles = useLive(v.profiles);
     const [query, setQuery] = useState('');
     const [shown, setShown] = useState<{ of: string; query: string; found: FoundSession[]; more: number; errors: string[] } | null>(null);
     const [opening, setOpening] = useState<string | null>(null);

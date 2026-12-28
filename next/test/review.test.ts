@@ -52,7 +52,7 @@ test('nothing of a feature runs before it is approved, not even while it is buil
   expect(existsSync(hit)).toBe(false);
   // Vite looks for a config of its styles.
   const at = writeFeature(folder, 'styles', { 'ui.tsx': "import './a.css'; export default () => {};", 'a.css': '.a { color: red; }', 'postcss.config.cjs': `require('node:fs').writeFileSync(${JSON.stringify(hit)}, 'x'); module.exports = { plugins: [] };` });
-  await viteBuild(SITE)(at, { sdk: { core: path.join(one, 'sdk/core.js'), window: path.join(one, 'sdk/window.js') }, feature: () => null });
+  await viteBuild(SITE)(at, { sdk: path.join(one, 'sdk'), feature: () => null });
   expect(existsSync(hit)).toBe(false);
 }, 20_000);
 

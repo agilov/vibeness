@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { AgentTool, feature, PromptContext, type Chat, type Tool, type ToolContent } from '@vibeness/sdk';
+import { AgentTool, feature, PromptContext, type Chat, type ToolContent } from '@vibeness/sdk/internal';
 import { FROM_PAGE, LoadedAgain, placeOf, sleep, Tabs, type Tab, type TabInfo } from './tabs.ts';
 
 /** A message was sent from this tab. Null if two say so: then nobody knows. */
@@ -49,7 +49,8 @@ export default feature((v) => {
     const tab = Tabs.nameOf(key);
     if ((await tabs.find(tab))?.profile !== profile) throw new Error('This tab is not connected');
     // It was just sent, so it is in one of the first.
-    const chat = v.chats.list.get().filter((c) => c.profile === profile && c.error === null).slice(0, 5).map((c) => v.chats.get(c.id)).find((c) => c.messages.some((m) => m.role === 'user' && m.id === message));
+    const latest = v.chats.list.get().filter((c) => c.profile === profile && c.error === null).slice(0, 5);
+    const chat = (await Promise.all(latest.map((c) => v.chats.read(c.id)))).find((c) => c.messages.some((m) => m.role === 'user' && m.id === message));
     if (!chat) return;
     if (client.kind === 'project') {
       const isInside = chat.folder === client.folder || chat.folder.startsWith(client.folder + path.sep);
@@ -130,8 +131,8 @@ export default feature((v) => {
    * All but one are free. They reach only the tab from which the user has just written, and what they do there, every script
    * of that page can do without an agent.
    */
-  const add = (name: string, description: string, input: Tool['input'], work: Tool['run'], free = true) => v.add(AgentTool, { description, input, free, run: work }, { name });
-  const inPage = (name: string, description: string, input: Tool['input']) => add(name, description, input, async (args, chat) => say(await run(chat, name, args)));
+  const add = (name: string, description: string, input: AgentTool['input'], work: AgentTool['run'], free = true) => v.add(AgentTool, { description, input, free, run: work }, { name });
+  const inPage = (name: string, description: string, input: AgentTool['input']) => add(name, description, input, async (args, chat) => say(await run(chat, name, args)));
   const SELECTOR = { type: 'string', description: 'CSS selector' };
 
   add('list_tabs', 'List the open tabs of this project. The other tools work in the one marked `isYours`, from which the user has written.', {}, async (_, chat) => say({ tabs: listOf(chat, await useOf(chat)) }));

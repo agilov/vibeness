@@ -1,4 +1,4 @@
-import type { Offer, Releases } from '@vibeness/sdk';
+import type { Offer, Releases } from '@vibeness/sdk/internal';
 
 /** What the page shows. */
 export interface Now {

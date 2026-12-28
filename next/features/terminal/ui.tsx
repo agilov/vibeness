@@ -1,10 +1,8 @@
 import { Button } from '@vibeness/ui';
 import { Plus, RotateCw, SquareTerminal, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { cell, Command, derived, feature, hostOf, useLive } from '@vibeness/sdk/window';
+import { cell, Command, derived, feature, hostOf, Panel, Shell, useLive } from '@vibeness/sdk/window/internal';
 import { openScreen } from '@vibeness/terminal';
-import { Panel } from '@features/desktop';
-import { Shell } from './api.ts';
 import type { OpenShell, Place, Said } from './types.ts';
 import './terminal.css';
 
@@ -52,9 +50,9 @@ export default feature((v) => {
   const place = (): Place => {
     const here = v.app.here.get();
     // On a page, the window is at this computer, whatever the chat behind it.
-    const chat = v.base.chats.get().find((c) => c.id === v.app.chat.get() && hostOf(c.id) === here);
+    const chat = v.chats.list.get().find((c) => c.id === v.app.chat.get() && hostOf(c.id) === here);
     if (here !== null) return { folder: chat?.folder ?? v.app.folder.get(), ...size };
-    const profile = v.base.profiles.get().find((p) => p.id === v.app.profile.get());
+    const profile = v.profiles.get().find((p) => p.id === v.app.profile.get());
     return { folder: chat?.folder ?? profile?.folder ?? v.app.folder.get(), ...size };
   };
   const show = (id: string) => {
@@ -130,7 +128,7 @@ export default feature((v) => {
     const here = useLive(v.app.here);
     const at = placeOf(profile, here);
     const host = useLive(v.base.hosts).find((h) => h.id === here);
-    const connected = useLive(v.base.connected) && (here === null || host?.state === 'online');
+    const connected = useLive(v.connected) && (here === null || host?.state === 'online');
     const all = useLive(shells) ?? [];
     const chosen = useLive(front)[at];
     const [error, setError] = useState<string | null>(null);

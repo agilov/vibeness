@@ -1,8 +1,7 @@
 import { Markdown } from '@vibeness/markdown';
 import { Fragment, memo } from 'react';
-import { CHIP, type Chip, type Message, type Part } from '@vibeness/sdk/window';
+import { CHIP, type Chip, type Message, type Part, type ToolCall } from '@vibeness/sdk/window/internal';
 import { Activity, Dots, Plan, Thought } from './activity.tsx';
-import type { ToolCall } from './api.ts';
 import type { Picture } from './lightbox.tsx';
 import { ToolCard } from './tool.tsx';
 

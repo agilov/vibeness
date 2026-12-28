@@ -38,7 +38,7 @@ export const bunBuild: Build = async (folder, aliases) => {
     return { js: await js?.text(), css: await css?.text() };
   };
   const [core, ui] = await Promise.all([half('core.ts', 'node'), half('ui.tsx', 'browser')]);
-  return { core: core.js, ui: ui.js, css: ui.css, sources: sources.files };
+  return { core: core.js, ui: ui.js, css: ui.css, sources: sources.files, doors: [...sources.doors].sort() };
 };
 
 /** Macros run while it is being built, and that is before the user has approved anything. Bun can refuse them only here. */

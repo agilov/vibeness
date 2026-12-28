@@ -49,7 +49,7 @@ const words = (text: string) => ({ type: 'text', text });
 /** An agent that keeps its sessions where the login of Claude Code is. */
 async function addAgent(owner: Remote, can = 'resume') {
   const command = { command: AGENT.command, args: [...AGENT.args, '--memory-in', 'CLAUDE_CONFIG_DIR', '--can', can, '--offers', 'config'] };
-  writeFeature(path.join(home, 'user-features'), 'mine', { 'core.ts': `import { AgentKind, feature } from '@vibeness/sdk'; export default feature((v) => { v.add(AgentKind, { title: 'Mine', command: () => (${JSON.stringify(command)}) }, { name: 'agent' }); v.action('bring', (chat) => v.chats.bring(chat)); });` });
+  writeFeature(path.join(home, 'user-features'), 'mine', { 'core.ts': `import { AgentKind, feature } from '@vibeness/sdk/internal'; export default feature((v) => { v.add(AgentKind, { title: 'Mine', command: () => (${JSON.stringify(command)}) }, { name: 'agent' }); v.action('bring', (chat) => v.chats.bring(chat)); });` });
   await accept(owner, 'mine');
 }
 const say = async (owner: Remote, chat: string, text: string) => {
@@ -90,7 +90,7 @@ test('only the owner brings chats, and a feature cannot bring nonsense', async (
   for (const action of ['sessions', 'open']) await expect(page.call(`import.${action}`, { query: '' })).rejects.toThrow('no action');
   const base = { profile: 'default', key: 'k', folder: '/tmp', title: 'x', at: 1, turns: [{ at: 1, text: 'hello', parts: [] }] };
   writeFeature(path.join(home, 'user-features'), 'mine', {
-    'core.ts': `import { feature } from '@vibeness/sdk'; export default feature((v) => { v.action('bring', (chat) => v.chats.bring(chat)); v.action('login', () => v.profiles.loginOf('default', 'mine').settings); });`,
+    'core.ts': `import { feature } from '@vibeness/sdk/internal'; export default feature((v) => { v.action('bring', (chat) => v.chats.bring(chat)); v.action('login', () => v.profiles.loginOf('default', 'mine').settings); });`,
   }, { settings: [{ id: 'key', name: 'Key', type: 'secret' }] });
   await accept(owner, 'mine');
   const wrong: Array<[object, string]> = [

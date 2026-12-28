@@ -1,7 +1,7 @@
 import { Button } from '@vibeness/ui';
 import { MessageSquare } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { AgentMark, useLive, type WindowApi } from '@vibeness/sdk/window';
+import { AgentMark, useLive, type WindowApi } from '@vibeness/sdk/window/internal';
 import { ChangedFile } from './changes.tsx';
 import { Note, TaskFields, useStep } from './form.tsx';
 import type { Review, Task } from './types.ts';
@@ -46,7 +46,7 @@ interface Props {
 
 export function TaskRow({ v, task, opened, onToggle }: Props & { opened: boolean; onToggle(): void }) {
   const id = task.agent ?? '';
-  const agent = useLive(v.base.agents).find((a) => a.id === id);
+  const agent = useLive(v.agents).find((a) => a.id === id);
   return (
     <li className="task" data-opened={opened}>
       <button type="button" className="task-row" aria-expanded={opened} onClick={onToggle}>
@@ -69,7 +69,7 @@ const openChat = (v: WindowApi, chat: string) => {
 };
 
 function ChatButton({ v, task }: Props) {
-  const isThere = useLive(v.base.chats).some((c) => c.id === task.chat);
+  const isThere = useLive(v.chats.list).some((c) => c.id === task.chat);
   if (!isThere) return null;
   return (
     <Button variant={task.asks ? 'primary' : 'outline'} size="sm" onClick={() => openChat(v, task.chat!)}>

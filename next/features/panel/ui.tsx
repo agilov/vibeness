@@ -1,9 +1,8 @@
 import { Button, setAppearance } from '@vibeness/ui';
 import { Check, Minus, PanelLeft, PanelRight, PictureInPicture2, Plus, X } from 'lucide-react';
 import type { PointerEvent } from 'react';
-import { All, cell, Composer, feature, Feed, isShortcut, NO_CHAT, One, Root, shortcut, statusOf, useLive, usePopover, type Chat, type ChatSummary, type Dock, type ShellState, type ToPage, type ToPanel } from '@vibeness/sdk/window';
-import { AboveComposer } from '@features/composer';
-import { Over } from './api.ts';
+import { AboveComposer, All, cell, Composer, feature, Feed, isShortcut, NO_CHAT, One, shortcut, statusOf, useLive, usePopover, type Chat, type ChatSummary, type Dock, type ShellState, type ToPage, type ToPanel } from '@vibeness/sdk/window/internal';
+import { OverPanel, Root } from '@vibeness/sdk/window/preview';
 import { Chats } from './chats.tsx';
 import { First, TypeThis } from './first.tsx';
 import './panel.css';
@@ -48,13 +47,13 @@ export default feature((v) => {
   const usual = v.kept<{ agent?: string; wants: Record<string, string> }>('start', { wants: {} });
   const takeUsual = () => {
     const { agent: id, wants } = usual.get();
-    const agent = v.base.agents.get().find((a) => a.id === id);
+    const agent = v.agents.get().find((a) => a.id === id);
     if (!agent || v.app.start.get().agent !== undefined) return;
     // Another project may be with another account, and what it does not offer cannot be chosen.
     v.app.start.set({ agent: id, wants: Object.fromEntries(Object.entries(wants).filter(([option, value]) => agent.options.some((o) => o.id === option && o.choices.some((c) => c.id === value)))) });
   };
   takeUsual();
-  v.onStop(v.base.agents.subscribe(takeUsual));
+  v.onStop(v.agents.subscribe(takeUsual));
   v.onStop(v.app.start.subscribe(() => usual.set(v.app.start.get())));
 
   /** Removed a moment ago. */
@@ -110,7 +109,7 @@ export default feature((v) => {
 
   function Header({ chats, open }: { chats: ChatSummary[]; open: string | null }) {
     const state = useLive(shell);
-    const connected = useLive(v.base.connected);
+    const connected = useLive(v.connected);
     // Whatever is not a button moves the window.
     const isEmpty = (e: { target: EventTarget }) => !(e.target as Element).closest('button, a, input, [role=menu]');
     const grab = (e: PointerEvent) => {
@@ -137,15 +136,15 @@ export default feature((v) => {
   const none = cell(NO_CHAT);
   function View() {
     const chosen = useLive(v.app.chat);
-    const chats = useLive(v.base.chats);
+    const chats = useLive(v.chats.list);
     // One that was removed or moved elsewhere is not there any more.
     const id = chats.some((c) => c.id === chosen) ? chosen : null;
-    const chat = useLive(id ? v.base.chat(id) : none);
-    const agents = useLive(v.base.agents);
+    const chat = useLive(id ? v.chats.live(id) : none);
+    const agents = useLive(v.agents);
     const start = useLive(v.app.start);
     const feed = useLive(v.read(Feed));
     const composer = useLive(v.read(Composer));
-    const over = useLive(v.read(Over));
+    const over = useLive(v.read(OverPanel));
     // One without any login, such as that of the project, is ready as it is.
     const isFirst = !id && chats.length === 0 && start.agent === undefined && agents.length > 0 && !agents.some((a) => !a.missing && !a.signIn);
     return (
@@ -170,7 +169,7 @@ export default feature((v) => {
 
   /** An agent says in its own words that nobody is signed in. Here nobody can do more than say how. */
   function SignIn({ chat }: { chat: Chat | null }) {
-    const agents = useLive(v.base.agents);
+    const agents = useLive(v.agents);
     const error = chat && statusOf(chat) === 'failed' ? (chat.messages.at(-1)?.error ?? '') : '';
     const agent = agents.find((a) => a.id === chat?.agent);
     if (!agent?.signIn || !/\bauth|log(ged)? ?in\b|login|sign(ed)? ?in|unauthori[sz]ed|\b401\b/i.test(error)) return null;

@@ -1,7 +1,6 @@
 import { Check, ChevronDown, ChevronRight } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
-import type { Part, PlanEntry } from '@vibeness/sdk/window';
-import type { ToolCall } from './api.ts';
+import type { Part, PlanEntry, ToolCall } from '@vibeness/sdk/window/internal';
 
 export const Dots = () => (
   <span className="dt-activity-dots" aria-hidden="true"><span /><span /><span /><span /></span>

@@ -2,7 +2,7 @@ import { createReadStream } from 'node:fs';
 import { open, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
-import { Turns, type KeptSession, type Part } from '@vibeness/sdk';
+import { Turns, type KeptSession, type Part } from '@vibeness/sdk/internal';
 
 type Row = Record<string, any>;
 type Tool = Extract<Part, { type: 'tool' }>;

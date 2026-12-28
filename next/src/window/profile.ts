@@ -1,6 +1,6 @@
 import type { Profile } from '../base/profiles.ts';
 import { derived, type Cell, type Readable } from '../kernel/cell.ts';
-import type { WindowApi } from '../sdk/window.tsx';
+import type { WindowApi } from '../sdk/window-internal.tsx';
 import type { Connection } from './connection.ts';
 
 interface Window {

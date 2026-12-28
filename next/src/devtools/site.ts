@@ -1,7 +1,7 @@
 import * as nodeModule from 'node:module';
 import path from 'node:path';
 import type { ViteDevServer } from 'vite';
-import type { Site } from '../sdk/core.ts';
+import type { Site } from '../sdk/internal.ts';
 
 const PLACE = /(https?:\/\/[^\s()]+?):(\d+):(\d+)/g;
 interface SourceMapFile {

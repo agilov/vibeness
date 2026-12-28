@@ -1,8 +1,7 @@
 import { Button, Card, DEFAULT_APPEARANCE, setAppearance, Slider, SURFACES, THEMES, useAppearance, type Appearance } from '@vibeness/ui';
 import { Moon, Palette, RotateCcw, Sun } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { feature } from '@vibeness/sdk/window';
-import { Page } from '@features/desktop';
+import { feature, Page } from '@vibeness/sdk/window';
 import { Catalog } from './catalog.tsx';
 import './look.css';
 

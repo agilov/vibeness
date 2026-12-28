@@ -88,7 +88,7 @@ test('3. a broken feature is alone with it', async () => {
   for (const id of ['throws', 'late']) await accept(owner, id);
   expect((await info('syntax'))!.error).toContain('core.ts:1');
   expect((await info('throws'))!.error).toBe('on purpose');
-  expect((await info('old'))!.error).toContain('version 0');
+  expect((await info('old'))!.error).toContain('has to be a version of the API');
   expect((await info('json'))!.needs).toBe('broken');
   expect(Object.keys(await owner.states())).not.toContain('throws.s');
   // One feature never answers; the message goes out without it.
@@ -163,8 +163,8 @@ test('tasks use everything and import nothing of the core', async () => {
   for (const name of sources) {
     const text = readFileSync(path.join(import.meta.dir, '../features', name), 'utf8');
     for (const [, from] of text.matchAll(/from '([^']+)'/g)) {
-      if (/^(node|bun):/.test(from!) && !name.endsWith('.tsx') && !name.endsWith('/api.ts')) continue;
-      expect(from).toMatch(/^(react|react-dom|lucide-react|@vibeness\/(sdk|sdk\/window|ui|markdown|terminal)|@features\/\w+|\.\/[\w.-]+)$/);
+      if (/^(node|bun):/.test(from!) && !name.endsWith('.tsx')) continue;
+      expect(from).toMatch(/^(react|react-dom|lucide-react|@vibeness\/(sdk(\/window)?(\/internal)?|sdk\/window\/preview|ui|markdown|terminal)|\.\/[\w.-]+)$/);
     }
   }
   // Node is only in the core.

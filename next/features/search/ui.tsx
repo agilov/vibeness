@@ -1,8 +1,8 @@
 import { MessageSquare, Search, SquareChevronRight } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AgentMark, cell, Command, feature, hostOf, isShortcut, shortcut, useLive } from '@vibeness/sdk/window';
-import { Over, TopAction } from '@features/desktop';
-import type { Found } from './api.ts';
+import type { Found } from '@vibeness/sdk/internal';
+import { AgentMark, cell, Command, feature, hostOf, isShortcut, shortcut, TopAction, useLive } from '@vibeness/sdk/window/internal';
+import { OverWindow } from '@vibeness/sdk/window/preview';
 import './search.css';
 
 const RECENT = 8;
@@ -35,8 +35,8 @@ export default feature((v) => {
     const [chosen, setChosen] = useState(0);
     const [answer, setAnswer] = useState<{ query: string; found: Found[]; failed?: true }>({ query: '', found: [] });
     const wanted = query.trim();
-    const chats = useLive(v.base.chats);
-    const agents = useLive(v.base.agents);
+    const chats = useLive(v.chats.list);
+    const agents = useLive(v.agents);
     const hosts = useLive(v.base.hosts);
     const commands = [...useLive(v.read(Command)).values()];
     const list = useRef<HTMLDivElement>(null);
@@ -145,7 +145,7 @@ export default feature((v) => {
     );
   }
 
-  v.add(Over, () => (useLive(isOpen) ? <Dialog /> : null));
+  v.add(OverWindow, () => (useLive(isOpen) ? <Dialog /> : null));
   v.add(TopAction, { title: 'Search', icon: Search, keys: shortcut('k'), run: toggle });
   const onKey = (e: KeyboardEvent) => {
     if (!isShortcut(e, 'k')) return;

@@ -1,6 +1,6 @@
 import { Badge } from '@vibeness/ui';
 import { useEffect, useState } from 'react';
-import type { WindowApi } from '@vibeness/sdk/window';
+import type { WindowApi } from '@vibeness/sdk/window/internal';
 import type { Review } from './types.ts';
 
 /** `version` changes when the files may have. */

@@ -1,9 +1,8 @@
 import { Button } from '@vibeness/ui';
 import { ArrowLeft, ArrowRight, Check } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { AgentMark, derived, feature, FolderField, useLive, type Account, type AgentInfo } from '@vibeness/sdk/window';
-import { First } from '@features/desktop';
-import { Shell } from '@features/terminal';
+import { AgentMark, derived, feature, FolderField, Shell, useLive, type Account, type AgentInfo } from '@vibeness/sdk/window/internal';
+import { First } from '@vibeness/sdk/window/preview';
 import './first.css';
 
 const STEPS = ['Agent', 'Set up', 'Folder'];
@@ -12,8 +11,8 @@ export default feature((v) => {
   const done = v.live<boolean>('done');
   // An agent without any login, such as one of the user, is ready as it is.
   const isNeeded = derived(() => {
-    const agents = v.base.agents.get();
-    return done.get() === false && v.base.chats.get().length === 0 && agents.length > 0 && !agents.some((a) => !a.missing && !a.signIn);
+    const agents = v.agents.get();
+    return done.get() === false && v.chats.list.get().length === 0 && agents.length > 0 && !agents.some((a) => !a.missing && !a.signIn);
   });
 
   /** Undefined while it is being asked. */
@@ -30,7 +29,7 @@ export default feature((v) => {
   }
 
   function View() {
-    const agents = useLive(v.base.agents);
+    const agents = useLive(v.agents);
     const features = useLive(v.base.features);
     const shell = useLive(v.read(Shell));
     const [again, setAgain] = useState(0);

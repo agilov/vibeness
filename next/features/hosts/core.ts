@@ -1,4 +1,4 @@
-import { AgentKind, AgentTool, asRoot, feature, PromptContext, readTarget, ssh, type Chat, type Seen, type Target } from '@vibeness/sdk';
+import { AgentKind, AgentTool, asRoot, feature, PromptContext, readTarget, ssh, type Chat, type Seen, type Target } from '@vibeness/sdk/internal';
 import { ask, guide } from './guide.ts';
 
 /** Which server a chat is about. That it has a password is known here, and the password only in the memory of this core. */
@@ -60,7 +60,7 @@ export default feature((v) => {
     const target = readTarget(typed);
     const hasPassword = typeof password === 'string' && password !== '';
     const job: Job = { ...target, hasPassword };
-    const chat = v.chats.create({ profile, folder: v.folder, title: `Connect ${target.address}` });
+    const chat = await v.chats.create({ profile, folder: v.folder, title: `Connect ${target.address}` });
     if (hasPassword) passwords.set(chat, { password, usedAt: Date.now() });
     jobs.set({ ...jobs.get(), [chat]: job });
     await v.chats.send(chat, ask(nameOf(job)));
@@ -68,20 +68,17 @@ export default feature((v) => {
   });
 
   /** Those that work on this computer, so the user is at home with them. */
-  const agentsHere = () =>
-    [...v.read(AgentKind).get().values()].flatMap(({ key, value }) => {
-      try {
-        return key === 'base.custom' || 'missing' in value.command() ? [] : [value.title];
-      } catch {
-        return [];
-      }
-    });
+  const agentsHere = async () => {
+    const all = [...v.read(AgentKind).get().values()].filter(({ key }) => key !== 'base.custom');
+    const there = await Promise.all(all.map(async ({ value }) => value.command()).map((asked) => asked.then((found) => !('missing' in found), () => false)));
+    return all.filter((_, at) => there[at]).map(({ value }) => value.title);
+  };
 
-  v.add(PromptContext, (chat, message, isTyped) => {
+  v.add(PromptContext, async (chat, message, { isTyped }) => {
     if (chat.from || !isVibe(message)) return null;
     if (isTyped) written.set({ ...written.get(), [chat.id]: [...(written.get()[chat.id] ?? []), message].slice(-10) });
     const job = jobs.get()[chat.id];
-    return guide(job ? { name: nameOf(job), hasPassword: job.hasPassword } : null, agentsHere());
+    return guide(job ? { name: nameOf(job), hasPassword: job.hasPassword } : null, await agentsHere());
   });
 
   /**

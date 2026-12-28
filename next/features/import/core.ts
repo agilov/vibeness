@@ -1,4 +1,4 @@
-import { AgentKind, feature, type LoginOf } from '@vibeness/sdk';
+import { AgentKind, feature, type LoginOf } from '@vibeness/sdk/internal';
 import type { FoundSession } from './types.ts';
 
 const RECENT = 10;

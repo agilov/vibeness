@@ -1,8 +1,7 @@
 import { Button } from '@vibeness/ui';
 import { ChevronDown, ChevronRight, ListTodo, Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { cell, derived, feature, useLive } from '@vibeness/sdk/window';
-import { Banner, Panel } from '@features/desktop';
+import { Banner, cell, derived, feature, Panel, useLive } from '@vibeness/sdk/window/internal';
 import { emptyDraft, NewTask, type NewDraft } from './form.tsx';
 import { overlaps } from './scope.ts';
 import { isOpen, TaskRow, type TaskView } from './task.tsx';
@@ -24,7 +23,7 @@ export default feature((v) => {
   /** Newest first. What an agent does is read from its chat, so it is right after a crash, too. */
   const views = derived((): TaskView[] => {
     const all = tasks.get() ?? [];
-    const chats = new Map(v.base.chats.get().map((c) => [c.id, c.status]));
+    const chats = new Map(v.chats.list.get().map((c) => [c.id, c.status]));
     const started = all.filter((t) => t.state === 'started');
     return all
       .map((task) => {
@@ -45,7 +44,7 @@ export default feature((v) => {
     // Its folder is on another computer, and working copies are made on this one.
     const isThere = useLive(v.app.here) !== null;
     // Where the user is at work. In a working copy, that is the repository it was made from.
-    const at = useLive(v.base.chats).find((c) => c.id === chat)?.folder ?? usual;
+    const at = useLive(v.chats.list).find((c) => c.id === chat)?.folder ?? usual;
     const folder = all.find((t) => t.copy?.dir === at)?.folder ?? at;
     const [opened, setOpened] = useState<string | null>(waiting[0]?.id ?? null);
     const profile = useLive(v.app.profile);

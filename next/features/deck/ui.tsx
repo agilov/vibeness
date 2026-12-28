@@ -1,9 +1,8 @@
 import { Button } from '@vibeness/ui';
 import { Plus, Wrench, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { CALLED, cell, CHIP, derived, feature, useLive, usePopover, type Called, type Entry, type FeatureInfo, type NewChip, type ToPanel } from '@vibeness/sdk/window';
-import { AboveComposer, ComposerMenu, ComposerPlace } from '@features/composer';
-import { Card, Log, Over } from '@features/panel';
+import { AboveComposer, CALLED, Card, cell, CHIP, ComposerMenu, ComposerPlace, derived, feature, Log, useLive, usePopover, type Called, type Entry, type FeatureInfo, type NewChip, type ToPanel } from '@vibeness/sdk/window/internal';
+import { OverPanel } from '@vibeness/sdk/window/preview';
 import { GUIDE, OLD } from './guide.ts';
 import { Tile, Trial, Wrong, type Place } from './tile.tsx';
 import type { Look } from './types.ts';
@@ -100,7 +99,7 @@ export default feature((v) => {
     // What the core knows, the window has yet to load. So only what works is announced.
     const working = items.get().filter((i) => i.own && i.card && !i.error);
     if (!known) {
-      if (v.base.connected.get()) known = new Set([...v.base.features.get().filter((f) => f.origin === 'project' && !f.error).map((f) => f.id), ...working.map((i) => i.own!.id)]);
+      if (v.connected.get()) known = new Set([...v.base.features.get().filter((f) => f.origin === 'project' && !f.error).map((f) => f.id), ...working.map((i) => i.own!.id)]);
       return;
     }
     const next = working.find((i) => !known!.has(i.own!.id));
@@ -111,7 +110,7 @@ export default feature((v) => {
     timer = setTimeout(() => fresh.set(null), 12_000);
   };
   lookForNew();
-  for (const source of [items, v.base.connected]) v.onStop(source.subscribe(lookForNew));
+  for (const source of [items, v.connected]) v.onStop(source.subscribe(lookForNew));
   v.onStop(() => clearTimeout(timer));
 
   // The + menu has the cards that the user wants there.
@@ -275,5 +274,5 @@ export default feature((v) => {
       </div>
     );
   }
-  v.add(Over, Deck);
+  v.add(OverPanel, Deck);
 });

@@ -1,9 +1,7 @@
 import { Button, Input } from '@vibeness/ui';
 import { Bot, Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { AgentMark, feature, useLive } from '@vibeness/sdk/window';
-import { Page } from '@features/desktop';
-import { Shell } from '@features/terminal';
+import { AgentMark, feature, Page, Shell, useLive } from '@vibeness/sdk/window';
 import { KNOWN, type Own } from './types.ts';
 import './agents.css';
 
@@ -12,7 +10,7 @@ export default feature((v) => {
 
   function View() {
     const all = useLive(added) ?? [];
-    const agents = useLive(v.base.agents);
+    const agents = useLive(v.agents);
     const shell = useLive(v.read(Shell));
     const [error, setError] = useState<string | null>(null);
     const [draft, setDraft] = useState<{ name: string; line: string } | null>(null);

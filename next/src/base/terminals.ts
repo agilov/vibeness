@@ -22,16 +22,17 @@ export class Terminals {
   private last = 0;
   private readonly heard = new Map<string, Heard>();
 
-  constructor(private readonly processes: Agents, private readonly loginsOf: (profile: string) => Record<string, string | null>) {}
+  constructor(private readonly processes: Agents, private readonly loginsOf: (profile: string) => Promise<Record<string, string | null>>) {}
 
   async open({ profile, folder, cols, rows }: NewTerminal): Promise<string> {
+    const logins = await this.loginsOf(profile);
     const id = `terminal-${profile}-${randomUUID()}`;
     const shell = process.env.SHELL || (process.platform === 'win32' ? 'powershell.exe' : process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash');
     await this.processes.start(id, {
       command: shell,
       args: process.platform === 'win32' ? [] : ['-l'],
       cwd: folder,
-      env: { ...this.loginsOf(profile), CLAUDECODE: null, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'Vibeness' },
+      env: { ...logins, CLAUDECODE: null, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'Vibeness' },
       terminal: { cols: within(cols, 20, 400), rows: within(rows, 5, 200) },
     });
     return id;

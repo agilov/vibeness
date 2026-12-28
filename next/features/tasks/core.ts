@@ -1,6 +1,5 @@
 import path from 'node:path';
-import { AgentKind, AgentTool, CanRemoveChat, feature, PromptContext, type Chat } from '@vibeness/sdk';
-import { SearchSource } from '@features/search';
+import { AgentKind, AgentTool, CanRemoveChat, feature, PromptContext, SearchSource, type Chat } from '@vibeness/sdk/internal';
 import { bringTargetIn, createCopy, diffOf, discardCopy, hasCommit, keep, lookAt, planCopy, putOnTarget, removeCopy, resultOf, type Check } from './copies.ts';
 import { findRepo } from './git.ts';
 import { isInScope, overlaps, parseScope } from './scope.ts';
@@ -43,9 +42,8 @@ export default feature((v) => {
   const workOf = (chat: { id: string; profile: string }) => tasks(chat.profile).get().find((t) => t.chat === chat.id && t.state === 'started');
 
   const isWorking = ({ chat }: Task): boolean => {
-    if (!chat || !v.chats.has(chat)) return false;
-    const { run, waiting, asks } = v.chats.get(chat);
-    return Boolean(run?.working) || waiting.length > 0 || asks.length > 0;
+    const status = v.chats.list.get().find((c) => c.id === chat)?.status;
+    return status === 'working' || status === 'asks';
   };
   /** In progress, and its agent does nothing at the moment. */
   const resting = (task: Task): Task => {
@@ -105,9 +103,9 @@ export default feature((v) => {
   };
 
   /** A task that a chat has proposed begins with the settings of that chat, above all its mode. */
-  const wantsOf = ({ by, agent }: Task): Record<string, string> | undefined => {
+  const wantsOf = async ({ by, agent }: Task): Promise<Record<string, string> | undefined> => {
     if (!by || !v.chats.has(by)) return undefined;
-    const chat = v.chats.get(by);
+    const chat = await v.chats.read(by);
     if (chat.agent !== (agent ?? null)) return undefined;
     const wants = { ...chat.wants, ...Object.fromEntries(chat.options.map((o) => [o.id, o.current])) };
     return Object.keys(wants).length > 0 ? wants : undefined;
@@ -126,7 +124,7 @@ export default feature((v) => {
     try {
       await createCopy(copy);
       if (stopping) throw new Error('Tasks are being changed. Start it again.');
-      chat = v.chats.create({ profile, folder: copy.dir, title: task.title, agent: task.agent, wants: wantsOf(task) });
+      chat = await v.chats.create({ profile, folder: copy.dir, title: task.title, agent: task.agent, wants: await wantsOf(task) });
       change(profile, task.id, { state: 'started', chat, startedAt: Date.now() });
     } catch (error) {
       await discard(copy);
@@ -220,7 +218,7 @@ export default feature((v) => {
     } else if (task.state === 'started' && merging) {
       if (await hasCommit(copy, merging)) await merged(profile, id, merging);
       else change(profile, id, { merging: undefined });
-    } else if (task.state === 'started' && chat && v.chats.has(chat) && v.chats.get(chat).messages.length === 0) {
+    } else if (task.state === 'started' && chat && v.chats.has(chat) && (await v.chats.read(chat)).messages.length === 0) {
       // Its agent has not been told yet.
       await v.chats.send(chat, task.brief);
     } else await clear(profile, id);

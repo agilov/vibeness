@@ -2,8 +2,8 @@ import { Button, Input, Progress, Switch } from '@vibeness/ui';
 import { Markdown } from '@vibeness/markdown';
 import { CircleArrowUp, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { feature, useLive } from '@vibeness/sdk/window';
-import { Page, Top } from '@features/desktop';
+import { feature, Page, useLive } from '@vibeness/sdk/window/internal';
+import { Top } from '@vibeness/sdk/window/preview';
 import type { Now } from './state.ts';
 import './update.css';
 

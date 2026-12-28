@@ -1,6 +1,5 @@
 import path from 'node:path';
-import { AgentKind, AgentTool, feature, idAt, wordsOf, type Chat } from '@vibeness/sdk';
-import { SearchSource, type Found } from './api.ts';
+import { AgentKind, AgentTool, feature, idAt, SearchSource, wordsOf, type Chat, type Found } from '@vibeness/sdk/internal';
 import { ChatIndex, isDamage, type ChatFilter, type ChatSource, type Said } from './chat-index.ts';
 import { NOT_INSTRUCTIONS, showChat, showHits, showList } from './tools.ts';
 
@@ -38,7 +37,7 @@ export default feature((v) => {
       .map((c) => ({
         key: c.id, profile: c.profile, agent: kinds.get().get(c.agent ?? '')?.value.title ?? 'an agent', title: c.title, folder: c.folder, at: c.at, running: c.status === 'working' || c.status === 'asks',
         stamp: `${c.at} ${c.status} ${c.title}`,
-        load: () => saidIn(v.chats.get(c.id)),
+        load: async () => saidIn(await v.chats.read(c.id)),
       }));
   /** Brings the index up to date and asks it. One that is damaged is built again, once. */
   const ask = async <T>(question: () => T): Promise<T> => {

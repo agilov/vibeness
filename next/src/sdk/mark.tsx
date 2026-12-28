@@ -1,4 +1,4 @@
-import type { AgentInfo } from '../base/core.ts';
+import type { AgentInfo } from './types.ts';
 
 /** The sign of an agent, as its feature has drawn it; for one without, a plain one. */
 export function AgentMark({ agent: { mark }, size = 16 }: { agent: Pick<AgentInfo, 'mark'>; size?: number }) {

@@ -1,4 +1,4 @@
-import { cell, derived, type Readable, type WindowApi } from '@vibeness/sdk/window';
+import { cell, derived, type Readable, type WindowApi } from '@vibeness/sdk/window/internal';
 import { EMPTY_LAYOUT, placeNew, type Kept, type SidebarLayout } from './layout.ts';
 
 export type Change = (by: (layout: SidebarLayout) => SidebarLayout) => void;
@@ -13,8 +13,8 @@ export function orderOf(v: WindowApi, failed: (error: Error) => void): { layout:
     const mine = own.get();
     const ahead = mine?.profile === v.app.profile.get() && (mine.rev === null || mine.rev > (told?.rev ?? -1));
     // Without an order the chats are still there.
-    const known = ahead ? mine.layout : (told ?? (v.base.connected.get() ? EMPTY_LAYOUT : null));
-    return known && placeNew(known, v.base.chats.get().map((c) => c.id));
+    const known = ahead ? mine.layout : (told ?? (v.connected.get() ? EMPTY_LAYOUT : null));
+    return known && placeNew(known, v.chats.list.get().map((c) => c.id));
   });
 
   let sending = Promise.resolve();

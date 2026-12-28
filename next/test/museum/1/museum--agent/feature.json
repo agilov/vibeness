@@ -1,0 +1,4 @@
+{
+  "id": "museum--agent", "name": "An agent", "description": "An agent that takes its time to say how it is started", "api": 1, "version": "1.0.0",
+  "settings": [{ "id": "program", "name": "Program", "type": "text", "default": "" }]
+}

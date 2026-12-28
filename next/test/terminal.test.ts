@@ -324,8 +324,8 @@ test('it can be off, comes back with its shells, and two windows open only one',
 test('another feature has a command run, and hears of its end', async () => {
   writeFeature(path.join(home, 'user-features'), 'asks', {
     'ui.tsx': `import { feature, useLive } from '@vibeness/sdk/window';
-      import { Page } from '@features/desktop';
-      import { Shell } from '@features/terminal';
+      import { Page } from '@vibeness/sdk/window';
+      import { Shell } from '@vibeness/sdk/window';
       import { useState } from 'react';
       export default feature((v) => v.add(Page, { title: 'Asks', icon: () => null, render: () => {
         const shell = useLive(v.read(Shell));

@@ -12,6 +12,7 @@
     "release": "bun scripts/release.ts",
     "pack": "bun scripts/pack.ts",
     "devtools": "bun scripts/devtools-package.ts",
+    "api": "bun scripts/api.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun scripts/test.ts",
     "real": "bun test/real.ts",

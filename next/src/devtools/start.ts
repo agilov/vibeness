@@ -10,7 +10,7 @@ import { Core, type CoreOptions } from '../base/core.ts';
 import type { Build } from '../platform/builder.ts';
 import { lockHome } from '../platform/lock.ts';
 import { AgentProcesses } from '../program/agents.ts';
-import type { Site } from '../sdk/core.ts';
+import type { Site } from '../sdk/internal.ts';
 
 export const BASE = '/__vibeness';
 /** What the page needs to load the script with the frame. */

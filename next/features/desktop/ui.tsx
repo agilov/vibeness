@@ -1,7 +1,7 @@
 import { ArrowLeft, PanelLeft, PanelRight, Plus, Settings } from 'lucide-react';
 import { type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
-import { All, cell, Command, Composer, feature, Feed, isShortcut, NO_CHAT, One, Root, shortcut, useDerived, useLive, usePopover } from '@vibeness/sdk/window';
-import { Banner, First, Over, Page, Panel, Sidebar, Top, TopAction } from './api.ts';
+import { All, Banner, cell, Command, Composer, feature, Feed, isShortcut, NO_CHAT, One, Page, Panel, shortcut, TopAction, useDerived, useLive, usePopover } from '@vibeness/sdk/window/internal';
+import { First, OverWindow, Root, Sidebar, Top } from '@vibeness/sdk/window/preview';
 import './desktop.css';
 
 /** The key of no panel: the list of them. */
@@ -99,8 +99,8 @@ export default feature((v) => {
     const top = useLive(v.read(Top));
     const actions = [...useLive(v.read(TopAction)).values()];
     const chatId = useLive(chosen);
-    const title = useLive(v.base.chats).find((c) => c.id === chatId)?.title;
-    const connected = useLive(v.base.connected);
+    const title = useLive(v.chats.list).find((c) => c.id === chatId)?.title;
+    const connected = useLive(v.connected);
     const safe = useLive(v.base.safe);
     const open = useLive(panel);
     const count = useCounts().reduce((sum, n) => sum + n, 0);
@@ -171,8 +171,8 @@ export default feature((v) => {
 
   function ChatView() {
     const id = useLive(chosen);
-    const known = useLive(v.base.chats).some((c) => c.id === id);
-    const chat = useLive(id && known ? v.base.chat(id) : none);
+    const known = useLive(v.chats.list).some((c) => c.id === id);
+    const chat = useLive(id && known ? v.chats.live(id) : none);
     const feed = useLive(v.read(Feed));
     const composer = useLive(v.read(Composer));
     const banners = useLive(v.read(Banner));
@@ -208,7 +208,7 @@ export default feature((v) => {
   function Window() {
     const now = useLive(page);
     const pages = useLive(v.read(Page));
-    const over = useLive(v.read(Over));
+    const over = useLive(v.read(OverWindow));
     const folded = useLive(width) === 0;
     const open = useLive(panel);
     const ownWidth = useLive(panelWidth);

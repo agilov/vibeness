@@ -1,6 +1,9 @@
 /* ─── In the sidebar and at the chat ─── */
 .hosts-mark, .hosts-sign { display: inline-flex; flex: none; color: var(--text-muted); }
 .hosts-mark[data-away='true'], .hosts-sign[data-away='true'] { opacity: 0.5; }
+.hosts-place { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 4px 6px; color: var(--text-muted); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.hosts-place-name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hosts-place-end { margin: 0 1px; color: var(--text-muted); font-size: var(--font-size-sm); line-height: var(--leading-sm); opacity: 0.45; user-select: none; }
 .hosts-away { display: flex; align-items: center; gap: 8px; padding: 0 4px 8px; color: var(--text-secondary); font-size: var(--font-size-md); line-height: var(--leading-md); overflow-wrap: anywhere; }
 .hosts-away > svg { flex: none; }
 .hosts-away > span { flex: 1; min-width: 0; }

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import path from 'node:path';
-import { feature } from '@vibeness/sdk';
+import { feature } from '@vibeness/sdk/internal';
 import type { Now } from './state.ts';
 
 const DAY = 24 * 60 * 60_000;

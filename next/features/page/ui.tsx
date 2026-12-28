@@ -1,9 +1,7 @@
 import { Camera, Crop, Crosshair, X } from 'lucide-react';
 import { useState } from 'react';
-import { cell, CHIP, derived, feature, isMac, useLive, type NewChip } from '@vibeness/sdk/window';
-import { AboveComposer, BeforeSend, ComposerAction, ComposerMenu } from '@features/composer';
-import { ToolLook } from '@features/feed';
-import { Card } from '@features/panel';
+import { AboveComposer, Card, cell, CHIP, ComposerAction, ComposerMenu, derived, feature, IconButton, isMac, ToolLook, useLive, type NewChip } from '@vibeness/sdk/window/internal';
+import { BeforeSend } from '@vibeness/sdk/window/preview';
 import './page.css';
 
 /** What the tools of the agent are doing, by their names behind `page_`. */
@@ -94,10 +92,10 @@ export default feature((v) => {
     // A new chat had no name yet. In any other one, somebody else may have written at the same time.
     const own = v.app.chat.get();
     const look = () => {
-      const chat = v.base.chats.get().find((c) => c.at >= since && (own === null || c.id === own));
+      const chat = v.chats.list.get().find((c) => c.at >= since && (own === null || c.id === own));
       if (!chat) return;
       stopLooking();
-      const source = v.base.chat(chat.id);
+      const source = v.chats.live(chat.id);
       const read = () => {
         const message = source.get().messages.find((m) => m.role === 'user' && m.at >= since);
         if (!message) return;
@@ -107,7 +105,7 @@ export default feature((v) => {
       stopLooking = source.subscribe(read);
       read();
     };
-    stopLooking = v.base.chats.subscribe(look);
+    stopLooking = v.chats.list.subscribe(look);
     look();
   } else sessionStorage.removeItem(SENDING);
 
@@ -144,13 +142,13 @@ export default feature((v) => {
   // ── The sign at the crystal ──
 
   const badge = derived(() => {
-    const all = v.base.chats.get().map((c) => c.status);
+    const all = v.chats.list.get().map((c) => c.status);
     return all.includes('asks') ? 'asks' : all.includes('working') ? 'works' : null;
   });
   const tellBadge = () => say({ badge: badge.get() });
 
   window.addEventListener('message', onMessage);
-  const stopBadge = v.base.chats.subscribe(tellBadge);
+  const stopBadge = v.chats.list.subscribe(tellBadge);
   v.onStop(() => {
     leaveKey();
     stopSent();
@@ -167,11 +165,7 @@ export default feature((v) => {
 
   const pick = () => say({ pick: true });
   function Pick() {
-    return (
-      <button type="button" className="dt-mic-btn" aria-label="Pick an element of the page" title={`Pick an element (${isMac ? '⌘' : 'Ctrl+'}E)`} onMouseDown={(e) => e.preventDefault()} onClick={pick}>
-        <Crosshair size={15} />
-      </button>
-    );
+    return <IconButton label="Pick an element of the page" about={`Pick an element (${isMac ? '⌘' : 'Ctrl+'}E)`} icon={Crosshair} onClick={pick} />;
   }
   function Trouble() {
     const text = useLive(trouble);

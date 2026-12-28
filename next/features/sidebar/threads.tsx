@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronRight, FolderPlus, ListFilter, MoreHorizontal, Trash2 } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type KeyboardEvent, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { All, type AgentInfo, type ChatSummary, type Entry } from '@vibeness/sdk/window';
+import { All, type AgentInfo, type ChatSummary, type Entry } from '@vibeness/sdk/window/internal';
 import { INDENT, useDrag } from './drag.ts';
 import type { Row } from './drop.ts';
 import { addGroup, chatsIn, editGroup, find, move, step, type GroupItem, type Place, type SidebarItem, type SidebarLayout } from './layout.ts';

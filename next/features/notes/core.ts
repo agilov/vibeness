@@ -1,5 +1,4 @@
-import { AgentTool, feature } from '@vibeness/sdk';
-import { SearchSource } from '@features/search';
+import { AgentTool, feature, SearchSource } from '@vibeness/sdk/internal';
 
 export default feature((v) => {
   const notes = v.state<string[]>('all', []);

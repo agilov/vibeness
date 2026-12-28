@@ -1,7 +1,6 @@
 import { Check, ChevronDown, ChevronRight, ChevronUp, Loader2, RotateCw } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { AgentMark, feature, keepInView, useLive, usePopover, type AgentInfo, type Chat, type Option } from '@vibeness/sdk/window';
-import { ComposerFooter } from '@features/composer';
+import { AgentMark, ComposerFooter, feature, keepInView, useLive, usePopover, type AgentInfo, type Chat, type Option } from '@vibeness/sdk/window/internal';
 import { modelsOf, tierOf, usualOf, type Model } from './models.ts';
 import './choices.css';
 
@@ -11,11 +10,11 @@ export default feature((v) => {
 
   /** What there is to choose, and what is chosen, for this chat or the next one. */
   function useChoices(chat: Chat | null) {
-    const agents = useLive(v.base.agents);
-    const client = useLive(v.base.client).kind;
+    const agents = useLive(v.agents);
+    const client = useLive(v.client).kind;
     const start = useLive(v.app.start);
     const profile = useLive(v.app.profile);
-    const kept = useLive(v.base.profiles).find((p) => p.id === profile)?.wants;
+    const kept = useLive(v.profiles).find((p) => p.id === profile)?.wants;
     const agent = agents.find((a) => a.id === (chat ? chat.agent : start.agent)) ?? (chat?.agent ? undefined : agents[0]);
     // Before the first answer, what the agent offered the last time.
     const options = chat?.options.length ? chat.options : (agent?.options ?? []);
