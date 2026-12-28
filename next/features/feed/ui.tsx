@@ -1,6 +1,6 @@
 import { ArrowDown, ArrowLeft } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { All, cell, feature, Feed, isActive, useLive, type Chat, type Message, type Subagent } from '@vibeness/sdk/window';
+import { All, feature, Feed, isActive, useLive, type Chat, type Message, type Subagent } from '@vibeness/sdk/window';
 import { AboveComposer } from '@features/composer';
 import { MessageFooter, ToolLook, type ToolCall } from './api.ts';
 import { AskCard, AskFrame } from './asks.tsx';
@@ -74,7 +74,7 @@ export default feature((v) => {
     }, [most, viewport]);
     const { id } = chat;
     const addressOf = useCallback((file: string) => v.base.file(id, file), [id]);
-    const openSubagent = useCallback((agent: string) => shown.set({ chat: id, id: agent }), [id]);
+    const openSubagent = useCallback((agent: string) => v.app.subagent.set({ chat: id, id: agent }), [id]);
     const close = useCallback(() => setPicture(null), []);
     return (
       <>
@@ -101,13 +101,11 @@ export default feature((v) => {
     );
   }
 
-  /** The subagent on screen, by chat. The composer below stays: what is written there goes to the agent of the chat. */
-  const shown = cell<{ chat: string; id: string } | null>(null);
-
+  /** The composer below stays: what is written there goes to the agent of the chat. */
   function SubagentView({ chat, agent }: { chat: Chat; agent: Subagent }) {
     const back = agent.parent;
     const from = chat.subagents.find((a) => a.id === back);
-    const goBack = useCallback(() => shown.set(back === null ? null : { chat: chat.id, id: back }), [back, chat.id]);
+    const goBack = useCallback(() => v.app.subagent.set(back === null ? null : { chat: chat.id, id: back }), [back, chat.id]);
     useEffect(() => {
       const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !e.defaultPrevented && goBack();
       window.addEventListener('keydown', onKey);
@@ -130,7 +128,7 @@ export default feature((v) => {
   }
 
   function View({ chat }: { chat: Chat }) {
-    const open = useLive(shown);
+    const open = useLive(v.app.subagent);
     const agent = open?.chat === chat.id ? chat.subagents.find((a) => a.id === open.id) : undefined;
     const works = chat.run?.working ?? false;
     // What waits behind an answer is above the composer, where it can be changed.

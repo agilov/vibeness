@@ -51,7 +51,9 @@ const remembered = (name: string) => {
 const folder = cell(given?.folder ?? '');
 const start = cell<ReturnType<WindowApi['app']['start']['get']>>({ wants: {} });
 const chat = remembered('chat');
-const app: WindowApi['app'] = { profile: connection.profile, chat, page: cell<string | null>(null), draft, folder, start };
+const subagent = cell<{ chat: string; id: string } | null>(null);
+chat.subscribe(() => subagent.get()?.chat !== chat.get() && subagent.set(null));
+const app: WindowApi['app'] = { profile: connection.profile, chat, subagent, page: cell<string | null>(null), draft, folder, start };
 
 const profiles = derived(() => connection.state<Profile[]>('base.profiles').get() ?? []);
 const allChats = connection.state<ReturnType<WindowApi['base']['chats']['get']>>('base.chats');
