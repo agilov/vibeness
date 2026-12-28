@@ -15,7 +15,7 @@ import { inflateRawSync } from 'node:zlib';
 import { headOf } from '../program/releases.ts';
 import type { Cloud } from './cloud.ts';
 import type { Hosts } from './hosts.ts';
-import { quoted, ssh, type Target } from './ssh.ts';
+import { asRoot, quoted, ssh, type Target } from './ssh.ts';
 
 const BUN = '1.3.11';
 /** Of https://github.com/oven-sh/bun/releases, SHASUMS256.txt: only these very files are put on a server. */
@@ -60,6 +60,8 @@ export interface Seen {
   /** How to call the Vibeness that is there. */
   program: string | null;
   isRunning: boolean;
+  /** Why it must not be put there now: something is in its place that does not answer, or is not ours. */
+  inTheWay: string | null;
 }
 
 export interface AgentThere {
@@ -98,7 +100,15 @@ own="$( ("\${SHELL:-/bin/sh}" -lc 'printf "\nPATH=%s\n" "$PATH"' 2>/dev/null) </
 say programs "$(PATH="$HOME/.local/bin:$own:$PATH"; for one in ${PROGRAMS.join(' ')}; do if command -v "$one" >/dev/null 2>&1; then printf '%s ' "$one"; fi; done)"
 p="$(${PROGRAM})"
 say program "$p"
-if [ -n "$p" ] && [ -f "${HOME}/server.json" ] && "$p" devices >/dev/null 2>&1; then say running 1; fi
+quick() { if command -v timeout >/dev/null 2>&1; then timeout 10 "$@"; else "$@"; fi; }
+if [ -n "$p" ] && [ -f "${HOME}/server.json" ] && quick "$p" devices >/dev/null 2>&1; then say running 1
+else
+  if command -v pgrep >/dev/null 2>&1 && pgrep -u "$(id -u)" -f 'vibeness-next/program/(program|release)' >/dev/null 2>&1; then say stuck 1; fi
+  for unit in /etc/systemd/system/vibeness-next.service "$HOME/.config/systemd/user/vibeness-next.service"; do
+    if [ -f "$unit" ] && ! grep -qF "$HOME/.vibeness-next/program/start" "$unit"; then say foreign "$unit"; fi
+  done
+fi
+say end 1
 `;
 
 /** The files in an archive of Bun, of which there is only one that counts. */
@@ -121,10 +131,13 @@ export class ServerSetup {
   constructor(private readonly options: SetupOptions) {}
 
   async look(target: Target): Promise<Seen> {
-    const { out } = await ssh(target, LOOK);
+    const { code, out } = await ssh(target, LOOK, { ms: 60_000 });
     const said = Object.fromEntries(out.split('\n').flatMap((line) => (/^\w+=/.test(line) ? [[line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1).trim()]] : [])));
     if (!said.system) throw new Error(`The server lets us in, but does not run commands. It has said: ${out.trim().slice(0, 300) || 'nothing'}`);
+    // Half an answer would look like a server without Vibeness.
+    if (code !== 0 || said.end !== '1') throw new Error('The server did not say everything in time. Try it again; if it stays like that, its login shell or Vibeness there may hang');
     return {
+      inTheWay: said.stuck === '1' ? 'Vibeness is there and its program runs, but it does not answer. Look at its log and start it again with its service; it is not replaced by itself, because agents may be at work' : said.foreign ? `There is a service for Vibeness that was not set up from here: ${said.foreign}. Ask the user what it is` : null,
       hostname: said.hostname && !/^localhost\b/.test(said.hostname) ? said.hostname.split('.')[0]! : null,
       system: said.system, name: said.name || said.system, arch: said.arch ?? '', isMusl: said.musl === '1', hasAvx2: said.avx2 === '1', isRoot: said.uid === '0', home: said.home ?? '',
       service: said.service === 'system' || said.service === 'user' ? said.service : 'none', stays: said.service !== 'user' || said.stays === 'yes',
@@ -159,6 +172,7 @@ export class ServerSetup {
     if (!trust || !existsSync(program)) throw new Error('This Vibeness is too old for that. The user has to install the newest application on this computer');
     const seen = await this.look(target);
     if (seen.isRunning) return seen;
+    if (seen.inTheWay) throw new Error(seen.inTheWay);
     if (seen.freeKb < NEEDS_KB) throw new Error(`There is too little room in ${seen.home}: ${Math.round(seen.freeKb / 1024)} MB, and it needs ${NEEDS_KB / 1_000}`);
     tell('Getting Bun for it');
     const bun = await this.bunFor(seen);
@@ -179,7 +193,7 @@ export class ServerSetup {
       tell('Sending it over');
       const tar = spawn('tar', ['-czf', '-', '-C', stage, '.'], { env: { ...process.env, COPYFILE_DISABLE: '1' }, stdio: ['ignore', 'pipe', 'ignore'] });
       const sent = await ssh(target, `set -e\nmkdir -p "${HOME}"\nchmod 700 "${HOME}"\nrm -rf "${HOME}/program.new"\nmkdir "${HOME}/program.new"\ntar -xozf - -C "${HOME}/program.new"\n"${HOME}/program.new/bun" --version`, { input: tar.stdout, ms: MOST_MINUTES * 60_000 });
-      if (sent.code !== 0 || sent.out.trim() !== BUN) throw new Error(`It arrived, and does not run there: ${(sent.errors || sent.out).trim().slice(-600)}${seen.isMusl ? '\nOn Alpine it needs two packages: apk add libstdc++ libgcc' : ''}`);
+      if (sent.code !== 0 || sent.out.trim().split('\n').at(-1) !== BUN) throw new Error(`It arrived, and does not run there: ${(sent.errors || sent.out).trim().slice(-600)}${seen.isMusl ? '\nOn Alpine it needs two packages: apk add libstdc++ libgcc' : ''}`);
     } finally {
       rmSync(stage, { recursive: true, force: true });
     }
@@ -189,9 +203,8 @@ export class ServerSetup {
     const after = await this.look(target);
     if (after.stays) return after;
     // Or it would end when the user signs out, and not come back after a new start of the server. That needs root.
-    const own = `loginctl enable-linger ${quoted(target.user)}`;
-    const { password } = target;
-    await ssh(target, password === undefined ? `sudo -n ${own}` : `sudo -S -p '' ${own}`, { ...(password !== undefined && { input: Buffer.from(`${password}\n`) }) });
+    const { script, input } = asRoot(target, `loginctl enable-linger ${quoted(target.user)}`);
+    await ssh(target, script, { input });
     return this.look(target);
   }
 
@@ -223,7 +236,8 @@ export class ServerSetup {
   }
 }
 
-const plain = (name: string) => name.replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 60);
+/** Nothing that could be an option of the program. */
+const plain = (name: string) => name.replace(/[^\p{L}\p{N} ._-]/gu, '').replace(/^[\s.-]+/, '').trim().slice(0, 60);
 
 /** Everything that is run there at every start. */
 const starting = (options: string, cloud: string | undefined) => `#!/bin/sh

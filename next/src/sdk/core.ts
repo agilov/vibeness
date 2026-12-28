@@ -9,7 +9,7 @@ import type { FeatureInfo } from '../base/features.ts';
 import type { Profile, Settings } from '../base/profiles.ts';
 import type { Terminals } from '../base/terminals.ts';
 import type { Seen, ServerSetup } from '../hosts/setup.ts';
-import { quoted, readTarget, ssh, type Target } from '../hosts/ssh.ts';
+import { asRoot, quoted, readTarget, ssh, type Target } from '../hosts/ssh.ts';
 import type { Cell, Readable } from '../kernel/cell.ts';
 import type { Offer, Releases } from '../program/messages.ts';
 import { point, type AddOptions, type Point } from '../kernel/point.ts';
@@ -20,7 +20,7 @@ export { Turns } from '../base/bring.ts';
 export type { BroughtChat, BroughtSubagent, BroughtTurn } from '../base/bring.ts';
 export type { Part } from '../base/chat.ts';
 export type { NewChip } from '../base/chats.ts';
-export { point, quoted, readTarget, ssh };
+export { asRoot, point, quoted, readTarget, ssh };
 export type { Seen, Target };
 export type { AddOptions, Cell, Chat, ChatSummary, Client, FeatureInfo, JournalLine, Offer, Point, Profile, Readable, Releases, Settings };
 
@@ -247,7 +247,8 @@ export interface ToolContent {
 export const AgentTool = point.map<Tool>('base.tool');
 
 /** Something to tell the agent with a message. Features add to a message; none can change it. */
-export const PromptContext = point.list<(chat: Chat, message: string) => string | null | undefined>('base.context');
+/** `isTyped`: the user has written it in their window, and no feature. */
+export const PromptContext = point.list<(chat: Chat, message: string, isTyped: boolean) => string | null | undefined>('base.context');
 
 /** May this chat be removed? */
 export const CanRemoveChat = point.decision<ChatSummary>('base.can-remove-chat');

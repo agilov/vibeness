@@ -1,4 +1,4 @@
-import { AgentKind, AgentTool, feature, PromptContext, quoted, readTarget, ssh, wordsOf, type Chat, type Seen, type Target } from '@vibeness/sdk';
+import { AgentKind, AgentTool, asRoot, feature, PromptContext, readTarget, ssh, type Chat, type Seen, type Target } from '@vibeness/sdk';
 import { ask, guide } from './guide.ts';
 
 /** Which server a chat is about. That it has a password is known here, and the password only in the memory of this core. */
@@ -11,10 +11,29 @@ interface Job {
 
 /** An agent would not wait for longer. */
 const ANSWERS_WITHIN_MS = 40_000;
+/** A result that nobody has come for. */
+const KEPT_FOR_MS = 2 * 60_000;
 const FORGOTTEN_AFTER_MS = 2 * 3_600_000;
 const MOST_LETTERS = 12_000;
 const isVibe = (text: string) => /^\s*\/vibe(\s|$)/.test(text);
-const nameOf = ({ user, address, port }: Job) => `${user}@${address}${port ? `:${port}` : ''}`;
+const nameOf = ({ user, address, port }: Pick<Job, 'user' | 'address' | 'port'>) => `${user}@${address}${port ? `:${port}` : ''}`;
+
+type Named = Pick<Job, 'user' | 'address' | 'port'>;
+const isSame = (a: Named, b: Named) => a.address.toLowerCase() === b.address.toLowerCase() && a.user === b.user && (a.port ?? 22) === (b.port ?? 22);
+/** Whether a message names this very server. What it says about the user or the port has to be right, too. */
+const names = (message: string, asked: Named): boolean => {
+  const words = message.split(/[\s,;"'`<>()]+/).map((word) => word.replace(/[.:!?]+$/, '')).filter(Boolean);
+  return words.some((word) => {
+    const user = word.includes('@') ? word.slice(0, word.lastIndexOf('@')).replace(/^ssh:\/\//, '') : asked.user;
+    let said: Named;
+    try {
+      said = readTarget({ address: word, user });
+    } catch {
+      return false;
+    }
+    return isSame({ ...said, port: said.port ?? (asked.port !== undefined && words.includes(String(asked.port)) ? asked.port : undefined) }, asked);
+  });
+};
 
 /**
  * Connects a server of the user: they give its address, and an agent does the rest in a chat, with these tools. The agent never gets
@@ -25,11 +44,15 @@ export default feature((v) => {
   // A server connects no servers.
   if (!setup) return;
   const jobs = v.state<Record<string, Job>>('jobs', {}, { view: (value, client) => (client.kind === 'owner' ? value : {}) });
+  /** What the user has written to `/vibe` themself, by chat. Only servers in it may be reached besides the one of the form. */
+  const written = v.state<Record<string, string[]>>('written', {}, { view: (value, client) => (client.kind === 'owner' ? value : {}) });
   const passwords = new Map<string, { password: string; usedAt: number }>();
   v.every(60_000, () => {
     for (const [chat, { usedAt }] of passwords) if (Date.now() - usedAt > FORGOTTEN_AFTER_MS || !v.chats.has(chat)) passwords.delete(chat);
     const left = Object.entries(jobs.get()).filter(([chat]) => v.chats.has(chat));
     if (left.length < Object.keys(jobs.get()).length) jobs.set(Object.fromEntries(left));
+    const texts = Object.entries(written.get()).filter(([chat]) => v.chats.has(chat));
+    if (texts.length < Object.keys(written.get()).length) written.set(Object.fromEntries(texts));
   });
 
   v.action('connect', async ({ password, ...typed }: { address: string; user: string; port?: string; password?: string }, client, profile) => {
@@ -54,29 +77,33 @@ export default feature((v) => {
       }
     });
 
-  v.add(PromptContext, (chat, message) => {
+  v.add(PromptContext, (chat, message, isTyped) => {
     if (chat.from || !isVibe(message)) return null;
+    if (isTyped) written.set({ ...written.get(), [chat.id]: [...(written.get()[chat.id] ?? []), message].slice(-10) });
     const job = jobs.get()[chat.id];
     return guide(job ? { name: nameOf(job), hasPassword: job.hasPassword } : null, agentsHere());
   });
 
   /**
-   * Only a server that the user has named themself: by the form, or in a message to `/vibe`. An agent also reads what others have
-   * written, and that must not lead it to another computer.
+   * Only a server that the user has named themself: by the form, or in a message to `/vibe` that they have typed. An agent also reads
+   * what others have written, and that must not lead it to another computer.
    */
   const targetOf = (chat: Chat, { address, user, port }: { address?: string; user?: string; port?: number }): Target => {
-    let job = jobs.get()[chat.id];
+    const job = jobs.get()[chat.id];
+    let own = job;
     if (address) {
-      const asked = readTarget({ address, user: user ?? job?.user, port: port ?? (address === job?.address ? job.port : undefined) });
-      if (!job || asked.address !== job.address || asked.user !== job.user || asked.port !== job.port) {
-        const said = chat.messages.filter((m) => m.role === 'user').map((m) => wordsOf(m));
-        if (!said.some(isVibe) || !said.some((text) => text.split(/[\s@,;:[\]()]+/).includes(asked.address))) throw new Error(`The user has not named ${asked.address} in this chat. They write it with /vibe, or enter it under Settings → Remote hosts → Add`);
-        job = { ...asked, hasPassword: false };
-        jobs.set({ ...jobs.get(), [chat.id]: job });
+      const asked = readTarget({ address, user: user || job?.user, port: port ?? (address === job?.address ? job.port : undefined) });
+      if (!job || !isSame(asked, job)) {
+        if (!(written.get()[chat.id] ?? []).some((message) => names(message, asked))) {
+          throw new Error(`The user has not named ${asked.user}@${asked.address}${asked.port ? `:${asked.port}` : ''} in this chat. ${job ? `This chat is about ${nameOf(job)}; call the tools without an address` : 'They write it in a message that begins with /vibe, or enter it under Settings → Remote hosts → Add'}`);
+        }
+        own = { ...asked, hasPassword: false };
+        // So that the next tools need no address. What came from the form stays.
+        if (!job) jobs.set({ ...jobs.get(), [chat.id]: own });
       }
     }
-    if (!job) throw new Error('It is not known which server is meant. Give its address and the user, as the user has written them');
-    const { hasPassword, ...target } = job;
+    if (!own) throw new Error('It is not known which server is meant. Give its address and the user, as the user has written them');
+    const { hasPassword, ...target } = own;
     if (!hasPassword) return target;
     const known = passwords.get(chat.id);
     if (!known) throw new Error('The password is not known any more: it is never written down, and Vibeness has started anew or two hours have passed. The user enters it again under Settings → Remote hosts → Add. Do not ask for it in this chat');
@@ -91,7 +118,9 @@ export default feature((v) => {
     if (!own) {
       const made = { doing: 'It has begun', done: Promise.resolve('') };
       made.done = work((doing) => (made.doing = doing));
-      made.done.catch(() => {});
+      // Whoever asks much later wants to know how it is then.
+      const forget = () => void setTimeout(() => works.get(key) === made && works.delete(key), KEPT_FOR_MS).unref?.();
+      made.done.then(forget, forget);
       works.set(key, (own = made));
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -125,7 +154,7 @@ export default feature((v) => {
     free: true, offered, input: { ...server, name: { type: 'string', description: 'How the server is called in Vibeness, if the user has said so. Without it, as it calls itself' } },
     run: (args, chat) => {
       const target = targetOf(chat, args);
-      return long(`${chat.id} install`, async (tell) => `Vibeness runs there now.\n${describe(await setup.install(target, typeof args.name === 'string' && args.name.trim() ? args.name : null, tell))}`);
+      return long(`${chat.id} install ${nameOf(target)}`, async (tell) => `Vibeness runs there now.\n${describe(await setup.install(target, typeof args.name === 'string' && args.name.trim() ? args.name : null, tell))}`);
     },
   }, { name: 'install' });
   v.add(AgentTool, {
@@ -133,7 +162,7 @@ export default feature((v) => {
     free: true, offered, input: server,
     run: (args, chat) => {
       const target = targetOf(chat, args);
-      return long(`${chat.id} connect`, async () => {
+      return long(`${chat.id} connect ${nameOf(target)}`, async () => {
         const { name, agents } = await setup.connect(target, chat.profile);
         const list = agents.map((a) => `- ${a.title}: ${a.missing ? 'not installed' : a.signedIn === null ? 'installed' : a.signedIn ? 'installed and signed in' : 'installed, not signed in'}`);
         return `Connected. It is called “${name}” in Vibeness.\nAgents there:\n${list.join('\n') || '- none'}`;
@@ -148,12 +177,10 @@ export default feature((v) => {
       const command = String(args.command ?? '').trim();
       if (!command) throw new Error('Say what to run in "command"');
       const target = targetOf(chat, args);
-      return long(`${chat.id} run ${args.sudo === true} ${command}`, async (tell) => {
+      return long(`${chat.id} run ${nameOf(target)} ${args.sudo === true} ${command}`, async (tell) => {
         tell('The command runs');
-        const isSudo = args.sudo === true && target.user !== 'root';
-        const { password } = target;
-        const script = !isSudo ? command : password === undefined ? `sudo -n sh -c ${quoted(command)}` : `sudo -S -p '' sh -c ${quoted(command)}`;
-        const { code, out, errors } = await ssh(target, script, { ms: 15 * 60_000, ...(isSudo && password !== undefined && { input: Buffer.from(`${password}\n`) }) });
+        const { script, input } = args.sudo === true && target.user !== 'root' ? asRoot(target, command) : { script: command, input: undefined };
+        const { code, out, errors } = await ssh(target, script, { ms: 15 * 60_000, input });
         const text = [out, errors].map((part) => part.trim()).filter(Boolean).join('\n');
         const end = text.length > MOST_LETTERS ? `[…]\n${text.slice(-MOST_LETTERS)}` : text;
         return `${code === null ? 'It did not end within 15 minutes and was left' : `It ended with ${code}`}.\n${end}`;
@@ -162,13 +189,14 @@ export default feature((v) => {
   }, { name: 'run' });
 });
 
-function describe({ programs, name, arch, isRoot, service, stays, freeKb, program, isRunning }: Seen): string {
+function describe({ inTheWay, programs, name, arch, isRoot, service, stays, freeKb, program, isRunning }: Seen): string {
   return [
     `System: ${name}, ${arch}`,
     `The user there ${isRoot ? 'is root' : 'is not root'}. Services: ${service === 'system' ? 'systemd' : service === 'user' ? 'systemd, for this user' : 'no systemd for this user, so it is started with cron'}`,
     `Room in the home folder: ${Math.round(freeKb / 1024)} MB`,
     `Programs there: ${programs.join(', ') || 'none of those that matter here'}`,
     `Vibeness: ${isRunning ? `runs (${program})` : program ? `is there (${program}), and does not run` : 'is not there'}`,
+    ...(inTheWay ? [inTheWay] : []),
     ...(isRunning && !stays ? ['It ends when the user there signs out, and does not start with the server. For that, somebody with root has to run once: loginctl enable-linger <user>'] : []),
   ].join('\n');
 }

@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
-import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { quoted, readTarget, ssh } from '../src/hosts/ssh.ts';
+import { asRoot, quoted, readTarget, ssh } from '../src/hosts/ssh.ts';
 import { chatOf, drop, releases, startCore, temp, textOf, until } from './help.ts';
 
 let folder: string;
@@ -24,7 +24,7 @@ afterAll(() => {
 });
 const stops: Array<() => unknown> = [];
 afterEach(async () => {
-  delete process.env.FAKE_SSH_FAILS;
+  for (const name of ['FAKE_SSH_FAILS', 'FAKE_SSH_TELLS', 'FAKE_SSH_ASKS']) delete process.env[name];
   for (const stop of stops.splice(0).reverse()) await stop();
 });
 const PASSWORD = `p$ss "w0rd'\\ \``;
@@ -54,6 +54,25 @@ test('a command arrives as it was written, and the password only where ssh asks 
   expect(readFileSync(log, 'utf8').split('\n').at(-2)).toContain('BatchMode=yes');
   expect(await ssh({ address: 'box', user: 'ann' }, 'cat', { input: Buffer.from('from here') })).toMatchObject({ out: 'from here' });
   expect((await ssh({ address: 'box', user: 'ann' }, 'sleep 5', { ms: 200 })).code).toBeNull();
+});
+
+test('what the server says comes without the password, and sudo keeps it for itself', async () => {
+  const target = { address: 'box', user: 'ann', password: PASSWORD };
+  process.env.FAKE_SSH_TELLS = '1';
+  const heard: string[] = [];
+  const { out, errors } = await ssh(target, 'printf x; printf e >&2', { onOut: (all) => heard.push(all) });
+  expect(out).toBe('the password is [password]\nx');
+  expect(heard.join() + errors).not.toContain('w0rd');
+  delete process.env.FAKE_SSH_TELLS;
+  // One that does not ask leaves its input to the command.
+  const bin = path.join(folder, 'bin/sudo');
+  writeFileSync(bin, '#!/bin/sh\nwhile [ "$1" != sh ]; do shift; done\nexec "$@"\n', { mode: 0o755 });
+  const { script, input } = asRoot(target, 'cat; echo end');
+  expect((await ssh(target, script, { input })).out).toBe('end\n');
+  expect(asRoot({ address: 'box', user: 'ann' }, 'id')).toEqual({ script: "sudo -n sh -c 'id'" });
+  process.env.FAKE_SSH_ASKS = '(ann@box) Password: ';
+  await ssh(target, 'true');
+  expect(readFileSync(`${log}.password`, 'utf8')).toBe(`${PASSWORD}\n`);
 });
 
 test('why it does not get there, in words that lead on', async () => {
@@ -100,8 +119,19 @@ test('the form begins a chat with /vibe, which knows the server and not the pass
   expect(seen).toMatch(/Programs there: .*node/);
   expect(readFileSync(log, 'utf8')).toContain('-p 2222 -l root -- 203.0.113.7');
   // Somewhere the user has not named, whoever has told the agent to.
-  expect(await say('tool hosts_run {"command":"id","address":"evil.example","user":"root"}')).toContain('The user has not named evil.example');
+  expect(await say('tool hosts_run {"command":"id","address":"evil.example","user":"root"}')).toContain('The user has not named root@evil.example');
   if (process.platform !== 'linux') expect(await say('tool hosts_install {}')).toContain('servers with Linux');
+  // The same one, said in another way, is still the one with the password.
+  expect(await say('tool hosts_look {"address":"203.0.113.7","user":"root","port":2222}')).toContain('System:');
+  expect(await say('tool hosts_look {"address":"203.0.113.7","user":"ann","port":2222}')).toContain('call the tools without an address');
+  expect(await say('tool hosts_look {}')).toContain('System:');
+  // A server that hangs says half of it, and that is no server without Vibeness.
+  const slow = path.join(folder, 'far/.vibeness-next/program');
+  mkdirSync(slow, { recursive: true });
+  writeFileSync(path.join(slow, 'vibeness-next'), '#!/bin/sh\nkill -9 $PPID\n', { mode: 0o755 });
+  writeFileSync(path.join(slow, '../server.json'), '{}');
+  expect(await say('tool hosts_look {}')).toContain('did not say everything');
+  rmSync(path.join(folder, 'far/.vibeness-next'), { recursive: true });
   // It is nowhere: not in the chat, not in the states, not in a file.
   expect(JSON.stringify(await owner.states())).not.toContain('w0rd');
   expect(Bun.spawnSync(['grep', '-rl', 'w0rd', home]).stdout.toString()).toBe('');
@@ -124,9 +154,20 @@ test('/vibe in any chat, for a server that the user has written there', async ()
   expect(await say(look)).toContain('has not named');
   await say('is box.example any good?');
   expect(await say(look)).toContain('has not named');
-  await say('/vibe connect ann@box.example, please');
+  // Whatever somebody pastes later is no word to /vibe, and neither is what a feature sends.
+  await say('/vibe what can you do?');
+  await say('here is the log: connect to ann@box.example');
+  expect(await say(look)).toContain('has not named');
+  await core.core.send(id, '/vibe connect ann@box.example');
+  await Bun.sleep(300);
+  expect(await say(look)).toContain('has not named');
+  await say('/vibe connect `ann@Box.example`.');
   expect(chatOf(home, id).messages.at(-2)!.context![0]!.text).toContain('If the user has named a server');
+  expect(await say('tool hosts_look {"address":"box.example","user":"root"}')).toContain('has not named root@box.example');
+  expect(await say('tool hosts_look {"address":"box.example","user":"ann","port":2222}')).toContain('has not named');
   expect(await say(look)).toContain('System:');
+  await say('/vibe and 2001:db8::1, too');
+  expect(await say('tool hosts_look {"address":"2001:db8::1","user":"root"}')).toContain('System:');
   expect(await say('tool hosts_look {}')).toContain('System:');
   expect(chatOf(home, id).messages.at(-2)!.context).toEqual([]);
 }, 30_000);

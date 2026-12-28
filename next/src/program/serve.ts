@@ -1,4 +1,5 @@
 /** `login`, `logout`, `pair`, `devices` and `revoke`: a second terminal on a server asks the program that runs there. */
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline/promises';
@@ -14,9 +15,22 @@ export function announce(home: string, url: string, token: string): () => void {
   return () => rmSync(fileIn(home), { force: true });
 }
 
+/**
+ * Another user of this computer could listen at the port of a Vibeness that has ended, and would get the token and be believed. So
+ * whoever is there first shows that they know it.
+ */
+async function isOurs(url: string, token: string): Promise<boolean> {
+  const nonce = randomBytes(24).toString('hex');
+  const said = await fetch(`${url}/proof?nonce=${nonce}`, { signal: AbortSignal.timeout(8_000) }).then((r) => (r.ok ? r.text() : ''), () => '');
+  const right = proofOf(token, nonce);
+  return said.length === right.length && timingSafeEqual(Buffer.from(said), Buffer.from(right));
+}
+export const proofOf = (token: string, nonce: string): string => createHmac('sha256', token).update(`vibeness server ${nonce}`).digest('hex');
+
 async function ask<T>(home: string, action: string, args: object = {}): Promise<T> {
   if (!existsSync(fileIn(home))) throw new Error(`No server runs with the home ${home}. Start one with --serve`);
   const { url, token } = JSON.parse(readFileSync(fileIn(home), 'utf8')) as { url: string; token: string };
+  if (!(await isOurs(url, token))) throw new Error(`The server with the home ${home} does not answer`);
   const response = await fetch(`${url}/call`, { method: 'POST', headers: { 'x-token': token }, body: JSON.stringify({ action, args }) }).catch(() => {
     throw new Error(`The server with the home ${home} does not answer`);
   });

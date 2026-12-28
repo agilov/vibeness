@@ -739,7 +739,7 @@ export class Core {
       });
     chat<{ chat: string; text: string; chips?: unknown }>('send', async ({ chat, text, chips }, client, call) => {
       if (client.kind === 'project' && !(await this.chats.makeRoom(chat, MOST_AGENTS_OF_PAGES))) throw new Refused(429, `${MOST_AGENTS_OF_PAGES} agents are at work already. Wait for one, or stop it`);
-      return this.send(chat, String(text), readChips(chips, (at) => seesFolder(client, path.resolve(this.chats.get(chat).folder, at))), call);
+      return this.send(chat, String(text), readChips(chips, (at) => seesFolder(client, path.resolve(this.chats.get(chat).folder, at))), call, client.kind === 'owner');
     });
     chat('stop', ({ chat }) => this.chats.stop(chat));
     chat('offer', ({ chat }) => this.moves.offer(chat));
@@ -1036,13 +1036,13 @@ export class Core {
   }
 
   /** Features may add to a message. One that is late or fails adds nothing. */
-  async send(id: string, text: string, chips?: NewChip[], call?: string): Promise<string> {
+  async send(id: string, text: string, chips?: NewChip[], call?: string, isTyped = false): Promise<string> {
     const chat = this.chats.get(id);
     // Its agent would work somewhere else.
     if (!existsSync(chat.folder)) throw new Refused(410, 'The folder of this chat is gone, so it can only be read');
     const found = await Promise.all(
       this.points.read(PromptContext).get().map(async ({ feature, value }) => {
-        const said = await within(1_000, Promise.resolve().then(() => value(chat, text))).catch(() => null);
+        const said = await within(1_000, Promise.resolve().then(() => value(chat, text, isTyped))).catch(() => null);
         return said ? [{ feature, text: said }] : [];
       }),
     );
@@ -1159,6 +1159,13 @@ export class Core {
     const at = url.pathname.slice(base.length);
     try {
       // A server has no window. From outside, there is only the way for devices.
+      if (this.options.serve && at === '/proof') {
+        // For the commands in the terminal, before they say who they are (`program/serve.ts`).
+        const nonce = url.searchParams.get('nonce') ?? '';
+        if (!/^[0-9a-f]{48}$/.test(nonce)) return false;
+        res.writeHead(200, { 'content-type': 'text/plain' }).end(createHmac('sha256', this.options.token).update(`vibeness server ${nonce}`).digest('hex'));
+        return true;
+      }
       if (this.options.serve && at !== '/call' && !at.startsWith('/mcp/')) return false;
       if (at.startsWith('/assets/')) return this.sendFile(res, path.join(this.options.release, 'window'), at.slice('/assets/'.length));
       if (at.startsWith('/mcp/')) {

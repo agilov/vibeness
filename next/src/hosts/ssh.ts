@@ -1,8 +1,9 @@
 /**
  * Commands on another computer, with the `ssh` of this one: its settings, its keys and what it knows of others count here, too.
- * A password goes to `ssh` alone. It is neither in what is run nor in any file.
+ * A password goes to `ssh` alone, and only when the server itself asks for it. It is neither in what is run nor in any file, and what
+ * comes back is without it.
  */
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -52,16 +53,45 @@ export function readTarget({ address, user, port }: { address: unknown; user?: u
   return { address: host, user: name, ...(number !== undefined && { port: number }) };
 }
 
+/** As root. With a password, `sudo` reads it from the input, and the command gets none of it, also when `sudo` has not asked. */
+export const asRoot = ({ password }: Target, command: string): { script: string; input?: Buffer } =>
+  password === undefined ? { script: `sudo -n sh -c ${quoted(command)}` } : { script: `sudo -S -p '' sh -c ${quoted(`exec </dev/null\n${command}`)}`, input: Buffer.from(`${password}\n`) };
+
 /** One word for a shell. */
 export const quoted = (text: string): string => `'${text.replaceAll("'", `'\\''`)}'`;
 
+/** Answers only for this server. On the way there may be others that ask, such as a jump host from the settings of the user. */
+const ASK = `#!/bin/sh
+set -f
+IFS='
+'
+for who in $VIBENESS_SSH_ASKED; do
+  case "$1" in
+    "$who's password"*|"($who) "*) printf '%s\\n' "$VIBENESS_SSH_PASSWORD"; exit 0 ;;
+  esac
+done
+exit 1
+`;
+
+/** The names under which `ssh` may ask: as it was typed, and as the settings of the user call it. */
+async function askedAs({ address, user, port }: Target): Promise<string> {
+  const said = await new Promise<string>((resolve) =>
+    execFile('ssh', ['-G', ...(port ? ['-p', String(port)] : []), '-l', user, '--', address], { timeout: 5_000 }, (_error, out) => resolve(out ?? '')),
+  );
+  const names = said.split('\n').flatMap((line) => /^(?:hostname|hostkeyalias) (\S+)$/.exec(line)?.[1] ?? []);
+  return [...new Set([address, ...names])].map((name) => `${user}@${name}`).join('\n');
+}
+
 /** Runs a script in the plain shell of the server. */
-export function ssh(target: Target, script: string, { input, ms = 40_000, onOut }: SshOptions = {}): Promise<Done> {
+export async function ssh(target: Target, script: string, { input, ms = 40_000, onOut }: SshOptions = {}): Promise<Done> {
   const { address, user, port, password } = target;
+  const asked = password === undefined ? '' : await askedAs(target);
+  // The server knows it, and could say it.
+  const without = (text: string) => (password === undefined || password.length < 3 ? text : text.replaceAll(password, '[password]'));
   const folder = password === undefined ? null : mkdtempSync(path.join(os.tmpdir(), 'vibeness-ssh-'));
   const asks = folder && path.join(folder, 'ask');
   if (asks) {
-    writeFileSync(asks, '#!/bin/sh\nprintf \'%s\\n\' "$VIBENESS_SSH_PASSWORD"\n');
+    writeFileSync(asks, ASK);
     chmodSync(asks, 0o700);
   }
   const options = {
@@ -74,7 +104,7 @@ export function ssh(target: Target, script: string, { input, ms = 40_000, onOut 
   };
   const args = [...Object.entries(options).flatMap(([name, value]) => ['-o', `${name}=${value}`]), ...(port ? ['-p', String(port)] : []), '-l', user, '--', address, `sh -c ${quoted(script)}`];
   return new Promise<Done>((resolve, reject) => {
-    const env = { ...process.env, ...(asks && { SSH_ASKPASS: asks, SSH_ASKPASS_REQUIRE: 'force', DISPLAY: process.env.DISPLAY ?? ':0', VIBENESS_SSH_PASSWORD: password }) };
+    const env = { ...process.env, ...(asks && { SSH_ASKPASS: asks, SSH_ASKPASS_REQUIRE: 'force', DISPLAY: process.env.DISPLAY ?? ':0', VIBENESS_SSH_ASKED: asked, VIBENESS_SSH_PASSWORD: password }) };
     const child = spawn('ssh', args, { env, stdio: ['pipe', 'pipe', 'pipe'] });
     let [out, errors] = ['', ''];
     let isLate = false;
@@ -84,7 +114,7 @@ export function ssh(target: Target, script: string, { input, ms = 40_000, onOut 
     }, ms);
     child.stdout.setEncoding('utf8').on('data', (text: string) => {
       out = (out + text).slice(-MOST_LETTERS);
-      onOut?.(out);
+      onOut?.(without(out));
     });
     child.stderr.setEncoding('utf8').on('data', (text: string) => (errors = (errors + text).slice(-MOST_LETTERS)));
     // It may end before it has read everything.
@@ -98,8 +128,8 @@ export function ssh(target: Target, script: string, { input, ms = 40_000, onOut 
     child.on('close', (code) => {
       clearTimeout(late);
       // 255 is that of `ssh` itself.
-      if (code === 255 && !isLate) reject(new Error(whyNot(target, errors)));
-      else resolve({ code: isLate ? null : code, out, errors });
+      if (code === 255 && !isLate) reject(new Error(whyNot(target, without(errors))));
+      else resolve({ code: isLate ? null : code, out: without(out), errors: without(errors) });
     });
   }).finally(() => folder && rmSync(folder, { recursive: true, force: true }));
 }
