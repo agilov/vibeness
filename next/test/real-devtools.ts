@@ -46,6 +46,8 @@ try {
     await until('the end of the turn', async () => {
       const now = chatOf(home, chat);
       if (now.asks.length > 0) {
+        // A long one has to be read to its end.
+        await panel.frameLocator('iframe[title=Permission]').locator('pre, b').evaluateAll((all) => all.forEach((e) => (e.scrollTop = e.scrollHeight))).catch(() => {});
         await Bun.sleep(900);
         await panel.frameLocator('iframe[title=Permission]').locator('button.ds-btn-primary').first().click({ timeout: 5_000 }).then(() => asked++, () => {});
       }

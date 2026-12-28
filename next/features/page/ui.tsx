@@ -185,7 +185,7 @@ export default feature((v) => {
   function About() {
     const [title] = useState(() => window.parent.document.title);
     const folder = useLive(v.app.folder);
-    return <p style={{ margin: 0 }}>{title}<br /><small>{folder}</small></p>;
+    return <p style={{ margin: 0, overflowWrap: 'anywhere' }}>{title}<br /><small>{folder}</small></p>;
   }
   v.add(ComposerAction, Pick);
   v.add(AboveComposer, Trouble);

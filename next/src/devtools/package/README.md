@@ -3,7 +3,7 @@
 <p align="center">A chat with your own coding agent, right on the page you are developing, and a deck of tools that it makes for you.</p>
 
 - **Your agent, your login.** Claude Code, Codex or Antigravity, as they are installed on your computer.
-- **It works on the page with you.** Point at an element instead of describing it. In a React project served by Vite, the agent is told the file and the line, too.
+- **It works on the page with you.** Point at an element instead of describing it. Served by Vite, the agent is told the file and the line, too (React, Svelte), or the file (Vue).
   It can look at the page, click and type in it, and you see its cursor.
 - **What an answer has changed** is shown below it, with one click to take it back. Files that no edit of the agent names are listed and left alone, unless you tick them.
 - **Tools of the project.** “Make a tool to switch the signed-in user”: a card with buttons appears in the panel, without loading the page again.
@@ -27,7 +27,7 @@ export default defineConfig({
 });
 ```
 
-Start the dev server and open the page as `localhost`.
+Start the dev server and open the page as `localhost`. A small crystal is in the corner: click it, or press `⌘.`.
 
 ## With any other server
 
@@ -36,7 +36,7 @@ npx @vibeness/devtools --proxy http://localhost:3000   # or: bunx @vibeness/devt
 ```
 
 It opens the same site with the panel at `http://localhost:4173`. `--port` takes another port, `--cwd` another folder for the agent to work in.
-The server has to be on this computer.
+The server has to be on this computer. If the project brings tools of its own, it asks before it runs them; `--trust` says yes at once.
 
 ## In the panel
 
@@ -140,13 +140,16 @@ Chromium says where they are. Another shell sets it on the root of the page, in 
 agent in your name, and read what the agent answers.
 
 - **The agent asks before it changes a file or runs a command**, and the question is in a frame where those scripts cannot press the button.
+  A long one has to be read to its end first. Safari and Firefox do not tell whether a page has covered the frame, so there the answer is given in a small window.
 - **It does not ask before it reads.** Claude Code may read your project, Codex in its read-only mode possibly every file that you can read. What it has read it may say in
   the chat, and there a script can read it. So keep secrets out of reach where you do not trust the page.
 - `trustPage: true` gives up the questions: then every script on the page can do whatever your agent can.
 - **Scripts can also call the actions of your tools.** So do not write one that runs a command, a query or a path that it is given.
-- **Tools of a project run without a question** in its dev server, as its `vite.config.ts` does. <!-- TODO at the merge: --trust, for tools of a cloned project behind the proxy -->
-- **Only on this computer.** The panel answers browsers on this computer that open the page as `localhost` or `127.0.0.1`. Not the network, even with `vite --host`, and no
-  website that leads its own name to your computer or asks from elsewhere. <!-- TODO at the merge: the rules for the network, and for the frame of the question -->
+- **Tools of a project run without a question** in its dev server, as its `vite.config.ts` does. Behind the proxy, where the server may have nothing to do with these files,
+  you are asked once for each project.
+- **Only on this computer.** The panel answers browsers on this computer that open the page as `localhost` or `127.0.0.1`. Not the network, even with `vite --host`, not
+  another website, also one on another port of this computer, and not a tunnel such as ngrok that says for whom it asks. **A tunnel that hides that cannot be told from
+  you**, so do not open one to a server with DevTools.
 - **Chats stay out of the project.** They are in `~/.vibeness-next/devtools`, where nobody commits them and no server gives them away, together with the files that answers have changed.
   Two dev servers of one project have chats of their own.
 
