@@ -47,7 +47,9 @@ export async function placeOf(folder: string): Promise<Place | null> {
 export class Shadow {
   private readonly dir: string;
   private queue: Promise<unknown> = Promise.resolve();
+  /** Settings of theirs that hold for us, and where theirs are. They are asked for once. */
   private known: string[] | null = null;
+  private exclude = '';
 
   /** `folder`: where all of them are. `hidden`: what of Vibeness itself may lie in the repository. */
   constructor(folder: string, private readonly root: string, private readonly hidden: string) {
@@ -66,6 +68,9 @@ export class Shadow {
 
   /** What of their settings says how this disk works, and which files are nobody's business. */
   private async prepare(left: () => number): Promise<void> {
+    // Whoever was stopped has left it. We are the only one.
+    rmSync(path.join(this.dir, 'index.lock'), { force: true });
+    if (this.known && existsSync(path.join(this.dir, 'ready'))) return this.hide();
     const at = (await text(this.root, ['rev-parse', '--git-path', 'index', '--git-path', 'objects', '--git-path', 'info/exclude', '--show-object-format'], { timeout: left() })).trimEnd().split('\n');
     const [index, objects, exclude] = at.slice(0, 3).map((p) => path.resolve(this.root, p)) as [string, string, string];
     const settings = (await text(this.root, ['config', '-z', '--get-regexp', '^core\\.(filemode|ignorecase|precomposeunicode|symlinks|excludesfile)$'], { timeout: left(), codes: [0, 1] })).split('\0').filter(Boolean);
@@ -79,15 +84,18 @@ export class Shadow {
       writeFileSync(path.join(this.dir, 'info/attributes'), AS_THEY_ARE);
       writeFileSync(path.join(this.dir, 'root'), this.root);
     }
-    // Whoever was stopped has left it. We are the only one.
-    rmSync(path.join(this.dir, 'index.lock'), { force: true });
     mkdirSync(path.join(this.dir, 'objects/info'), { recursive: true });
     writeFileSync(path.join(this.dir, 'objects/info/alternates'), `${objects}\n`);
-    const mine = path.relative(this.root, this.hidden).split(path.sep).join('/');
-    writeFileSync(path.join(this.dir, 'info/exclude'), `${existsSync(exclude) ? readFileSync(exclude, 'utf8') : ''}\n${mine && !mine.startsWith('..') ? `/${mine}/\n` : ''}`);
+    this.exclude = exclude;
+    this.hide();
     if (!isNew) return;
     await this.begin(index, left);
     writeFileSync(path.join(this.dir, 'ready'), '');
+  }
+
+  private hide(): void {
+    const mine = path.relative(this.root, this.hidden).split(path.sep).join('/');
+    writeFileSync(path.join(this.dir, 'info/exclude'), `${existsSync(this.exclude) ? readFileSync(this.exclude, 'utf8') : ''}\n${mine && !mine.startsWith('..') ? `/${mine}/\n` : ''}`);
   }
 
   /** With their index, git need not read files that are as they were. What it has in another form than the disk is read all the same. */

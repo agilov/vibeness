@@ -1,5 +1,5 @@
 {
   "desktop": ["desktop", "first", "sidebar", "feed", "composer", "changes", "voice", "choices", "profiles", "import", "moves", "look", "manager", "search", "tasks", "notes", "terminal", "hosts", "update", "claude", "codex", "antigravity", "agents"],
   "server": ["composer", "search", "terminal", "claude", "codex", "antigravity", "agents"],
-  "panel": ["panel", "deck", "feed", "composer", "changes", "choices", "page", "notes", "moves", "claude", "codex", "antigravity"]
+  "panel": ["panel", "deck", "feed", "composer", "changes", "voice", "choices", "page", "notes", "moves", "claude", "codex", "antigravity"]
 }

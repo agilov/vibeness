@@ -6,6 +6,7 @@ import type { Shown, ShownFile } from './types.ts';
 import './changes.css';
 
 const MOST_LINES = 600;
+const NOTHING: Shown[string] = { files: [], undone: [], ran: false };
 
 export default feature((v) => {
   /** Every message asks, and one of them follows for the chat. */
@@ -74,14 +75,17 @@ export default feature((v) => {
     const [isOpen, setOpen] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    /** Undo was pressed, and there is nothing that it could mean. */
+    const [isAsked, setAsked] = useState(false);
     const [also, setAlso] = useState<ReadonlySet<string>>(new Set());
     const at = useRef<HTMLElement>(null);
+    const { files, undone, ran } = changes ?? NOTHING;
+    const isToChoose = files.length > 0 && isAsked && also.size === 0;
     // At the end of a chat it would be below what is to be seen.
     useEffect(() => {
-      if (error) at.current?.scrollIntoView({ block: at.current.offsetHeight > window.innerHeight / 2 ? 'start' : 'nearest' });
-    }, [error]);
+      if (error || isOpen) at.current?.scrollIntoView({ block: at.current.offsetHeight > window.innerHeight / 2 ? 'start' : 'nearest' });
+    }, [error, isOpen]);
     if (!changes) return null;
-    const { files, undone, ran } = changes;
     const own = files.filter((f) => f.named);
     const others = files.filter((f) => !f.named);
     const isUndone = undone.length > 0;
@@ -96,7 +100,7 @@ export default feature((v) => {
     const toggle = () => {
       if (!isUndone && !own.some((f) => !f.stays) && also.size === 0) {
         setOpen(true);
-        return setError('No edit of the agent names these files, so choose what to take back.');
+        return setAsked(true);
       }
       setBusy(true);
       setError(null);
@@ -121,7 +125,7 @@ export default feature((v) => {
             {others.length > 0 && (
               <div className="chg-others" role="group" aria-label="Changed meanwhile">
                 <p>
-                  <span><b>Changed meanwhile.</b> No edit of the agent names {others.length === 1 ? 'this file' : 'these files'}. {ran ? 'One of its commands may have changed them, or you, or another chat.' : 'You may have changed them, or another chat.'}{mayUndo && !isUndone && free.length > 0 && ' Undo leaves out what is not ticked.'}</span>
+                  <span><b>Changed meanwhile.</b> No edit of the agent names {others.length === 1 ? 'this file' : 'these files'}. {ran ? `One of its commands may have changed ${others.length === 1 ? 'it' : 'them'}, or you, or another chat.` : `You may have changed ${others.length === 1 ? 'it' : 'them'}, or another chat.`}{mayUndo && !isUndone && free.length > 0 && (isToChoose ? <b> Tick what to take back.</b> : ' Undo leaves out what is not ticked.')}</span>
                   {mayUndo && !isUndone && free.length > 1 && <button type="button" onClick={() => choose(free.map((f) => f.path), !free.every((f) => also.has(f.path)))}>{free.every((f) => also.has(f.path)) ? 'None' : 'All'}</button>}
                 </p>
                 <ul>{others.map(row)}</ul>

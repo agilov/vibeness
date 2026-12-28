@@ -26,6 +26,12 @@ export default feature((v) => {
       failed(chat)(error as Error);
     }
   };
+  // It is about what was just done. Whoever goes on has read it.
+  v.onStop(v.app.sent.subscribe(() => said.set(null)));
+  v.onStop(v.app.chat.subscribe(() => {
+    const about = said.get()?.chat;
+    if (!about || about !== v.app.chat.get()) said.set(null);
+  }));
   const receive = async (link: string) => {
     said.set(null);
     try {

@@ -1,1 +1,1 @@
-{ "id": "voice", "name": "Voice", "description": "Speak instead of typing; the system or the browser writes it down", "api": 1 }
+{ "id": "voice", "name": "Voice", "description": "Speak instead of typing; the system or the browser writes it down", "api": 1, "clients": ["project"] }

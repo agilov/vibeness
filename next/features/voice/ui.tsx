@@ -19,7 +19,7 @@ interface Recognition {
 type Known = { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition };
 
 const REASONS: Record<string, string> = {
-  'not-allowed': 'The microphone is not allowed. It can be changed in the settings of the system.',
+  'not-allowed': 'The microphone is not allowed. It can be changed in the settings of the browser or of the system.',
   'service-not-allowed': 'Dictation is turned off in the settings of the system.',
   'audio-capture': 'There is no microphone.',
   network: 'What writes it down cannot be reached.',

@@ -195,6 +195,10 @@ test('a tool that is written into the project is there at once; a broken one say
   await shot('deck');
   // What was counted is still there, and so is the page.
   await tile.getByRole('button', { name: 'Count 1' }).click();
+  // The button that helps is there without a click, whatever the length of the text.
+  const fixes = deck.getByRole('region', { name: 'Syntax' }).getByRole('button', { name: 'Fix with the agent' });
+  const inside = await fixes.evaluate((b) => { const at = b.getBoundingClientRect(); const box = b.closest('.deck-body')!.getBoundingClientRect(); return at.bottom <= box.bottom; });
+  expect([inside, await deck.getByRole('region', { name: 'Syntax' }).getByRole('button', { name: 'Show all' }).count()]).toEqual([true, 0]);
   // The agent hears of all of it.
   await page.keyboard.press('Escape');
   await deck.waitFor({ state: 'detached' });
@@ -218,7 +222,11 @@ test('a tool that is written into the project is there at once; a broken one say
   await panel.getByRole('button', { name: /^Tools/ }).click();
   await deck.getByRole('region', { name: 'Draws' }).getByRole('button', { name: 'Fix with the agent' }).click();
   await panel.getByRole('button', { name: 'Remove @draws' }).or(panel.locator('.comp').getByText('draws')).first().waitFor();
-  expect(await field.innerText()).toContain('This tool fails, fix it:');
+  const words = await field.innerText();
+  expect(words).toContain('This tool fails, fix it:');
+  // What helps, and nothing of React or of addresses.
+  expect(words).toContain('no theme\n    in render (ui.tsx)');
+  expect(words).not.toMatch(/http|react|token/i);
   writeFeature(tools, 'draws', { 'ui.tsx': `import { feature } from '@vibeness/sdk/window'; import { Card } from '@features/panel'; export default feature((v) => v.add(Card, { title: 'Draws', render: () => 'It draws' }));` });
   await panel.getByRole('button', { name: /^Tools/ }).click();
   await deck.getByRole('region', { name: 'Draws' }).getByText('It draws').waitFor();
@@ -226,6 +234,82 @@ test('a tool that is written into the project is there at once; a broken one say
   expect(problems.filter((p) => !/no theme/.test(p))).toEqual([]);
   await end();
 }, 60_000);
+
+test('an action that fails says so at its tool, until it works', async () => {
+  const { panel, page, project, field, shot, problems, end } = await begin('actions');
+  const files = {
+    'ui.tsx': "import { Button } from '@vibeness/ui'; import { feature } from '@vibeness/sdk/window'; import { Card } from '@features/panel'; export default feature((v) => { v.add(Card, { title: 'Users', render: () => <Button size=\"sm\" onClick={() => void v.call('load').catch(() => {})}>Load</Button> }); });",
+    'core.ts': "import { existsSync } from 'node:fs'; import { feature } from '@vibeness/sdk'; export default feature((v) => v.action('load', () => { if (!existsSync('users.json')) throw new Error('There is no users.json'); }));",
+  };
+  writeFeature(local(project), 'users', files, { name: 'Users' });
+  // Actions run where the dev server does.
+  files['core.ts'] = files['core.ts'].replace("'users.json')) throw", `${JSON.stringify(path.join(project, 'users.json'))})) throw`);
+  writeFeature(local(project), 'users', files);
+  await panel.getByRole('button', { name: /^Tools/ }).click();
+  const tile = panel.getByRole('region', { name: 'Users' });
+  await tile.getByRole('button', { name: 'Load' }).click();
+  await tile.getByRole('alert').getByText('load: There is no users.json').waitFor();
+  await shot('deck-action');
+  await tile.getByRole('button', { name: 'Fix with the agent' }).click();
+  expect(await field.innerText()).toContain('The action "load" of core.ts has failed: There is no users.json');
+  await panel.getByRole('button', { name: /^Tools/ }).click();
+  await tile.getByRole('alert').waitFor();
+  writeFileSync(path.join(project, 'users.json'), '{}');
+  await tile.getByRole('button', { name: 'Load' }).click();
+  await tile.getByRole('alert').waitFor({ state: 'detached' });
+  await page.keyboard.press('Escape');
+  expect(problems).toEqual([]);
+  await end();
+}, 40_000);
+
+test('tools of the version before are not lost without a word', async () => {
+  const old = '.vibeness/devtools/shared/page-theme.tool.tsx';
+  const { panel, project, home, field, shot, problems, end } = await begin('old-tools', { files: { [old]: "import { defineTool } from 'virtual:vibeness-web-sdk';\nexport default defineTool({});\n", '.vibeness/devtools/local/users.tool.tsx': 'throw new Error("run");\n', '.vibeness/devtools/local/users.server.ts': '\n' } });
+  await panel.getByRole('button', { name: /^Tools/ }).click();
+  const note = panel.getByRole('note').filter({ hasText: '2 tools are in the old format' });
+  await note.waitFor();
+  await shot('deck-old');
+  await note.getByRole('button', { name: 'Convert' }).click();
+  expect(await field.innerText()).toMatch(/Convert the tools of the old format to the new one: shared\/page-theme\.tool\.tsx, local\/users\.tool\.tsx/);
+  await field.press('Enter');
+  await panel.getByRole('log').getByText('Convert the tools').first().waitFor();
+  const chat = await until('the message', () => readdirSync(path.join(home, 'data/chats')).find((f) => f.endsWith('.jsonl')));
+  const sent = chatOf(home, chat.replace('.jsonl', '')).messages[0]!.chips![0]!;
+  expect(sent.kind === 'note' && sent.text).toContain("`slot: 'dock'` is `place: 'chip'`");
+  expect(readFileSync(path.join(project, old), 'utf8')).toContain('defineTool');
+  // Converted, there is nothing to say.
+  rmSync(path.join(project, '.vibeness/devtools'), { recursive: true });
+  await panel.getByRole('button', { name: /^Tools/ }).click();
+  await panel.getByRole('dialog', { name: 'Tools' }).waitFor();
+  expect(await panel.getByText('in the old format and').count()).toBe(0);
+  expect(problems).toEqual([]);
+  await end();
+}, 40_000);
+
+test('it can be dictated to, and what went wrong with a link goes when one goes on', async () => {
+  const { panel, page, say, problems, end } = await begin('voice');
+  const inFrame = page.frames().find((f) => f.url().includes('/__vibeness/panel'))!;
+  expect(await inFrame.evaluate(() => (document as any).featurePolicy.allowsFeature('microphone'))).toBe(true);
+  await panel.getByRole('button', { name: 'Dictate' }).waitFor();
+  await say('hello', 'hello (1)');
+  const paste = (text: string) => inFrame.evaluate((t) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', t);
+    document.querySelector('[aria-label="Message"]')!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  }, text);
+  const link = `vibeness://move/${'x'.repeat(22)}`;
+  const wrong = panel.getByRole('alert').getByText('not offered any more');
+  await paste(link);
+  await wrong.waitFor();
+  await say('more', 'more (2)');
+  expect(await wrong.count()).toBe(0);
+  await paste(link);
+  await wrong.waitFor();
+  await panel.getByRole('button', { name: 'New chat' }).click();
+  await wrong.waitFor({ state: 'detached' });
+  expect(problems).toEqual([]);
+  await end();
+}, 40_000);
 
 test('tools are arranged, shown beside the chat, shared, and deleted with a way back', async () => {
   const { panel, page, project, shot, problems, end } = await begin('arrange', { files: { '.vibeness/features/b-tool/feature.json': '{"id":"b-tool","name":"B","description":"","api":1}', '.vibeness/features/b-tool/ui.tsx': TOOL('B')['ui.tsx'].replace("title: 'Counter'", "title: 'Tool B'") } });
@@ -337,14 +421,15 @@ test('what an answer has changed is shown, taken back and brought back', async (
 }, 40_000);
 
 test('what somebody else has changed meanwhile is not taken back with it, unless the user says so', async () => {
-  const { panel, page, project, home, say, send, shot, problems, end } = await begin('meanwhile', { files: { 'b.ts': 'b\n', 'c.ts': 'c\n' } });
+  const { panel, project, home, say, send, shot, problems, end } = await begin('meanwhile', { files: { 'b.ts': 'b\n', 'c.ts': 'c\n' } });
   const read = (name: string) => readFileSync(path.join(project, name), 'utf8');
   const card = panel.getByRole('region', { name: 'Changes of this answer' });
   await say('hello', 'hello (1)');
+  const going = () => readFileSync(path.join(home, 'files/changes/going.json'), 'utf8');
+  await until('the end of the first answer', () => going() === '{}');
   // The user saves two files while the agent writes one.
   await send('write shop.ts agent');
-  await until('it to begin', () => panel.getByRole('button', { name: 'Stop' }).isVisible());
-  await page.waitForTimeout(150);
+  await until('git to have looked', () => going().includes('"tree"'));
   for (const name of ['b.ts', 'c.ts']) writeFileSync(path.join(project, name), 'user\n');
   await card.getByText('shop.ts changed').waitFor();
   await card.getByText('2 more meanwhile').waitFor();
@@ -372,8 +457,8 @@ test('what somebody else has changed meanwhile is not taken back with it, unless
   await say('shell c.ts command', 'Wrote c.ts');
   await card.getByText('c.ts changed meanwhile').waitFor();
   await card.getByRole('button', { name: 'Undo' }).click();
-  await card.getByText('choose what to take back').waitFor();
-  await card.getByText('One of its commands may have changed them').waitFor();
+  await card.getByText('Tick what to take back').waitFor();
+  await card.getByText('One of its commands may have changed it').waitFor();
   await shot('meanwhile-command');
   expect(read('c.ts')).toBe('command\n');
   await card.getByLabel('Take c.ts back, too').check();

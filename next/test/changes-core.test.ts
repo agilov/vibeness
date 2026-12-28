@@ -2,6 +2,7 @@ import { afterEach, beforeAll, beforeEach, expect, test } from 'bun:test';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { buildRelease } from '../scripts/release.ts';
+import { AgentProcesses } from '../src/program/agents.ts';
 import { AGENT, chatOf, drop, Remote, repository, startCore, statusIn, temp, textOf, until } from './help.ts';
 
 const folder = temp();
@@ -26,7 +27,7 @@ const kept = () => path.join(home, 'files/changes/kept');
 const ask = async (client: Remote, chat: string, text: string, meanwhile = () => {}) => {
   const before = chatOf(home, chat).messages.length;
   await client.call('chats.send', { chat, text });
-  await Bun.sleep(180);
+  await until('git to have looked', () => (JSON.parse(readFileSync(path.join(home, 'files/changes/going.json'), 'utf8')) as Record<string, { before: object | null }>)[chat]?.before);
   meanwhile();
   await until('the answer', () => chatOf(home, chat).messages.length >= before + 2 && statusIn(home, chat) === 'idle');
   return chatOf(home, chat).messages.at(-1)!.id;
@@ -52,6 +53,22 @@ test('two chats at once: each takes back its own', async () => {
   expect([await of(one, first), await of(two, second)]).toEqual([['one.ts'], ['two.ts']]);
   await running.owner.call('changes.toggle', { chat: one, answer: first });
   expect(readdirSync(project).filter((f) => f.endsWith('.ts'))).toEqual(['two.ts']);
+});
+
+test('a core that is changed in the middle of an answer loses nothing of it', async () => {
+  const agents = new AgentProcesses();
+  await running.stop();
+  const begin = () => startCore({ release, home, agent: { ...AGENT, args: [...AGENT.args, '--offers', 'config'], careful: { mode: 'ask' } }, agents });
+  running = await begin();
+  const chat = await running.owner.call<string>('chats.create', { folder: project, title: 'x' });
+  await running.owner.call('chats.send', { chat, text: 'write web/a.ts two' });
+  await until('git to have looked', () => JSON.parse(readFileSync(path.join(home, 'files/changes/going.json'), 'utf8'))[chat]?.before);
+  // Its agents go on.
+  await running.core.stop();
+  running = await begin();
+  await until('the answer', () => statusIn(home, chat) === 'idle' && chatOf(home, chat).messages.length === 2);
+  const answer = chatOf(home, chat).messages.at(-1)!.id;
+  expect((await changed(chat, answer)).files.map((f) => [f.path, f.named])).toEqual([['web/a.ts', true]]);
 });
 
 test('what is kept is there for the next core, and goes with its chat', async () => {

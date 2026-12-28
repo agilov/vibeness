@@ -55,8 +55,10 @@ export default feature((v) => {
   const followers = new Map<string, Set<(all: Shown) => void>>();
   /** Another core goes on with it. */
   const keepGoing = async () => {
-    const all = await Promise.all([...going].map(async ([id, one]) => [id, { ...one, before: await one.before } satisfies Kept] as const));
-    writeJson('going.json', Object.fromEntries(all.filter(([id]) => going.has(id))));
+    const all = [...going];
+    const before = await Promise.all(all.map(([, one]) => one.before));
+    // The place is known by now. And one may be over, with another in its place that tells of itself.
+    writeJson('going.json', Object.fromEntries(all.flatMap(([id, one], i): Array<[string, Kept]> => (going.get(id) === one ? [[id, { ...one, before: before[i]! }]] : []))));
   };
   const works = ({ run, waiting }: Chat) => run?.working || waiting.length > 0;
   const answers = ({ messages }: Chat) => messages.filter((m) => m.role === 'agent' && m.doneAt !== undefined);
@@ -125,7 +127,8 @@ export default feature((v) => {
       const all = answers(chat);
       if (all.length === one.done) continue;
       // The next message may be on its way already: what is after this answer is before that one.
-      const after = one.before.then(() => snapshot(one.place));
+      // In turn at once, or it would see what is saved until the first look is over.
+      const after = one.place ? snapshot(one.place) : one.before.then(() => snapshot(one.place));
       if (works(chat)) {
         const next: Going = { place: one.place, before: after, done: all.length, at: Date.now() };
         void one.before.then(() => (next.place = one.place));

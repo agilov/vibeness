@@ -158,7 +158,7 @@ async function turn(sessionId, prompt) {
     write('Changed **one** line:\n\n```ts\nconst a = 2;\n```\n\n| File | Lines |\n| --- | --- |\n| ' + rest[0] + ' | 1 |\n');
   } else if (word === 'write' || word === 'shell') {
     // No real one is that quick.
-    await sleep(300);
+    await sleep(1_000);
     const how = word === 'write' ? { title: `Write ${rest[0]}`, kind: 'edit', rawInput: { file_path: rest[0] } } : { title: 'make', kind: 'execute', rawInput: { command: 'make' } };
     update(sessionId, { sessionUpdate: 'tool_call', toolCallId: `t${prompts}`, status: 'completed', ...how });
     writeFileSync(rest[0], `${rest.slice(1).join(' ')}\n`);
