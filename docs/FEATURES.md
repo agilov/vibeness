@@ -58,7 +58,7 @@ written down before it is done. That is how a window catches up after a lost con
 - **A message has chips in it** (`CHIP` in the text): files of the project, pictures and texts that were sent along, and notes in which a
   feature describes something, such as an element of the page. They reach the agent where the user has put them.
 - What waits behind an answer can be taken back or sent at once.
-- After the end of its process, an agent goes on with its session: `session/resume`, else `session/load`, else a new one.
+- After the end of its process, an agent goes on with its session: `session/resume`, else `session/load`, else a new one, which is told the end of what was said.
   What the agent repeats while it loads does not go into the journal a second time. If it has to begin anew, the window
   says so.
 - **Model, effort and mode** are what the agent offers, in one list for all agents. The choice of the user is in the journal
@@ -270,6 +270,8 @@ Whoever can write to an agent can have it do things. So it matters who has begun
   in a frame with an address of its own, which the browser keeps those scripts out of. It takes only clicks of a person, on
   something that was visible as a whole for a moment. `trustPage: true` in the Vite config turns this off.
 - A website sends neither commands (`/…`) nor files by their path (`@…`).
+- **Agents may read other chats** of their profile (`search`) only where the user allows it, and only in chats of the owner. What they get is marked as a quote;
+  chats of websites are left out.
 - **Tools of features** are asked about like those of the agent. A tool that says it is `free` is allowed without a question, but only in
   a feature as it came with Vibeness, not in a copy or one of the user. The feature with the agent says which tool a question is
   about, by what the agent itself reports and not the model.
@@ -311,6 +313,33 @@ too: where a frame is missing, nobody reads that addition. Kernel and base use n
 
 Code of the page can get at the key of the panel. That is why it opens one project and not the whole core.
 
+## Releases
+
+**A release is one file**: a line with the manifest (version, protocol, oldest Bun, what is new, the hash of every file) and its Ed25519 signature,
+then the files, gzipped. Nothing behind the first line is read before the signature is right. The same code gives the same file, wherever it is
+built. The program has the public key, and nobody else needs to check. Development builds need the switch `--unsigned`.
+
+- Only a release newer than the running one is installed. Only the user goes back, to one that was here. Before every start all files are
+  compared with the manifest; the release in the application is trusted as a part of it.
+- **Which one runs:** the remembered one, unless the application has brought a newer one. `passed` in `release.json` names versions that are not
+  taken by themselves: the user has gone back from them, or they did not start. One that crashes again and again gives way to the one before.
+- **Update server:** a folder with `latest.json` (the first line of the release) and `vibeness-<version>.release`. It need not be trusted, and nothing
+  about the user is sent. None is built in.
+- `bun run --cwd next pack` makes the files, `pack --new-key <file>` the key. An app built without `VIBENESS_RELEASE_KEY` takes only releases of its checkout.
+- The application itself is signed and notarised if Apple's variables are set. It does not replace itself yet: that ends the agents and takes a click.
+
+## Import
+
+`v.chats.bring` takes a chat that was held elsewhere, whole and with its times, and writes the journal it would have had here. It is there as a whole or
+not at all, and the same key never makes a second one. `copy` says that the conversation belongs to somebody else: the agent goes on in a copy of it
+(`session/fork`), or begins anew.
+
+The feature `import` brings profiles, chats, groups and pins of the older Vibeness (`~/.vibeness`, or `VIBENESS_HOME`), which it only reads. Logins stay
+where they are and are only named, so that folder has to stay. A second time brings what is new; what has gone on there since is named and not
+overwritten. Chats of the agents' own programs are opened as copies: `AgentKind.sessions` finds and reads them.
+
+`bun run --cwd next real:import claude|codex` checks with the real agents that the memory is there and that the original learns nothing of a copy.
+
 ## Servers (*planned*)
 
 The same program without a window. **The desktop brings a server to its own version**: after connecting, it sends its release
@@ -339,7 +368,7 @@ and the features the user has approved, already built.
 - Until a change is approved, the last approved build runs, also in the next release.
 - **Features of a project** run at once in its own dev server, as `vite.config.ts` does. In the desktop they are *planned* and
   open: a core takes one project, and the desktop has many.
-- *Planned:* releases are signed with a key that is not on the server that delivers them; older ones are refused.
+- Releases are signed with a key that is not on the server that delivers them; older ones are refused.
 
 ## A copy of a feature
 
@@ -390,21 +419,22 @@ the SDK kept a variable of its own, so a feature did not notice changes in anoth
   written loses its selection; muted text has a contrast a little below 4.5 (the tokens of the desktop).
 - **npm packages** in features of the user: they work if they are in the folder; nothing installs them yet.
 
-Not tried: signing in for real, a separate login with the real Claude Code, Codex and Antigravity, Windows and Linux.
+With real agents (Dec 28, 2026) `real` passes for Claude Code, Codex and Antigravity, `real:work` for Claude Code and Codex; Antigravity does not tell of its
+subagents. Not tried: signing in for real, a separate login with real agents, the agents of *More agents*, real dictation, Windows and Linux.
 
 ## The way there
 
 1. **Base** and **window** are there: chats, agents, profiles, signing in, feed, composer, sidebar, tasks, terminal. Missing in the base:
-   moving and copying chats between Vibeness, Web DevTools and the agents' own programs.
+   moving chats back to Web DevTools and to the agents' own programs.
 2. **Use it every day**, next to the old one and with a home of its own, in a browser or in a window: `bun run --cwd next app --open`
    builds `Vibeness Next.app` with the home `~/.vibeness-next`. The shell (`next/shell`) starts the program, shows the page
    at its address and ends it; nothing the user sees is in it. The program does the rest: the PATH of a terminal, a port that
    stays (drafts belong to the address), its end when the shell is gone. The page may move the window and nothing else of
-   the system. Not there: a signature, an icon of its own, an update.
+   the system. Not there: a real certificate, and an application that replaces itself.
    It looks like the desktop of today; `bun run --cwd next shot` takes pictures of every screen to compare. The first start asks for an
    agent, a login and a folder.
-3. **Features:** import, hosts, websites; the chats of today are imported.
+3. **Features:** hosts, websites.
 4. **Web DevTools** with its own core, then connected.
-5. **Releases:** signatures, servers. Then the old app, tools, extensions and the update through git go.
+5. **Releases:** a key, a place to have them. Then the old app, tools, extensions and the update through git go.
 
 Kept as they are: `agent-core`, `packages/ui`, the relay, `testkit`, working copies, the search.
