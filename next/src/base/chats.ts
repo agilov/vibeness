@@ -63,7 +63,7 @@ interface AtRest {
   summary: ChatSummary;
 }
 /** Of the list of chats at rest. Another number, and all journals are read once. */
-const INDEX = 1;
+const INDEX = 2;
 /** So long after nobody looks at a chat, only its line in the list stays. */
 const REST_AFTER_MS = 5 * 60_000;
 

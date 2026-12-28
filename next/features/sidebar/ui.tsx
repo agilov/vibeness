@@ -1,66 +1,88 @@
 import { Button } from '@vibeness/ui';
-import { MessageSquarePlus, Trash2 } from 'lucide-react';
-import { useState } from 'react';
-import { All, feature, useLive, type ChatSummary, type Verdict } from '@vibeness/sdk/window';
+import { MessageSquarePlus } from 'lucide-react';
+import { All, cell, feature, useLive, type Verdict } from '@vibeness/sdk/window';
 import { Page, Sidebar } from '@features/desktop';
 import { SidebarTop } from './api.ts';
+import { orderOf } from './order.ts';
+import { Threads } from './threads.tsx';
 import './sidebar.css';
 
 export default feature((v) => {
-  function View() {
+  /** What the user has to answer or to know. `chat`: the one to remove. */
+  const question = cell<{ chat?: string; answer: Pick<Verdict, 'verdict' | 'reasons'> } | null>(null);
+  const failed = (error: Error) => question.set({ answer: { verdict: 'deny', reasons: [error.message] } });
+  const order = orderOf(v, (error) => failed(new Error(`The order was not kept: ${error.message}`)));
+
+  const open = (chat: string | null, subagent?: string) => {
+    v.app.page.set(null);
+    v.app.chat.set(chat);
+    v.app.subagent.set(chat && subagent ? { chat, id: subagent } : null);
+  };
+  const rename = (chat: string, title: string) => void v.base.call('chats.rename', { chat, title }).catch(failed);
+  const remove = async (chat: string, sure = false) => {
+    try {
+      const answer = await v.base.call<Verdict & { removed: boolean }>('chats.remove', { chat, sure });
+      question.set(answer.removed ? null : { chat, answer });
+      if (answer.removed && v.app.chat.get() === chat) v.app.chat.set(null);
+    } catch (error) {
+      failed(error as Error);
+    }
+  };
+
+  function Question() {
+    const now = useLive(question);
     const chats = useLive(v.base.chats);
-    const chat = useLive(v.app.chat);
+    // It may have been removed in another window.
+    if (!now || (now.chat && !chats.some((c) => c.id === now.chat))) return null;
+    const { chat, answer } = now;
+    const mayGo = answer.verdict === 'ask' && chat;
+    return (
+      <div role="alertdialog" className="side-question">
+        <p>{answer.reasons.join(' ')}</p>
+        {mayGo && <Button size="sm" variant="destructive" onClick={() => void remove(chat, true)}>Remove</Button>}
+        <Button size="sm" variant="ghost" onClick={() => question.set(null)}>{mayGo ? 'Keep' : 'OK'}</Button>
+      </div>
+    );
+  }
+
+  function View() {
     const page = useLive(v.app.page);
+    const chat = useLive(v.app.chat);
+    const subagent = useLive(v.app.subagent);
     const top = useLive(v.read(SidebarTop));
     const pages = [...useLive(v.read(Page)).values()];
-    const [question, setQuestion] = useState<{ chat: ChatSummary; answer: Verdict } | null>(null);
-
-    const open = (id: string | null) => {
-      v.app.page.set(null);
-      v.app.chat.set(id);
-    };
-    const remove = async (one: ChatSummary, sure = false) => {
-      const answer = await v.base.call<Verdict & { removed: boolean }>('chats.remove', { chat: one.id, sure });
-      setQuestion(answer.removed ? null : { chat: one, answer });
-      if (answer.removed && chat === one.id) open(null);
-    };
-
+    const layout = useLive(order.layout);
+    const chats = useLive(v.base.chats);
+    const agents = useLive(v.base.agents);
+    const profile = useLive(v.app.profile);
     return (
       <div className="side">
         <All entries={top} props={{}} />
-        <button className="side-row" onClick={() => open(null)}>
-          <MessageSquarePlus size={15} /> New chat
-        </button>
-        {pages.map(({ key, value: { title, icon: Icon } }) => (
-          <button key={key} className="side-row" aria-current={page === key} onClick={() => v.app.page.set(key)}>
-            <Icon size={15} /> {title}
+        <div>
+          <button className="side-row" onClick={() => open(null)}>
+            <MessageSquarePlus size={15} /> New chat
           </button>
-        ))}
-        <h2>Chats</h2>
-        {question && (
-          <div role="alertdialog" className="side-question">
-            <p>{question.answer.reasons.join(' ')}</p>
-            {question.answer.verdict === 'ask' && (
-              <Button size="sm" variant="destructive" onClick={() => void remove(question.chat, true)}>
-                Remove
-              </Button>
-            )}
-            <Button size="sm" variant="ghost" onClick={() => setQuestion(null)}>
-              {question.answer.verdict === 'ask' ? 'Keep' : 'OK'}
-            </Button>
-          </div>
+          {pages.map(({ key, value: { title, icon: Icon } }) => (
+            <button key={key} className="side-row" aria-current={page === key} onClick={() => v.app.page.set(key)}>
+              <Icon size={15} /> {title}
+            </button>
+          ))}
+        </div>
+        <Question />
+        {layout && (
+          <Threads
+            key={profile}
+            chats={chats}
+            agents={agents}
+            layout={layout}
+            change={order.change}
+            chat={page ? null : chat}
+            subagent={!page && subagent?.chat === chat ? (subagent?.id ?? null) : null}
+            onOpen={open}
+            onRename={rename}
+            onRemove={(id) => void remove(id)}
+          />
         )}
-        {chats.map((c) => (
-          <div key={c.id} className="side-chat" data-current={!page && chat === c.id}>
-            <button className="side-row" onClick={() => open(c.id)}>
-              <i data-status={c.status} title={c.error ?? c.status} />
-              <span>{c.title}</span>
-            </button>
-            <button className="side-remove" aria-label={`Remove ${c.title}`} onClick={() => void remove(c)}>
-              <Trash2 size={13} />
-            </button>
-          </div>
-        ))}
       </div>
     );
   }
