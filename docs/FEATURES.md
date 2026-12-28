@@ -262,7 +262,8 @@ Whoever can write to an agent can have it do things. So it matters who has begun
 | a website | the same, has no tools of its own, no subagents, and only tools of features that name `guest` in `clients` |
 
 - **How an agent is limited, its feature knows** (`AgentKind`): `careful` is the mode in which it asks, `confined` starts it without
-  tools of its own. An agent without them cannot be used by pages or websites. For websites that is only Claude Code so far.
+  tools of its own. An agent without them cannot be used by pages or websites. For websites that are Claude Code and Antigravity, which can be
+  started with an empty list of tools. The tools of Codex can only be taken away by name; tried for real, it still read files (Dec 28, 2026), so websites cannot use it.
 - The base brings the agent into that mode before the first message, and back into it if it leaves. If that does not work, the
   agent is ended. What the user or the project allows by rule does not hold for pages and websites.
 - A page reads the chats of the owner in its folder and does not write in them.
@@ -270,6 +271,13 @@ Whoever can write to an agent can have it do things. So it matters who has begun
   in a frame with an address of its own, which the browser keeps those scripts out of. It takes only clicks of a person, on
   something that was visible as a whole for a moment. `trustPage: true` in the Vite config turns this off.
 - A website sends neither commands (`/…`) nor files by their path (`@…`).
+- **Websites** (`features/websites`) come through the relay, in the protocol of today. A link is for one origin and one browser, waits an hour, and does nothing
+  until the owner has allowed the website that opened it; access then lasts 30 days or until the owner ends it. Every website gets another identity at the relay.
+- A website uses its chat through `chats.asGuest`, so the base applies the same limits as for any guest. Its own tools are a `ChatTools` of the feature: the
+  core calls them, so an agent never goes where a website sends it.
+- The agent of a website is refused, without a question, whatever it was not given. One that does not ask (`silent`), or that cannot say what it asks for (no
+  `toolOf`), has only free tools.
+- What the relay sends a second time is known by its mark and ignored. `openRelay` in the SDK is the side of a computer at the relay and knows nothing of websites.
 - **Agents may read other chats** of their profile (`search`) only where the user allows it, and only in chats of the owner. What they get is marked as a quote;
   chats of websites are left out.
 - **Tools of features** are asked about like those of the agent. A tool that says it is `free` is allowed without a question, but only in
@@ -408,8 +416,7 @@ the SDK kept a variable of its own, so a feature did not notice changes in anoth
 ## Not solved
 
 - **A call of a tool when the core crashes** is lost if it was running; one that comes later waits.
-- **Websites:** the limits are there; links, their end and the way through the relay are not. Codex and Antigravity still need `confined`
-  (`guest-session.ts` has it), and the tools of the website itself are missing.
+- **Websites:** the real Antigravity knows the names and places of the user's skills, though it cannot read them; a website could ask for them.
 - **A feature that hangs** stops the core until the program notices, five seconds later. Real isolation needs a process per feature.
 - **Which feature is on, on which server.** Proposal: every core keeps its own list; a new server gets a copy of the desktop's.
 - **Uncaught errors in the dev server.** There the process belongs to Vite, so such an error of a feature still ends it.
@@ -433,7 +440,7 @@ subagents. Not tried: signing in for real, a separate login with real agents, th
    the system. Not there: a real certificate, and an application that replaces itself.
    It looks like the desktop of today; `bun run --cwd next shot` takes pictures of every screen to compare. The first start asks for an
    agent, a login and a folder.
-3. **Features:** hosts, websites.
+3. **Features:** hosts.
 4. **Web DevTools** with its own core, then connected.
 5. **Releases:** a key, a place to have them. Then the old app, tools, extensions and the update through git go.
 

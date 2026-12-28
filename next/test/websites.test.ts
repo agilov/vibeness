@@ -103,7 +103,7 @@ const asked = (chat: string) => linesOf(home, chat).flatMap((l) => l.events).fil
 
 test('a website asks, and the owner allows it', async () => {
   const { owner } = await begin();
-  expect(await owner.call('websites.agents')).toEqual([{ id: 'claude.agent', title: 'Claude Code' }, { id: 'codex.agent', title: 'Codex' }, { id: 'antigravity.agent', title: 'Antigravity' }]);
+  expect(await owner.call('websites.agents')).toEqual([{ id: 'claude.agent', title: 'Claude Code' }, { id: 'antigravity.agent', title: 'Antigravity' }]);
   await expect(owner.call('websites.connect', { address: site.address, agent: 'base.custom' })).rejects.toThrow('cannot be kept');
   // The whole command that the website shows is as good as the address in it.
   const { id, origin } = await owner.call('websites.connect', { address: `npx vibeness ${site.address}`, agent: 'claude.agent' });
@@ -259,15 +259,13 @@ test('the reason for a failure is for the owner alone', async () => {
 test('tools of the website need no question, everything else is refused without one', async () => {
   const { owner } = await begin();
   const mine = await owner.call<string>('chats.create', { folder: home, title: 'x', agent: 'claude.agent' });
-  for (const agent of ['claude', 'codex', 'antigravity']) {
+  for (const agent of ['claude', 'antigravity']) {
     const { id, guest } = await connect(owner, `${agent}.agent`);
     expect(await guest.ask('tools')).toBe('websites_set_tempo');
     expect(await guest.ask('tool websites_set_tempo {"bpm":128}')).toBe('Done');
     expect(site.calls.splice(0)).toEqual([{ name: 'set_tempo', args: { bpm: 128 } }]);
-    if (agent !== 'codex') {
-      expect(await guest.ask('wants websites_set_tempo')).toBe('You said yes');
-      expect(await guest.ask('wants websites_set_tempo mail')).toBe('You said no');
-    }
+    expect(await guest.ask('wants websites_set_tempo')).toBe('You said yes');
+    expect(await guest.ask('wants websites_set_tempo mail')).toBe('You said no');
     // Of a feature that is not for websites; and what it should not even have.
     expect(await guest.ask('wants notes_add')).toBe('You said no');
     expect(await guest.ask('ask')).toBe('You said no');
@@ -301,11 +299,8 @@ test('each agent is kept from its own tools, or does not start', async () => {
   expect(options).toMatchObject({ settingSources: [], strictMcpConfig: true, tools: [], permissionMode: 'default', mcpServers: { vibeness: { type: 'http', url: mcp } } });
   expect(options.disallowedTools).toContain('Bash');
 
-  const { said: codex } = await session('codex.agent');
-  expect(codex).toMatchObject({ mode: 'read-only', mcpServers: [] });
-  expect(codex.codex).toMatchObject({ web_search: 'disabled', sandbox_mode: 'read-only', approval_policy: 'never', features: { shell_tool: false, unified_exec: false, view_image: false, browser_use: false } });
-  // The server of the user is turned off by its name.
-  expect(codex.codex.mcp_servers).toEqual({ mail: { enabled: false }, vibeness: { url: mcp, default_tools_approval_mode: 'approve' } });
+  // Its tools can only be taken away by name, and there is always another one.
+  await expect(connect(owner, 'codex.agent')).rejects.toThrow('cannot be kept from its own tools');
 
   const { id, said: agy } = await session('antigravity.agent');
   expect(agy.args.slice(-5)).toEqual(['acp', '--agent', 'vibeness-site', '--include-default-customizations=false', '--sandbox']);
@@ -313,17 +308,6 @@ test('each agent is kept from its own tools, or does not start', async () => {
   expect(readFileSync(path.join(home, 'files/websites/chats', id, '.agents/agents/vibeness-site.md'), 'utf8')).toContain('tools: []');
   // Its folder is one of its own, with nothing in it.
   expect(agy.cwd).toEndWith(path.join('files/websites/chats', id));
-
-  for (const [name, value] of [['FAKE_SILENT', '1'], ['FAKE_SERVERS', 'nonsense'], ['FAKE_SERVERS', '[{"name":"vibeness"}]']] as const) {
-    process.env[name] = value;
-    const { guest, id: unsure } = await connect(owner, 'codex.agent');
-    await guest.request('send', 'session');
-    await until('the end', () => guest.status === 'error');
-    const chat = await chatFor(owner, unsure);
-    expect(chatOf(home, chat).messages.at(-1)!.error).toContain('cannot be kept from them');
-    expect(linesOf(home, chat).flatMap((l) => l.events).filter((e) => e.type === 'out')).toEqual([]);
-    delete process.env[name];
-  }
 });
 
 test('what is not free is not there for an agent that nobody can say no to', async () => {
@@ -332,10 +316,15 @@ test('what is not free is not there for an agent that nobody can say no to', asy
     'core.ts': `import { AgentTool, feature } from '@vibeness/sdk'; export default feature((v) => v.add(AgentTool, { description: '', input: {}, free: true, run: () => 'open' }, { name: 'say' }));`,
   }, { clients: ['guest'] });
   await accept(owner, 'open');
-  const { guest: codex } = await connect(owner, 'codex.agent');
+  // Whoever uses its tools without asking.
+  writeFeature(path.join(home, 'user-features'), 'quiet', {
+    'core.ts': `import { AgentKind, feature } from '@vibeness/sdk'; export default feature((v) => v.add(AgentKind, { title: 'Quiet', careful: { mode: 'ask' }, silent: true, toolOf: () => null, confined: (mcp) => ({ mcpServers: [mcp] }), command: () => (${JSON.stringify({ command: AGENT.command, args: [...AGENT.args, '--offers', 'config'] })}) }, { name: 'agent' }));`,
+  });
+  await accept(owner, 'quiet');
+  const { guest: quiet } = await connect(owner, 'quiet.agent');
   // It calls itself free, but it is one of the user.
-  expect(await codex.ask('tools')).toBe('websites_set_tempo');
-  expect(await codex.ask('tool open_say')).toContain('There is no tool');
+  expect(await quiet.ask('tools')).toBe('websites_set_tempo');
+  expect(await quiet.ask('tool open_say')).toContain('There is no tool');
   const { guest, id } = await connect(owner);
   expect(await guest.ask('tools')).toBe('open_say websites_set_tempo');
   await guest.request('send', 'wants open_say');
