@@ -66,7 +66,7 @@ export default feature((v) => {
     const others = await Promise.allSettled(v.read(SearchSource).get().map(async ({ value }) => value(wanted, profile)));
     return [
       ...titled.slice(0, 5).map((c) => ({ title: c.title, detail: '', chat: c.id })),
-      ...hits.map((h) => ({ title: h.title, detail: h.excerpts[0]?.text ?? '', chat: h.key })),
+      ...hits.map((h) => ({ title: h.title, detail: h.excerpts[0]?.text ?? '', chat: h.key, message: h.excerpts[0]?.message })),
       ...others.flatMap((f) => (f.status === 'fulfilled' ? f.value : [])),
     ];
   });

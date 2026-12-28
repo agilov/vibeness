@@ -48,7 +48,7 @@ const chat = remembered('chat');
 const draft = cell<Draft>(NO_DRAFT);
 const subagent = cell<{ chat: string; id: string } | null>(null);
 chat.subscribe(() => subagent.get()?.chat !== chat.get() && subagent.set(null));
-const app: WindowApi['app'] = { profile: connection.profile, chat, subagent, page: remembered('page', false), panel: remembered('panel', false), draft, draftOf: (of) => draftOf(of), sent: cell<string | null>(null), folder, start };
+const app: WindowApi['app'] = { profile: connection.profile, chat, subagent, found: cell<{ chat: string; message: number } | null>(null), page: remembered('page', false), panel: remembered('panel', false), draft, draftOf: (of) => draftOf(of), sent: cell<string | null>(null), folder, start };
 
 const profiles = derived(() => connection.state<Profile[]>('base.profiles').get() ?? []);
 const allChats = connection.state<ReturnType<WindowApi['base']['chats']['get']>>('base.chats');

@@ -95,6 +95,20 @@ export default feature((v) => {
       before.current = 0;
     }, [most, viewport]);
     const { id } = chat;
+    const wanted = useLive(v.app.found);
+    const at = wanted?.chat === id ? messages.indexOf(chat.messages[wanted.message - 1]!) : -1;
+    useLayoutEffect(() => {
+      if (at === -1) return;
+      follows.current = false;
+      // Those before it say what it is about.
+      if (at < hidden + 2 && hidden > 0) return setMost(messages.length - at + 4);
+      const message = viewport.current!.querySelectorAll<HTMLElement>(':scope > article')[at - hidden];
+      if (!message) return;
+      message.scrollIntoView({ block: message.offsetHeight > viewport.current!.clientHeight ? 'start' : 'center' });
+      message.classList.add('feed-found');
+      message.addEventListener('animationend', () => message.classList.remove('feed-found'), { once: true });
+      v.app.found.set(null);
+    }, [at, hidden, messages.length, viewport, follows]);
     const addressOf = useCallback((file: string) => v.base.file(id, file), [id]);
     const openSubagent = useCallback((agent: string) => v.app.subagent.set({ chat: id, id: agent }), [id]);
     const close = useCallback(() => setPicture(null), []);

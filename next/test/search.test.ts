@@ -105,6 +105,17 @@ test('in the window: found words are marked, and Enter opens the chat', async ()
   await page.getByRole('option', { name: /Планы/ }).locator('mark', { hasText: 'билеты' }).first().waitFor();
   await page.keyboard.press('Enter');
   await page.getByRole('log').getByText('купить билеты').first().waitFor();
+  // Far up in a long chat, behind the messages that are shown at first.
+  for (let i = 0; i < 14; i++) await running.say(`слово номер ${i}\n\n${'строка\n'.repeat(12)}`, chat);
+  await page.getByRole('log').getByText('слово номер 13').first().waitFor();
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.getByRole('combobox', { name: 'Search' }).fill('Барнаул');
+  await page.getByRole('option', { name: /Планы/ }).locator('mark', { hasText: 'Барнаул' }).waitFor();
+  await page.keyboard.press('Enter');
+  const old = page.getByRole('log').getByText('купить билеты').first();
+  await old.waitFor();
+  await until('the message on the screen', () => old.evaluate((at) => { const box = at.getBoundingClientRect(); return box.top > 36 && box.bottom < innerHeight - 100; }));
+  expect(await page.locator('.feed-found').count()).toBe(1);
   await browser.close();
   await running.stop();
 }, 30_000);
