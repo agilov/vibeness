@@ -324,7 +324,7 @@ export class Program {
     const { version } = about;
     const reason = unfit(about);
     if (reason) throw new Error(reason);
-    const config: CoreConfig = { protocol: PROTOCOL, release, version, safe, home: this.options.home, port: this.options.port, token: this.token, agent: this.options.agent, serve: this.options.serve };
+    const config: CoreConfig = { protocol: PROTOCOL, release, version, safe, home: this.options.home, port: this.options.port, token: this.token, agent: this.options.agent, serve: this.options.serve, trust: { key: this.trust.key, unsigned: this.trust.unsigned === true } };
     const prepared = Promise.withResolvers<void>();
     const live = Promise.withResolvers<number>();
     const child = Bun.spawn({

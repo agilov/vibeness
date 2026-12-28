@@ -59,6 +59,13 @@ export function startCloud() {
           return Response.json(links.has(node) ? { status: links.get(node)!.denied ? 'denied' : 'pending' } : own ? { status: 'approved', email: 'me@example.com' } : { status: 'expired' });
         case 'GET /servers':
           return own ? Response.json({ servers: [...devices.values()].filter((d) => d.kind === 'server').map((d) => ({ ...d, key: lies[d.node] ?? d.key, online: hosts.has(d.node) })) }) : error('unknown');
+        case 'POST /allow': {
+          const [asked, link] = [...links].find(([, l]) => l.code === JSON.parse(body).code) ?? [];
+          if (own?.kind !== 'app' || !asked || link?.kind !== 'server') return error('kind');
+          links.delete(asked);
+          devices.set(asked, link);
+          return Response.json({ ok: true });
+        }
         case 'DELETE /me':
           remove(node);
           return Response.json({ ok: true });

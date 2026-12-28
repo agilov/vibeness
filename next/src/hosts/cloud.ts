@@ -179,6 +179,11 @@ export class Cloud {
     this.options.onChange(false);
   }
 
+  /** Lets a server into the account that shows this code. Only a server: a computer that can reach others needs a person. */
+  async allow(code: string): Promise<void> {
+    await this.ask('POST', '/allow', { code });
+  }
+
   /** Which hosts there are. */
   async look(): Promise<void> {
     if (!this.isIn || this.options.kind !== 'app') return;

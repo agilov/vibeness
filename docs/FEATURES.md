@@ -429,7 +429,16 @@ leads there (`--direct`), through the relay of Vibeness Cloud once it has signed
 - **One relay, that of the account** (https://cloud.vibeness.app, in a repository of its own). A computer has one identity (`data/identity.json`): a key to
   sign with, and one to seal with. It signs what it asks the cloud for, so there is no token that could be taken, and its name there (`node`) is a print
   of the key. The cloud knows which computers belong together and when they are there. Whom a server lets in is not its business.
-- **Letting a desktop in:** both show a code made of all that was said, somebody compares, and says yes on both (`Asking` in `hosts/wire.ts`). A relay that put
+- **Adding a server** is a matter of its address, the user and perhaps a password (Settings → Remote hosts → Add). That begins a chat with `/vibe`, and an
+  agent does the rest with the tools of `features/hosts`: it looks (`hosts_look`), puts Vibeness there (`hosts_install`), and connects it
+  (`hosts_connect`); `hosts_run` is for what goes wrong. `/vibe` works in any chat, too: it is a message like others, to which the feature adds what the
+  agent has to know.
+  - **The agent never gets the password.** It is in the memory of the core for two hours and goes to `ssh` alone (`hosts/ssh.ts`): not to the model, not
+    into the journal, not into a file. After a new start it has to be entered again.
+  - **The tools go only to a server that the user has named** in the form or beside `/vibe`: an agent also reads what others have written.
+  - `hosts/setup.ts` brings Bun, by its hash, and the release that runs here, into `~/.vibeness-next/program` of that user, as a service of systemd or with cron.
+    The way over SSH is trusted, so nobody compares codes; the desktop lets the server into the account by itself (`/api/device/allow`).
+- **Letting a desktop in** without that: both show a code made of all that was said, somebody compares, and says yes on both (`Asking` in `hosts/wire.ts`). A relay that put
   its own key between them would change the code, and cannot try until it fits. Or the server shows a link that works once, for ten minutes; it brings
   the key along. From then on the server knows the desktop by its key. `devices` lists them, and `revoke` ends one at once. A device may do what a desktop needs there, and nothing about other devices, features or settings.
 - **The core of the desktop is the way to the hosts**, not the window: a window keeps one connection, no page or feature API gets a key, and what a host

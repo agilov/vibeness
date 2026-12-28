@@ -8,6 +8,8 @@ import type { Client } from '../base/clients.ts';
 import type { FeatureInfo } from '../base/features.ts';
 import type { Profile, Settings } from '../base/profiles.ts';
 import type { Terminals } from '../base/terminals.ts';
+import type { Seen, ServerSetup } from '../hosts/setup.ts';
+import { quoted, readTarget, ssh, type Target } from '../hosts/ssh.ts';
 import type { Cell, Readable } from '../kernel/cell.ts';
 import type { Offer, Releases } from '../program/messages.ts';
 import { point, type AddOptions, type Point } from '../kernel/point.ts';
@@ -18,7 +20,8 @@ export { Turns } from '../base/bring.ts';
 export type { BroughtChat, BroughtSubagent, BroughtTurn } from '../base/bring.ts';
 export type { Part } from '../base/chat.ts';
 export type { NewChip } from '../base/chats.ts';
-export { point };
+export { point, quoted, readTarget, ssh };
+export type { Seen, Target };
 export type { AddOptions, Cell, Chat, ChatSummary, Client, FeatureInfo, JournalLine, Offer, Point, Profile, Readable, Releases, Settings };
 
 export interface StateOptions<T> {
@@ -93,6 +96,8 @@ export interface CoreApi {
   hosts: {
     /** Asks this feature on every remote host that is there. Whatever they say is of another computer: look at it before you use it. */
     ask(action: string, args: unknown, profile: string): Promise<Array<{ host: string; value: unknown }>>;
+    /** Makes a server of the user one of them, over SSH. Null where there are none, as on a server itself. */
+    setup: Pick<ServerSetup, 'look' | 'install' | 'connect'> | null;
   };
   profiles: {
     list: Readable<Profile[]>;
@@ -242,7 +247,7 @@ export interface ToolContent {
 export const AgentTool = point.map<Tool>('base.tool');
 
 /** Something to tell the agent with a message. Features add to a message; none can change it. */
-export const PromptContext = point.list<(chat: Chat) => string | null | undefined>('base.context');
+export const PromptContext = point.list<(chat: Chat, message: string) => string | null | undefined>('base.context');
 
 /** May this chat be removed? */
 export const CanRemoveChat = point.decision<ChatSummary>('base.can-remove-chat');

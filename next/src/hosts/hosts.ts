@@ -14,6 +14,7 @@ import type { Identity } from './identity.ts';
 import { idAt } from './ids.ts';
 import { Link, type LinkState } from './link.ts';
 import { readLink } from './pairing.ts';
+import type { AgentThere } from './setup.ts';
 import { ANSWERS, readAgents, readChats, readFile, readJournalLine, readName, readProfiles } from './untrusted.ts';
 import { lineOf } from './wire.ts';
 
@@ -254,6 +255,18 @@ export class Hosts {
     const { kept, link } = this.find(id);
     const { ok, data } = await link.askFile({ file: { chat, id: file } }, kept.name);
     return readFile(ok, data);
+  }
+
+  /** Which agents it has. Right after it was added they are on their way. */
+  async agentsAt(id: string, profile: string): Promise<AgentThere[]> {
+    const listed = () => (this.heard.get()[id]?.states[`base.agents@${profile}`] ?? []) as ReturnType<typeof readAgents>;
+    for (let n = 0; n < 50 && listed().length === 0; n++) await new Promise((r) => setTimeout(r, 100));
+    return Promise.all(
+      listed().filter((a) => a.signIn).map(async (a) => {
+        const account = a.missing ? null : ((await this.call(id, 'agents.account', { agent: a.id }, profile).catch(() => null)) as { signedIn: boolean } | null);
+        return { title: a.title, missing: a.missing !== null, signedIn: account?.signedIn ?? null };
+      }),
+    );
   }
 
   /** What every host that is there says to the same question. One that is late or cannot has said nothing. */

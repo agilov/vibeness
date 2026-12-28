@@ -12,12 +12,13 @@
  */
 import os from 'node:os';
 import path from 'node:path';
-import { keptPort, likeInTerminal } from '../platform/packaged.ts';
+import { isFree, keptPort, likeInTerminal } from '../platform/packaged.ts';
 import { Program } from './program.ts';
 import { announce, firstStep, isCommand, run } from './serve.ts';
 
 /** The public key of whoever makes releases. The build of the application puts it in; without one, no other release runs. */
 declare const RELEASE_KEY: string | undefined;
+// On a server it is not compiled, and gets the key of the desktop that has set it up: `--key`. That does not replace one that is built in.
 
 const option = (name: string) => {
   const at = process.argv.indexOf(`--${name}`);
@@ -49,11 +50,12 @@ if (forWindow || isServer) likeInTerminal(process.env);
 const program = new Program({
   release: path.resolve(release),
   home,
-  port: Number(option('port') ?? (forWindow ? await keptPort(home) : 1520)),
+  // Something else may have the usual one, such as the Vibeness of another user of this server.
+  port: Number(option('port') ?? (forWindow || (isServer && !(await isFree(1520))) ? await keptPort(home) : 1520)),
   agent: agent && { command: agent[0]!, args: agent.slice(1) },
   ...(isServer && { serve: { name: option('name') ?? os.hostname().replace(/\.local$/, ''), direct: option('direct'), folder: path.resolve(option('folder') ?? os.homedir()) } }),
   token: process.env.VIBENESS_NEXT_TOKEN,
-  key: typeof RELEASE_KEY === 'string' ? RELEASE_KEY : undefined,
+  key: typeof RELEASE_KEY === 'string' ? RELEASE_KEY : option('key'),
   unsigned: process.argv.includes('--unsigned'),
   log: (text) => console.error(`[program] ${text}`),
 });

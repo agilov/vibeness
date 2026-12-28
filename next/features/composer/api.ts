@@ -15,6 +15,8 @@ export const BeforeSend = point.list<() => string>('composer.before-send');
 export const ComposerFooter = point.list<InChat>('composer.footer');
 /** Asked about text that is pasted into an empty field. Whoever makes something else of it says true. */
 export const Pasted = point.list<(text: string) => boolean>('composer.pasted');
+/** Commands of Vibeness, by their names without the slash. They stand with those of the agent, which gets the message as it is. */
+export const ComposerCommand = point.map<{ about: string; hint?: string }>('composer.command');
 /** In the menu behind the plus. */
 export const ComposerMenu = point.map<{
   title: string;

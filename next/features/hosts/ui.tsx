@@ -2,7 +2,7 @@ import { Badge, Button, Input, Progress } from '@vibeness/ui';
 import { Check, Cloud, Laptop, Pencil, Plus, RefreshCw, Server, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AgentMark, feature, hostOf, keepInView, useLive, usePopover, type Account, type Chat, type ChatSummary, type HostInfo } from '@vibeness/sdk/window';
-import { AboveComposer, ComposerPlace } from '@features/composer';
+import { AboveComposer, ComposerCommand, ComposerPlace } from '@features/composer';
 import { Page } from '@features/desktop';
 import { ChatMark } from '@features/sidebar';
 import { Shell } from '@features/terminal';
@@ -239,7 +239,7 @@ export default feature((v) => {
             <h2>Vibeness Cloud</h2>
             <p>{account ?? 'Reaches your servers from everywhere. It cannot read what goes through it'}</p>
           </div>
-          {account !== null ? <Button size="sm" variant="ghost" onClick={() => act('cloud.logout')}>Sign out</Button> : pending ? <Button size="sm" variant="ghost" onClick={() => act('cloud.cancel')}>Cancel</Button> : <Button size="sm" variant="primary" onClick={() => act('cloud.login')}>Sign in</Button>}
+          {account !== null ? <Button size="sm" variant="ghost" onClick={() => act('cloud.logout')}>Sign out</Button> : pending ? <Button size="sm" variant="ghost" onClick={() => act('cloud.cancel')}>Cancel</Button> : <Button size="sm" variant={hosts.length === 0 ? 'primary' : 'outline'} onClick={() => act('cloud.login')}>Sign in</Button>}
         </div>
         {pending && (
           <div role="status" className="hosts-confirm">
@@ -260,12 +260,66 @@ export default feature((v) => {
             ))}
           </ul>
         )}
-        {account !== null && cloud.servers.length === 0 && !trouble && <p>No server is in this account yet. Run <code>vibeness-next login</code> on one.</p>}
+        {account !== null && cloud.servers.length === 0 && !trouble && <p>No server is in this account yet. Add one above.</p>}
       </section>
     );
   }
 
+  /** The user says where the server is, and an agent does the rest in a chat. */
   function Add({ onDone }: { onDone(): void }) {
+    const cloud = useLive(v.base.cloud);
+    const [byLink, setByLink] = useState(false);
+    const [address, setAddress] = useState('');
+    const [user, setUser] = useState('root');
+    const [password, setPassword] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    if (byLink) return <AddByLink onDone={onDone} />;
+    const isIn = cloud?.account !== null && cloud !== undefined;
+    const start = async () => {
+      setBusy(true);
+      setError(null);
+      try {
+        const chat = await v.call<string>('connect', { address, user, password });
+        v.app.page.set(null);
+        v.app.host.set(null);
+        v.app.chat.set(chat);
+        onDone();
+      } catch (e) {
+        setError((e as Error).message);
+        setBusy(false);
+      }
+    };
+    return (
+      <form className="ds-card hosts-form" aria-label="Add a server" autoComplete="off" onSubmit={(e) => { e.preventDefault(); void start(); }}>
+        <div className="hosts-fields">
+          <label>
+            <span>Address</span>
+            <Input autoFocus placeholder="203.0.113.7" spellCheck={false} autoCapitalize="off" value={address} onChange={(e) => { setAddress(e.target.value); setError(null); }} />
+          </label>
+          <label>
+            <span>User</span>
+            <Input spellCheck={false} autoCapitalize="off" value={user} onChange={(e) => { setUser(e.target.value); setError(null); }} />
+          </label>
+          <label>
+            <span>Password (optional)</span>
+            <Input type="password" autoComplete="new-password" placeholder="Not needed with an SSH key" value={password} onChange={(e) => setPassword(e.target.value)} />
+          </label>
+        </div>
+        <p>An agent signs in over SSH, puts Vibeness on the server and connects it. You see all of it in a chat. The password is not shown to the agent and not kept.</p>
+        {!isIn && <p role="status" className="hosts-trouble">Sign in to Vibeness Cloud first, below: it is the way to the server afterwards.</p>}
+        {error && <p role="alert" className="hosts-trouble">{error}</p>}
+        <footer>
+          <Button type="button" variant="ghost" onClick={() => setByLink(true)}>I have a link</Button>
+          <span />
+          <Button type="button" variant="ghost" onClick={onDone}>Cancel</Button>
+          <Button type="submit" variant="primary" loading={busy} disabled={!address.trim() || !(user.trim() || address.includes('@')) || !isIn || busy}>Connect</Button>
+        </footer>
+      </form>
+    );
+  }
+
+  function AddByLink({ onDone }: { onDone(): void }) {
     const [link, setLink] = useState('');
     const [name, setName] = useState('');
     const [busy, setBusy] = useState(false);
@@ -282,11 +336,11 @@ export default feature((v) => {
       }
     };
     return (
-      <form className="ds-card hosts-form" aria-label="Add a remote host" onSubmit={(e) => { e.preventDefault(); void add(); }}>
+      <form className="ds-card hosts-form" aria-label="Add with a link" onSubmit={(e) => { e.preventDefault(); void add(); }}>
         <label>
           <span>Link from the server</span>
           <Input autoFocus placeholder="vb2:…" value={link} onChange={(e) => { setLink(e.target.value); setError(null); }} />
-          <small>The server shows one with <code>vibeness-next pair link</code>. It works once, for ten minutes. A server of your account at Vibeness Cloud needs none.</small>
+          <small>The server shows one with <code>vibeness-next pair link</code>. It works once, for ten minutes. </small>
         </label>
         <label>
           <span>Name (optional)</span>
@@ -313,17 +367,14 @@ export default feature((v) => {
             <h1>Remote hosts</h1>
             <p>Agents work on another computer, and their chats are here with the others. Agents go on there when this one sleeps.</p>
           </div>
-          {!isAdding && <Button variant="outline" onClick={() => setAdding(true)}><Plus size={13} /> Add with a link</Button>}
+          {!isAdding && <Button variant="primary" onClick={() => setAdding(true)}><Plus size={13} /> Add</Button>}
         </header>
         {isAdding && <Add onDone={() => setAdding(false)} />}
         {hosts.length > 0 && <ul className="hosts-list" aria-label="Remote hosts">{hosts.map((h) => (h.isNew ? <Pairing key={h.id} host={h} /> : <Host key={h.id} host={h} />))}</ul>}
         <CloudCard hosts={hosts} />
         {hosts.length === 0 && servers === 0 && !isAdding && (
           <div className="ds-card hosts-none">
-            <p>There is none yet. Put Vibeness on the other computer and start it there without a window, then sign it in from another terminal:</p>
-            <code>vibeness-next --serve --release &lt;folder&gt;</code>
-            <code>vibeness-next login</code>
-            <p>Without an account, <code>--direct https://…</code> makes it reachable at an address of its own, and <code>vibeness-next pair</code> shows a link to be entered here.</p>
+            <p>There is none yet. All you need is a server with Linux that you reach over SSH. Sign in to Vibeness Cloud, then choose Add: an agent sets it up.</p>
           </div>
         )}
         <p className="hosts-note">Only add computers that are yours: whoever is let in there can run commands on it. Logins and secrets stay where they are, so agents are signed in on each host. Tasks and importing work on this computer only.</p>
@@ -331,6 +382,7 @@ export default feature((v) => {
     );
   }
 
+  v.add(ComposerCommand, { about: 'About Vibeness itself, such as connecting a server that you reach over SSH', hint: 'connect root@203.0.113.7' }, { name: 'vibe' });
   v.add(ChatMark, Mark);
   v.add(ComposerPlace, Place);
   v.add(AboveComposer, Away);

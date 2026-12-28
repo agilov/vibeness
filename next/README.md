@@ -22,7 +22,8 @@ else. To try an update, serve `dist/pack` on this computer and enter the address
 A server without a window, for desktops from outside: `vibeness-next --serve --release <folder> [--direct https://…]`. In another terminal,
 `vibeness-next login` signs it in to Vibeness Cloud and waits for a desktop of the same account (Settings → Remote hosts); `pair` waits for
 the next one, `pair link` shows a link instead, `devices`, `revoke <device>` and `logout` do what they say. `VIBENESS_CLOUD_URL` is the address
-of another cloud, for tests. `bun run server` builds the program for Linux with
+of another cloud, for tests. `bun test/real-server.ts` sets up servers in containers of Docker.
+`bun run server` builds the program for Linux with
 a release and a unit for systemd into `dist/server`.
 
 `dev` turns every change in `src` and `features` into a release and changes the core under the open window.

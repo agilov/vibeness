@@ -40,3 +40,6 @@
 .hosts-code { color: var(--text-primary); font-family: var(--font-mono); font-size: var(--font-size-2xl); line-height: var(--leading-2xl); font-weight: 600; letter-spacing: 0.08em; }
 .hosts-confirm { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .hosts-confirm a { text-decoration: none; }
+.hosts-fields { display: grid; grid-template-columns: 2fr 1fr 2fr; gap: 12px; }
+.hosts-form footer > span { flex: 1; }
+@media (max-width: 720px) { .hosts-fields { grid-template-columns: 1fr; } }

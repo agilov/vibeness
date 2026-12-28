@@ -12,6 +12,7 @@ import { Cloud } from '../hosts/cloud.ts';
 import { Devices, type Device, type Host, type SayOptions, type ServeOptions } from '../hosts/devices.ts';
 import type { Socket } from '../hosts/direct.ts';
 import { Hosts } from '../hosts/hosts.ts';
+import { ServerSetup } from '../hosts/setup.ts';
 import { identityIn } from '../hosts/identity.ts';
 import { hostOf, idThere } from '../hosts/ids.ts';
 import { TALK } from '../hosts/link.ts';
@@ -64,6 +65,8 @@ export interface CoreOptions {
   hosts?: boolean;
   /** Without a window: desktops of the owner come from outside. `folder`: where new chats start in a profile that they bring along. */
   serve?: ServeOptions & { folder?: string };
+  /** Whose releases a server may take that is set up from here. */
+  trust?: { key: string; unsigned: boolean };
 }
 
 /** An agent as the window shows it. */
@@ -166,6 +169,7 @@ export class Core {
   private readonly terminals: Terminals;
   private readonly cloud: Cloud | null;
   private readonly hosts: Hosts | null;
+  private readonly setup: ServerSetup | null;
   private readonly devices: Devices | null;
   /** Chats of this computer and of the hosts, the newest first. */
   private readonly everywhere: Readable<ChatSummary[]>;
@@ -239,6 +243,7 @@ export class Core {
     this.hosts = identity && options.hosts
       ? new Hosts({ identity, cloud: this.cloud, home: options.home, release: options.release, version: options.version, profiles: () => this.profiles.list.get(), isWanted: (feature) => this.worksThere(feature), onState: (host, name, value) => this.showState(`${host}/${name}`, value) })
       : null;
+    this.setup = this.hosts && this.cloud && new ServerSetup({ cache: path.join(options.home, 'cache'), release: options.release, version: options.version, trust: options.trust ?? null, cloud: this.cloud, hosts: this.hosts });
     this.devices = identity && options.serve ? new Devices(folder, { ...options.serve, address: options.address }, identity, this.cloud!, { version: options.version, talk: TALK, releases: options.releases ?? null, open: (device, say) => this.openDevice(device, say) }) : null;
     this.everywhere = derived(() => {
       const there = this.hosts?.chats.get() ?? [];
@@ -637,6 +642,7 @@ export class Core {
       },
       hosts: {
         ask: async (action, args, profile) => (await this.hosts?.askAll(`${id}.${action}`, args, profile)) ?? [],
+        setup: this.setup,
       },
       profiles: {
         list: followed(this.profiles.list),
@@ -1036,7 +1042,7 @@ export class Core {
     if (!existsSync(chat.folder)) throw new Refused(410, 'The folder of this chat is gone, so it can only be read');
     const found = await Promise.all(
       this.points.read(PromptContext).get().map(async ({ feature, value }) => {
-        const said = await within(1_000, Promise.resolve().then(() => value(chat))).catch(() => null);
+        const said = await within(1_000, Promise.resolve().then(() => value(chat, text))).catch(() => null);
         return said ? [{ feature, text: said }] : [];
       }),
     );

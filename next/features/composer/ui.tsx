@@ -1,7 +1,7 @@
 import { ArrowUp, Paperclip, Plus, SlashSquare, Square, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { All, cell, CHIP, Composer, feature, hostOf, isMac, isShortcut, keepInView, shortcut, statusOf, useLive, usePopover, wordsOf, type AgentCommand, type Chat, type Draft, type NewChip } from '@vibeness/sdk/window';
-import { AboveComposer, BeforeSend, ComposerAction, ComposerFooter, ComposerMenu, Pasted, ComposerPlace } from './api.ts';
+import { AboveComposer, BeforeSend, ComposerAction, ComposerCommand, ComposerFooter, ComposerMenu, Pasted, ComposerPlace } from './api.ts';
 import { Editor, type Word } from './editor.ts';
 import { asBase64, readFiles } from './files.ts';
 import { Branch, FolderPicker, type Listing } from './folder.tsx';
@@ -82,8 +82,12 @@ export default feature((v) => {
   function useCommands(chat: Chat | null): AgentCommand[] {
     const agents = useLive(v.base.agents);
     const { agent } = useLive(v.app.start);
-    if (chat && chat.commands.length > 0) return chat.commands;
-    return (agents.find((a) => a.id === (chat ? chat.agent : agent)) ?? agents[0])?.commands ?? [];
+    // They are of this computer, and a host has none.
+    const here = useLive(v.app.here);
+    const added = useLive(v.read(ComposerCommand));
+    const own = here === null ? [...added].map(([key, command]) => ({ name: key.slice(key.indexOf('.') + 1), ...command })) : [];
+    if (chat && chat.commands.length > 0) return [...chat.commands, ...own];
+    return [...((agents.find((a) => a.id === (chat ? chat.agent : agent)) ?? agents[0])?.commands ?? []), ...own];
   }
 
   function useFiles(folder: string, here: string | null, query: string | null): string[] {

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { linkText } from '../src/hosts/pairing.ts';
 import { Program } from '../src/program/program.ts';
+import { startCloud } from './cloud.ts';
 import { AGENT, chatOf, drop, freePort, openPanel, openSettings, PLAIN_SHELL, releases, Remote, repository, temp, textOf, until } from './help.ts';
 import { oldHost } from './hosts-old.ts';
 
@@ -66,7 +67,8 @@ async function open() {
 }
 const add = async (page: Page, link: string) => {
   await openSettings(page, 'Remote hosts');
-  await page.getByRole('button', { name: 'Add with a link' }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('button', { name: 'I have a link' }).click();
   await page.getByLabel('Link from the server').fill(link);
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
 };
@@ -287,3 +289,34 @@ test('a host of somebody else runs nothing in the window and does not break it',
   expect(await page.getByRole('alert').count()).toBe(0);
   expect(problems).toEqual([]);
 }, 60_000);
+
+test('a server is added by its address, and an agent goes on in a chat', async () => {
+  const cloud = startCloud();
+  stops.push(() => cloud.stop());
+  const { owner, page, problems, field, feed } = await open();
+  await openSettings(page, 'Remote hosts');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  const form = page.getByRole('form', { name: 'Add a server' });
+  await form.getByLabel('Address').fill('203.0.113.7');
+  await form.getByLabel('Password').fill('secret-word');
+  // Without the account there would be no way to it afterwards.
+  await form.getByRole('status').getByText('Sign in to Vibeness Cloud first').waitFor();
+  expect(await form.getByRole('button', { name: 'Connect' }).isDisabled()).toBe(true);
+  await page.getByRole('region', { name: 'Vibeness Cloud' }).getByRole('button', { name: 'Sign in' }).click();
+  cloud.answer((await page.getByLabel('Code').innerText()).trim());
+  await form.getByRole('status').waitFor({ state: 'detached' });
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/add.png` });
+  await form.getByLabel('Address').fill('not an address');
+  await form.getByRole('button', { name: 'Connect' }).click();
+  await form.getByRole('alert').getByText('Enter the address of the server').waitFor();
+  await form.getByLabel('Address').fill('203.0.113.7');
+  await form.getByRole('button', { name: 'Connect' }).click();
+  await feed.getByText('/vibe Connect my server root@203.0.113.7').first().waitFor();
+  await page.getByRole('button', { name: 'idle Connect 203.0.113.7' }).waitFor();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/chat.png` });
+  expect(JSON.stringify(await owner.states())).not.toContain('secret-word');
+  // It stands with the commands of the agent.
+  await field.fill('/vi');
+  await page.getByRole('option', { name: /vibe/ }).waitFor();
+  expect(problems).toEqual([]);
+}, 40_000);

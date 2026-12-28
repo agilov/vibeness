@@ -47,6 +47,8 @@ export async function buildRelease(out: string, version: string): Promise<string
   const src = path.join(ROOT, 'src');
   const imports = await shared(out);
   await bundle({ entrypoints: [path.join(src, 'program/core-main.ts')], outdir: path.join(out, 'core'), naming: 'main.js', target: 'bun' });
+  // For servers that this Vibeness sets up. The one of this computer is compiled.
+  await bundle({ entrypoints: [path.join(src, 'program/main.ts')], outdir: path.join(out, 'server'), naming: 'program.js', target: 'bun', minify: true });
   await bundle({ entrypoints: [path.join(src, 'window/main.tsx')], outdir: path.join(out, 'window'), naming: 'main.js', target: 'browser', external: SHARED });
   await bundle({ entrypoints: [path.join(src, 'window/window.css')], outdir: path.join(out, 'window'), naming: 'window.css' });
   // As a function: what a plain script declares would be in the way of the scripts of the page.
