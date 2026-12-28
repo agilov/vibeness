@@ -11,6 +11,7 @@ import type { Cell, Readable } from '../kernel/cell.ts';
 import type { Offer, Releases } from '../program/messages.ts';
 import { point, type AddOptions, type Point } from '../kernel/point.ts';
 
+export { idAt } from '../hosts/ids.ts';
 export { CHIP, EMPTY as NO_CHAT, replay, statusOf, wordsOf } from '../base/chat.ts';
 export { Turns } from '../base/bring.ts';
 export type { BroughtChat, BroughtSubagent, BroughtTurn } from '../base/bring.ts';
@@ -64,7 +65,10 @@ export interface CoreApi {
     use(version: string): Promise<void>;
   } | null;
   chats: {
+    /** Of this computer. */
     list: Readable<ChatSummary[]>;
+    /** Also those of the remote hosts, with the host in front of their ids. Nothing else here knows them. */
+    everywhere: Readable<ChatSummary[]>;
     get(id: string): Chat;
     has(id: string): boolean;
     /** Without an agent or wants, those of the profile. `from`: it is for somebody else, and its agent is limited. */
@@ -84,6 +88,11 @@ export interface CoreApi {
      * it. The same key gives the same chat again. Throws, and changes nothing, if it makes no sense or was removed here.
      */
     bring(chat: BroughtChat): Promise<string>;
+  };
+  /** For a feature with `"hosts": "both"`. */
+  hosts: {
+    /** Asks this feature on every remote host that is there. Whatever they say is of another computer: look at it before you use it. */
+    ask(action: string, args: unknown, profile: string): Promise<Array<{ host: string; value: unknown }>>;
   };
   profiles: {
     list: Readable<Profile[]>;

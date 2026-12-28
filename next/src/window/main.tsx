@@ -8,6 +8,8 @@ import type { Scope } from '../kernel/scope.ts';
 import { DRAWING_FAILED, Guard, One, Root, type Draft, type DrawingFailed, type WindowApi } from '../sdk/window.tsx';
 import { startAppearance } from '@vibeness/ui';
 import type { Profile, Settings } from '../base/profiles.ts';
+import type { HostInfo } from '../hosts/hosts.ts';
+import { hostOf } from '../hosts/ids.ts';
 import { Connection } from './connection.ts';
 import { keepDrafts, NO_DRAFT } from './drafts.ts';
 import { keepProfile } from './profile.ts';
@@ -48,17 +50,38 @@ const chat = remembered('chat');
 const draft = cell<Draft>(NO_DRAFT);
 const subagent = cell<{ chat: string; id: string } | null>(null);
 chat.subscribe(() => subagent.get()?.chat !== chat.get() && subagent.set(null));
-const app: WindowApi['app'] = { profile: connection.profile, chat, subagent, found: cell<{ chat: string; message: number } | null>(null), page: remembered('page', false), panel: remembered('panel', false), draft, draftOf: (of) => draftOf(of), sent: cell<string | null>(null), folder, start };
+const page = remembered('page', false);
+const allHosts = connection.state<HostInfo[]>('base.hosts');
+const hosts = derived(() => (allHosts.get() ?? []).filter((h) => h.profiles.includes(connection.profile.get())));
+const host = remembered('host', false);
+// The settings are about this computer.
+const here = derived(() => (page.get() !== null ? null : chat.get() !== null ? hostOf(chat.get()) : host.get()));
+connection.here = here;
+const app: WindowApi['app'] = { profile: connection.profile, chat, host, here, subagent, found: cell<{ chat: string; message: number } | null>(null), page, panel: remembered('panel', false), draft, draftOf: (of) => draftOf(of), sent: cell<string | null>(null), folder, start };
 
 const profiles = derived(() => connection.state<Profile[]>('base.profiles').get() ?? []);
 const allChats = connection.state<ReturnType<WindowApi['base']['chats']['get']>>('base.chats');
 const chats = derived(() => (allChats.get() ?? []).filter((c) => c.profile === connection.profile.get()));
-const ownAgents = connection.own<ReturnType<WindowApi['base']['agents']['get']>>('base.agents');
-const agents = derived(() => ownAgents.get() ?? []);
+type Agents = WindowApi['base']['agents'];
+const ownAgents = connection.own<ReturnType<Agents['get']>>('base.agents');
+const agentsOf = new Map<string | null, Agents>([[null, derived(() => ownAgents.get() ?? [])]]);
+/** Hosts have no signs of their own to draw, so an agent has the one it has here. */
+const agentsAt = (at: string | null): Agents => {
+  let found = agentsOf.get(at);
+  if (!found) {
+    const there = connection.own<ReturnType<Agents['get']>>('base.agents', () => at);
+    found = derived(() => (there.get() ?? []).map((a) => ({ ...a, mark: ownAgents.get()?.find((l) => l.id === a.id)?.mark ?? null })));
+    agentsOf.set(at, found);
+  }
+  return found;
+};
+const agents = derived(() => agentsAt(here.get()).get());
 const ownSettings = connection.own<Record<string, Settings>>('base.settings');
 const settings = derived(() => ownSettings.get() ?? {});
 const NONE: Settings = {};
-keepProfile({ connection, profiles, folder, start, chat, remembered: remembered(given ? 'panel-profile' : 'profile') });
+keepProfile({ connection, profiles, host, folder, start, chat, remembered: remembered(given ? 'panel-profile' : 'profile') });
+// A host that was removed, or is not for this profile. Until the list is there, nobody knows.
+hosts.subscribe(() => allHosts.get() && host.get() !== null && !hosts.get().some((h) => h.id === host.get()) && host.set(null));
 // After the profile is known, and before anything is drawn.
 const draftOf = keepDrafts(connection.profile, chat, draft);
 const features = derived(() => infos.get() ?? []);
@@ -91,16 +114,21 @@ function kept<T>(key: string, initial: T, store: Storage): Cell<T> {
   return made;
 }
 
+/** Whether the core half of a feature works where the window is. */
+const hereFor = (id: string) => (infos.get()?.find((f) => f.id === id)?.hosts === 'there' ? here.get() : null);
+/** What of the base depends on where it is. What is about a chat says so by itself. */
+const isThere = (action: string) => ['chats.create', 'agents.ask', 'agents.account'].includes(action);
+
 const api = (id: string, scope: Scope): WindowApi => ({
   id,
   add: (point, value, options) => scope.onStop(points.add(id, point, value, options)),
   read: (point) => points.read(point),
-  live: (name) => connection.own(`${id}.${name}`),
+  live: (name) => connection.own(`${id}.${name}`, () => hereFor(id)),
   kept: (name, initial, { own = false } = {}) => kept(`vibeness-next:feature:${id}:${name}`, initial, own ? sessionStorage : localStorage),
   settings: derived(() => settings.get()[id] ?? NONE),
-  call: (action, args) => connection.call(`${id}.${action}`, args),
+  call: (action, args, at = hereFor(id)) => connection.call(`${id}.${action}`, args, at),
   follow: (name, args, on) => {
-    const end = connection.follow(`${id}.${name}`, args, on);
+    const end = connection.follow(`${id}.${name}`, args, on, hereFor(id));
     scope.onStop(end);
     return end;
   },
@@ -112,13 +140,15 @@ const api = (id: string, scope: Scope): WindowApi => ({
     profiles,
     settings,
     agents,
+    agentsAt,
+    hosts,
     chats,
     chat: (chat) => connection.chat(chat),
     file: (chat, file) => connection.address(`/file?chat=${chat}&id=${file}`),
     features,
     failed,
     choices: derived(() => choices.get() ?? {}),
-    call: (action, args) => connection.call(action, args),
+    call: (action, args, at = isThere(action) ? here.get() : null) => connection.call(action, args, at),
   },
   app,
 });

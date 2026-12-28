@@ -5,7 +5,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { buildRelease } from '../scripts/release.ts';
 import { likeInTerminal } from '../src/platform/packaged.ts';
-import { accept, AGENT, chatOf, drop, freePort, Remote, temp, textOf, until, writeFeature } from './help.ts';
+import { accept, AGENT, chatOf, drop, freePort, Remote, startCore, temp, textOf, until, writeFeature } from './help.ts';
 
 let folder: string;
 let release: string;
@@ -41,6 +41,23 @@ test('the compiled program needs neither Bun nor the repository', async () => {
   child.kill('SIGTERM');
   expect(await child.exited).toBe(0);
   expect(Bun.spawnSync(['ps', '-Ao', 'command=']).stdout.toString()).not.toContain(release);
+}, 30_000);
+
+test('compiled, it serves without a window, and lets a desktop in', async () => {
+  const home = path.join(folder, 'served');
+  const env = { PATH: `/usr/bin:/bin:${path.dirname(Bun.which('node')!)}`, HOME: folder, SHELL: '/bin/sh' };
+  const child = Bun.spawn([file, '--serve', '--release', release, '--home', home, '--port', String(await freePort()), '--folder', folder, '--agent', `node ${AGENT.args[0]}`], { cwd: '/', env, stdout: 'pipe' });
+  let said = '';
+  void (async () => {
+    for await (const bytes of child.stdout as unknown as AsyncIterable<Uint8Array>) said += new TextDecoder().decode(bytes);
+  })();
+  const [link] = await until('the link', () => /vb1:\S+/.exec(said), 15_000);
+  const here = await startCore({ release, home: path.join(folder, 'desk'), hosts: true });
+  await here.owner.call('hosts.add', { link });
+  expect(Bun.spawnSync([file, 'devices', '--home', home], { env }).stdout.toString()).toContain('connected');
+  await here.stop();
+  child.kill('SIGTERM');
+  expect(await child.exited).toBe(0);
 }, 30_000);
 
 /** As the shell of the desktop starts it from Finder. */

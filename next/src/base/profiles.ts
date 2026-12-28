@@ -151,6 +151,13 @@ export class Profiles {
     return id;
   }
 
+  /** One that a device of the owner has. The same id is the same profile here and there, but only its name and looks come along. */
+  join({ id, name, ...looks }: Pick<Profile, 'id' | 'name' | 'color' | 'icon'>): void {
+    if (this.has(id)) return;
+    if (!/^[a-z0-9][\w-]{0,63}$/i.test(id) || !name?.trim()) throw new Error('This is not a profile');
+    this.save({ profiles: [...this.list.get(), { id, name: name.trim().slice(0, 100), folder: this.folder, color: COLORS[0]!, ...looksOf({ color: looks.color, icon: looks.icon }), wants: {} }] });
+  }
+
   change(id: string, { name, agent, wants, ...own }: Partial<Omit<Profile, 'id'>>): void {
     const before = this.get(id);
     if (name !== undefined && !name.trim()) throw new Error('The profile needs a name');

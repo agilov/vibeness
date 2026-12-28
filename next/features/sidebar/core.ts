@@ -8,7 +8,7 @@ export default feature((v) => {
 
   const keep = (profile: string, wanted: unknown): number => {
     const state = layouts(profile);
-    const all = v.chats.list.get();
+    const all = v.chats.everywhere.get();
     // A damaged chat may not know its profile any more. It keeps its place until it can be read again.
     const here = new Set(all.filter((c) => c.profile === profile || c.error !== null).map((c) => c.id));
     let known = readLayout(wanted, (id) => !here.has(id));
@@ -26,9 +26,9 @@ export default feature((v) => {
   /** Also those whose last chat is gone. */
   const profiles = new Set<string>();
   const follow = () => {
-    for (const { profile } of v.chats.list.get()) profiles.add(profile);
+    for (const { profile } of v.chats.everywhere.get()) profiles.add(profile);
     for (const profile of profiles) keep(profile, layouts(profile).get());
   };
   follow();
-  v.chats.list.subscribe(follow);
+  v.chats.everywhere.subscribe(follow);
 });

@@ -12,6 +12,8 @@ export interface Built {
   /** Who may use this version. */
   clients: string[];
   settings: Setting[];
+  /** Whether its core half also works on other computers. Not there in a build from before. */
+  hosts?: 'there' | 'both' | null;
   dir: string;
   /** File names in `dir`. */
   core?: string;

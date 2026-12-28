@@ -7,7 +7,8 @@ import { FIRST } from './profiles.ts';
  * project, a website has one chat.
  */
 export type Client =
-  | { kind: 'owner' }
+  /** With `device`, the desktop of the owner on another computer. It has no window here, and only what it needs there. */
+  | { kind: 'owner'; device?: string }
   /**
    * In one profile; without a word, the first. Every script on the page can do what the panel can, so it `answers` the
    * agent only if the owner says so. Otherwise that is done at `askAt`, where no script of the page gets.

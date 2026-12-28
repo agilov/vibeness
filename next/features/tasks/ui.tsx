@@ -42,6 +42,8 @@ export default feature((v) => {
     const waiting = all.filter((t) => t.waits);
     const chat = useLive(v.app.chat);
     const usual = useLive(v.app.folder);
+    // Its folder is on another computer, and working copies are made on this one.
+    const isThere = useLive(v.app.here) !== null;
     // Where the user is at work. In a working copy, that is the repository it was made from.
     const at = useLive(v.base.chats).find((c) => c.id === chat)?.folder ?? usual;
     const folder = all.find((t) => t.copy?.dir === at)?.folder ?? at;
@@ -68,13 +70,14 @@ export default feature((v) => {
       <div className="tasks">
         <div className="tasks-head">
           <h1>Tasks</h1>
-          {!creating && <Button variant="outline" size="sm" onClick={() => { write(emptyDraft(v, folder)); setOpened(null); }}><Plus size={13} /> New task</Button>}
+          {!creating && !isThere && <Button variant="outline" size="sm" onClick={() => { write(emptyDraft(v, folder)); setOpened(null); }}><Plus size={13} /> New task</Button>}
         </div>
+        {isThere && <p role="status" className="tasks-empty">Tasks work on this computer only, and this chat is on a remote host. You can go on with the tasks that are here.</p>}
         {creating && <NewTask v={v} draft={creating} onChange={write} onCancel={() => write(null)} onCreated={(id) => { write(null); setOpened(id); }} />}
         {section('Waiting for you', waiting)}
         {section('In progress', all.filter((t) => t.state === 'started' && !t.waits))}
         {section('Not started', all.filter(isOpen))}
-        {all.length === 0 && !creating && <p className="tasks-empty">No tasks yet. Ask an agent in a chat to split work into tasks, or write one yourself.</p>}
+        {all.length === 0 && !creating && !isThere && <p className="tasks-empty">No tasks yet. Ask an agent in a chat to split work into tasks, or write one yourself.</p>}
         {closed.length > 0 && (
           <Button variant="ghost" size="sm" className="tasks-closed" aria-expanded={showClosed} onClick={() => setShowClosed(!showClosed)}>
             {showClosed ? <ChevronDown size={13} /> : <ChevronRight size={13} />} Closed ({closed.length})

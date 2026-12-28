@@ -18,6 +18,9 @@ bun run real:work claude haiku   # what it does, and what it may not do for page
 `--key` or `VIBENESS_RELEASE_KEY`. `app` builds the public half of that key into the program, which takes releases of nobody
 else. To try an update, serve `dist/pack` on this computer and enter the address under Settings → Updates.
 
+A server without a window, for desktops from outside: `vibeness-next --serve --release <folder> [--direct https://…] [--relay wss://…]`. It shows a
+link to be entered under Settings → Remote hosts; `vibeness-next pair`, `devices` and `revoke <device>` go in another terminal.
+
 `dev` turns every change in `src` and `features` into a release and changes the core under the open window.
 
 The fake agent does what a message says: `count 300 20`, `ask`, `tools`, `tool notes_add {"text":"hi"}`, `context`, `remember`, `crash`,
@@ -29,6 +32,7 @@ It is the agent *Custom* in a new chat; Claude Code, Codex and Antigravity are b
 src/kernel     points, cells, scopes, the loader: no platform, no chats
 src/base       chats as journals, agents, clients and rights, features, HTTP
 src/program    what holds the port and the agents, and changes cores
+src/hosts      other computers: letting devices in, reaching a server, bringing it to a version
 src/platform   building features with Bun or with Vite
 src/sdk        what features import
 src/window     the window without its content

@@ -1,11 +1,14 @@
 import type { Profile } from '../base/profiles.ts';
-import type { Cell, Readable } from '../kernel/cell.ts';
+import { derived, type Cell, type Readable } from '../kernel/cell.ts';
 import type { WindowApi } from '../sdk/window.tsx';
 import type { Connection } from './connection.ts';
 
 interface Window {
   connection: Connection;
+  /** Of this computer. */
   profiles: Readable<Profile[]>;
+  /** Where new chats start: a host, or null for this computer. */
+  host: Cell<string | null>;
   folder: Cell<string>;
   start: WindowApi['app']['start'];
   chat: Cell<string | null>;
@@ -14,9 +17,11 @@ interface Window {
 }
 
 /** The window is in one profile. Where new chats start, and with what, is kept there, so that tasks begin in the same way. */
-export function keepProfile({ connection, profiles, folder, start, chat, remembered }: Window): void {
+export function keepProfile({ connection, profiles: own, host, folder, start, chat, remembered }: Window): void {
   const { profile } = connection;
   const isOwner = () => connection.client.get().kind === 'owner';
+  /** A host has the same profile with a folder, an agent and models of its own. */
+  const profiles = derived(() => (host.get() === null ? own.get() : (connection.state<Profile[]>(`${host.get()}/base.profiles`).get() ?? [])));
   const current = () => profiles.get().find((p) => p.id === profile.get());
   const kept = () => {
     const { agent, wants } = current()!;
@@ -24,7 +29,9 @@ export function keepProfile({ connection, profiles, folder, start, chat, remembe
   };
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
   const take = () => {
-    if (!isOwner() || !current()) return;
+    if (!isOwner()) return;
+    // Nothing is known of that host yet, and a folder of this computer is none of its.
+    if (!current()) return void (host.get() !== null && folder.set(''));
     folder.set(current()!.folder);
     if (!same(start.get(), kept())) start.set(kept());
   };
@@ -34,13 +41,15 @@ export function keepProfile({ connection, profiles, folder, start, chat, remembe
     remembered.set(profile.get());
     // It is one of the profile before.
     chat.set(null);
+    host.set(null);
     take();
   });
+  // It may be gone with a home folder that was changed.
+  const isGone = () => isOwner() && own.get().length > 0 && !own.get().some((p) => p.id === profile.get());
+  own.subscribe(() => isGone() && profile.set(own.get()[0]!.id));
   let before = '';
   profiles.subscribe(() => {
-    const all = profiles.get();
-    // It may be gone with a home folder that was changed.
-    if (isOwner() && all.length > 0 && !current()) return profile.set(all[0]!.id);
+    if (isGone()) return;
     // Something else about it, such as its name, does not undo what is being chosen.
     const now = JSON.stringify(current() && [current()!.folder, kept()]);
     if (now === before) return;
@@ -49,7 +58,8 @@ export function keepProfile({ connection, profiles, folder, start, chat, remembe
   });
   start.subscribe(() => {
     if (!isOwner() || !current() || same(start.get(), kept())) return;
-    const { agent = connection.state<Array<{ id: string }>>(`base.agents@${profile.get()}`).get()?.[0]?.id, wants } = start.get();
-    if (agent !== undefined) void connection.call('profiles.change', { id: profile.get(), agent, wants: { [agent]: wants } });
+    const agents = connection.own<Array<{ id: string }>>('base.agents', host.get).get();
+    const { agent = agents?.[0]?.id, wants } = start.get();
+    if (agent !== undefined) void connection.call('profiles.change', { id: profile.get(), agent, wants: { [agent]: wants } }, host.get());
   });
 }

@@ -156,8 +156,8 @@ export function sealedOf(folder: string): Manifest | null {
   }
 }
 
-/** Makes a folder that `scripts/release.ts` has built a release for others. Without a key, nobody has signed it. */
-export function seal(folder: string, key: string | null, { notes, link }: Pick<Manifest, 'notes' | 'link'> = {}): string {
+/** The first line for a folder that `scripts/release.ts` has built. Without a key, nobody has signed it. */
+function describe(folder: string, key: string | null, { notes, link }: Pick<Manifest, 'notes' | 'link'> = {}): string {
   const files = filesIn(folder).sort().map((at) => {
     const bytes = readFileSync(path.join(folder, at));
     if (!isPath(at)) throw new Error(`A release cannot have a file with this name: ${at}`);
@@ -165,10 +165,19 @@ export function seal(folder: string, key: string | null, { notes, link }: Pick<M
   });
   const manifest = JSON.stringify({ ...aboutOf(folder), notes, link, files } satisfies Manifest);
   const signature = key === null ? '' : sign(null, Buffer.from(PURPOSE + manifest), createPrivateKey(key)).toString('base64');
-  const head = JSON.stringify({ format: 1, manifest, signature } satisfies Head);
+  return JSON.stringify({ format: 1, manifest, signature } satisfies Head);
+}
+
+/** Makes a folder a release for others. */
+export function seal(folder: string, key: string | null, about?: Pick<Manifest, 'notes' | 'link'>): string {
+  const head = describe(folder, key, about);
   writeFileSync(path.join(folder, HEAD), head);
   return head;
 }
+
+/** To hand on what is in a folder: as it was signed, or, if it never was, without a signature. */
+export const headOf = (folder: string): string => (existsSync(path.join(folder, HEAD)) ? readFileSync(path.join(folder, HEAD), 'utf8') : describe(folder, null));
+export const sealedFiles = (folder: string, head: string): Buffer => Buffer.concat((JSON.parse((JSON.parse(head) as Head).manifest) as Manifest).files.map((f) => readFileSync(path.join(folder, f.path))));
 
 /** A folder in which every file is as it was signed, and no other. */
 export function checkFolder(folder: string, trust: Trust): About {
@@ -188,8 +197,7 @@ export function checkFolder(folder: string, trust: Trust): About {
 /** Of a sealed folder, also of one that was installed: whoever has a release can hand it on. */
 export function pack(folder: string): Buffer {
   const head = readFileSync(path.join(folder, HEAD), 'utf8');
-  const { files } = sealedOf(folder)!;
-  return Buffer.concat([Buffer.from(`${head}\n`), gzipSync(Buffer.concat(files.map((f) => readFileSync(path.join(folder, f.path)))), { level: 9 })]);
+  return Buffer.concat([Buffer.from(`${head}\n`), gzipSync(sealedFiles(folder, head), { level: 9 })]);
 }
 
 function unpack(file: Buffer, trust: Trust): { head: string; manifest: Manifest; files: Map<string, Buffer> } {

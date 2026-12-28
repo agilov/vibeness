@@ -5,6 +5,8 @@ type InChat = ComponentType<{ chat: Chat | null }>;
 
 /** Above the field. An entry that has nothing to say returns null. */
 export const AboveComposer = point.list<InChat>('composer.above');
+/** Below the field, before the folder: on which computer that is. */
+export const ComposerPlace = point.list<InChat>('composer.place');
 /** Buttons in the field. */
 export const ComposerAction = point.list<InChat>('composer.action');
 /** Asked right before a message is sent: what else belongs to its end, such as words that are still being heard. */

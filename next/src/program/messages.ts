@@ -85,4 +85,15 @@ export interface CoreConfig {
   token: string;
   safe: boolean;
   agent?: { command: string; args: string[] };
+  /** Without a window, for desktops from outside. */
+  serve?: Serve;
+}
+
+export interface Serve {
+  name: string;
+  /** The address of this computer from outside, if it has one: whatever answers there leads to the port. */
+  direct?: string;
+  relay?: string;
+  /** Where new chats start. */
+  folder: string;
 }

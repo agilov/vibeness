@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { AgentKind, AgentTool, feature, wordsOf, type Chat } from '@vibeness/sdk';
+import { AgentKind, AgentTool, feature, idAt, wordsOf, type Chat } from '@vibeness/sdk';
 import { SearchSource, type Found } from './api.ts';
 import { ChatIndex, isDamage, type ChatFilter, type ChatSource, type Said } from './chat-index.ts';
 import { NOT_INSTRUCTIONS, showChat, showHits, showList } from './tools.ts';
@@ -66,10 +66,23 @@ export default feature((v) => {
   v.onStop(v.chats.list.subscribe(soon));
   v.onStop(() => clearTimeout(timer));
 
+  /** Chats of the hosts, found there. What else they have, such as tasks, cannot be opened from here. */
+  const foundThere = async (query: string, profile: string): Promise<Found[]> => {
+    const text = (value: unknown) => (typeof value === 'string' ? value.slice(0, 2_000) : '');
+    const own = new Set(v.chats.everywhere.get().map((c) => c.id));
+    return (await v.hosts.ask('find', { query }, profile)).flatMap(({ host, value }) =>
+      (Array.isArray(value) ? value.slice(0, 50) : []).flatMap((f): Found[] => {
+        const chat = idAt(host, text(f?.chat));
+        return own.has(chat) ? [{ title: text(f.title), detail: text(f.detail), chat, ...(Number.isInteger(f.message) && { message: f.message }) }] : [];
+      }),
+    );
+  };
+
   v.action('find', async ({ query }: { query: string }, client, profile): Promise<Found[]> => {
     if (client.kind !== 'owner') throw new Error('Only in the window of the owner');
     const wanted = query.trim().toLowerCase();
     if (!wanted) return [];
+    const there = foundThere(query, profile);
     const hits = await ask(() => index.search(query, { profile }, { limit: 20 }));
     // The index knows whole words. Titles are also found while a word is being typed.
     const known = new Set(hits.map((h) => h.key));
@@ -80,6 +93,7 @@ export default feature((v) => {
     return [
       ...titled.slice(0, 5).map((c) => ({ title: c.title, detail: '', chat: c.id })),
       ...hits.map((h) => ({ title: h.title, detail: h.excerpts[0]?.text ?? '', chat: h.key, message: h.excerpts[0]?.message })),
+      ...(await there),
       ...others.flatMap((f) => (f.status === 'fulfilled' ? f.value : [])),
     ];
   });
