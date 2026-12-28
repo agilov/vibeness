@@ -7,7 +7,7 @@ async function account(profile: LoginOf): Promise<Account | null> {
   const own = env(profile);
   let status: { loggedIn?: boolean; email?: string; subscriptionType?: string; authMethod?: string } | null = null;
   try {
-    if (claude) status = JSON.parse((await askProgram(claude, ['auth', 'status'], own)).out);
+    if (claude) status = JSON.parse((await askProgram(claude, ['auth', 'status'], { env: own })).out);
   } catch {
     // An old version, or it had no time.
   }

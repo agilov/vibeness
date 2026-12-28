@@ -182,7 +182,7 @@ export default feature((v) => {
     if (!shown && firsts[at]) return <One entry={{ ...firsts[at], value: firsts[at].value.render }} props={{}} />;
     return (
       <section className="desk-chat" data-empty={!shown}>
-        {shown && <All entries={banners} props={{}} />}
+        {shown && <All entries={banners} props={{ chat: shown }} />}
         <div className="desk-stage">
           {shown ? <One entry={feed} props={{ chat: shown }} /> : <h1>Freedom.</h1>}
           <One entry={composer} props={{ chat: shown }} />

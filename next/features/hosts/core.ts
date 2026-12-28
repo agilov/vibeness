@@ -70,7 +70,9 @@ export default feature((v) => {
   /** Those that work on this computer, so the user is at home with them. */
   const agentsHere = async () => {
     const all = [...v.read(AgentKind).get().values()].filter(({ key }) => key !== 'base.custom');
-    const there = await Promise.all(all.map(async ({ value }) => value.command()).map((asked) => asked.then((found) => !('missing' in found), () => false)));
+    // The message goes out within a second, with this or without. One that takes its time is left out.
+    const late = new Promise<false>((r) => setTimeout(() => r(false), 300));
+    const there = await Promise.all(all.map(async ({ value }) => value.command()).map((asked) => Promise.race([late, asked.then((found) => !('missing' in found), () => false)])));
     return all.filter((_, at) => there[at]).map(({ value }) => value.title);
   };
 

@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AboveComposer, AgentMark, All, Banner, Card, cell, ChatAction, ChatMark, CHIP, Command, ComposerAction, ComposerCommand, ComposerFooter, ComposerMenu, derived, feature, IconButton, isShortcut, log, Menu, MessageFooter, One,
-  Page, Panel, point, Shell, shortcut, statusOf, ToolLook, TopAction, useDerived, useLive, wordsOf,
+  Page, Panel, point, Shell, shortcut, ToolLook, TopAction, useDerived, useLive, wordsOf,
   type AgentInfo, type Chat, type ChatSummary, type Draft, type Entry, type Icon, type MenuItem, type Message, type NewChip, type ToolCall, type WindowApi,
 } from '@vibeness/sdk/window';
 import type { ComponentType } from 'react';
@@ -67,12 +67,12 @@ export default feature((v: WindowApi) => {
   v.add(Page, { title: 'Museum', icon: Landmark, render: Exhibits }, { name: 'page', order: 90 });
   v.add(Panel, { title: 'Museum', icon: Sign, keys: 'M', count: () => count.get(), fills: false, render: Exhibits }, { name: 'panel' });
   v.add(Card, { title: 'Museum', about: 'Old things', icon: Sign, render: Exhibits, place: 'chip', short: 'Mus', warns: false }, { name: 'card' });
-  v.add(Banner, () => (useLive(pressed) > 0 ? <p role="note" aria-label="Museum banner">Pressed {useLive(pressed)}</p> : null));
+  v.add(Banner, ({ chat }) => (useLive(pressed) > 0 ? <p role="note" aria-label="Museum banner">Pressed {useLive(pressed)} in {chat.title}</p> : null));
   v.add(TopAction, { title: 'Open the museum', icon: Landmark, keys: 'O', run: () => v.app.page.set(PAGE) }, { name: 'open' });
   v.add(Command, { title: 'Visit the museum', keys: 'V', run: () => v.app.page.set(PAGE) }, { name: 'visit' });
   v.add(ChatAction, { title: 'Exhibit it', about: 'Puts it on show', icon: Sign, isFor: (chat: ChatSummary) => chat.status !== 'broken', run: (chat) => void v.chats.rename(chat, 'On show') }, { name: 'exhibit' });
   v.add(ChatMark, ({ chat }) => <span data-museum="mark">{chat.title.length > 0 ? '·' : ''}</span>);
-  v.add(AboveComposer, ({ chat }: { chat: Chat | null }) => (chat ? <p data-museum="above">{statusOf(chat)} {chat.messages.map((m) => wordsOf(m)).join('|').length}</p> : null));
+  v.add(AboveComposer, ({ chat }: { chat: Chat | null }) => (chat ? <p data-museum="above">{chat.status} {chat.messages.map((m) => wordsOf(m)).join('|').length}</p> : null));
   v.add(ComposerAction, () => <IconButton label="Add an exhibit" about="From the museum" icon={Sign} isOn={false} onClick={() => {
     const chips: NewChip[] = [{ kind: 'note', name: 'exhibit', text: 'An old thing' }];
     const draft: Draft = v.app.draft.get();
@@ -80,6 +80,13 @@ export default feature((v: WindowApi) => {
   }} />);
   v.add(ComposerFooter, () => <span data-museum="footer">open</span>);
   v.add(ComposerCommand, { about: 'About the museum', hint: 'room' }, { name: 'museum' });
+  v.add(ComposerCommand, {
+    about: 'Goes to a room',
+    run: async (rest, chat) => {
+      if (rest === '') throw new Error('Say which room');
+      document.body.dataset.went = `${rest} ${chat !== null}`;
+    },
+  }, { name: 'go' });
   v.add(ComposerMenu, { title: 'From the museum', icon: Sign, key: 'u', run: () => pressed.set(5) }, { name: 'menu' });
   v.add(MessageFooter, ({ chat, message }: { chat: Chat; message: Message }) => <small data-museum="message">{chat.id !== '' && message.role}</small>);
   v.add(ToolLook, { match: (call: ToolCall) => call.title.includes('museum'), label: (call) => `Museum: ${call.status}`, Body: ({ call }) => <pre>{call.id}</pre> });
@@ -95,15 +102,17 @@ export default feature((v: WindowApi) => {
       void (async () => {
         const id = await v.chats.create({ folder: v.app.folder.get(), title: 'Made by the museum' });
         await v.chats.send(id, `say ${CHIP}`, [{ kind: 'note', name: 'thing', text: 'It is old' }]);
-        const chat = v.chats.live(id);
+        // Whoever follows something that is worked out from it follows the chat.
+        const chat = derived(() => v.chats.live(id).get());
         const stop = chat.subscribe(() => {});
-        while (statusOf(chat.get()) !== 'idle' || chat.get().messages.length < 2) await new Promise((r) => setTimeout(r, 20));
+        while (chat.get()?.status !== 'idle') await new Promise((r) => setTimeout(r, 20));
         stop();
         await v.chats.stop(id);
         v.app.chat.set(id);
         v.app.page.set(null);
         v.app.panel.set('museum--everything.panel');
         const listed = v.chats.list.get().some((c) => c.id === id);
+        await v.read(Shell).get()?.value.run('true');
         document.body.dataset.museum = `${listed} ${v.id} ${v.app.profile.get()} ${v.read(Shell).get() !== null}`;
       })();
     },

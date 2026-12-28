@@ -6,7 +6,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { cell, derived, type Cell, type Readable } from '../kernel/cell.ts';
 import { Loader, type Wanted } from '../kernel/loader.ts';
-import { Points, within, type Entry } from '../kernel/point.ts';
+import { Late, Points, within, type Entry, type Point } from '../kernel/point.ts';
 import { Scope } from '../kernel/scope.ts';
 import { Cloud } from '../hosts/cloud.ts';
 import { Devices, type Device, type Host, type SayOptions, type ServeOptions } from '../hosts/devices.ts';
@@ -16,6 +16,8 @@ import { ServerSetup } from '../hosts/setup.ts';
 import { identityIn } from '../hosts/identity.ts';
 import { hashOf } from '../platform/builder.ts';
 import type { CoreApi as OpenApi } from '../sdk/core.ts';
+import { named } from '../sdk/shown.ts';
+import { openly } from './openly.ts';
 import { hostOf, idThere } from '../hosts/ids.ts';
 import { TALK } from '../hosts/link.ts';
 import { lineOf } from '../hosts/wire.ts';
@@ -265,8 +267,8 @@ export class Core {
   }
 
   private async commandOf(id: string | null): Promise<Omit<AgentCommand, 'cwd'>> {
-    const { title, command } = this.kindOf(id).value;
-    const found = await answered(title, () => command());
+    const { value } = this.kindOf(id);
+    const found = await answered(value.title, () => value.command());
     if ('missing' in found) throw new Error(found.missing);
     return found;
   }
@@ -378,6 +380,8 @@ export class Core {
     if (!setting) throw new Refused(404, `There is no setting ${feature}.${name}`);
     if (setting.type === 'secret' && !isOwner) throw new Refused(403, 'Only the owner sets a secret');
     this.profiles.set(feature, setting, profile, value);
+    // It may say where its program is.
+    if ([...this.points.read(AgentKind).get().values()].some((entry) => entry.feature === feature)) void this.lookAtAgents();
   }
 
   private looks = 0;
@@ -587,7 +591,7 @@ export class Core {
 
   private async begin(id: string, file: string | undefined, scope: Scope): Promise<void> {
     if (!file) return;
-    const half = (await import(pathToFileURL(file).href)) as { default?: (v: OpenApi) => unknown };
+    const half = (await import(pathToFileURL(file).href)) as { default?: (v: OpenApi | CoreApi) => unknown };
     if (typeof half.default !== 'function') throw new Error('core.ts has no default export');
     await half.default(this.api(id, scope));
   }
@@ -612,7 +616,7 @@ export class Core {
       },
     });
     const { home } = this.options;
-    const open: OpenApi = {
+    const v: CoreApi = {
       id,
       get folder() {
         const folder = path.join(home, 'files', id);
@@ -620,13 +624,19 @@ export class Core {
         return folder;
       },
       add: (point, value, options) => {
-        const remove = this.points.add(id, point, value, options);
+        const remove = this.points.add(id, point as Point<any, any>, value, options);
         scope.onStop(remove);
         return remove;
       },
-      read: (point) => followed(this.points.read(point)),
-      state: (name, initial, options) => followed(this.keep(scope, id, name, null, initial, options)),
-      stateOf: (name, initial, options) => this.forProfiles(scope, (profile) => followed(this.keep(scope, id, name, profile, initial, options))),
+      read: (point) => followed(this.points.read(point as Point<any, any>)),
+      state: (name, initial, options) => {
+        named('The state', name);
+        return followed(this.keep(scope, id, name, null, initial, options));
+      },
+      stateOf: (name, initial, options) => {
+        named('The state', name);
+        return this.forProfiles(scope, (profile) => followed(this.keep(scope, id, name, profile, initial, options)));
+      },
       settings: (profile) =>
         followed(
           derived(() => {
@@ -636,8 +646,12 @@ export class Core {
             return this.profiles.valuesOf(id, profile === undefined ? all.filter((s) => !s.per) : all, profile ?? FIRST);
           }),
         ),
-      action: (name, run) => this.offer(scope, `${id}.${name}`, { feature: id, run: run as Action['run'] }),
+      action: (name, run) => {
+        named('The action', name);
+        this.offer(scope, `${id}.${name}`, { feature: id, run: run as Action['run'] });
+      },
       stream: (name, start) => {
+        named('The stream', name);
         const full = `${id}.${name}`;
         if (this.streams.has(full)) throw new Error(`Stream ${full} exists already`);
         this.streams.set(full, { feature: id, start: start as Stream['start'] });
@@ -648,8 +662,13 @@ export class Core {
         scope.onStop(() => clearInterval(timer));
       },
       onStop: (end) => scope.onStop(end),
+      terminals: this.terminals,
+      releases: this.options.releases ?? null,
+      features: followed(this.infos),
+      site: this.options.site ?? null,
       chats: {
         list: followed(chats.summaries),
+        everywhere: followed(this.everywhere),
         read: async (chat) => chats.get(chat),
         has: (chat) => chats.has(chat),
         may: async (client, chat, what) => chats.has(chat) && seesChat(client, chats.get(chat)) && (what === 'read' || mayWrite(client, chats.get(chat))),
@@ -660,22 +679,6 @@ export class Core {
             throw error;
           }),
         stop: async (chat) => chats.stop(chat),
-      },
-      profiles: { list: followed(this.profiles.list) },
-    };
-    if (!this.resolved.get(id)?.built?.internal) return open;
-    // What is public must not be all there is to see: whatever a feature finds, somebody would use, and then it could never change.
-    const more: Omit<CoreApi, Exclude<keyof OpenApi, 'chats' | 'profiles'>> = {
-      terminals: this.terminals,
-      releases: this.options.releases ?? null,
-      features: followed(this.infos),
-      site: this.options.site ?? null,
-      chats: {
-        ...open.chats,
-        list: followed(chats.summaries),
-        read: async (chat) => chats.get(chat),
-        everywhere: followed(this.everywhere),
-        create: async (chat) => this.create(chat, OWNER),
         leave: (chat) => chats.leave(chat),
         bring: async (chat) => {
           this.profiles.get(chat.profile);
@@ -695,8 +698,7 @@ export class Core {
         },
       },
     };
-    // Not a copy: the folder is made when it is asked for.
-    return Object.assign(Object.create(open) as CoreApi, more);
+    return this.resolved.get(id)?.built?.internal?.includes('core') ? v : openly(v);
   }
 
   /** A state of a feature: on the disk, and for the windows. */
@@ -1406,8 +1408,8 @@ export class Core {
 
 /** What an agent's feature says of it. One that never answers must not keep a chat waiting for ever. */
 const answered = <T>(title: string, question: () => T | Promise<T>): Promise<T> =>
-  within(ANSWER_WITHIN_MS, Promise.resolve().then(question)).catch((error: Error) => {
-    throw error.message.startsWith('No answer within') ? new Error(`${title}: its feature did not answer for ${ANSWER_WITHIN_MS / 1000} s`) : error;
+  within(ANSWER_WITHIN_MS, Promise.resolve().then(question)).catch((error: unknown) => {
+    throw error instanceof Late ? new Error(`${title}: its feature did not answer for ${ANSWER_WITHIN_MS / 1000} s`) : error;
   });
 const ANSWER_WITHIN_MS = 10_000;
 

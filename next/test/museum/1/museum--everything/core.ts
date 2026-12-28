@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
-  AgentTool, CanRemoveChat, CHIP, feature, point, PromptContext, SearchSource, statusOf, wordsOf,
+  AgentTool, CanRemoveChat, CHIP, feature, point, PromptContext, SearchSource, wordsOf,
   type AddOptions, type Cell, type Chat, type ChatStart, type ChatStatus, type ChatSummary, type Client, type Entry, type Found, type MaybePromise, type Message, type Opinion, type Point, type Profile,
   type PromptInfo, type Readable, type Settings, type StateOptions, type ToolContent, type Verdict,
 } from '@vibeness/sdk';
@@ -64,7 +64,7 @@ export default feature((v) => {
     const id = await v.chats.create({ ...start, profile });
     const message: string = await v.chats.send(id, 'museum hello');
     const end = Date.now() + 10_000;
-    const status = async (): Promise<ChatStatus> => statusOf(await v.chats.read(id));
+    const status = async (): Promise<ChatStatus> => (await v.chats.read(id)).status;
     while ((await status()) !== 'idle' && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
     const chat = await v.chats.read(id);
     const said: Message = chat.messages[0]!;
@@ -77,7 +77,9 @@ export default feature((v) => {
       same: said.id === message,
       words: wordsOf({ ...said, parts: [{ type: 'text', text: `${CHIP}!` }], chips: [{ kind: 'path', path: 'a/b' }] }),
       answer: wordsOf(chat.messages.at(-1)!),
-      has: [v.chats.has(id), v.chats.has('nothing')],
+      fields: Object.keys(chat).sort().join(' '),
+      frozen: Object.isFrozen(chat) && Object.isFrozen(chat.messages) && !('set' in v.chats.list),
+      nothing: await v.chats.read('nothing').then(() => 'there', () => 'fails'),
       listed: v.chats.list.get().some((c) => c.id === id && c.status === 'idle'),
       mayRead: await v.chats.may(client, id, 'read'),
       mayWrite: await v.chats.may({ kind: 'project', folder: '/elsewhere' }, id, 'write'),

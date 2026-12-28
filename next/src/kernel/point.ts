@@ -26,6 +26,8 @@ export interface Point<V, R> {
   kind: 'list' | 'map' | 'one' | 'decision';
   /** `entries` never come in the order of loading, so no rule can depend on it. */
   combine(entries: Array<Entry<V>>, choices: Choices): R;
+  /** Only for TypeScript, as in the public type. */
+  readonly is?: { put(value: V): void; read(): R };
 }
 
 export interface Verdict {
@@ -36,10 +38,12 @@ export type Opinion = void | undefined | { ask: string } | { deny: string };
 
 const ANSWER_WITHIN_MS = 1_000;
 
+export class Late extends Error {}
+
 export async function within<T>(ms: number, work: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`No answer within ${ms} ms`)), ms);
+    timer = setTimeout(() => reject(new Late(`No answer within ${ms} ms`)), ms);
   });
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
@@ -131,6 +135,9 @@ export class Points {
 
   add<V, R>(feature: string, p: Point<V, R>, value: V, { name, order = 0 }: AddOptions = {}): () => void {
     this.check(p);
+    // Whoever finds it by its key would find another one as soon as something is added before it.
+    if (p.kind === 'map' && name === undefined) throw new Error(`What is added to ${p.id} needs a name: v.add(…, …, { name })`);
+    if (name !== undefined && !/^[a-z0-9][a-z0-9_-]{0,39}$/.test(name)) throw new Error(`“${String(name).slice(0, 60)}” cannot be a name: lower case letters, digits, - and _, 40 at most`);
     const at = this.at(p.id);
     const own = at.get().filter((e) => e.feature === feature);
     const nth = own.length === 0 ? 0 : Math.max(...own.map((e) => e.nth)) + 1;

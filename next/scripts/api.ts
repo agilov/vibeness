@@ -1,13 +1,18 @@
 /**
  * What is public, as one list: `bun run api` brings `api/1.json` up to date. After the first release (`"released": true` in
  * it), the list only grows: whatever would be missing or different is an error, because some feature out there counts on it.
- * What is different and still fits everything that was made before goes into `api/allowed.json`, with the reason.
+ * What is different and still fits everything that was made before goes into `api/allowed.json`, exactly as it was and is, with
+ * the reason: `{ "Menu()": { "from": "…", "to": "…", "reason": "…" } }`. Nothing that is gone can be allowed.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import ts from 'typescript';
+import { writeBuilt } from '../src/base/features.ts';
 import { REACT } from '../src/platform/builder.ts';
+import { bunBuild } from '../src/platform/bun-build.ts';
+import { buildRelease } from './release.ts';
 
 const ROOT = path.join(import.meta.dir, '..');
 const FILE = path.join(ROOT, 'api/1.json');
@@ -18,7 +23,21 @@ const DOORS = { '@vibeness/sdk': 'src/sdk/core.ts', '@vibeness/sdk/window': 'src
 /** Files that may only be added to. A public name that leads anywhere else would freeze something that nobody has thought of. */
 const PUBLIC = ['src/sdk/core.ts', 'src/sdk/window.tsx', 'src/sdk/types.ts', 'src/sdk/parts.tsx', 'src/sdk/draw.tsx', 'src/sdk/keys.ts', 'src/sdk/mark.tsx', 'src/kernel/cell.ts', 'src/kernel/point.ts'];
 /** A feature makes these, so what is added to them has to be optional. The values of all points belong here, too. */
-const GIVEN = ['AddOptions', 'AgentKind', 'AgentTool', 'Account', 'ChatStart', 'Draft', 'Found', 'Logged', 'Mark', 'MenuItem', 'Opinion', 'StateOptions', 'ToolContent'];
+const GIVEN = ['AddOptions', 'AgentKind', 'AgentTool', 'Account', 'ChatStart', 'Draft', 'Found', 'Logged', 'Mark', 'MenuItem', 'NewChip', 'Opinion', 'StateOptions', 'ToolContent',
+  // Features make these themselves, too, and built ones bring their own copy.
+  'Readable', 'Cell', 'Point', 'Entry'];
+
+/** Those that mean something. The others are for the frame of the window, and may change with a theme. */
+const TOKENS = [
+  ...['text-primary', 'text-secondary', 'text-muted'],
+  ...['canvas', 'surface', 'elevated', 'subtle', 'hover', 'active', 'selected', 'field', 'popover', 'code'].map((name) => `bg-${name}`),
+  ...['border', 'border-strong', 'scrim', 'accent', 'accent-text', 'accent-bg', 'accent-border', 'accent-control', 'on-accent', 'on-danger', 'danger-solid'],
+  ...['danger', 'success', 'warning', 'info'].flatMap((name) => [name, `${name}-bg`, `${name}-border`]),
+  ...['xs', 'sm', 'md', 'lg'].flatMap((size) => [`radius-${size}`, `control-${size}`]),
+  ...['2xs', 'xs', 'sm', 'md', 'lg', 'xl', '2xl', '3xl', '4xl', 'prose'].flatMap((size) => [`font-size-${size}`, `leading-${size}`]),
+  ...['ui', 'mono', 'prose', 'display'].map((name) => `font-${name}`),
+  ...['sm', 'md', 'popover', 'dialog'].map((name) => `shadow-${name}`),
+].map((name) => `--${name}`);
 
 export interface Api {
   released: boolean;
@@ -73,7 +92,7 @@ export function publicApi(): { names: Record<string, string>; leaks: string[] } 
         if (ts.isTypeLiteralNode(node.type)) {
           names[symbol.name] = 'type';
           members(symbol.name, node.type);
-        } else names[symbol.name] = short(node.type.getText());
+        } else names[symbol.name] = `${node.typeParameters ? `<${node.typeParameters.map((p) => p.getText()).join(', ')}> ` : ''}${short(node.type.getText())}`;
       } else continue;
       follow(node, symbol.name);
     }
@@ -110,9 +129,13 @@ export function publicApi(): { names: Record<string, string>; leaks: string[] } 
   // The design system, as features are told of it.
   const ui = ts.createSourceFile('ui.d.ts', readFileSync(path.join(ROOT, 'src/devtools/package/ui.d.ts'), 'utf8'), ts.ScriptTarget.Latest, true);
   for (const node of ui.statements) if (ts.isFunctionDeclaration(node)) names[`@vibeness/ui: ${node.name!.text}`] = short(node.getText()).replace(/^export declare function \w+/, '');
-  names['@vibeness/markdown: Markdown'] = '({ text }: { text: string })';
-  const tokens = path.join(ROOT, '../packages/ui/src/tokens');
-  for (const file of readdirSync(tokens)) for (const [, name] of readFileSync(path.join(tokens, file), 'utf8').matchAll(/^\s*(--[a-z][\w-]*)\s*:/gm)) names[`token ${name}`] = 'css';
+  const markdown = readFileSync(path.join(ROOT, 'src/window/markdown.tsx'), 'utf8');
+  names['@vibeness/markdown: Markdown'] = /function Markdown\((.*?)\) \{$/m.exec(markdown)?.[1] ?? 'not found';
+  // Each has to be something in every theme: of its own, or by default.
+  const styles = path.join(ROOT, '../packages/ui/src');
+  const tokensIn = (folder: string) => readdirSync(path.join(styles, folder)).map((file) => new Set([...readFileSync(path.join(styles, folder, file), 'utf8').matchAll(/(--[a-z][\w-]*)\s*:/g)].map(([, name]) => name!)));
+  const [usual, themes] = [tokensIn('tokens'), tokensIn('themes')];
+  for (const token of TOKENS) if (usual.some((set) => set.has(token)) || themes.every((set) => set.has(token))) names[`token ${token}`] = 'css';
   // `feature.json`: what a field may be is said by the types there.
   const base = ts.createSourceFile('features.ts', readFileSync(path.join(ROOT, 'src/base/features.ts'), 'utf8'), ts.ScriptTarget.Latest, true);
   const profiles = ts.createSourceFile('profiles.ts', readFileSync(path.join(ROOT, 'src/base/profiles.ts'), 'utf8'), ts.ScriptTarget.Latest, true);
@@ -136,16 +159,20 @@ export async function sharedNames(): Promise<Record<string, string>> {
   return Object.fromEntries(all.sort().map((name) => [name, 'shared']));
 }
 
+export type Allowed = Record<string, { from: string; to: string; reason: string }>;
+
 /** Why `now` breaks something that was made for `before`. */
-export function broken(before: Record<string, string>, now: Record<string, string>, allowed: Record<string, string> = {}): string[] {
+export function broken(before: Record<string, string>, now: Record<string, string>, allowed: Allowed = {}): string[] {
   const said: string[] = [];
+  const isAllowed = (key: string) => Boolean(allowed[key]?.reason) && allowed[key]!.from === before[key] && allowed[key]!.to === now[key];
   for (const [key, text] of Object.entries(before)) {
-    if (key in allowed) continue;
+    // A feature may give more than it has to.
+    if (GIVEN.includes(key.split(/[.{]/)[0]!) && `${key}?` in now) continue;
     if (!(key in now)) said.push(`${key} is gone`);
-    else if (now[key] !== text) said.push(`${key} was “${text}” and is “${now[key]}”`);
+    else if (now[key] !== text && !isAllowed(key)) said.push(`${key} was “${text}” and is “${now[key]}”`);
   }
   for (const key of Object.keys(now)) {
-    if (key in before || key in allowed || key.endsWith('?')) continue;
+    if (key in before || key.endsWith('?')) continue;
     const owner = key.slice(0, key.lastIndexOf('.'));
     // Of something new, everything may be asked for.
     if (owner in before && (GIVEN.includes(owner.split(/[.{]/)[0]!) || key.includes('{}.') || key.startsWith('feature.json'))) said.push(`${key} is new and not optional, and features from before do not have it`);
@@ -154,18 +181,28 @@ export function broken(before: Record<string, string>, now: Record<string, strin
 }
 
 export const readApi = (): Api => JSON.parse(readFileSync(FILE, 'utf8')) as Api;
-export const readAllowed = (): Record<string, string> => (existsSync(ALLOWED) ? JSON.parse(readFileSync(ALLOWED, 'utf8')) : {});
+export const readAllowed = (): Allowed => (existsSync(ALLOWED) ? JSON.parse(readFileSync(ALLOWED, 'utf8')) : {});
+
+/** The museum as it is built now, in a folder for each feature. One that is built goes on in later releases, too, with its old SDK. */
+export async function buildMuseum(release: string, from: string, out: string): Promise<void> {
+  for (const id of readdirSync(from)) {
+    const folder = path.join(from, id);
+    const built = await bunBuild(folder, { sdk: path.join(release, 'sdk'), feature: (other) => (existsSync(path.join(from, other, 'api.ts')) ? path.join(from, other) : null) });
+    writeBuilt(out, built, readFileSync(path.join(folder, 'feature.json'), 'utf8'), id);
+  }
+}
 
 /** The features in the museum, by the hash of every file. After a release, nobody changes them. */
 export function sealed(): Record<string, string> {
-  const files = [...new Bun.Glob('*/**/*').scanSync({ cwd: MUSEUM, dot: true })].filter((name) => /^\d+\//.test(name)).sort();
+  const files = [...new Bun.Glob('*/**/*').scanSync({ cwd: MUSEUM, dot: true })].filter((name) => /^(built\/)?\d+\//.test(name)).sort();
   return Object.fromEntries(files.map((name) => [name, createHash('sha256').update(readFileSync(path.join(MUSEUM, name))).digest('hex').slice(0, 32)]));
 }
 
 if (import.meta.main) {
   const { names, leaks } = publicApi();
   const now = { ...names, ...(await sharedNames()) };
-  const before: Api = existsSync(FILE) ? readApi() : { released: false, names: {} };
+  // Without the list, everything would be allowed.
+  const before = readApi();
   const problems = [...leaks, ...(before.released ? broken(before.names, now, readAllowed()) : [])];
   if (problems.length > 0) {
     console.error(`${problems.join('\n')}\n\nNothing was written. See docs/HUB.md, “Compatibility”.`);
@@ -175,6 +212,11 @@ if (import.meta.main) {
   if (before.released || process.argv.includes('--released')) {
     const seal = path.join(MUSEUM, 'sealed.json');
     const known = existsSync(seal) ? (JSON.parse(readFileSync(seal, 'utf8')) as Record<string, string>) : {};
+    if (!before.released) {
+      const work = mkdtempSync(path.join(tmpdir(), 'vibeness-api-'));
+      await buildMuseum(await buildRelease(path.join(work, 'release'), '1.0.0'), path.join(MUSEUM, '1'), path.join(MUSEUM, 'built/1'));
+      rmSync(work, { recursive: true });
+    }
     const files = sealed();
     const changed = Object.keys(known).filter((name) => files[name] !== known[name]);
     if (changed.length > 0) {

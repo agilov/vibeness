@@ -6,13 +6,13 @@
  * asked may be one: only so can a feature get a process of its own one day. States are the exception, because they can be copied.
  */
 import { execFile } from 'node:child_process';
-import { statusOf as statusIn, wordsOf as wordsIn, CHIP } from '../base/chat.ts';
+import { wordsOf as wordsIn, CHIP } from '../base/chat.ts';
 import type { Cell, Readable } from '../kernel/cell.ts';
-import { point, type AddOptions, type Point } from '../kernel/point.ts';
-import type { Account, Chat, ChatStart, ChatStatus, ChatSummary, Client, Mark, Message, Profile, Settings } from './types.ts';
+import { point as made } from '../kernel/point.ts';
+import type { Account, AddOptions, Chat, ChatStart, ChatSummary, Client, Mark, Message, Point, Points, Profile, Settings } from './types.ts';
 
-export { CHIP, point };
-export type { AddOptions, Entry, Opinion, Point, Verdict } from '../kernel/point.ts';
+export const point: Points = made;
+export { CHIP };
 export type { Cell, Readable } from '../kernel/cell.ts';
 export type * from './types.ts';
 
@@ -28,6 +28,10 @@ export interface StateOptions<T> {
   steps?: Array<(old: any) => unknown>;
 }
 
+/**
+ * Names of states, actions and streams are like those of additions (`AddOptions.name`): lower case letters, digits, `-` and `_`, 40 at
+ * most. They stay, because data and windows know them.
+ */
 export interface CoreApi {
   /** The id of the feature. */
   readonly id: string;
@@ -52,8 +56,7 @@ export interface CoreApi {
   chats: {
     /** Of this computer. */
     list: Readable<ChatSummary[]>;
-    has(id: string): boolean;
-    /** With everything that was said. */
+    /** With everything that was said. Fails if there is no such chat. */
     read(id: string): Promise<Chat>;
     /** What a client may do with a chat. A page only reads those of the owner. */
     may(client: Client, id: string, what: 'read' | 'write'): Promise<boolean>;
@@ -69,9 +72,8 @@ export interface CoreApi {
 
 export const feature = (start: (v: CoreApi) => unknown) => start;
 
-export const statusOf = (chat: Chat): ChatStatus => statusIn(chat as Parameters<typeof statusIn>[0]);
 /** A message in plain words, for titles, lists and searching. */
-export const wordsOf = (message: Pick<Message, 'parts' | 'chips'>): string => wordsIn(message);
+export const wordsOf = (message: Pick<Message, 'parts' | 'chips'>): string => wordsIn(message as Parameters<typeof wordsIn>[0]);
 
 export interface LoginOf {
   /** Of this feature, in this profile. */
@@ -96,8 +98,8 @@ export interface AgentKind {
   /** Whether somebody is signed in, and who. Null if it cannot be found out. Without it, nobody knows before the first message. */
   account?(profile: LoginOf): MaybePromise<Account | null>;
   /**
-   * The mode in which it asks before every edit and command, and what else it has to be told for that, such as to forget what
-   * the user has allowed for themself. Without it, pages cannot use the agent.
+   * The mode in which it asks before every edit and command. `meta` goes along as `_meta` of ACP when the session is opened, such as
+   * for forgetting what the user has allowed for themself. Without all this, pages cannot use the agent.
    */
   careful?: { mode: string; meta?: object };
 }
@@ -106,12 +108,19 @@ export const AgentKind = point.map<AgentKind>('base.agent');
 /** Finds a program as a terminal would, also when Vibeness was not started from one. */
 export { findBinaryInPath as findProgram } from '../../../packages/agent-core/src/binaries.ts';
 
-/** What a program answers. `env` is on top of the variables of Vibeness; null takes one away. `code` is null if it did not end by itself. */
-export const askProgram = (command: string, args: string[], env: Record<string, string | null> = {}): Promise<{ code: number | null; out: string; errors: string }> =>
+export interface AskOptions {
+  /** On top of the variables of Vibeness; null takes one away. */
+  env?: Record<string, string | null>;
+  cwd?: string;
+  /** Then it is ended. 8 seconds without it. */
+  timeoutMs?: number;
+}
+/** What a program answers. `code` is null if it did not end by itself. */
+export const askProgram = (command: string, args: string[], { env = {}, cwd, timeoutMs = 8_000 }: AskOptions = {}): Promise<{ code: number | null; out: string; errors: string }> =>
   new Promise((resolve) => {
     // The last one is there when Vibeness itself was started by Claude Code.
     const all = Object.fromEntries(Object.entries({ ...process.env, ...env, CLAUDECODE: null }).filter(([, value]) => value !== null)) as NodeJS.ProcessEnv;
-    const child = execFile(command, args, { env: all, timeout: 8_000 }, (error, out, errors) =>
+    const child = execFile(command, args, { env: all, cwd, timeout: timeoutMs }, (error, out, errors) =>
       resolve({ code: !error ? 0 : typeof error.code === 'number' ? error.code : null, out, errors }),
     );
     child.stdin?.end();
@@ -148,7 +157,7 @@ export const CanRemoveChat = point.decision<ChatSummary>('base.can-remove-chat')
 export interface Found {
   title: string;
   detail: string;
-  /** Opens this chat. */
+  /** Opens this chat. What has none is only shown. */
   chat?: string;
   /** At this message, counted from 1. */
   message?: number;

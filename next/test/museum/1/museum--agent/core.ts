@@ -21,7 +21,7 @@ export default feature((v) => {
         return { MUSEUM_HOME: folder, MUSEUM_SETTING: String(settings.program), MUSEUM_NONE: null };
       },
       account: async (): Promise<Account> => {
-        const { code, out } = await askProgram(process.execPath, ['--version'], { MUSEUM: '1', PATH: null });
+        const { code, out } = await askProgram(process.execPath, ['--version'], { env: { MUSEUM: '1', PATH: null }, cwd: '/', timeoutMs: 5_000 });
         return { signedIn: code === 0, name: out.trim() === '' ? undefined : 'visitor' };
       },
     },

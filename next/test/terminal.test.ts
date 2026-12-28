@@ -331,7 +331,7 @@ test('another feature has a command run, and hears of its end', async () => {
         const shell = useLive(v.read(Shell));
         const [said, say] = useState('nothing yet');
         return <button onClick={() => shell!.value.run('echo "it ran: $((6 * 7))"; read -r x').then(() => say('it is over'))}>{shell ? said : 'no terminal'}</button>;
-      } }));`,
+      } }, { name: 'page' }));`,
   });
   const { origin, offered } = await until('the offer', async () => (await owner.states())['base.features'].find((f: any) => f.id === 'asks' && f.offered) as { origin: string; offered: string });
   await owner.call('features.accept', { id: 'asks', origin, hash: offered });

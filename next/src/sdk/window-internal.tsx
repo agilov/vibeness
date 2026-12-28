@@ -11,12 +11,12 @@ import type { Profile, Settings } from '../base/profiles.ts';
 import type { CloudState } from '../hosts/cloud.ts';
 import type { HostInfo } from '../hosts/hosts.ts';
 import type { Cell, Readable } from '../kernel/cell.ts';
-import type { Choices, Entry, Point } from '../kernel/point.ts';
+import { point as made, type Choices, type Entry, type Point } from '../kernel/point.ts';
 import * as trying from './preview.ts';
 import * as open from './window.tsx';
 
 export * from './window.tsx';
-export { EMPTY as NO_CHAT, isActive } from '../base/chat.ts';
+export { EMPTY as NO_CHAT, isActive, statusOf, wordsOf } from '../base/chat.ts';
 export { hostOf } from '../hosts/ids.ts';
 export { CALLED, DRAWING_FAILED, Guard, type Called, type DrawingFailed } from './draw.tsx';
 export { isMac } from './keys.ts';
@@ -24,8 +24,10 @@ export { FolderField } from './folder.tsx';
 export { keepInView, usePopover } from './popover.ts';
 /** What the panel of Web DevTools and the script in the page say to each other. */
 export type { Dock, Picked, ShellState, ToPage, ToPanel } from '../devtools/messages.ts';
-export type { Ask, Chat, ChatSummary, Message, Option, Part, Rpc, Subagent, SubagentSummary } from '../base/chat.ts';
+export type { Ask, Chat, Chip, ChatSummary, Message, Option, Part, Rpc, Subagent, SubagentSummary } from '../base/chat.ts';
 export type { Setting, Value } from '../base/profiles.ts';
+export const point = made;
+export type { Entry, Point, Verdict } from '../kernel/point.ts';
 export type { AgentInfo, Choices, Client, FeatureInfo, HostInfo, Profile, Settings };
 
 /** A place with room for one, and who would fill it. */
@@ -75,7 +77,7 @@ export interface WindowApi extends Omit<open.WindowApi, 'call' | 'chats' | 'app'
     /** An action of the base, by its name. */
     call<R = unknown>(action: string, args?: unknown, at?: string | null): Promise<R>;
   };
-  app: open.WindowApi['app'] & {
+  app: Omit<open.WindowApi['app'], 'host'> & {
     /** Where the next new chat starts: a host, or null for this computer. */
     host: Cell<string | null>;
     /** Where the window is: at the host of the chat on screen, or of the next one. Pages are always about this computer. */
@@ -97,7 +99,7 @@ export interface WindowApi extends Omit<open.WindowApi, 'call' | 'chats' | 'app'
 export const feature = (start: (v: WindowApi) => unknown) => start;
 
 /** The same places, with other words for what is put there or comes from there. */
-const known = <V, R>(point: Point<any, any>): Point<V, R> => point;
+const known = <V, R>(point: open.Point<any, any>): Point<V, R> => point as Point<V, R>;
 type InChat = ComponentType<{ chat: Chat | null }>;
 type ListOf<V> = Array<Entry<V>>;
 type MapOf<V> = Map<string, Entry<V>>;
@@ -113,5 +115,20 @@ type Mark = ComponentType<{ chat: ChatSummary }>;
 export const ChatMark = known<Mark, ListOf<Mark>>(open.ChatMark);
 type Footer = ComponentType<{ chat: Chat; message: Message }>;
 export const MessageFooter = known<Footer, ListOf<Footer>>(open.MessageFooter);
-type Action = Omit<Parameters<typeof open.ChatAction.combine>[0][number]['value'], 'isFor'> & { isFor(chat: ChatSummary): boolean };
+/** What is put into a place. */
+type Adds<P> = P extends open.Point<infer V, any> ? V : never;
+type Action = Omit<Adds<typeof open.ChatAction>, 'isFor'> & { isFor(chat: ChatSummary): boolean };
 export const ChatAction = known<Action, MapOf<Action>>(open.ChatAction);
+type Look = Omit<Adds<typeof open.ToolLook>, 'match' | 'label' | 'Body'> & { match(call: ToolPart): boolean; label?(call: ToolPart): string; Body?: ComponentType<{ call: ToolPart }> };
+export const ToolLook = known<Look, ListOf<Look>>(open.ToolLook);
+export const Command = known<Adds<typeof open.Command>, MapOf<Adds<typeof open.Command>>>(open.Command);
+export const Page = known<Adds<typeof open.Page>, MapOf<Adds<typeof open.Page>>>(open.Page);
+export const Panel = known<Adds<typeof open.Panel>, MapOf<Adds<typeof open.Panel>>>(open.Panel);
+export const TopAction = known<Adds<typeof open.TopAction>, MapOf<Adds<typeof open.TopAction>>>(open.TopAction);
+export const ComposerMenu = known<Adds<typeof open.ComposerMenu>, MapOf<Adds<typeof open.ComposerMenu>>>(open.ComposerMenu);
+export const ComposerCommand = known<Adds<typeof open.ComposerCommand>, MapOf<Adds<typeof open.ComposerCommand>>>(open.ComposerCommand);
+export const Card = known<Adds<typeof open.Card>, MapOf<Adds<typeof open.Card>>>(open.Card);
+type InOpenChat = ComponentType<{ chat: Chat }>;
+export const Banner = known<InOpenChat, ListOf<InOpenChat>>(open.Banner);
+export const Shell = known<Adds<typeof open.Shell>, Entry<Adds<typeof open.Shell>> | null>(open.Shell);
+export const Log = known<Adds<typeof open.Log>, Entry<Adds<typeof open.Log>> | null>(open.Log);

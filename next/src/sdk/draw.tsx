@@ -1,6 +1,6 @@
 /** How what features add is drawn: one that fails shows that, and the rest of the window goes on. */
 import { Component, type ComponentType, type ReactNode } from 'react';
-import type { Entry } from '../kernel/point.ts';
+import type { Entry } from './types.ts';
 
 /** From any feature to the window, which knows them all. */
 export const DRAWING_FAILED = 'vibeness:drawing-failed';

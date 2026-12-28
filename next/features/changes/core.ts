@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { feature, PromptContext, statusOf, type Chat, type Client, type Part } from '@vibeness/sdk';
+import { feature, PromptContext, type Chat, type Client, type Part } from '@vibeness/sdk';
 import { text } from './git.ts';
 import { namedBy } from './named.ts';
 import { placeOf, Shadow, type Place, type Snapshot } from './repo.ts';
@@ -23,6 +23,7 @@ interface Going {
 type Kept = Omit<Going, 'before'> & { before: Snapshot | null };
 
 export default feature((v) => {
+  const has = (id: string) => v.chats.list.get().some((c) => c.id === id);
   const store = new Store(path.join(v.folder, 'kept'));
   const reposIn = path.join(v.folder, 'repos');
   const shadows = new Map<string, Shadow>();
@@ -60,7 +61,7 @@ export default feature((v) => {
     // The place is known by now. And one may be over, with another in its place that tells of itself.
     writeJson('going.json', Object.fromEntries(all.flatMap(([id, one], i): Array<[string, Kept]> => (going.get(id) === one ? [[id, { ...one, before: before[i]! }]] : []))));
   };
-  const works = (chat: Chat) => ['working', 'asks'].includes(statusOf(chat));
+  const works = (chat: Chat) => chat.status === 'working' || chat.status === 'asks';
   const answers = ({ messages }: Chat) => messages.filter((m) => m.role === 'agent' && m.doneAt !== undefined);
 
   // Nobody needs to know what cannot be shown.
@@ -120,7 +121,7 @@ export default feature((v) => {
   const lookAt = async (id: string): Promise<void> => {
     const one = going.get(id);
     if (!one) return;
-    if (!v.chats.has(id)) return void going.delete(id);
+    if (!has(id)) return void going.delete(id);
     const chat = await v.chats.read(id);
     if (isOver) return;
     // Somebody else was here in the meantime. What this one has seen may be news to the next answer, too.
@@ -144,7 +145,7 @@ export default feature((v) => {
   };
   const look = () => {
     // One that was removed in this very moment has nothing to be shown any more.
-    for (const id of [...going.keys()]) void lookAt(id).catch((error) => v.chats.has(id) && console.error('Changes of an answer:', error));
+    for (const id of [...going.keys()]) void lookAt(id).catch((error) => has(id) && console.error('Changes of an answer:', error));
   };
   for (const [id, one] of Object.entries(readJson<Record<string, Kept>>('going.json', {}))) if (one.at) going.set(id, { ...one, before: Promise.resolve(one.before) });
   look();
@@ -155,7 +156,7 @@ export default feature((v) => {
   /** Removed when it was last looked. A moment later, somebody may bring it back. */
   let missing = new Set(store.chats());
   const tidy = async () => {
-    const gone = store.chats().filter((chat) => !v.chats.has(chat));
+    const gone = store.chats().filter((chat) => !has(chat));
     for (const chat of gone) if (missing.has(chat)) store.forget(chat);
     missing = new Set(gone);
     for (const chat of store.tidy()) tell(chat);

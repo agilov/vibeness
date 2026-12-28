@@ -74,7 +74,7 @@ export default feature((v) => {
     const [n, setN] = useState(0);
     return <Button size="sm" onClick={() => { setN(n + 1); window.parent.document.body.dataset.tool = String(n + 1); log(v, 'counted', { n: n + 1 }); }}>${text} {n}</Button>;
   }
-  v.add(Card, { title: 'Counter', about: 'Counts', render: View });
+  v.add(Card, { title: 'Counter', about: 'Counts', render: View }, { name: 'card' });
 });`,
 });
 const local = (project: string) => path.join(project, '.vibeness/local/features');
@@ -189,7 +189,7 @@ test('a tool that is written into the project is there at once; a broken one say
   const tools = local(project);
   writeFeature(tools, 'syntax', { 'ui.tsx': 'export default (' }, { name: 'Syntax' });
   writeFeature(tools, 'starts', { 'core.ts': 'export default () => { throw new Error("no database"); };', ...TOOL('Never') }, { name: 'Starts' });
-  writeFeature(tools, 'draws', { 'ui.tsx': `import { feature } from '@vibeness/sdk/window'; import { Card } from '@vibeness/sdk/window'; export default feature((v) => v.add(Card, { title: 'Draws', render: () => { throw new Error('no theme'); } }));` }, { name: 'Draws' });
+  writeFeature(tools, 'draws', { 'ui.tsx': `import { feature } from '@vibeness/sdk/window'; import { Card } from '@vibeness/sdk/window'; export default feature((v) => v.add(Card, { title: 'Draws', render: () => { throw new Error('no theme'); } }, { name: 'card' }));` }, { name: 'Draws' });
   writeFeature(tools, 'notes', TOOL('Other'), { name: 'My notes' });
   await deck.getByRole('region', { name: 'Syntax' }).getByText(/ui\.tsx/).waitFor();
   await deck.getByRole('region', { name: 'Draws' }).getByText('no theme').waitFor();
@@ -213,7 +213,7 @@ test('a tool that is written into the project is there at once; a broken one say
   expect(heard.tools.map((t: any) => [t.id, t.state, (t.error ?? '').slice(0, 200)])).toEqual([
     ['counter', 'works', ''],
     ['draws', 'broken', expect.stringContaining('no theme')],
-    ['project-notes', 'broken', expect.stringContaining('notes already')],
+    ['project:notes', 'broken', expect.stringContaining('notes already')],
     ['starts', 'broken', 'no database'],
     ['syntax', 'broken', expect.stringMatching(/ui\.tsx:1/)],
   ]);
@@ -231,7 +231,7 @@ test('a tool that is written into the project is there at once; a broken one say
   // What helps, and nothing of React or of addresses.
   expect(words).toContain('no theme\n    in render (ui.tsx)');
   expect(words).not.toMatch(/http|react|token/i);
-  writeFeature(tools, 'draws', { 'ui.tsx': `import { feature } from '@vibeness/sdk/window'; import { Card } from '@vibeness/sdk/window'; export default feature((v) => v.add(Card, { title: 'Draws', render: () => 'It draws' }));` });
+  writeFeature(tools, 'draws', { 'ui.tsx': `import { feature } from '@vibeness/sdk/window'; import { Card } from '@vibeness/sdk/window'; export default feature((v) => v.add(Card, { title: 'Draws', render: () => 'It draws' }, { name: 'card' }));` });
   await panel.getByRole('button', { name: /^Tools/ }).click();
   await deck.getByRole('region', { name: 'Draws' }).getByText('It draws').waitFor();
   expect(await page.evaluate(() => (window as any).same)).toBe(true);
@@ -242,7 +242,7 @@ test('a tool that is written into the project is there at once; a broken one say
 test('an action that fails says so at its tool, until it works', async () => {
   const { panel, page, project, field, shot, problems, end } = await begin('actions');
   const files = {
-    'ui.tsx': "import { Button } from '@vibeness/ui'; import { feature } from '@vibeness/sdk/window'; import { Card } from '@vibeness/sdk/window'; export default feature((v) => { v.add(Card, { title: 'Users', render: () => <Button size=\"sm\" onClick={() => void v.call('load').catch(() => {})}>Load</Button> }); });",
+    'ui.tsx': "import { Button } from '@vibeness/ui'; import { feature } from '@vibeness/sdk/window'; import { Card } from '@vibeness/sdk/window'; export default feature((v) => { v.add(Card, { title: 'Users', render: () => <Button size=\"sm\" onClick={() => void v.call('load').catch(() => {})}>Load</Button> }, { name: 'card' }); });",
     'core.ts': "import { existsSync } from 'node:fs'; import { feature } from '@vibeness/sdk'; export default feature((v) => v.action('load', () => { if (!existsSync('users.json')) throw new Error('There is no users.json'); }));",
   };
   writeFeature(local(project), 'users', files, { name: 'Users' });

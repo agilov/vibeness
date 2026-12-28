@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { cell, derived } from '../src/kernel/cell.ts';
+import { cell, derived, through } from '../src/kernel/cell.ts';
 import { Loader, type Wanted } from '../src/kernel/loader.ts';
 import { point, Points } from '../src/kernel/point.ts';
 
@@ -143,4 +143,33 @@ describe('the loader', () => {
     await loader.sync(new Map([feature('a', '1')]));
     expect(items()).toEqual(['a@1']);
   });
+});
+
+test('a value worked out from another stays with it, and begins and ends with whoever looks', () => {
+  const inner = cell(0);
+  const other = cell('a');
+  let looks = 0;
+  let lookers = 0;
+  const source = through(inner, (on) => {
+    looks++;
+    lookers++;
+    const stop = inner.subscribe(on);
+    return () => {
+      lookers--;
+      stop();
+    };
+  });
+  const sum = derived(() => (source.get() < 3 ? `${source.get()}${other.get()}` : 'enough'));
+  const seen: string[] = [];
+  const stop = sum.subscribe(() => seen.push(sum.get()));
+  for (const n of [1, 2, 3]) inner.set(n);
+  other.set('b');
+  inner.set(0);
+  other.set('c');
+  expect(seen).toEqual(['1a', '2a', 'enough', '0b', '0c']);
+  // While it did not need the other one, it had left it; this one it has never left.
+  expect([looks, lookers]).toEqual([1, 1]);
+  stop();
+  inner.set(9);
+  expect([seen.length, lookers]).toEqual([5, 0]);
 });

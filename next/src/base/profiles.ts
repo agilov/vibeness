@@ -25,17 +25,20 @@ export interface Setting {
   name: string;
   about?: string;
   /** A `secret` never reaches a window, only the core half of its feature. */
-  type: 'switch' | 'text' | 'choice' | 'folder' | 'secret';
+  type: 'switch' | 'text' | 'number' | 'choice' | 'folder' | 'secret';
   choices?: Array<{ id: string; name: string }>;
-  default?: string | boolean;
+  /** Of a number. */
+  min?: number;
+  max?: number;
+  default?: string | boolean | number;
   /** What it is in the profiles that the user has added, if not the same. */
-  added?: string | boolean;
+  added?: string | boolean | number;
   /** Each profile has a value of its own. Otherwise there is one for all. */
   per?: 'profile';
   /** Shown only while another one has this value. */
-  when?: { id: string; is: string | boolean };
+  when?: { id: string; is: string | boolean | number };
 }
-export type Value = string | boolean;
+export type Value = string | boolean | number;
 export type Settings = Record<string, Value>;
 
 /** The profile there always is. Chats that name none belong to it. */
@@ -64,17 +67,17 @@ export function settingsOf({ settings = [] }: { settings?: unknown }): Setting[]
   if (!Array.isArray(settings)) throw new Error('`settings` must be a list');
   for (const s of settings as Setting[]) {
     if (!/^\w+$/.test(s?.id ?? '') || !s.name) throw new Error('Every setting needs an `id` and a `name`');
-    if (!['switch', 'text', 'choice', 'folder', 'secret'].includes(s.type)) throw new Error(`The setting ${s.id} has the unknown type ${s.type}`);
+    if (!['switch', 'text', 'number', 'choice', 'folder', 'secret'].includes(s.type)) throw new Error(`The setting ${s.id} has the unknown type ${s.type}`);
     if (s.type === 'choice' && !s.choices?.length) throw new Error(`The setting ${s.id} needs \`choices\``);
   }
   return settings;
 }
 
-const fits = ({ type, choices }: Setting, value: unknown): value is Value =>
-  type === 'switch' ? typeof value === 'boolean' : typeof value === 'string' && (type !== 'choice' || choices!.some((c) => c.id === value));
+const fits = ({ type, choices, min = -Infinity, max = Infinity }: Setting, value: unknown): value is Value =>
+  type === 'switch' ? typeof value === 'boolean' : type === 'number' ? typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max : typeof value === 'string' && (type !== 'choice' || choices!.some((c) => c.id === value));
 
 /** The first profile is the user at this computer. Another one begins with nothing of it. */
-const usual = (s: Setting, profile: string): Value => (profile !== FIRST && fits(s, s.added) ? s.added : fits(s, s.default) ? s.default : s.type === 'switch' ? false : s.type === 'choice' ? s.choices![0]!.id : '');
+const usual = (s: Setting, profile: string): Value => (profile !== FIRST && fits(s, s.added) ? s.added : fits(s, s.default) ? s.default : s.type === 'switch' ? false : s.type === 'number' ? Math.min(s.max ?? Infinity, Math.max(s.min ?? -Infinity, 0)) : s.type === 'choice' ? s.choices![0]!.id : '');
 
 /** The profiles, and what the user has set for each. What the settings mean is known only to their features. */
 export class Profiles {

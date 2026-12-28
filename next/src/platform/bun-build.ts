@@ -17,7 +17,7 @@ export const bunBuild: Build = async (folder, aliases) => {
         {
           name: 'vibeness',
           setup: (build) => {
-            build.onResolve({ filter: /^(@vibeness\/sdk|@features\/)/ }, ({ path: name }) => {
+            build.onResolve({ filter: /^(@vibeness\/(sdk|terminal)|@features\/)/ }, ({ path: name }) => {
               const found = sources.resolve(name);
               return found ? { path: found } : undefined;
             });

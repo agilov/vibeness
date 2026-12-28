@@ -21,5 +21,5 @@ export default feature((v) => {
     );
   }
   v.add(Panel, { title: 'Notes', icon: StickyNote, render: View }, { name: 'panel', order: 2 });
-  v.add(Card, { title: 'Notes', render: View });
+  v.add(Card, { title: 'Notes', render: View }, { name: 'card' });
 });

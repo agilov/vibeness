@@ -1,20 +1,21 @@
-import { useSyncExternalStore } from 'react';
+import { useSyncExternalStore, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { FeatureInfo } from '../base/features.ts';
 import { cell, derived, type Cell } from '../kernel/cell.ts';
 import { Loader, type Wanted } from '../kernel/loader.ts';
-import { Points, type Choices } from '../kernel/point.ts';
+import { Points, type Choices, type Entry, type Point } from '../kernel/point.ts';
 import type { Scope } from '../kernel/scope.ts';
 import { Root } from '../sdk/preview.ts';
 import { CALLED, DRAWING_FAILED, Guard, One, type Called, type Draft, type DrawingFailed, type WindowApi } from '../sdk/window-internal.tsx';
-import type { WindowApi as OpenApi } from '../sdk/window.tsx';
 import { startAppearance } from '@vibeness/ui';
 import type { Profile, Settings } from '../base/profiles.ts';
 import type { CloudState } from '../hosts/cloud.ts';
 import type { HostInfo } from '../hosts/hosts.ts';
 import { hostOf } from '../hosts/ids.ts';
+import { named } from '../sdk/shown.ts';
 import { Connection } from './connection.ts';
 import { keepDrafts, NO_DRAFT } from './drafts.ts';
+import { openly } from './openly.tsx';
 import { keepProfile } from './profile.ts';
 
 /** Set by whoever serves the page; the desktop puts the token into the address. */
@@ -112,12 +113,14 @@ const failed = derived(() =>
 function kept<T>(key: string, initial: T, store: Storage): Cell<T> {
   let value = initial;
   try {
-    value = JSON.parse(store.getItem(key) ?? 'null') ?? initial;
+    const found = store.getItem(key);
+    if (found !== null) value = JSON.parse(found);
   } catch {
     // From another time.
   }
   const made = cell(value);
-  made.subscribe(() => store.setItem(key, JSON.stringify(made.get())));
+  // Undefined is no JSON: then it is as if nothing had been kept.
+  made.subscribe(() => (made.get() === undefined ? store.removeItem(key) : store.setItem(key, JSON.stringify(made.get()))));
   return made;
 }
 
@@ -130,13 +133,16 @@ const call = <R,>(action: string, args?: unknown, at = isThere(action) ? here.ge
 const api = (id: string, scope: Scope): Omit<WindowApi, 'base'> => ({
   id,
   add: (point, value, options) => {
-    const remove = points.add(id, point, value, options);
+    const remove = points.add(id, point as Point<any, any>, value, options);
     scope.onStop(remove);
     return remove;
   },
-  read: (point) => points.read(point),
+  read: (point) => points.read(point as Point<any, any>),
   live: (name) => connection.own(`${id}.${name}`, () => hereFor(id)),
-  kept: (name, initial, { own = false } = {}) => kept(`vibeness-next:feature:${id}:${name}`, initial, own ? sessionStorage : localStorage),
+  kept: (name, initial, { own = false } = {}) => {
+    named('What is kept as', name);
+    return kept(`vibeness:feature:${id}:${name}`, initial, own ? sessionStorage : localStorage);
+  },
   settings: derived(() => settings.get()[id] ?? NONE),
   call: (action, args, at = hereFor(id)) => {
     const call = connection.call<any>(`${id}.${action}`, args, at);
@@ -164,12 +170,6 @@ const api = (id: string, scope: Scope): Omit<WindowApi, 'base'> => ({
   },
   app,
 });
-
-/** What is public, and no more: whatever a feature finds here, somebody would use, and then it could never change. */
-function openly(v: Omit<WindowApi, 'base'>): OpenApi {
-  const { profile, chat, page, panel, draft, folder } = v.app;
-  return { ...v, call: (action, args) => v.call(action, args), app: { profile, chat, page, panel, draft, folder } };
-}
 
 /** What the features of Vibeness itself get on top of that. */
 const base: WindowApi['base'] = {
@@ -240,7 +240,7 @@ function Rescue() {
   );
 }
 
-const root = points.read(Root);
+const root = points.read(Root as Point<ComponentType, Entry<ComponentType> | null>);
 function App() {
   const entry = useSyncExternalStore(root.subscribe, root.get);
   return entry ? (

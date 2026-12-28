@@ -41,6 +41,25 @@ export function cell<T>(value: T): Cell<T> {
   return self;
 }
 
+/** The same value, but whoever follows it goes through `subscribe`, also one that is worked out from it. */
+export function through<T>(source: Readable<T>, subscribe: Readable<T>['subscribe']): Readable<T> {
+  const self: Readable<T> = {
+    get() {
+      const outer = reader.track;
+      outer?.(self);
+      reader.track = null;
+      try {
+        return source.get();
+      } finally {
+        reader.track = outer;
+      }
+    },
+    subscribe,
+    version: () => source.version(),
+  };
+  return self;
+}
+
 /** A value worked out from others. It knows by itself which ones, and is worked out again only when they change. */
 export function derived<T>(compute: () => T): Readable<T> {
   let value: T;
@@ -74,14 +93,21 @@ export function derived<T>(compute: () => T): Readable<T> {
       return version;
     },
     subscribe(listener) {
-      let followed: Array<() => void> = [];
+      const followed = new Map<Readable<unknown>, () => void>();
+      let isOver = false;
+      // One that is still read is not left and followed again: some, such as a chat, begin anew with whoever comes first.
       const follow = () => {
-        for (const stop of followed) stop();
         refresh();
-        followed = [...sources!.keys()].map((source) => source.subscribe(changed));
+        for (const source of sources!.keys()) if (!followed.has(source)) followed.set(source, source.subscribe(changed));
+        for (const [source, stop] of [...followed]) {
+          if (sources!.has(source)) continue;
+          followed.delete(source);
+          stop();
+        }
       };
       let seen = 0;
       const changed = () => {
+        if (isOver) return;
         follow();
         if (version === seen) return;
         seen = version;
@@ -90,8 +116,9 @@ export function derived<T>(compute: () => T): Readable<T> {
       follow();
       seen = version;
       return () => {
-        for (const stop of followed) stop();
-        followed = [];
+        isOver = true;
+        for (const stop of followed.values()) stop();
+        followed.clear();
       };
     },
   };

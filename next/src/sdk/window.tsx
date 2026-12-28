@@ -6,15 +6,15 @@
  * It is built into every feature, so it must hold no state; only React exists once.
  */
 import { useMemo, useSyncExternalStore, type ComponentType } from 'react';
-import { CHIP, statusOf as statusIn, wordsOf as wordsIn } from '../base/chat.ts';
+import { CHIP, wordsOf as wordsIn } from '../base/chat.ts';
 import { cell, derived, type Cell, type Readable } from '../kernel/cell.ts';
-import { point, type AddOptions, type Entry, type Point } from '../kernel/point.ts';
+import { point as made } from '../kernel/point.ts';
 import type { Icon } from './parts.tsx';
-import type { AgentInfo, Chat, ChatStart, ChatStatus, ChatSummary, Client, Draft, Message, NewChip, Profile, Settings, ToolCall } from './types.ts';
+import type { AddOptions, AgentInfo, Chat, ChatStart, ChatSummary, Client, Draft, Message, NewChip, Point, Points, Profile, Settings, ToolCall } from './types.ts';
 
-export { cell, CHIP, derived, point };
-export type { AddOptions, Cell, Entry, Icon, Point, Readable };
-export type { Opinion, Verdict } from '../kernel/point.ts';
+export const point: Points = made;
+export { cell, CHIP, derived };
+export type { Cell, Icon, Readable };
 export type * from './types.ts';
 export { All, One } from './draw.tsx';
 export { isShortcut, shortcut } from './keys.ts';
@@ -39,7 +39,7 @@ export interface WindowApi {
    * two use the same. With `own`, every window has its own.
    */
   kept<T>(name: string, initial: T, options?: { own?: boolean }): Cell<T>;
-  /** An action of the half in the core. */
+  /** An action of the half in the core, always on this computer. */
   call<R = unknown>(action: string, args?: unknown): Promise<R>;
   /** What the user has set at this feature, in the profile of the window. Of a secret, only whether there is one. */
   readonly settings: Readable<Settings>;
@@ -51,9 +51,12 @@ export interface WindowApi {
   chats: {
     /** Those of the profile of the window. */
     list: Readable<ChatSummary[]>;
-    /** With everything that is said, while it is being said. What was said arrives only while somebody follows it, as `useLive` does. */
-    live(id: string): Readable<Chat>;
-    /** In the profile of the window. Returns its id. */
+    /**
+     * With everything that is said, while it is being said. It arrives only while somebody follows it, as `useLive` does. Undefined
+     * until then, and if there is no such chat.
+     */
+    live(id: string): Readable<Chat | undefined>;
+    /** In the profile of the window, and on the host where it is (`v.app.host`). Returns its id. */
     create(chat: ChatStart): Promise<string>;
     /** Returns the id of the message, before the agent has got it. */
     send(id: string, text: string, chips?: NewChip[]): Promise<string>;
@@ -73,7 +76,9 @@ export interface WindowApi {
     panel: Cell<string | null>;
     /** What is in the message field. Whoever adds to it sets a new one. */
     draft: Cell<Draft>;
-    /** Where new chats start. */
+    /** Where the window is: at the host of the chat on screen, or of the next one. Null for this computer. */
+    host: Readable<string | null>;
+    /** Where new chats start, on that host. */
     folder: Cell<string>;
   };
 }
@@ -85,9 +90,8 @@ export function useLive<T>(source: Readable<T>): T {
 }
 export const useDerived = <T,>(compute: () => T, inputs: unknown[]): T => useLive(useMemo(() => derived(compute), inputs));
 
-export const statusOf = (chat: Chat): ChatStatus => statusIn(chat as Parameters<typeof statusIn>[0]);
 /** A message in plain words, for titles, lists and searching. */
-export const wordsOf = (message: Pick<Message, 'parts' | 'chips'>): string => wordsIn(message);
+export const wordsOf = (message: Pick<Message, 'parts' | 'chips'>): string => wordsIn(message as Parameters<typeof wordsIn>[0]);
 
 // ── Places in the window ──
 // Where nobody draws one, such as a panel on a web page, what was added to it does nothing.
@@ -109,7 +113,7 @@ export const Panel = point.map<{ title: string; icon: Icon; keys?: string; fills
 /** A button in the top bar, before the one for a new chat. */
 export const TopAction = point.map<{ title: string; icon: Icon; keys?: string; run(): void }>('desktop.action');
 /** Above the messages of the chat that is open, in its full width. */
-export const Banner = point.list<ComponentType>('desktop.banner');
+export const Banner = point.list<ComponentType<{ chat: Chat }>>('desktop.banner');
 /** Before the title of a chat in the sidebar: something small that tells it from the others. */
 export const ChatMark = point.list<ComponentType<{ chat: ChatSummary }>>('sidebar.chat-mark');
 
@@ -119,8 +123,17 @@ export const AboveComposer = point.list<InChat>('composer.above');
 export const ComposerAction = point.list<InChat>('composer.action');
 /** Below the message field, on the right: what holds for this chat. */
 export const ComposerFooter = point.list<InChat>('composer.footer');
-/** Commands of Vibeness, by their names without the slash. They stand with those of the agent, which gets the message as it is. */
-export const ComposerCommand = point.map<{ about: string; hint?: string }>('composer.command');
+/**
+ * Commands that the user writes with a slash and the name of the addition. They stand with those of the agent. If the agent or another
+ * feature has one of this name already, this one is `/<feature>:<name>`.
+ */
+export const ComposerCommand = point.map<{
+  about: string;
+  /** What to write behind it. */
+  hint?: string;
+  /** What it does with what was written behind it. Without this, the agent gets the message as it is. If it fails, the message comes back with the reason. */
+  run?(rest: string, chat: string | null): void | Promise<void>;
+}>('composer.command');
 /** In the menu behind the plus. `key`: a letter, together with Ctrl or Cmd. */
 export const ComposerMenu = point.map<{ title: string; icon: Icon; key?: string; run(): void }>('composer.menu');
 
@@ -129,7 +142,7 @@ export const MessageFooter = point.list<ComponentType<{ chat: Chat; message: Mes
 /** How calls of some tools look. The first one that matches is used; what it leaves out stays as usual. */
 export const ToolLook = point.list<{
   match(call: ToolCall): boolean;
-  /** What is being done, such as “Reading the page”. */
+  /** What is being done, such as “Reading the page”: shown while it goes on. */
   label?(call: ToolCall): string;
   /** In place of input and output. */
   Body?: ComponentType<{ call: ToolCall }>;

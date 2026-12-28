@@ -98,7 +98,7 @@ export default feature((v) => {
 // ui.tsx
 export default feature((v) => {
   const tasks = v.live<Task[]>('all');
-  v.add(Panel, { title: 'Tasks', icon: ListTodo, count: () => waiting(tasks.get()), render: List });
+  v.add(Panel, { title: 'Tasks', icon: ListTodo, count: () => waiting(tasks.get()), render: List }, { name: 'panel' });
 });
 ```
 
@@ -118,12 +118,15 @@ page of features, unless it is ours:
 - `next/test/museum` has features as they were published. They have to work in every later version, and are never changed.
 - **An id stays for ever**: settings, data and chats remember it. Ours are one word, and those that are added from now on `vibeness--<name>`, because somebody may have one of any
   other name. Those that are shared are `<owner>--<name>`. A feature of the user with the id of one of ours does not run.
+- Ids like `chats` or `base` are taken by the base. A place with room for one is ours until the user picks another on the page of features; the panel of Web DevTools has no such
+  page, so there it is always ours.
 - In the core half, whatever a feature asks for is a promise, and whatever it is asked may be one, so that it can have a process of its own one day. How an agent is started
   may take ten seconds, everything else one. Nothing is started for a message that was taken back in the meantime.
 
 `v` is `CoreApi` in `next/src/sdk/core.ts` and `WindowApi` in `next/src/sdk/window.tsx`: add to a point, read one, state,
 actions, chats, timers. That is all; new abilities are new points and not new methods. A feature imports the SDK,
-`@vibeness/ui`, the icons, React and its own files; a test checks this. Styles follow
+`@vibeness/ui` (its controls are in `next/src/devtools/package/ui.d.ts`), the icons, React and its own files; a test checks this. An example that uses
+everything is `next/test/museum/1/museum--everything`. The tokens for its styles are in `next/api/1.json`. Styles follow
 [THEMES.md](THEMES.md).
 
 If the API is not enough: copy the feature and change the copy, or add a point to the core. Patching the core from a
@@ -141,7 +144,7 @@ that makes the new one of the old one, and never changes a step that was there.
 
 ### Settings
 
-A feature **declares** in `feature.json` what can be set: a switch, a text, a choice, a folder or a secret. The base keeps the
+A feature **declares** in `feature.json` what can be set: a switch, a text, a number, a choice, a folder or a secret (`Setting` in `next/src/base/profiles.ts` has the fields). The base keeps the
 values, the page of features draws them in the row of the feature, and the feature reads them with `v.settings`. It needs no window
 half for that. With `"per": "profile"`, each profile has a value of its own. A folder is chosen in the dialog of the system (`folders.pick`, only in the
 window of the owner); where there is none, its path can be written.

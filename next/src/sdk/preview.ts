@@ -4,8 +4,10 @@
  */
 import type { ComponentType } from 'react';
 import type { Readable } from '../kernel/cell.ts';
-import { point } from '../kernel/point.ts';
-import type { Chat } from './types.ts';
+import { point as made } from '../kernel/point.ts';
+import type { Chat, Points } from './types.ts';
+
+const point: Points = made;
 
 type InChat = ComponentType<{ chat: Chat | null }>;
 

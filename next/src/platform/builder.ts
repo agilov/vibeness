@@ -15,8 +15,8 @@ export interface Built {
   /** Whether its core half also works on other computers. Not there in a build from before. */
   hosts?: 'there' | 'both' | null;
   dir: string;
-  /** It uses what is not public: it may stop working with the next version. */
-  internal?: boolean;
+  /** The halves that use what is not public, and get it. They may stop working with the next version. */
+  internal?: Array<'core' | 'window'>;
   /** The same for what is being tried. */
   preview?: boolean;
   /** File names in `dir`. */
@@ -41,6 +41,8 @@ export const DOORS: Record<string, string> = {
   '@vibeness/sdk/internal': 'internal',
   '@vibeness/sdk/window/internal': 'window-internal',
 };
+/** Shared by the window, and as little public as those. */
+const INTERNAL = ['@vibeness/terminal'];
 
 /** Turns the folder of a feature into files to run. Bun does it in the desktop, Vite in a dev server. */
 export type Build = (folder: string, aliases: Aliases) => Promise<Output>;
@@ -81,6 +83,7 @@ export class Sources {
   resolve(name: string): string | null {
     const found = resolveAlias(name, this.aliases);
     if (DOORS[name]) this.doors.add(name);
+    if (INTERNAL.includes(name)) this.doors.add(`${name}/internal`);
     const id = /^@features\/([\w-]+)$/.exec(name)?.[1];
     if (found && id) this.roots.push({ name: `@features/${id}/`, folder: realpathSync(path.dirname(found)) });
     return found;

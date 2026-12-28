@@ -7,6 +7,7 @@
     { "id": "loud", "name": "Loud", "about": "Says everything twice", "type": "switch", "default": false },
     { "id": "word", "name": "Word", "type": "text", "per": "profile", "default": "hello", "added": "hi" },
     { "id": "size", "name": "Size", "type": "choice", "choices": [{ "id": "s", "name": "Small" }, { "id": "l", "name": "Large" }], "default": "s", "when": { "id": "loud", "is": true } },
+    { "id": "limit", "name": "Limit", "type": "number", "min": 1, "max": 9, "default": 3 },
     { "id": "key", "name": "Key", "type": "secret" },
     { "id": "at", "name": "Place", "type": "folder" }
   ],

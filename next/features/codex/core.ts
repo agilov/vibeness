@@ -6,7 +6,7 @@ const { env, login } = loginIn('CODEX_HOME', '.codex', KEYS);
 async function account(profile: LoginOf): Promise<Account | null> {
   const codex = findProgram('codex');
   const own = env(profile);
-  const { code, out, errors } = codex ? await askProgram(codex, ['login', 'status'], own) : { code: null, out: '', errors: '' };
+  const { code, out, errors } = codex ? await askProgram(codex, ['login', 'status'], { env: own }) : { code: null, out: '', errors: '' };
   const said = `${out}\n${errors}`;
   // Behind the dash it shows a part of the key.
   if (code === 0 && !/not logged in/i.test(said) && /logged in/i.test(said)) return { signedIn: true, name: /logged in using (.+?)(?: - |$)/im.exec(said)?.[1] };

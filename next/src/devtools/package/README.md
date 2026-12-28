@@ -78,7 +78,7 @@ export default feature((v) => {
     window.parent.document.documentElement.style.colorScheme = theme;
     log(v, 'set the theme', { theme });
   };
-  v.add(Card, { title: 'Page theme', render: () => <><Button onClick={() => set('light')}>Light</Button> <Button onClick={() => set('dark')}>Dark</Button></> });
+  v.add(Card, { title: 'Page theme', render: () => <><Button onClick={() => set('light')}>Light</Button> <Button onClick={() => set('dark')}>Dark</Button></> }, { name: 'card' });
 });
 ```
 

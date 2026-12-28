@@ -23,13 +23,19 @@ export interface Manifest {
   repository?: string;
   /** What it says it reaches outside of Vibeness. Nothing enforces that. */
   uses?: Uses;
+  /** Words by which somebody would look for it. */
+  keywords?: string[];
+  /** Who gets the window half and may call the core half. The owner always does. */
+  clients?: Array<Client['kind']>;
+  settings?: Setting[];
+}
+
+/** What counts only for the features of Vibeness itself, and is not public. */
+interface OwnManifest extends Manifest {
   /** Until the user has chosen. */
   on?: boolean;
   /** The product does not work without it. It can be replaced, not turned off. */
   required?: boolean;
-  /** Who gets the window half and may call the core half. The owner always does. */
-  clients?: Array<Client['kind']>;
-  settings?: Setting[];
   /**
    * Its core half also works on other computers. `there`: the window asks the one of the host that it is at. `both`: always the one
    * here, which may ask those of the hosts (`v.hosts.ask`).
@@ -87,7 +93,7 @@ export interface FeatureInfo {
   /** Of a feature of the project: its folder, as seen from there. */
   at: string | null;
   about: About;
-  /** Uses what only the features of Vibeness itself are meant to, and gets it. */
+  /** Its half in the window uses what only the features of Vibeness itself are meant to, and gets it. */
   internal: boolean;
   /** Not of Vibeness itself, and uses what is not public: it may stop working with the next version. */
   fragile: boolean;
@@ -113,8 +119,11 @@ const API = 1;
  */
 export const supports = (api: unknown, current = API): boolean => Number.isInteger(api) && (api as number) >= 1 && (api as number) <= current;
 
-/** Words of lower case letters and digits with single dashes between them; two dashes come after the owner. */
-export const isId = (id: string): boolean => /^(?:[a-z0-9]+(?:-[a-z0-9]+)*--)?[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id);
+/** Those of the base, whose actions and states have names of the same kind; and what Windows does not take as the name of a file. */
+const TAKEN = /^(?:base|chats|agents|profiles|settings|features|folders|project|core|release|cloud|hosts|devices|mcp|con|prn|aux|nul|com\d|lpt\d)$/;
+
+/** Words of lower case letters and digits with single dashes between them; two dashes come after the owner. It is the name of a folder, too. */
+export const isId = (id: string): boolean => id.length <= 80 && /^(?:[a-z0-9]+(?:-[a-z0-9]+)*--)?[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id);
 
 function aboutOf(manifest: Manifest): About {
   const text = (value: unknown, most = 200) => (typeof value === 'string' && value !== '' ? value.slice(0, most) : undefined);
@@ -265,7 +274,7 @@ export class Features {
       if (!existsSync(path.join(this.userFolder, id, '.base'))) {
         found.set(id, original);
         const own = await this.examine(id, 'user', path.join(this.userFolder, id), false);
-        found.set(`user-${id}`, taken(own.info, `user-${id}`));
+        found.set(`user:${id}`, taken(own.info, `user:${id}`));
         continue;
       }
       const copy = await this.examine(id, 'user', path.join(this.userFolder, id), false);
@@ -277,7 +286,7 @@ export class Features {
     for (const [id, at] of this.inProject()) {
       const own = await this.examine(id, 'project', path.join(this.options.project!, at), trustProject);
       Object.assign(own.info, { at });
-      if (found.has(id)) found.set(`project-${id}`, taken(own.info, `project-${id}`));
+      if (found.has(id)) found.set(`project:${id}`, taken(own.info, `project:${id}`));
       else found.set(id, own);
     }
     return new Map([...found].map(([id, r]) => [id, r.info.on ? r : { built: null, info: { ...r.info, hash: null, ui: null, css: null, settings: [] } }]));
@@ -293,7 +302,7 @@ export class Features {
     let built: Built | null = null;
     try {
       const text = readFileSync(path.join(folder, 'feature.json'), 'utf8');
-      const manifest = JSON.parse(text) as Manifest;
+      const manifest = JSON.parse(text) as OwnManifest;
       Object.assign(info, {
         name: manifest.name ?? id,
         description: manifest.description ?? '',
@@ -305,6 +314,7 @@ export class Features {
       info.on = info.required || wants;
       if (manifest.id !== id) throw new Error(`The folder is called ${id}, but the feature ${manifest.id}`);
       if (!isId(id)) throw new Error('An id is made of lower case letters and digits, with single dashes between them');
+      if (origin !== 'release' && !this.options.product.includes(id) && (TAKEN.test(id) || id.startsWith('vibeness--'))) throw new Error(`The id ${id} belongs to Vibeness. Give the feature another one, and its folder the same name`);
       if (!supports(manifest.api)) throw new Error(Number.isInteger(manifest.api) && manifest.api > API ? `Made for a newer Vibeness, with version ${manifest.api} of the API; this one has ${API}` : '`api` in feature.json has to be a version of the API, such as 1');
       if (manifest.needs !== undefined && !isVersion(String(manifest.needs))) throw new Error('`needs` in feature.json has to be a version of Vibeness, such as 1.4');
       if (manifest.needs !== undefined && isNewer(String(manifest.needs), this.options.version)) throw new Error(`Needs Vibeness ${manifest.needs}; this is ${this.options.version}`);
@@ -313,6 +323,8 @@ export class Features {
       info.needs = 'broken';
       info.error = error instanceof Error ? error.message : String(error);
     }
+    // Of the version that is offered: the user decides about that one.
+    info.fragile = origin !== 'release' && Boolean(built?.internal || built?.preview);
     if (!trusted) {
       const approved = this.settings.approved[id];
       if (built && this.free.has(id)) this.approve(id, built.source);
@@ -327,7 +339,7 @@ export class Features {
       // Rights are approved together with the code.
       if (built) info.clients = built.clients as FeatureInfo['clients'];
     }
-    if (built) Object.assign(info, { hash: built.hash, ui: built.ui ?? null, css: built.css ?? null, settings: built.settings, hosts: built.hosts ?? null, internal: built.internal === true, fragile: origin !== 'release' && Boolean(built.internal || built.preview) });
+    if (built) Object.assign(info, { hash: built.hash, ui: built.ui ?? null, css: built.css ?? null, settings: built.settings, hosts: built.hosts ?? null, internal: built.internal?.includes('window') === true, });
     return { info, built };
   }
 
@@ -420,7 +432,7 @@ export class Features {
 
   /** Ids come from a page, so only what was found counts, and nothing leads elsewhere. */
   private own(id: string): string {
-    const at = this.inProject().get(String(id)) ?? this.inProject().get(String(id).replace(/^project-/, ''));
+    const at = this.inProject().get(String(id)) ?? this.inProject().get(String(id).replace(/^project:/, ''));
     if (!at || lstatSync(path.join(this.options.project!, at)).isSymbolicLink()) throw new Error('There is no such feature in the project');
     return at;
   }
@@ -470,7 +482,7 @@ const pick = ({ origin, customized, on, needs, error, paused, offered }: Feature
 
 const clientsOf = ({ clients = [] }: Manifest): FeatureInfo['clients'] => [...new Set(['owner' as const, ...clients])];
 
-const hostsOf = ({ hosts }: Manifest): FeatureInfo['hosts'] => (hosts === 'there' || hosts === 'both' ? hosts : null);
+const hostsOf = ({ hosts }: OwnManifest): FeatureInfo['hosts'] => (hosts === 'there' || hosts === 'both' ? hosts : null);
 
 /** The manifest is part of what is approved. `as`: a folder with a name of its own, for a release. */
 export function writeBuilt(folder: string, { core, ui, css, sources, doors }: Output, manifest: string, as?: string): Built {
@@ -478,14 +490,15 @@ export function writeBuilt(folder: string, { core, ui, css, sources, doors }: Ou
   const source = hashOf(...Object.entries(all).sort(([a], [b]) => (a < b ? -1 : 1)).flat());
   const hash = hashOf(source, core, ui, css);
   const dir = path.join(folder, as ?? hash);
+  const internal: NonNullable<Built['internal']> = [...(doors.includes('@vibeness/sdk/internal') ? ['core' as const] : []), ...(doors.some((d) => d !== '@vibeness/sdk/internal' && d.endsWith('/internal')) ? ['window' as const] : [])];
   const built: Built = {
     hash,
     source,
     dir,
     clients: clientsOf(JSON.parse(manifest) as Manifest),
     settings: settingsOf(JSON.parse(manifest)),
-    hosts: hostsOf(JSON.parse(manifest) as Manifest),
-    ...(doors.some((d) => d.endsWith('/internal')) && { internal: true }),
+    hosts: hostsOf(JSON.parse(manifest) as OwnManifest),
+    ...(internal.length > 0 && { internal }),
     ...(doors.some((d) => d.endsWith('/preview')) && { preview: true }),
     ...(core !== undefined && { core: 'core.mjs' }),
     ...(ui !== undefined && { ui: 'ui.js' }),

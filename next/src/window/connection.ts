@@ -1,6 +1,6 @@
 import { EMPTY, replay, type Chat, type ChatSummary, type JournalLine } from '../base/chat.ts';
 import type { Client } from '../base/clients.ts';
-import { cell, derived, type Cell, type Readable } from '../kernel/cell.ts';
+import { cell, derived, through, type Cell, type Readable } from '../kernel/cell.ts';
 
 /** The window's side of a core: state that comes in, actions that go out. */
 export class Connection {
@@ -144,25 +144,22 @@ export class Connection {
       pending = [];
       chat.set(lines.reduce(replay, chat.get()));
     };
-    found = {
-      ...chat,
-      subscribe: (listener) => {
-        const stop = chat.subscribe(listener);
-        if (++lookers === 1) {
-          end = this.follow<JournalLine>('chats.journal', () => ({ chat: id, after: last }), (line) => {
-            if (line.n <= last) return;
-            last = line.n;
-            if (pending.push(line) === 1) setTimeout(take, 16);
-          });
-        }
-        return () => {
-          stop();
-          if (--lookers > 0) return;
-          end?.();
-          take();
-        };
-      },
-    };
+    found = through(chat, (listener) => {
+      const stop = chat.subscribe(listener);
+      if (++lookers === 1) {
+        end = this.follow<JournalLine>('chats.journal', () => ({ chat: id, after: last }), (line) => {
+          if (line.n <= last) return;
+          last = line.n;
+          if (pending.push(line) === 1) setTimeout(take, 16);
+        });
+      }
+      return () => {
+        stop();
+        if (--lookers > 0) return;
+        end?.();
+        take();
+      };
+    });
     this.chats.set(id, found);
     this.forgetGone();
     return found;

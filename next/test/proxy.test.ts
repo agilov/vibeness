@@ -47,7 +47,7 @@ test('in front of any server: its pages with the panel, a chat, and a tool, with
   const project = path.join(folder, 'project');
   mkdirSync(project);
   writeFeature(path.join(project, '.vibeness/local/features'), 'hello', {
-    'ui.tsx': "import { feature } from '@vibeness/sdk/window'; import { Card } from '@vibeness/sdk/window'; export default feature((v) => { v.add(Card, { title: 'Hello', render: () => <button onClick={() => void v.call('hi')}>{window.parent.document.title}</button> }); });",
+    'ui.tsx': "import { feature } from '@vibeness/sdk/window'; import { Card } from '@vibeness/sdk/window'; export default feature((v) => { v.add(Card, { title: 'Hello', render: () => <button onClick={() => void v.call('hi')}>{window.parent.document.title}</button> }, { name: 'card' }); });",
     'core.ts': "import { feature } from '@vibeness/sdk'; export default feature((v) => v.action('hi', () => 1));",
   });
   const { url, stop } = await startProxy({ target: at, port: 0, project, trust: true, release, home: path.join(folder, 'home'), agent: { ...AGENT, args: [...AGENT.args, '--offers', 'config'], careful: { mode: 'ask' } } });

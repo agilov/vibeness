@@ -118,7 +118,7 @@ export default feature((v) => {
   let shown: Array<() => void> = [];
   const fillMenu = () => {
     for (const remove of shown) remove();
-    shown = inMenu.get().map(({ key, value: { title, short, icon = Wrench, run } }) => v.add(ComposerMenu, { title: short ?? title, icon, run: run ?? (() => open.set({ at: key })) }, { name: key, order: 5 }));
+    shown = inMenu.get().map(({ key, value: { title, short, icon = Wrench, run } }, nth) => v.add(ComposerMenu, { title: short ?? title, icon, run: run ?? (() => open.set({ at: key })) }, { name: `tool-${nth}`, order: 5 }));
   };
   fillMenu();
   v.onStop(inMenu.subscribe(fillMenu));

@@ -29,7 +29,7 @@ export default feature((v) => {
     };
     return <div style={{ display: 'flex', gap: 6 }}>{['light', 'dark'].map((m) => <Button key={m} size="sm" variant={m === mode ? 'primary' : 'outline'} onClick={() => set(m)}>{m}</Button>)}</div>;
   }
-  v.add(Card, { title: 'Page theme', about: 'Light or dark', render: Theme });
+  v.add(Card, { title: 'Page theme', about: 'Light or dark', render: Theme }, { name: 'card' });
 });
 \`\`\`
 

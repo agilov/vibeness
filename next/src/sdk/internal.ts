@@ -12,22 +12,30 @@ import type { Profile } from '../base/profiles.ts';
 import type { Terminals } from '../base/terminals.ts';
 import type { Seen, ServerSetup } from '../hosts/setup.ts';
 import { asRoot, quoted, readTarget, ssh, type Target } from '../hosts/ssh.ts';
-import type { Readable } from '../kernel/cell.ts';
-import type { Point } from '../kernel/point.ts';
+import type { Cell, Readable } from '../kernel/cell.ts';
+import { point as made, type Entry, type Opinion, type Point, type Verdict } from '../kernel/point.ts';
 import type { Offer, Releases } from '../program/messages.ts';
 import * as open from './core.ts';
 
 export * from './core.ts';
 export { idAt } from '../hosts/ids.ts';
-export { EMPTY as NO_CHAT, replay } from '../base/chat.ts';
+export { EMPTY as NO_CHAT, replay, statusOf, wordsOf } from '../base/chat.ts';
 export { Turns } from '../base/bring.ts';
 export type { BroughtChat, BroughtSubagent, BroughtTurn } from '../base/bring.ts';
 export type { Chat, ChatSummary, JournalLine, Part } from '../base/chat.ts';
 export type { NewChip } from '../base/chats.ts';
+export const point = made;
+export type { Entry, Opinion, Point, Verdict };
 export { asRoot, quoted, readTarget, ssh };
 export type { Client, FeatureInfo, Offer, Profile, Releases, Seen, Target };
 
-export interface CoreApi extends Omit<open.CoreApi, 'chats' | 'profiles' | 'action' | 'stream'> {
+export interface StateOptions<T> extends Omit<open.StateOptions<T>, 'view'> {
+  view?(value: T, client: Client): T;
+}
+
+export interface CoreApi extends Omit<open.CoreApi, 'chats' | 'profiles' | 'action' | 'stream' | 'state' | 'stateOf'> {
+  state<T>(name: string, initial: T, options?: StateOptions<T>): Cell<T>;
+  stateOf<T>(name: string, initial: T, options?: StateOptions<T>): (profile: string) => Cell<T>;
   action<A, R>(name: string, run: (args: A, client: Client, profile: string) => R): void;
   stream<A, T>(name: string, start: (args: A, send: (data: T) => void, client: Client, profile: string) => open.MaybePromise<() => void>): void;
   /** Shells of the user. They stay while the core changes, so remember their ids. */
@@ -46,9 +54,11 @@ export interface CoreApi extends Omit<open.CoreApi, 'chats' | 'profiles' | 'acti
   features: Readable<FeatureInfo[]>;
   /** Null without a dev server around, as in the desktop. */
   site: Site | null;
-  chats: Omit<open.CoreApi['chats'], 'list' | 'read' | 'create'> & {
+  chats: Omit<open.CoreApi['chats'], 'list' | 'read' | 'create' | 'may'> & {
     list: Readable<ChatSummary[]>;
+    has(id: string): boolean;
     read(id: string): Promise<Chat>;
+    may(client: Client, id: string, what: 'read' | 'write'): Promise<boolean>;
     /** Also those of the remote hosts, with the host in front of their ids. Nothing else here knows them. */
     everywhere: Readable<ChatSummary[]>;
     /** `from`: it is for somebody else, and its agent is limited. */
@@ -132,14 +142,16 @@ export interface AgentTool extends Omit<open.AgentTool, 'offered' | 'run'> {
 }
 
 /** The same place, with other words for what is put there or comes from there. */
-const known = <V, R>(point: Point<any, any>): Point<V, R> => point;
-type MapOf<V> = Map<string, open.Entry<V>>;
+const known = <V, R>(point: open.Point<any, any>): Point<V, R> => point as Point<V, R>;
+type MapOf<V> = Map<string, Entry<V>>;
 export const AgentKind = known<AgentKind, MapOf<AgentKind>>(open.AgentKind);
 export const AgentTool = known<AgentTool, MapOf<AgentTool>>(open.AgentTool);
 type Context = (chat: Chat, message: string, info: open.PromptInfo) => open.MaybePromise<string | null | undefined>;
-export const PromptContext = known<Context, Array<open.Entry<Context>>>(open.PromptContext);
-type About = (chat: ChatSummary) => open.Opinion | Promise<open.Opinion>;
-export const CanRemoveChat = known<About, (chat: ChatSummary) => Promise<open.Verdict>>(open.CanRemoveChat);
+export const PromptContext = known<Context, Array<Entry<Context>>>(open.PromptContext);
+type About = (chat: ChatSummary) => Opinion | Promise<Opinion>;
+export const CanRemoveChat = known<About, (chat: ChatSummary) => Promise<Verdict>>(open.CanRemoveChat);
+
+type Source = (query: string, profile: string) => open.MaybePromise<open.Found[]>;
 
 /**
  * For agents that keep their login in a folder named by a variable, with the settings `login` (`computer`, `own` or
@@ -161,3 +173,4 @@ export function loginIn(variable: string, usual: string, keys: string[]) {
   };
   return { env, login: { folder, env: use } };
 }
+export const SearchSource = known<Source, Array<Entry<Source>>>(open.SearchSource);

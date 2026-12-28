@@ -20,8 +20,8 @@ interface Live {
   patience: { step: string; timer: ReturnType<typeof setTimeout> } | null;
   /** The user has removed it. What still arrives is for nobody. */
   removed?: true;
-  /** Its feature is being asked how the agent is started. `stopped`: the user does not want it any more. */
-  starting?: { stopped: boolean };
+  /** Its feature is being asked how the agent is started. Whoever takes this away has settled what becomes of the messages. */
+  starting?: object;
 }
 
 export interface NewChat {
@@ -214,7 +214,10 @@ export class Chats {
       await this.follow(live);
       this.wait(live);
     }
-    await this.drive(live);
+    const going = this.drive(live);
+    // A feature may take long to say how its agent is started, and nobody waits for that: the window comes first.
+    if (live.starting) void going.catch((error) => console.error('An agent could not be started:', error));
+    else await going;
   }
 
   /** The processes that work for a chat. */
@@ -431,7 +434,7 @@ export class Chats {
   stop(id: string): void {
     const live = this.writable(id);
     const { run } = live.chat;
-    if (live.starting) return void (live.starting.stopped = true);
+    if (live.starting) return this.giveUp(live, 'Stopped');
     if (run && (!run.session || (!run.working && live.chat.waiting.length > 0))) return void this.end(live, 'Stopped');
     if (!run?.working) return;
     this.perform(live, [...live.chat.asks.map((a) => answerAsk(a.rpc, null)), cancel(live.chat)]);
@@ -440,7 +443,7 @@ export class Chats {
   /** Ends the process of an agent that has nothing to do, and waits until it is gone. */
   async leave(id: string): Promise<void> {
     const live = this.find(id);
-    if (live.starting) live.starting.stopped = true;
+    if (live.starting) this.giveUp(live, 'The agent was not needed any more');
     if (!live.chat.run) return;
     // Nothing is written to a journal that cannot be read.
     if (live.broken !== null) return this.options.agents.stop(live.chat.run.id);
@@ -449,12 +452,18 @@ export class Chats {
 
   /** Room for one more agent of a page: the one that has been idle the longest ends, and its chat goes on when it is needed. */
   async makeRoom(id: string, most: number): Promise<boolean> {
-    const others = [...this.live.values()].filter((l) => l.chat.run && l.chat.from && l.chat.id !== id);
+    const others = [...this.live.values()].filter((l) => (l.chat.run || l.starting) && l.chat.from && l.chat.id !== id);
     if (others.length < most) return true;
     const [idle] = others.filter((l) => statusOf(l.chat) !== 'working' && l.chat.asks.length === 0 && !l.chat.subagents.some(isActive)).sort((a, b) => a.chat.at - b.chat.at);
     if (!idle) return false;
     await this.leave(idle.chat.id);
     return true;
+  }
+
+  /** Nobody needs the agent any more that is about to be started. In the journal at once: the core may change in the meantime. */
+  private giveUp(live: Live, reason: string): void {
+    delete live.starting;
+    this.append(live, [{ type: 'start', run: randomUUID() }, { type: 'gone', reason }]);
   }
 
   /** The agent does not get as far as to be asked. */
@@ -537,6 +546,7 @@ export class Chats {
     this.load(file);
     const live = this.find(id);
     if (live.broken === null && live.chat.run) this.append(live, [{ type: 'gone', reason: 'The chat was removed' }]);
+    else if (live.broken === null && live.chat.waiting.length > 0) this.giveUp(live, 'The chat was removed');
     this.summarize();
   }
 
@@ -581,21 +591,22 @@ export class Chats {
       }
       // Whoever comes in the meantime finds that somebody is at it.
       if (live.starting) return;
-      const starting = (live.starting = { stopped: false });
+      const starting = (live.starting = {});
       let found: Awaited<ReturnType<ChatsOptions['command']>> | null = null;
       let reason = '';
       try {
         found = await this.options.command(live.chat);
       } catch (error) {
         reason = messageOf(error);
-      } finally {
-        delete live.starting;
       }
+      // It was given up, and what was sent since has somebody else who is at it.
+      if (live.starting !== starting) return;
+      delete live.starting;
       // Asked again: the message may have been taken back, and the core may be another one by now.
       if (live.removed || this.isClosed || nextStep(live.chat, randomUUID, (run) => this.options.session(live.chat, run))?.type !== 'start') continue;
-      if (!found || starting.stopped) {
+      if (!found) {
         this.perform(live, [event]);
-        return this.end(live, starting.stopped ? 'Stopped' : reason);
+        return this.end(live, reason);
       }
       this.perform(live, [{ ...event, mode: found.mode }]);
       await this.options.agents.start(event.run, found.command);

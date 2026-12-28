@@ -186,7 +186,7 @@ export default feature((v) => {
   v.add(ComposerMenu, { title: 'Pick an element', icon: Crosshair, key: 'e', run: pick }, { name: 'pick', order: -3 });
   v.add(ComposerMenu, { title: 'Attach page screenshot', icon: Camera, run: () => say({ picture: 'page' }) }, { name: 'picture', order: -2 });
   v.add(ComposerMenu, { title: 'Screenshot area', icon: Crop, run: () => say({ picture: 'area' }) }, { name: 'area', order: -1 });
-  v.add(Card, { title: 'Page', render: About });
+  v.add(Card, { title: 'Page', render: About }, { name: 'card' });
   const toolOf = ({ name, title }: { name?: string; title: string }) => DOING[TOOL.exec(name ?? '')?.[1] ?? ''] ?? DOING[TOOL.exec(title)?.[1] ?? ''];
   v.add(ToolLook, { match: (call) => toolOf(call) !== undefined, label: (call) => toolOf(call)! });
 });

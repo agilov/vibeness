@@ -79,15 +79,26 @@ export default feature((v) => {
     return { folder: String(folder), parent: parent && String(parent), folders: texts(folders) };
   };
 
-  function useCommands(chat: Chat | null): AgentCommand[] {
+  type OwnCommand = AgentCommand & { run?(rest: string, chat: string | null): void | Promise<void> };
+  /** Those of features, by names that nobody else has. */
+  const ownCommands = (theirs: AgentCommand[]): OwnCommand[] => {
+    const taken = new Set(theirs.map((c) => c.name));
+    return [...v.read(ComposerCommand).get().values()].map(({ key, feature: owner, value }) => {
+      const short = key.slice(key.indexOf('.') + 1);
+      const name = taken.has(short) ? `${owner}:${short}` : short;
+      taken.add(name);
+      return { name, about: value.about, hint: value.hint, run: value.run };
+    });
+  };
+
+  function useCommands(chat: Chat | null): OwnCommand[] {
     const agents = useLive(v.agents);
     const { agent } = useLive(v.app.start);
     // They are of this computer, and a host has none.
     const here = useLive(v.app.here);
-    const added = useLive(v.read(ComposerCommand));
-    const own = here === null ? [...added].map(([key, command]) => ({ name: key.slice(key.indexOf('.') + 1), ...command })) : [];
-    if (chat && chat.commands.length > 0) return [...chat.commands, ...own];
-    return [...((agents.find((a) => a.id === (chat ? chat.agent : agent)) ?? agents[0])?.commands ?? []), ...own];
+    useLive(v.read(ComposerCommand));
+    const theirs = chat && chat.commands.length > 0 ? chat.commands : ((agents.find((a) => a.id === (chat ? chat.agent : agent)) ?? agents[0])?.commands ?? []);
+    return [...theirs, ...(here === null ? ownCommands(theirs) : [])];
   }
 
   function useFiles(folder: string, here: string | null, query: string | null): string[] {
@@ -310,6 +321,19 @@ export default feature((v) => {
       const draft: Draft = { text: more && text.trim() ? `${text.trimEnd()} ${more}` : text + more, chips };
       if (isEmpty(draft)) return;
       v.app.draft.set(NOTHING);
+      const [, name, rest = ''] = /^\s*\/(\S+)(?:\s+([\s\S]*))?$/.exec(draft.text) ?? [];
+      const own = name && draft.chips.length === 0 ? commands.find((c) => c.name === name && c.run) : undefined;
+      if (own) {
+        const id = chat?.id ?? null;
+        setError(null);
+        try {
+          await own.run!(rest.trim(), id);
+        } catch (e) {
+          putBack(id, draft);
+          problem.set({ chat: id, text: e instanceof Error ? e.message : String(e) });
+        }
+        return;
+      }
       await send(draft, chat, now && works);
     };
     const addFiles = (list: Iterable<File>, place?: Range) =>

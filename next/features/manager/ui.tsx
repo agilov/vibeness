@@ -43,8 +43,8 @@ export default feature((v) => {
         ) : s.type === 'folder' ? (
           <div className="mgr-folder"><FolderField label={s.name} value={text} call={v.base.call} onChange={(folder) => { setText(folder); set(folder); }} /></div>
         ) : (
-          <form onSubmit={(e) => { e.preventDefault(); set(text); if (s.type === 'secret') setText(''); }}>
-            <Input aria-label={s.name} type={s.type === 'secret' ? 'password' : 'text'} placeholder={s.type === 'secret' && value ? 'Is set' : ''} value={text} onChange={(e) => setText(e.target.value)} />
+          <form onSubmit={(e) => { e.preventDefault(); if (s.type !== 'number') set(text); else if (text.trim() !== '') set(Number(text)); if (s.type === 'secret') setText(''); }}>
+            <Input aria-label={s.name} type={s.type === 'secret' ? 'password' : s.type === 'number' ? 'number' : 'text'} min={s.min} max={s.max} step="any" placeholder={s.type === 'secret' && value ? 'Is set' : ''} value={text} onChange={(e) => setText(e.target.value)} />
             <Button type="submit" size="sm" variant="outline">Save</Button>
             {s.type === 'secret' && value === true && <Button type="button" size="sm" variant="ghost" onClick={() => set(null)}>Remove</Button>}
           </form>
@@ -146,6 +146,7 @@ export default feature((v) => {
     const [refused, setRefused] = useState<string | null>(null);
     const [ended, setEnded] = useState(0);
     const isGuest = f.origin !== 'release' && !f.customized;
+    const everyone = useLive(v.base.features);
     const rooms = useLive(v.base.rooms).filter((r) => isGuest && r.features.includes(f.id));
     const account = useAccount(agents[0], `${settings} ${open} ${ended}`);
     const trouble = troubleOf(f, error, agents[0], account);
@@ -184,10 +185,11 @@ export default feature((v) => {
                 {rooms.map((r) => {
                   const isUsed = r.features[0] === f.id;
                   const name = ROOMS[r.point] ?? r.point;
+                  const next = everyone.find((other) => other.id === r.features[1]);
                   return (
                     <p key={r.point} className="mgr-room">
                       <span>{isUsed ? `Is used for ${name}` : `Can be used for ${name}`}</span>
-                      <Button size="sm" variant="outline" onClick={() => void v.base.call('features.choose', { pick: { [r.point]: isUsed ? r.features[1]! : f.id } }).then(() => setRefused(null), (e: Error) => setRefused(e.message))}>{isUsed ? 'Use that of Vibeness' : 'Use this one'}</Button>
+                      <Button size="sm" variant="outline" onClick={() => void v.base.call('features.choose', { pick: { [r.point]: isUsed ? r.features[1]! : f.id } }).then(() => setRefused(null), (e: Error) => setRefused(e.message))}>{!isUsed ? 'Use this one' : next?.origin === 'release' ? 'Use that of Vibeness' : `Use ${next?.name ?? 'the other one'}`}</Button>
                     </p>
                   );
                 })}

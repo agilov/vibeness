@@ -14,6 +14,6 @@ export default feature((v) => {
       </Button>
     );
   }
-  v.add(Panel, { title: 'Greeting', icon: Hand, render: View });
-  v.add(Card, { title: 'Greeting', render: View });
+  v.add(Panel, { title: 'Greeting', icon: Hand, render: View }, { name: 'panel' });
+  v.add(Card, { title: 'Greeting', render: View }, { name: 'card' });
 });

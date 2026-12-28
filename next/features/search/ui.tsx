@@ -146,7 +146,7 @@ export default feature((v) => {
   }
 
   v.add(OverWindow, () => (useLive(isOpen) ? <Dialog /> : null));
-  v.add(TopAction, { title: 'Search', icon: Search, keys: shortcut('k'), run: toggle });
+  v.add(TopAction, { title: 'Search', icon: Search, keys: shortcut('k'), run: toggle }, { name: 'search' });
   const onKey = (e: KeyboardEvent) => {
     if (!isShortcut(e, 'k')) return;
     e.preventDefault();

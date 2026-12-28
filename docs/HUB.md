@@ -27,13 +27,18 @@ Features and data of users will depend on all of this, so it had to change befor
 | `@vibeness/sdk/window/preview` | whoever wants to try something new | None. The hub does not take it. After some months it becomes public or goes |
 | `@vibeness/sdk/internal`, `@vibeness/sdk/window/internal` | our features and copies of them | None. The hub does not take it |
 
-- **In the core:** `add`, `read`, `state`, `stateOf`, `settings`, `action`, `stream`, `every`, `onStop`, `folder`, the list of profiles, and chats: list, read, create, send, stop.
-- **In the window:** `add`, `read`, `live`, `follow`, `kept`, `call`, `settings`, `onStop`; chats, agents, profiles, client; `app`: chat, page, panel, draft, folder, profile.
+- **In the core:** `add`, `read`, `state`, `stateOf`, `settings`, `action`, `stream`, `every`, `onStop`, `folder`, the list of profiles, and chats: list, read, create, send, stop, and what a client may.
+- **In the window:** `add`, `read`, `live`, `follow`, `kept`, `call`, `settings`, `onStop`; chats, agents, profiles, client; `app`: chat, page, panel, draft, folder, profile, host.
 - **Points:** `AgentKind`, `AgentTool`, `PromptContext`, `CanRemoveChat`, `SearchSource`; `Command`, `ChatAction`, `Page`, `Panel`, `TopAction`, `Banner`, `ChatMark`, `AboveComposer`,
   `ComposerAction`, `ComposerFooter`, `ComposerMenu`, `ComposerCommand`, `MessageFooter`, `ToolLook`, `Shell`, `Card`, `Log`.
 - **Preview:** what replaces whole parts (`Root`, `Feed`, `Composer`, `Sidebar`), and `Top`, `First`, `SidebarTop`, `ComposerPlace`, `BeforeSend`, `Pasted`, `OverWindow`, `OverPanel`.
 - **Internal:** terminals, releases, the list of features, hosts, cloud, the dev server, bringing chats, SSH, logins of others, and `free` for tools.
 - `@vibeness/ui` exports more than is public: that is what `next/src/devtools/package/ui.d.ts` says.
+
+- **What a feature gets is a copy** with the public fields and no others, frozen (`src/sdk/shown.ts`). TypeScript alone would not do: whatever is found at run time, somebody uses.
+  `base/openly.ts` and `window/openly.tsx` make the public API out of the one of our features. That is also where an older version of it will be made.
+- **A chat says on which `host` it is.** The window has those of all hosts, and a `folder` there is none of this computer.
+- **Names stay**: of features, states, actions, additions. They are lower case letters, digits, `-` and `_`, and what is found by name has to have one.
 
 Less at first is the safe side: something can always be added, and never taken away.
 
@@ -47,10 +52,14 @@ Less at first is the safe side: something can always be added, and never taken a
 3. **`needs`** is the least version of Vibeness, for features that use an addition. An older app is offered the last version of the feature that fits it.
 4. **A machine keeps the promise, not we.** Two checks for every release:
    - `next/api/1.json` has every public name with its type, also tokens, icons and fields of `feature.json`. What is gone, different, or new and not optional in something that a feature
-     gives, fails. A type that is wider and still fits everything goes into `api/allowed.json`, with the reason;
-   - `next/test/museum`: features as they were published, never touched again, which have to build, start and do their work.
+     gives, fails. A type that is wider and still fits everything goes into `api/allowed.json`, as it was and as it is, with the reason;
+   - `next/test/museum`: features as they were published, never touched again, which have to build, start and do their work. Also as they were built at
+     the first release: while a change waits for the user, the last build runs, with the SDK of its time inside.
 5. **The first release turns this on:** `bun run --cwd next api --released`. Until then, the list may still change.
 6. **Better ways do not remove the old one.** It is marked `@deprecated`, and the hub shows it to the author.
+
+What the machine does not see is the **meaning**: that a list keeps its order, how long something may take. The museum looks at some of it. Times are at least one second for
+whatever is asked about a message, ten for how an agent is started, and five for a feature to start; they only get longer.
 
 What we cannot promise: React is shared, so a new major version of it is the one real risk. Then `api` goes up, and the hub tells whom it concerns.
 And a feature may use Node, which is not ours.
