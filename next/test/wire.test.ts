@@ -63,7 +63,7 @@ function pair() {
     const out: Uint8Array[] = [];
     const heard: Array<[any, string | null]> = [];
     let isClosed = false;
-    const session = new Session(own, { send: (b) => out.push(b), close: () => (isClosed = true) }, (value, data) => heard.push([value, data && data.toString()]));
+    const session = new Session(own, { send: (b) => out.push(b), close: () => (isClosed = true) }, false, (value, data) => heard.push([value, data && data.length < 1e6 ? data.toString() : null]));
     return { session, out, heard, isClosed: () => isClosed };
   };
   return { here: end(here.sealed), there: end(sealed) };
@@ -114,6 +114,17 @@ test('a large message does not hold up the others, and each line stays in order'
   expect(there.heard.map(([v]) => v.n ?? Object.keys(v)[0])).toEqual([...Array.from({ length: 50 }, (_, n) => n), 'large', 'last']);
 });
 
+test('several that are too large together go one after the other', () => {
+  const { here, there } = pair();
+  const data = Buffer.alloc(60 * 1024 * 1024);
+  for (let line = 1; line <= 4; line++) here.session.say({ line }, { line, data });
+  expect(() => here.session.say({}, { data: Buffer.alloc(129 * 1024 * 1024) })).toThrow('too large');
+  here.session.say({ small: true });
+  settle(here, there);
+  expect(there.heard.map(([v]) => v.line ?? 'small').sort()).toEqual([1, 2, 3, 4, 'small']);
+  expect(here.isClosed()).toBe(false);
+});
+
 test('what is left out, repeated, mixed, changed or turned around is noticed at once', () => {
   const tricks: Record<string, (all: Uint8Array[]) => Uint8Array[]> = {
     'left out': ([, b]) => [b!],
@@ -142,16 +153,24 @@ test('what makes no sense inside of the seal ends it, too', () => {
   ];
   const key = Buffer.alloc(32, 7);
   for (const plain of nonsense) {
-    const session = new Session({ in: new Cipher(key), out: new Cipher(key), hash: key }, { send() {}, close() {} }, () => {});
+    const session = new Session({ in: new Cipher(key), out: new Cipher(key), hash: key }, { send() {}, close() {} }, false, () => {});
     expect(() => session.hear(new Cipher(key).seal(plain)), plain.toString('hex')).toThrow();
   }
+  // Pieces of nothing would cost us more than whoever sends them.
+  for (const piece of [Buffer.alloc(0), Buffer.alloc(100)]) {
+    const session = new Session({ in: new Cipher(key), out: new Cipher(key), hash: key }, { send() {}, close() {} }, false, () => {});
+    expect(() => session.hear(new Cipher(key).seal(Buffer.concat([Buffer.from([0, 1, 0, 0]), piece])))).toThrow('Not a message');
+  }
+  // Whoever was not let in says little.
+  const stranger = new Session({ in: new Cipher(key), out: new Cipher(key), hash: key }, { send() {}, close() {} }, true, () => {});
+  expect(() => stranger.hear(new Cipher(key).seal(Buffer.concat([Buffer.from([0, 1, 0, 0]), Buffer.alloc(20_000)])))).toThrow('too large');
   // A message without an end, on one line or on many.
   for (const lineOf of [() => 0, (n: number) => n]) {
-    const session = new Session({ in: new Cipher(key), out: new Cipher(key), hash: key }, { send() {}, close() {} }, () => {});
+    const session = new Session({ in: new Cipher(key), out: new Cipher(key), hash: key }, { send() {}, close() {} }, false, () => {});
     const from = new Cipher(key);
     const piece = Buffer.alloc(60_000);
     expect(() => {
-      for (let n = 0; n < 2_000; n++) session.hear(from.seal(Buffer.concat([Buffer.from([0, 1, lineOf(n) >> 8, lineOf(n) & 255]), piece])));
+      for (let n = 0; n < 5_000; n++) session.hear(from.seal(Buffer.concat([Buffer.from([0, 1, lineOf(n) >> 8, lineOf(n) & 255]), piece])));
     }).toThrow(/too large|Too much/);
   }
 });

@@ -45,6 +45,7 @@ async function link(home: string, by?: string): Promise<string> {
 /** Waits for a desktop of the same account that asks, and for somebody here who has seen the same code there. */
 async function letIn(home: string): Promise<string> {
   say('In Vibeness on your computer, open Settings → Remote hosts, and choose this server under Vibeness Cloud. Waiting…');
+  await ask(home, 'devices.begin');
   const input = readline.createInterface({ input: process.stdin, output: process.stdout });
   try {
     while (true) {

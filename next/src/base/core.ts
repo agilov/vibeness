@@ -924,6 +924,7 @@ export class Core {
     }
     if (devices) {
       owner<{ by?: 'direct' | 'cloud' }>('devices.link', ({ by }) => devices.link(by));
+      owner('devices.begin', () => devices.begin());
       owner('devices.asks', () => devices.asks());
       owner<{ id: string; allow: boolean }>('devices.decide', ({ id, allow }) => devices.decide(id, allow === true));
       owner('devices.list', () => devices.list());

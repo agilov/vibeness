@@ -129,6 +129,8 @@ export function startCloud() {
     lie: (keys: Record<string, string>) => void (lies = keys),
     /** Its clock is another one than ours. */
     setClock: (ms: number) => void (ahead = ms),
+    /** Says the same to everybody. */
+    shout: (text: string) => [...hosts.values(), ...apps.values()].forEach((s) => s.send(text)),
     cut: () => [...hosts.values(), ...apps.values()].forEach((s) => s.close()),
     /** Not waited for: Bun says that it is done only when the last socket has said so, and ours may be gone already. */
     stop() {

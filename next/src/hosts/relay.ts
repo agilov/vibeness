@@ -60,11 +60,24 @@ export function serveAt(cloud: Cloud, take: (pipe: Pipe) => Taken, onState: (sta
     let steady: ReturnType<typeof setTimeout> | undefined;
     const ping = setInterval(() => {
       // After sleep, the connection may be gone without a word.
-      if (!isAlive) return own.close();
+      if (!isAlive) return over();
       isAlive = false;
       say(own, 'ping');
     }, PING_EVERY_MS);
+    /** At once: whoever does not answer any more does not say either that it has closed. */
+    const over = () => {
+      clearInterval(ping);
+      clearTimeout(steady);
+      own.close();
+      if (socket !== own) return;
+      socket = null;
+      for (const number of [...peers.keys()]) leave(number);
+      if (isClosed) return;
+      retry = setTimeout(connect, retryMs);
+      retryMs = Math.min(RETRY_MS.most, retryMs * 1.7);
+    };
     own.addEventListener('message', ({ data }) => {
+      if (socket !== own) return;
       isAlive = true;
       if (typeof data !== 'string') {
         const bytes = Buffer.from(data as ArrayBuffer);
@@ -72,7 +85,15 @@ export function serveAt(cloud: Cloud, take: (pipe: Pipe) => Taken, onState: (sta
         return;
       }
       if (data === 'pong') return;
-      const { op, peer, code, message, now } = JSON.parse(data) as { op: string; peer: number; code: string; message: string; now?: number };
+      let said: { op?: string; peer?: number; code?: string; message?: string; now?: number } | null;
+      try {
+        said = JSON.parse(data);
+      } catch {
+        said = null;
+      }
+      if (typeof said !== 'object' || said === null) return over();
+      const { op, peer = -1, code, message, now } = said;
+      if ((op === 'join' || op === 'leave') && !(Number.isInteger(peer) && peer >= 0 && peer <= 0xffffffff)) return over();
       if (op === 'ready') {
         steady = setTimeout(() => (retryMs = RETRY_MS.first), STEADY_MS);
         onState('Reached through Vibeness Cloud');
@@ -80,22 +101,13 @@ export function serveAt(cloud: Cloud, take: (pipe: Pipe) => Taken, onState: (sta
       else if (op === 'leave') leave(peer);
       else if (op === 'error') {
         if (code === 'clock') cloud.setClock(now);
-        else onState(`Vibeness Cloud: ${message}`);
+        else onState(`Vibeness Cloud: ${String(message).slice(0, 300)}`);
         if (code === 'unknown') cloud.leave('This computer was removed from the account');
         // The relay would hold it for a while, for those who come back at once.
-        own.close();
+        over();
       }
     });
-    own.addEventListener('close', () => {
-      clearInterval(ping);
-      clearTimeout(steady);
-      if (socket !== own) return;
-      socket = null;
-      for (const number of [...peers.keys()]) leave(number);
-      if (isClosed) return;
-      retry = setTimeout(connect, retryMs);
-      retryMs = Math.min(RETRY_MS.most, retryMs * 1.7);
-    });
+    own.addEventListener('close', over);
     // The end follows.
     own.addEventListener('error', () => {});
   };

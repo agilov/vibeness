@@ -51,7 +51,8 @@ test('compiled, it serves without a window, and lets a desktop in', async () => 
   void (async () => {
     for await (const bytes of child.stdout as unknown as AsyncIterable<Uint8Array>) said += new TextDecoder().decode(bytes);
   })();
-  const [link] = await until('the link', () => /vb1:\S+/.exec(said), 15_000);
+  await until('what to do next', () => said.includes('vibeness-next login'), 15_000);
+  const [link] = /vb2:\S+/.exec(Bun.spawnSync([file, 'pair', '--home', home], { env }).stdout.toString())!;
   const here = await startCore({ release, home: path.join(folder, 'desk'), hosts: true });
   await here.owner.call('hosts.add', { link });
   expect(Bun.spawnSync([file, 'devices', '--home', home], { env }).stdout.toString()).toContain('connected');

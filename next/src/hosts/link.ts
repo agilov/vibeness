@@ -75,6 +75,10 @@ const WAITS_MS = 8_000;
 /** Less than a host remembers what it has answered. */
 const LOST_MS = 25_000;
 const SILENT_MS = 10_000;
+const ANSWERS_WITHIN_MS = 12_000;
+/** One that is lost sooner than this after it came is not tried again at once. */
+const STEADY_MS = 5_000;
+const SOON_MS = 3_000;
 const IDLE_MS = 5 * 60_000;
 const PART = 1_000_000;
 /** A release is large, and whoever works there should not notice it. */
@@ -116,7 +120,11 @@ export class Link {
     const greeting = greet(identity.seal, address, { name, secret: this.options.secret(), ...(asking && { asks: asking.asks }) });
     try {
       const way = dial(address, cloud, {
-        ready: () => way.send(greeting.first),
+        ready: () => {
+          way.send(greeting.first);
+          // The relay may still take one for present that is not.
+          this.late = setTimeout(() => this.way === way && !this.session && this.ended('It does not answer'), ANSWERS_WITHIN_MS);
+        },
         bytes: (bytes) => {
           if (this.way !== way) return;
           if (this.session) {
@@ -126,8 +134,8 @@ export class Link {
             return;
           }
           const { answer, sealed } = greeting.answered(bytes);
-          if ('refused' in answer) return this.refused(answer.refused);
-          const session: Session = new Session(sealed, way, (value, data) => this.session === session && this.said(value, data));
+          if ('refused' in answer) return answer.later && !asking ? this.ended(String(answer.refused).slice(0, 300)) : this.refused(answer.refused);
+          const session: Session = new Session(sealed, way, asking !== null, (value, data) => this.session === session && this.said(value, data));
           this.session = session;
           this.heardAt = Date.now();
           if (!asking) return this.welcomed(answer);
@@ -178,6 +186,7 @@ export class Link {
     if (!welcome || !this.isPaired || !this.isTrusted) return;
     this.welcome = null;
     this.options.asks = false;
+    this.session?.trust();
     this.set({ state: 'connecting', code: null });
     this.welcomed(welcome);
   }
@@ -225,8 +234,9 @@ export class Link {
     else this.options.on.said(value);
   }
 
+  private onlineAt = 0;
   private begin(): void {
-    this.retryMs = RETRY_MS.first;
+    this.onlineAt = Date.now();
     this.met();
     this.set({ state: 'online', why: null });
     this.options.on.begun();
@@ -244,7 +254,9 @@ export class Link {
     return true;
   }
 
+  private late: ReturnType<typeof setTimeout> | undefined;
   private drop(): void {
+    clearTimeout(this.late);
     const { way, session } = this;
     this.way = null;
     this.session = null;
@@ -266,8 +278,11 @@ export class Link {
     // The first try after a loss is quick: a core that is being changed is back at once.
     this.set(wasThere ? { state: 'connecting', why } : { state: 'offline', why });
     clearTimeout(this.retry);
-    this.retry = setTimeout(() => this.connect(), wasThere ? 100 : this.retryMs);
-    if (!wasThere) this.retryMs = Math.min(RETRY_MS.most, this.retryMs * 1.7);
+    const isSteady = wasThere && Date.now() - this.onlineAt > STEADY_MS;
+    if (isSteady) this.retryMs = RETRY_MS.first;
+    // One that was there gets its chance while whoever asked something still waits.
+    this.retry = setTimeout(() => this.connect(), isSteady ? 100 : wasThere ? Math.min(this.retryMs, SOON_MS) : this.retryMs);
+    if (!isSteady) this.retryMs = Math.min(RETRY_MS.most, this.retryMs * 1.7);
   }
 
   /** What was dropped on the way shows with the next message, so there has to be one. */
@@ -283,7 +298,11 @@ export class Link {
     clearTimeout(call.timer);
     call.timer = undefined;
     call.sent = true;
-    this.session?.say(call.value, { line: call.line });
+    try {
+      this.session?.say(call.value, { line: call.line });
+    } catch (error) {
+      this.settle(this.calls, call.value.id as number, error as Error);
+    }
   }
 
   /** `value` has a number of its own for the host, so it is done once however often it is sent. `line`: see `Session`. */

@@ -87,7 +87,14 @@ export function dial({ mode, url, node }: Address, cloud: Cloud | null, on: List
       }
     }
     if (!isCloud) return;
-    const { op, online, code, message, now } = JSON.parse(data) as { op: string; online?: boolean; code?: string; message?: string; now?: number };
+    let said: { op?: string; online?: boolean; code?: string; message?: string; now?: number } | null;
+    try {
+      said = JSON.parse(data);
+    } catch {
+      said = null;
+    }
+    if (typeof said !== 'object' || said === null) return end('Vibeness Cloud says what cannot be understood');
+    const { op, online, code, message, now } = said;
     if (op === 'host') {
       if (online) return isReady ? end('The host has begun anew') : ready();
       if (isReady) return end('The host has left the relay');

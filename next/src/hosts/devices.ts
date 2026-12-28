@@ -74,11 +74,15 @@ const ANSWERED_WITHIN_MS = 3 * 60_000;
 /** The command in the terminal asks every second whether there is somebody. */
 const ASKED_FOR_MS = 5_000;
 const MOST_GUESTS = 32;
-const MOST_ASKS = 4;
+/** Every one is a guess for somebody in between, see `Asking`. */
+const MOST_ASKS = 3;
+/** Direct connections that have not said yet who they are. */
+const MOST_UNKNOWN = 16;
 const MOST_DEVICES = 100;
 const hashOf = (secret: string) => createHash('sha256').update(secret).digest('hex');
 const isSame = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const nameOf = (value: unknown) => String(value ?? '').replace(/[\p{C}]/gu, '').trim().slice(0, 100) || 'A computer';
+const TOO_MANY = 'Too many devices are connected';
 const NOT_ALLOWED = 'This device may not connect. Pair it anew';
 
 /** Who may come in from outside, on a server. */
@@ -86,10 +90,12 @@ export class Devices {
   private kept: Kept = { devices: [], links: [] };
   private relay: ReturnType<typeof serveAt> | null = null;
   private readonly guests = new Set<Guest>();
-  private readonly sockets = new Set<Socket>();
+  /** And whether it is somebody who may be here. */
+  private readonly sockets = new Map<Socket, boolean>();
   private readonly file: string;
   private readonly direct: string | null;
   private asksUntil = 0;
+  private asksLeft = 0;
   private isClosed = false;
 
   constructor(private readonly folder: string, private readonly options: ServeOptions & { address: string }, private readonly identity: Identity, private readonly cloud: Cloud, private readonly host: Host) {
@@ -152,27 +158,38 @@ export class Devices {
     for (const guest of [...this.guests]) if (guest.device?.id === id) this.refuse(guest, NOT_ALLOWED);
   }
 
-  /** Who asks to be let in without a link. Only while somebody looks here, so that nobody is asked out of the blue. */
+  /** Somebody wants to let a desktop in without a link. */
+  begin(): void {
+    this.asksLeft = MOST_ASKS;
+  }
+  /** Who asks. Only while somebody looks here, so that nobody is asked out of the blue. */
   asks(): Ask | null {
     this.asksUntil = Date.now() + ASKED_FOR_MS;
-    return [...this.guests].find((g) => g.ask)?.ask ?? null;
+    const ask = [...this.guests].find((g) => g.ask)?.ask ?? null;
+    if (!ask && this.asksLeft === 0 && ![...this.guests].some((g) => g.hello.asks && !g.device)) throw new Error('Too many have asked without an end. If that was not you, somebody may be trying codes: look who is in your account. Otherwise begin anew with: vibeness-next pair');
+    return ask;
   }
 
   decide(id: string, allow: boolean): void {
     const guest = [...this.guests].find((g) => g.ask?.id === id);
     if (!guest) throw new Error('It has given up');
     guest.ask = null;
+    if (allow) this.asksLeft = 0;
     if (!allow) return this.refuse(guest, 'It was not let in there');
     guest.device = this.admit(guest, true);
     if (!guest.device) return this.refuse(guest, NOT_ALLOWED);
     clearTimeout(guest.late);
+    guest.session.trust();
     guest.session.say({ paired: true });
   }
 
   /** A connection straight to this computer. `origin`: a website says so, and has a link that was not meant for it. */
   takeSocket(socket: Socket, origin: string | undefined): void {
-    if (this.isClosed || origin !== undefined || this.sockets.size >= MOST_GUESTS) return socket.close();
-    this.sockets.add(socket);
+    if (this.isClosed || origin !== undefined) return socket.close();
+    // Whoever is known keeps their place, however many come and say nothing.
+    const unknown = [...this.sockets].filter(([, isKnown]) => !isKnown);
+    if (unknown.length >= MOST_UNKNOWN) unknown[0]![0].close();
+    this.sockets.set(socket, false);
     // Whoever says nothing takes the place of somebody else.
     const late = setTimeout(() => socket.close(), HELLO_WITHIN_MS);
     let guest: Taken | null = null;
@@ -182,6 +199,7 @@ export class Devices {
         hear: (bytes) => {
           clearTimeout(late);
           guest!.hear(bytes);
+          if (this.sockets.has(socket)) this.sockets.set(socket, true);
         },
         end: () => {
           clearTimeout(late);
@@ -228,11 +246,13 @@ export class Devices {
     const link = this.linkOf(hello.secret);
     const reason = this.reasonAgainst(key, hello, link);
     if (reason) {
-      pipe.send(answer({ refused: reason }).bytes);
+      pipe.send(answer({ refused: reason, ...(reason === TOO_MANY && { later: true as const }) }).bytes);
       pipe.close();
       return null;
     }
     const asks = typeof hello.asks === 'string' ? hello.asks : null;
+    // From here on they can know the code.
+    if (asks) this.asksLeft--;
     const asked = Asking.begin().half;
     const welcome: Answer = { name: this.options.name, platform: PLATFORM, version: this.host.version, talk: this.host.talk, ...(asks && { asked }) };
     const { bytes: reply, sealed } = answer(welcome);
@@ -244,7 +264,7 @@ export class Devices {
       ask: null,
       talk: null,
       late: setTimeout(() => this.refuse(guest, 'It took too long'), asks ? ANSWERED_WITHIN_MS : HELLO_WITHIN_MS),
-      session: new Session(sealed, pipe, (value, data) => this.hear(guest, value, data)),
+      session: new Session(sealed, pipe, true, (value, data) => this.hear(guest, value, data)),
     };
     this.guests.add(guest);
     pipe.send(reply);
@@ -252,10 +272,10 @@ export class Devices {
   }
 
   private reasonAgainst(key: string, { secret, asks }: Hello, link: string | null): string | null {
-    if (this.guests.size >= MOST_GUESTS) return 'Too many devices are connected';
+    if (this.guests.size >= MOST_GUESTS) return TOO_MANY;
     if (asks !== undefined) {
-      if (Date.now() > this.asksUntil) return 'Nobody waits for it there. Run `vibeness-next pair` on the server first';
-      return [...this.guests].filter((g) => g.hello.asks).length >= MOST_ASKS ? 'Others are asking there, too' : null;
+      if (Date.now() > this.asksUntil || this.asksLeft === 0) return 'Nobody waits for it there. Run `vibeness-next pair` on the server first';
+      return [...this.guests].some((g) => g.hello.asks && !g.device) ? 'Another one is asking there. Try again in a moment' : null;
     }
     if (this.known(key) || link) return null;
     return secret === undefined ? NOT_ALLOWED : 'This link was used already, or is older than ten minutes. Get a new one from the server';
@@ -289,8 +309,17 @@ export class Devices {
       guest.device = this.admit(guest);
       if (!guest.device) return this.refuse(guest, NOT_ALLOWED);
       clearTimeout(guest.late);
+      guest.session.trust();
     }
-    const say = (answer: unknown, options?: SayOptions) => guest.session.say(answer, options);
+    const say = (answer: unknown, options?: SayOptions) => {
+      try {
+        guest.session.say(answer, options);
+      } catch (error) {
+        const { id } = answer as { id?: number };
+        if (id === undefined) console.error('For a device:', error);
+        else guest.session.say({ id, error: (error as Error).message });
+      }
+    };
     if (value.release) {
       const { id } = value as ReleaseCall;
       return void guest.inbox.answer(value, data).then((ok) => say({ id, ok }), (error: Error) => say({ id, error: error.message }));
@@ -314,7 +343,7 @@ export class Devices {
       this.leave(guest);
       guest.pipe.close();
     }
-    for (const socket of this.sockets) socket.close();
+    for (const socket of this.sockets.keys()) socket.close();
     await this.relay?.close();
   }
 }

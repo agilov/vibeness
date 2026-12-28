@@ -5,6 +5,7 @@
  *
  *   device   2, then the first message of `noise.ts` with {name, secret?, asks?}
  *   host     2, then the second with {name, platform, version, talk, asked?}   or   {refused}
+ *            {refused, later: true}: nothing is wrong with the device, and it may try again by itself
  *            or only its number, if it does not know that of the device
  *
  * `secret` is that of a pairing link. `asks` and `asked` belong to pairing without one, see `Asking`. Whoever calls has proved who
@@ -12,6 +13,8 @@
  *
  *   0, flags, line (2 bytes), a piece       of a message on that line. Flags: 1 more follows, 2 it has data behind its JSON
  *   1, count (4 bytes)                      so many pieces have arrived
+ *
+ * A piece that is followed by more has 1,024 bytes at least, and all messages that have begun and not ended 128 MB at most.
  *
  * Lines are there so that a large message does not hold up the others: whatever waits goes out in turns. What is on one line
  * arrives in its order. A message with data is the length of its JSON (4 bytes), the JSON, and the data.
@@ -40,7 +43,7 @@ export interface Welcome {
   talk: number;
   asked?: string;
 }
-export type Answer = Welcome | { refused: string };
+export type Answer = Welcome | { refused: string; later?: true };
 
 /** What brings a server to another version. The answers have the same `id`. */
 export type ReleaseCall = { id: number; release: 'offer'; head: string; again?: true } | { id: number; release: 'part' } | { id: number; release: 'use' };
@@ -87,10 +90,14 @@ export function greeted(own: SealKeys, node: string, bytes: Uint8Array): { key: 
   };
 }
 
-/** Of one message, put together again, and of all that are not whole yet. */
-const MOST_WHOLE = 64 * 1024 * 1024;
+/** Of one message, and of all that have begun to arrive. */
+const MOST_WHOLE = 128 * 1024 * 1024;
 /** Of all that waits to be sent, for somebody who does not take it. */
-const MOST_WAITING = 4 * MOST_WHOLE;
+const MOST_WAITING = 2 * MOST_WHOLE;
+/** Of somebody who has not been let in. */
+const MOST_OF_STRANGERS = 16_384;
+/** Or a few bytes of theirs would cost us many. */
+const LEAST_PIECE = 1_024;
 const HEAD = 4;
 const PIECE = MOST_BYTES - 16 - HEAD;
 const TOLD_EVERY = 4;
@@ -108,16 +115,23 @@ export class Session {
   /** What waits, by its line. The first one is next. */
   private readonly waiting = new Map<number, Array<{ bytes: Buffer; at: number; hasData: boolean }>>();
   private waitingBytes = 0;
+  /** Of messages of which a part has gone. */
+  private begun = 0;
   private readonly parts = new Map<number, Buffer[]>();
   private partBytes = 0;
   private isOver = false;
 
-  constructor(sealed: Sealed, private readonly pipe: Pipe, private readonly on: (value: any, data: Buffer | null) => void) {
+  /** `isStranger`: until `trust`, only short messages are taken. */
+  constructor(sealed: Sealed, private readonly pipe: Pipe, private isStranger: boolean, private readonly on: (value: any, data: Buffer | null) => void) {
     this.out = sealed.out;
     this.in = sealed.in;
   }
 
-  /** `line`: any number for those that have to stay in order among themselves. */
+  trust(): void {
+    this.isStranger = false;
+  }
+
+  /** `line`: any number for those that have to stay in order among themselves. Throws for what is too large to go over at all. */
   say(value: unknown, { data, line = 0 }: { data?: Uint8Array | null; line?: number } = {}): void {
     if (this.isOver) return;
     let bytes = json(value);
@@ -126,6 +140,7 @@ export class Session {
       length.writeUInt32BE(bytes.length);
       bytes = Buffer.concat([length, bytes, data]);
     }
+    if (bytes.length > MOST_WHOLE) throw new Error(`This is too large to go to another computer (${Math.ceil(bytes.length / 1_048_576)} MB, and at most ${MOST_WHOLE / 1_048_576})`);
     if ((this.waitingBytes += bytes.length) > MOST_WAITING) return this.end();
     const queue = this.waiting.get(line & 0xffff);
     if (queue) queue.push({ bytes, at: 0, hasData: Boolean(data) });
@@ -135,15 +150,20 @@ export class Session {
 
   private go(): void {
     while (!this.isOver && this.sent - this.arrived < MOST_ON_THE_WAY) {
-      const [next] = this.waiting;
+      // The other side keeps what is not whole, and has no room for more than that. There is always one: none has begun, or one goes on.
+      const next = [...this.waiting].find(([, [first]]) => first!.at > 0 || this.begun + first!.bytes.length <= MOST_WHOLE);
       if (!next) return;
       const [line, queue] = next;
       const message = queue[0]!;
+      if (message.at === 0) this.begun += message.bytes.length;
       const piece = message.bytes.subarray(message.at, message.at + PIECE);
       message.at += piece.length;
       const isWhole = message.at >= message.bytes.length;
       const head = Buffer.from([0, (isWhole ? 0 : 1) | (message.hasData ? 2 : 0), line >> 8, line & 0xff]);
-      if (isWhole) queue.shift();
+      if (isWhole) {
+        queue.shift();
+        this.begun -= message.bytes.length;
+      }
       this.waitingBytes -= piece.length;
       // Its line goes behind the others.
       this.waiting.delete(line);
@@ -173,8 +193,9 @@ export class Session {
     const line = plain.readUInt16BE(2);
     const parts = this.parts.get(line) ?? [];
     parts.push(plain.subarray(HEAD));
-    if ((this.partBytes += plain.length - HEAD) > MOST_WHOLE) throw new Error('A message is too large');
+    if ((this.partBytes += plain.length - HEAD) > (this.isStranger ? MOST_OF_STRANGERS : MOST_WHOLE)) throw new Error('A message is too large');
     if (plain[1]! & 1) {
+      if (plain.length - HEAD < LEAST_PIECE) throw new Error('Not a message');
       this.parts.set(line, parts);
       if (this.parts.size > MOST_LINES) throw new Error('Too much at once');
       return;
@@ -206,7 +227,11 @@ export const lineOf = (name: string): number => (createHash('sha256').update(nam
 /**
  * Pairing without a link. The keys come from the relay, which could have put its own there and sit between the two. So both show
  * a number made of all that was said, and the person looks whether it is the same. The device fixes its half (`asks`) before it
- * sees that of the host (`asked`), and shows it only afterwards (`{asks}`): nobody in between can try until the numbers fit.
+ * sees that of the host (`asked`), and shows it only afterwards (`{asks}`).
+ *
+ * That leaves the one in between a guess of one in a million for every time that it asks the host: it learns the number of the host
+ * before the host does, and can leave when it is the wrong one. So **every time counts, also those that nobody has seen**, and after
+ * a few the host asks no more until somebody there begins anew (`Devices.begin`). A desktop asks only when somebody has clicked.
  */
 export const Asking = {
   /** Of the device. */

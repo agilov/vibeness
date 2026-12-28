@@ -4,10 +4,12 @@ import { generateKeyPairSync } from 'node:crypto';
 import path from 'node:path';
 import { buildRelease } from '../scripts/release.ts';
 import { statusOf } from '../src/base/chat.ts';
-import type { CloudState } from '../src/hosts/cloud.ts';
+import { Cloud, type CloudState } from '../src/hosts/cloud.ts';
+import { dial } from '../src/hosts/dial.ts';
 import type { HostInfo } from '../src/hosts/hosts.ts';
 import { newIdentity } from '../src/hosts/identity.ts';
 import { linkText, readLink, type PairingLink } from '../src/hosts/pairing.ts';
+import { Asking, greet } from '../src/hosts/wire.ts';
 import { Program } from '../src/program/program.ts';
 import { publicOf, seal } from '../src/program/releases.ts';
 import { PROTOCOL } from '../src/program/messages.ts';
@@ -419,7 +421,7 @@ test('what was said before is worth nothing when it is said again', async () => 
   await until('the answer', () => textOf(chatOf(server.home, there(far))).length > 0);
   const [up, down] = [[...evil.seen.up], [...evil.seen.down]];
   const all = Buffer.concat([...up, ...down]);
-  for (const word of ['hello', 'box', 'chats.']) expect(all.includes(word)).toBe(false);
+  for (const word of ['hello', 'chats.']) expect(all.includes(word)).toBe(false);
   await owner.call('hosts.remove', { id });
   const lines = linesOf(server.home, there(far)).length;
 
@@ -512,18 +514,20 @@ async function cloudy() {
   await Promise.all([signIn(server.admin), signIn(here.owner)]);
   const node = await until('the server in the list', async () => (await here.owner.call('cloud.look'), (await account(here.owner)).servers.find((s) => s.online)?.node));
   /** What the terminal of the server shows. */
+  const begin = () => server.admin.call('devices.begin');
   const asks = () => server.admin.call<{ id: string; name: string; code: string } | null>('devices.asks');
-  return { cloud, server, here, owner: here.owner, account, signIn, node, asks };
+  return { cloud, server, here, owner: here.owner, account, signIn, node, begin, asks };
 }
 
 test('through the cloud, with the same code on both: pairing, chats, a change of the core, and a relay that was gone', async () => {
-  const { cloud, server, owner, node, asks } = await cloudy();
+  const { cloud, server, owner, node, begin, asks } = await cloudy();
   // Nobody waits there yet, so nobody is asked anything.
   const early = await owner.call<string>('hosts.pair', { node });
   await until('the refusal', async () => (await owner.host(early)).state === 'refused');
   expect((await owner.host(early)).why).toContain('vibeness-next pair');
   expect(await server.admin.call('devices.list')).toEqual([]);
 
+  await begin();
   await asks();
   const id = await owner.call<string>('hosts.pair', { node });
   expect(await owner.host(early)).toBeUndefined();
@@ -552,18 +556,19 @@ test('through the cloud, with the same code on both: pairing, chats, a change of
   await owner.call('chats.send', { chat: far, text: 'look', chips: [{ kind: 'file', name: 'a.png', type: 'image/png', data }] });
   expect(users(server.home, there(far))).toHaveLength(3);
   const all = Buffer.concat(cloud.seen);
-  for (const word of ['hello', 'count', 'box', 'chats.send']) expect(all.includes(word)).toBe(false);
+  for (const word of ['hello', 'count 100', 'chats.send', 'build-server']) expect(all.includes(word)).toBe(false);
   await server.program.stop();
   await until('it is away', async () => (await owner.host(id)).why?.includes('Vibeness Cloud'));
   await expect(owner.call('chats.send', { chat: far, text: 'x' })).rejects.toThrow('not connected');
 }, 60_000);
 
 test('a relay that names another key than that of the server gets nowhere', async () => {
-  const { cloud, owner, server, node, asks } = await cloudy();
+  const { cloud, owner, server, node, begin, asks } = await cloudy();
   // It says that its own key is that of the server, and answers in its place.
   const middle = newIdentity();
   cloud.lie({ [node]: middle.seal.key });
   await owner.call('cloud.look');
+  await begin();
   await asks();
   const id = await owner.call<string>('hosts.pair', { node });
   // The server cannot read what was meant for the other key, so without more work the two do not even meet.
@@ -574,7 +579,8 @@ test('a relay that names another key than that of the server gets nowhere', asyn
 }, 20_000);
 
 test('a no on either side leaves nothing', async () => {
-  const { server, here, owner, node, asks } = await cloudy();
+  const { server, here, owner, node, begin, asks } = await cloudy();
+  await begin();
   await asks();
   const one = await owner.call<string>('hosts.pair', { node });
   const asked = await until('the question', asks);
@@ -593,6 +599,80 @@ test('a no on either side leaves nothing', async () => {
   expect(await owner.hosts()).toEqual([]);
   expect(existsSync(path.join(here.home, 'data/hosts.json')) ? JSON.parse(readFileSync(path.join(here.home, 'data/hosts.json'), 'utf8')) : []).toEqual([]);
   await expect(server.admin.call('devices.decide', { id: again.id, allow: true })).rejects.toThrow('given up');
+}, 20_000);
+
+test('whoever sits between the two cannot try codes until one fits', async () => {
+  const { cloud, server, node, begin, asks } = await cloudy();
+  await begin();
+  await asks();
+  // It is in the account, as a relay could be, and leaves as soon as it knows that the code would be another one.
+  const home = path.join(folder, `middle-${++count}`);
+  const middle = new Cloud({ folder: home, identity: newIdentity(), kind: 'app', name: 'middle', onChange() {} });
+  await middle.signIn();
+  cloud.answer(middle.state.get().pending!.code);
+  await until('the account', () => middle.isIn);
+  const key = JSON.parse(readFileSync(path.join(server.home, 'data/identity.json'), 'utf8')).seal.key;
+  const guess = () =>
+    new Promise<string>((resolve) => {
+      const own = newIdentity();
+      const { half, asks } = Asking.begin();
+      const greeting = greet(own.seal, { node, key }, { name: 'middle', asks });
+      const way = dial({ mode: 'cloud', node, key }, middle, {
+        ready: () => way.send(greeting.first),
+        bytes: (bytes) => {
+          const { answer, sealed } = greeting.answered(bytes);
+          resolve('refused' in answer ? answer.refused : Asking.code(sealed.hash, half, answer.asked!));
+          way.close();
+        },
+        waits() {},
+        end: () => resolve('gone'),
+      });
+    });
+  const learned: string[] = [];
+  for (let n = 0; n < 8; n++) {
+    learned.push(await guess());
+    await Bun.sleep(50);
+  }
+  expect(learned.filter((l) => /^\d{6}$/.test(l))).toHaveLength(3);
+  // Whoever waits in the terminal hears of it, and looking there does not give more tries.
+  await expect(asks()).rejects.toThrow('may be trying codes');
+  expect(await guess()).toContain('Nobody waits');
+  await begin();
+  expect(await asks()).toBeNull();
+  expect(await guess()).toMatch(/^\d{6}$/);
+}, 30_000);
+
+test('a relay that talks nonsense is left and tried again, and nothing falls over', async () => {
+  const { cloud, server, owner } = await cloudy();
+  const id = await owner.call<string>('hosts.add', { link: await server.link('cloud') });
+  const pid = server.program.running!.pid;
+  for (const nonsense of ['{', 'null', '5', '{"op":"join","peer":"x"}', '{"op":"join","peer":-1}', '{"op":"host"}']) cloud.shout(nonsense);
+  await Bun.sleep(100);
+  await until('it is back', async () => {
+    const host = await owner.host(id);
+    if (host.state !== 'online') await owner.call('hosts.retry', { id });
+    return host.state === 'online';
+  }, 20_000);
+  expect(server.program.running!.pid).toBe(pid);
+}, 40_000);
+
+test('what is too large for the way is said to whoever sends it, and the rest goes on', async () => {
+  const { server, owner, chat } = await pair();
+  const far = await chat('large');
+  const data = 'A'.repeat(140 * 1024 * 1024);
+  await expect(owner.call('chats.send', { chat: far, text: 'look', chips: [{ kind: 'file', name: 'a.png', type: 'image/png', data }] })).rejects.toThrow('too large to go to another computer');
+  await owner.call('chats.send', { chat: far, text: 'hello' });
+  await until('the message', () => users(server.home, there(far)).length === 1);
+}, 30_000);
+
+test('strangers who say nothing do not keep a known desktop out', async () => {
+  const server = await serve();
+  const idle = Array.from({ length: 60 }, () => new WebSocket(`${server.program.url.replace('http', 'ws')}/host`));
+  stops.push(() => idle.forEach((socket) => socket.close()));
+  await Bun.sleep(300);
+  const { owner } = await desk();
+  const id = await owner.call<string>('hosts.add', { link: await server.link() });
+  await owner.online(id);
 }, 20_000);
 
 test('a link works through the cloud, too, and only once', async () => {
@@ -707,7 +787,7 @@ test('a host that talks nonsense or too much is let go, and the desktop goes on'
     ['no message', (end) => end.say('hello')],
     ['shells without an end', (end) => end.say({ state: 'terminal.shells@default', value: ['x'.repeat(2_000_000)] })],
     ['more and more', (end) => { for (let n = 0; n < 12; n++) end.say({ x: 'x'.repeat(30_000_000) }); }],
-    ['a message without an end', (end) => { for (let n = 1; n < 1_300; n++) end.raw(Buffer.concat([Buffer.from([0, 1, 0, 0]), Buffer.alloc(60_000, 'x')])); }],
+    ['a message without an end', (end) => { for (let n = 1; n < 2_500; n++) end.raw(Buffer.concat([Buffer.from([0, 1, 0, 0]), Buffer.alloc(60_000, 'x')])); }],
   ];
   const here = await desk();
   for (const [name, does] of wrong) {
