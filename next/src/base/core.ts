@@ -9,7 +9,8 @@ import { Points, within, type Entry } from '../kernel/point.ts';
 import type { Scope } from '../kernel/scope.ts';
 import type { Build } from '../platform/builder.ts';
 import type { AgentCommand, Agents } from '../program/agents.ts';
-import { AgentKind, AgentTool, CanRemoveChat, PromptContext, type CoreApi, type LoginOf, type Mark, type McpServer, type StateOptions, type Tool } from '../sdk/core.ts';
+import { AgentKind, AgentTool, CanRemoveChat, ChatTools, PromptContext, type Confined, type CoreApi, type LoginOf, type Mark, type McpServer, type StateOptions, type Tool } from '../sdk/core.ts';
+import type { Judgement } from './acp.ts';
 import { CHIP, summaryOf, type Chat, type ChatEvent, type ChatSummary, type Command, type JournalLine, type Option, type Rpc } from './chat.ts';
 import { Chats, type NewChat, type NewChip } from './chats.ts';
 import { readData, writeData } from './data.ts';
@@ -169,11 +170,11 @@ export class Core {
     this.chats = new Chats({
       folder: path.join(options.home, 'data', 'chats'),
       agents: options.agents,
-      command: (chat) => this.commandFor(chat),
+      command: (chat, run) => this.commandFor(chat, run),
       offered: (chat) => this.keepOffer(chat),
       startWithinMs: options.startWithinMs ?? 120_000,
       session: (chat, run) => this.sessionFor(chat, run),
-      isFree: (chat, call) => this.isFree(chat, call),
+      judge: (chat, call) => this.judge(chat, call),
     });
     this.terminals = new Terminals(options.agents, (profile) => this.loginsOf(profile));
     this.offersFile = path.join(options.home, 'data', 'agents.json');
@@ -194,7 +195,7 @@ export class Core {
     return found;
   }
 
-  private commandFor(chat: Chat): { command: AgentCommand; mode?: string } {
+  private commandFor(chat: Chat, run: string): { command: AgentCommand; mode?: string } {
     this.profiles.get(chat.profile);
     const { args, env, ...command } = this.commandOf(chat.agent);
     const logins = this.loginsOf(chat.profile);
@@ -202,32 +203,51 @@ export class Core {
     if (!chat.from) return { command: { ...command, args, env: { ...logins, ...env }, cwd } };
     const { title, careful } = this.kindOf(chat.agent).value;
     if (!careful) throw new Error(`${title} cannot be told to ask before it does something, so ${chat.from.kind === 'page' ? 'a page' : 'a website'} cannot use it`);
-    // The address is known only with the process; what is said here does not depend on it.
-    const limits = chat.from.kind === 'guest' ? this.confined(chat, '') : {};
+    const limits: Confined = chat.from.kind === 'guest' ? this.confined(chat, run) : {};
+    if (chat.from.kind === 'guest') this.limits.set(run, limits);
     return { command: { ...command, args: [...args, ...(limits.args ?? [])], env: { ...logins, ...env, ...limits.env }, cwd }, mode: careful.mode };
   }
 
-  private confined(chat: Chat, run: string) {
+  /** Asked once for the command and once for the session, and an agent may have to look around before it can say it. */
+  private readonly limits = new Map<string, Confined>();
+
+  private confined(chat: Chat, run: string): Confined {
     const { title, confined } = this.kindOf(chat.agent).value;
     if (!confined) throw new Error(`${title} cannot be kept from its own tools, so a website cannot use it`);
-    return confined(this.mcpFor(run));
+    return confined(this.mcpFor(run), { folder: chat.folder, env: this.loginsOf(chat.profile) });
   }
 
   private mcpFor = (run: string): McpServer => ({ type: 'http', name: 'vibeness', url: `${this.options.address}/mcp/${run}/${this.keyOf(run)}`, headers: [] });
 
   private sessionFor(chat: Chat, run: string): { mcpServers: unknown[]; _meta?: object } {
     if (chat.from?.kind !== 'guest') return { mcpServers: [this.mcpFor(run)], ...(chat.from && { _meta: this.kindOf(chat.agent).value.careful?.meta }) };
-    const { mcpServers = [], meta } = this.confined(chat, run);
+    const { mcpServers = [], meta } = this.limits.get(run) ?? this.confined(chat, run);
+    this.limits.delete(run);
     return { mcpServers, _meta: meta };
   }
 
   /** The tools this chat has, by the name that agents know. Names may not contain dots everywhere. */
   private toolsOf(chat: Chat): Map<string, Entry<Tool>> {
     const mine = [...this.points.read(AgentTool).get().values()].filter(
-      ({ feature, value }) => (chat.from?.kind !== 'guest' || this.mayUse({ kind: 'guest', chat: chat.id }, feature)) && this.hear(feature, () => value.offered?.(chat) ?? true, false),
+      (entry) => this.mayHave(chat, entry) && this.hear(entry.feature, () => entry.value.offered?.(chat) ?? true, false),
     );
     return new Map(mine.map((entry) => [entry.key.replace('.', '_'), entry]));
   }
+
+  /**
+   * A website has only what is meant for it. If nobody can tell by its question which tool an agent wants, the owner could
+   * not say no to a single one, so it has only the free ones.
+   */
+  private mayHave(chat: Chat, { feature, value: { free } }: Entry<{ free?: boolean }>): boolean {
+    if (chat.from?.kind !== 'guest') return true;
+    return this.mayUse({ kind: 'guest', chat: chat.id }, feature) && (Boolean(this.points.read(AgentKind).get().get(chat.agent ?? '')?.value.toolOf) || this.isFree(feature, free));
+  }
+
+  /** What an entry says of itself counts only as it came with Vibeness. */
+  private isFree = (feature: string, free: boolean | undefined) => free === true && this.resolved.get(feature)?.info.origin === 'release';
+
+  private sourcesOf = (chat: Chat) => this.points.read(ChatTools).get().filter((entry) => this.mayHave(chat, entry));
+  private sourceOf = (chat: Chat, name: unknown) => this.sourcesOf(chat).find((s) => String(name).startsWith(`${s.feature}_`));
 
   /** What a feature says to a question of the base. One that fails has said `otherwise`, and the others are heard. */
   private hear<T>(feature: string, question: () => T, otherwise: T): T {
@@ -239,11 +259,13 @@ export class Core {
     }
   }
 
-  private isFree(chat: Chat, toolCall: Record<string, any>): boolean {
+  private judge(chat: Chat, toolCall: Record<string, any>): Judgement {
     const kind = this.points.read(AgentKind).get().get(chat.agent ?? '');
     const name = kind && this.hear(kind.feature, () => kind.value.toolOf?.(toolCall) ?? null, null);
-    const tool = name ? this.toolsOf(chat).get(name) : undefined;
-    return tool?.value.free === true && this.resolved.get(tool.feature)?.info.origin === 'release';
+    const tool = name ? (this.toolsOf(chat).get(name) ?? this.sourceOf(chat, name)) : undefined;
+    if (tool) return this.isFree(tool.feature, tool.value.free) ? 'free' : 'ask';
+    // It has no tools of its own there. One that asks for something else has kept one all the same.
+    return chat.from?.kind === 'guest' ? 'refuse' : 'ask';
   }
 
   /**
@@ -460,6 +482,8 @@ export class Core {
   private api(id: string, scope: Scope): CoreApi {
     const { chats } = this;
     const failed = (error: unknown) => scope.stopped || this.trouble(id, error);
+    const reading = new Set<() => void>();
+    scope.onStop(() => reading.forEach((stop) => stop()));
     scope.onStop(() => this.troubles.delete(id));
     /** Following ends with the feature, and a listener that fails does not disturb whoever has made the change. */
     const followed = <R extends Readable<any>>(source: R): R => ({
@@ -522,6 +546,22 @@ export class Core {
           }),
         stop: (chat) => chats.stop(chat),
         leave: (chat) => chats.leave(chat),
+        asGuest: (chat) => {
+          if (chats.get(chat).from?.kind !== 'guest') throw new Error('This chat was not made for a website');
+          const client: Client = { kind: 'guest', chat };
+          return {
+            send: (text) => this.act(client, { action: 'chats.send', args: { chat, text } }) as Promise<string>,
+            follow: (on) => {
+              const stop = chats.journal(chat, 0, (line) => on(this.shown(line, client) as JournalLine));
+              const end = () => {
+                reading.delete(end);
+                stop();
+              };
+              reading.add(end);
+              return end;
+            },
+          };
+        },
       },
     };
   }
@@ -1027,16 +1067,25 @@ export class Core {
     const tools = this.toolsOf(chat);
     if (method === 'initialize')
       return answer({ protocolVersion: params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'vibeness', version: this.options.version } });
-    if (method === 'tools/list')
+    if (method === 'tools/list') {
+      // One that fails has none, and the others are there.
+      const more = await Promise.all(
+        this.sourcesOf(chat).map(async ({ feature, value }) => {
+          const found = await Promise.resolve().then(() => value.list(chat)).catch((error: unknown) => void this.trouble(feature, error));
+          return (found ?? []).map((tool) => ({ ...tool, name: `${feature}_${tool.name}` })).filter(({ name }) => !tools.has(name));
+        }),
+      );
       return answer({
-        tools: [...tools].map(([name, { value }]) => ({
-          name,
-          description: value.description,
-          inputSchema: { type: 'object', properties: value.input },
-        })),
+        tools: [
+          ...[...tools].map(([name, { value }]) => ({ name, description: value.description, inputSchema: { type: 'object', properties: value.input } })),
+          ...more.flat(),
+        ],
       });
+    }
     if (method === 'tools/call') {
       try {
+        const source = tools.has(params?.name) ? undefined : this.sourceOf(chat, params?.name);
+        if (source) return answer(await source.value.call(chat, String(params.name).slice(source.feature.length + 1), params.arguments ?? {}));
         const tool = tools.get(params?.name);
         if (!tool) throw new Error(`There is no tool ${params?.name}`);
         const result = await tool.value.run(params.arguments ?? {}, chat);

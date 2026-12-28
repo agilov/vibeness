@@ -1,0 +1,1 @@
+{ "id": "websites", "name": "Websites", "description": "A chat with an agent for a website that you allow, and nothing else", "api": 1, "clients": ["guest"] }

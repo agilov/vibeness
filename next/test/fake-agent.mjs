@@ -7,6 +7,8 @@
  * `--memory <file>` keeps sessions, `--memory-in <variable>` in the folder it names, as a login does, `--can resume,load` says how to go on with one, `--breaks resume,load` fails at it,
  * `--offers config` or `--offers old` has models and modes, in the way of today or the one before; the model `broken`
  * cannot be set. `settings` says what is set.
+ * `--modes <a>,<b>` gives them other names; the first is the one it begins with. `session` repeats how it was started. `--asks agy`
+ * asks for tools (`wants`) as Antigravity does.
  * `--slow <ms>` takes that long for every message while it loads.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -23,8 +25,8 @@ const known = {};
 
 const offers = option('offers');
 const MODELS = ['small', 'big', 'broken'];
-const MODES = ['ask', 'free'];
-const set = { model: 'small', effort: 'low', mode: 'ask' };
+const MODES = (option('modes') || 'ask,free').split(',');
+const set = { model: 'small', effort: 'low', mode: MODES[0] };
 const select = (id, category, values) => ({ id, name: id, category, type: 'select', currentValue: set[id], options: values.map((value) => ({ value, name: value.toUpperCase() })) });
 const configOptions = () => [select('model', 'model', MODELS), select('effort', 'thought_level', ['low', 'high']), select('mode', 'mode', MODES)];
 const offer = () =>
@@ -41,6 +43,10 @@ const say = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const answers = new Map();
 let mcp = null;
+let begun = {};
+/** Every agent is told in its own way which tools it has. */
+const mcpOf = ({ mcpServers, _meta }) =>
+  mcpServers?.[0]?.url ?? _meta?.claudeCode?.options?.mcpServers?.vibeness?.url ?? JSON.parse(process.env.CODEX_CONFIG ?? '{}').mcp_servers?.vibeness?.url;
 let cancelled = false;
 let prompts = 0;
 
@@ -118,9 +124,14 @@ async function turn(sessionId, prompt) {
     write('changed');
   } else if (word === 'remember') write(known[sessionId].join('|'));
   else if (word === 'env') write(rest.map((name) => process.env[name] ?? '-').join(' '));
+  else if (word === 'session') write(JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), ...begun, codex: JSON.parse(process.env.CODEX_CONFIG ?? 'null'), mode: set.mode }));
   else if (word === 'args') write(process.argv.slice(3).join(' '));
   else if (word === 'wants') {
-    const outcome = await askFor(sessionId, { toolCallId: `t${prompts}`, title: rest[0], _meta: { claudeCode: { toolName: `mcp__vibeness__${rest[0]}` } } });
+    const outcome = await askFor(sessionId, {
+      toolCallId: `t${prompts}`,
+      title: rest[0],
+      ...(option('asks') === 'agy' ? { name: 'call_mcp_tool', rawInput: { ServerName: rest[1] ?? 'vibeness', ToolName: rest[0] } } : { _meta: { claudeCode: { toolName: `mcp__${rest[1] ?? 'vibeness'}__${rest[0]}` } } }),
+    });
     write(`You said ${outcome.optionId ?? 'nothing'}`);
   } else if (word === 'plan') {
     for (const at of [0, 1, 2]) {
@@ -155,7 +166,8 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   if (method === 'initialize')
     say({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: can.includes('load'), sessionCapabilities: can.includes('resume') ? { resume: {} } : {} } } });
   else if (method === 'session/new') {
-    mcp = params.mcpServers[0]?.url;
+    begun = params;
+    mcp = mcpOf(params);
     const sessionId = `s${Object.keys(sessions).length + 1}`;
     known[sessionId] = [];
     say({ id, result: { sessionId, ...offer() } });
@@ -164,7 +176,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     const how = method.slice('session/'.length);
     const { sessionId } = params;
     if (!can.includes(how) || breaks.includes(how) || !sessions[sessionId]) return say({ id, error: { code: -32000, message: `Cannot ${how}` } });
-    mcp = params.mcpServers[0]?.url;
+    mcp = mcpOf(params);
     known[sessionId] = sessions[sessionId];
     if (how === 'load')
       for (const text of sessions[sessionId]) {

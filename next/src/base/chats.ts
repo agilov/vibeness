@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renam
 import path from 'node:path';
 import { cell, type Cell } from '../kernel/cell.ts';
 import type { AgentCommand, AgentLine, Agents } from '../program/agents.ts';
-import { answerAsk, cancel, fillIn, nextStep, readLine } from './acp.ts';
+import { answerAsk, cancel, fillIn, nextStep, readLine, type Judgement } from './acp.ts';
 import { CHIP, EMPTY, FORMAT, replay, summaryOf, type Chat, type ChatEvent, type ChatSummary, type Chip, type JournalLine, type Origin, type Rpc } from './chat.ts';
 
 interface Live {
@@ -51,10 +51,10 @@ export interface ChatsOptions {
   folder: string;
   agents: Agents;
   /** Throws when there is no such agent, or when it cannot be limited as this chat needs it. */
-  command(chat: Chat): { command: AgentCommand; mode?: string };
+  command(chat: Chat, run: string): { command: AgentCommand; mode?: string };
   session(chat: Chat, run: string): { mcpServers: unknown[]; _meta?: object };
-  /** May this call of a tool go ahead without a question? */
-  isFree(chat: Chat, toolCall: Record<string, any>): boolean;
+  /** What becomes of a tool that the agent asks for. */
+  judge(chat: Chat, toolCall: Record<string, any>): Judgement;
   startWithinMs: number;
   /** An agent has said what can be chosen. */
   offered(chat: Chat): void;
@@ -274,6 +274,8 @@ export class Chats {
   }
 
   send(id: string, text: string, context: Array<{ feature: string; text: string }> = [], chips: NewChip[] = [], call?: string): string {
+    // It would not be written down, and whoever has sent it would never know.
+    if (this.isClosed) throw new Error('Vibeness is changing its core. Send it again.');
     const live = this.writable(id);
     // Asked a second time, after a core that could not answer any more.
     const known = call && live.lines.flatMap((l) => l.events).find((e) => e.type === 'user' && e.call === call);
@@ -447,7 +449,7 @@ export class Chats {
       }
       let found: ReturnType<ChatsOptions['command']>;
       try {
-        found = this.options.command(live.chat);
+        found = this.options.command(live.chat, event.run);
       } catch (error) {
         this.perform(live, [event]);
         return this.end(live, messageOf(error));
@@ -472,7 +474,7 @@ export class Chats {
     if (live.chat.run?.id !== run || seq <= live.chat.run.seq) return;
     let events: ChatEvent[];
     try {
-      events = gone !== undefined ? [{ type: 'gone', reason: gone }] : readLine(live.chat, line!, (call) => this.options.isFree(live.chat, call));
+      events = gone !== undefined ? [{ type: 'gone', reason: gone }] : readLine(live.chat, line!, (call) => this.options.judge(live.chat, call));
     } catch (error) {
       // Whatever it is, the next line may be better. Another core would stumble over it, too.
       console.error(`A line of the agent was not understood: ${messageOf(error)}: ${line!.slice(0, 500)}`);

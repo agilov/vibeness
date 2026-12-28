@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronRight, FolderPlus, ListFilter, MoreHorizontal, Trash2 } from 'lucide-react';
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type KeyboardEvent, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
-import type { AgentInfo, ChatSummary } from '@vibeness/sdk/window';
+import { All, type AgentInfo, type ChatSummary, type Entry } from '@vibeness/sdk/window';
 import { INDENT, useDrag } from './drag.ts';
 import type { Row } from './drop.ts';
 import { addGroup, chatsIn, editGroup, find, move, step, type GroupItem, type Place, type SidebarItem, type SidebarLayout } from './layout.ts';
@@ -45,6 +45,7 @@ function shortTime(at: number): string {
 interface Props {
   chats: ChatSummary[];
   agents: AgentInfo[];
+  marks: Array<Entry<ComponentType<{ chat: ChatSummary }>>>;
   layout: SidebarLayout;
   change: Change;
   /** What is on screen; null while that is a page. */
@@ -55,7 +56,7 @@ interface Props {
   onRemove(chat: string): void;
 }
 
-export function Threads({ chats, agents, layout, change, chat: active, subagent, onOpen, onRename, onRemove }: Props) {
+export function Threads({ chats, agents, marks, layout, change, chat: active, subagent, onOpen, onRename, onRemove }: Props) {
   const [shown, setShown] = useState<Shown>(loadShown);
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; draft: string } | null>(null);
@@ -212,6 +213,7 @@ export function Threads({ chats, agents, layout, change, chat: active, subagent,
       >
         {group && (row.open ? <ChevronDown size={12} className="vn-group-chev" /> : <ChevronRight size={12} className="vn-group-chev" />)}
         {mark && <span className={MARKS[mark].dot} title={chat?.error ?? MARKS[mark].title} />}
+        {chat && marks.length > 0 && <All entries={marks} props={{ chat }} />}
         <div className="vn-thread-main">
           {isRenaming ? (
             nameField(row.id, renaming.draft)

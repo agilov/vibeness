@@ -79,15 +79,21 @@ test('a guest does not answer for the owner', async () => {
   const { owner } = running;
   const chatsOfOwner = (await owner.states())['base.chats'].filter((c: any) => !c.from);
   expect(() => admit({ kind: 'guest', chat: (chatsOfOwner[0] as any).id })).toThrow('not made for a website');
+  // A tool that is meant for websites, and one of the user: those are asked about.
+  writeFeature(path.join(home, 'user-features'), 'open', { 'core.ts': `import { AgentTool, feature } from '@vibeness/sdk'; export default feature((v) => v.add(AgentTool, { description: '', input: {}, free: true, run: () => 'open' }, { name: 'say' }));` }, { clients: ['guest'] });
+  await accept(owner, 'open');
   const chat = await website();
   const guest = admit({ kind: 'guest', chat });
-  await guest.call('chats.send', { chat, text: 'ask' });
+  // Whatever else the agent asks for, it should not even have.
+  expect(await answered(guest, chat, 'ask')).toBe('You said no');
+  await guest.call('chats.send', { chat, text: 'wants open_say' });
   const ask = await until('the question', () => chatOf(home, chat).asks[0]);
   await expect(guest.call('chats.answer', { chat, rpc: ask.rpc, option: 'yes' })).rejects.toThrow('owner');
   expect(chatOf(home, chat).asks).toHaveLength(1);
   // Taking back their own request is theirs.
   await guest.call('chats.stop', { chat });
   await until('the end', () => statusOf(chatOf(home, chat)) === 'idle');
+  await owner.call('features.set', { id: 'open', on: false });
 });
 
 test('the agent of a website has no tools of its own, always asks, and says little', async () => {
