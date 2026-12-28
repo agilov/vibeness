@@ -184,6 +184,6 @@ Step 1 breaks things only for features that exist today, and those are ours.
 
 ## 7. For you to decide
 
-- **A license for Vibeness.** The repository is public and has none, so nobody may copy a part of a feature of ours into their own. MIT is on the packages already.
+- ~~A license for Vibeness.~~ Decided on Dec 28, 2026: MIT.
 - **Who reviews when you are away.** The proposal: nobody, and versions wait. A second key can be added later.
 - **Paid features.** The proposal: not in the hub. Nothing here stands in the way of them.
