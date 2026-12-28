@@ -1,4 +1,17 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { AgentKind, askProgram, feature, findProgram } from '@vibeness/sdk';
+
+/** `tools: []` takes its own tools away; the MCP servers of the session stay. */
+const CONFINED = `---
+name: vibeness-site
+description: Works with the tools of one website only.
+tools: []
+inheritMcp: false
+inheritCustomizations: false
+---
+You help the user of a website with the tools of that website.
+`;
 
 export default feature((v) =>
   v.add(AgentKind, {
@@ -15,6 +28,12 @@ export default feature((v) =>
       return { signedIn: code === 0 };
     },
     careful: { mode: 'default' },
+    confined: (mcp, { folder }) => {
+      const file = path.join(folder, '.agents', 'agents', 'vibeness-site.md');
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, CONFINED);
+      return { args: ['--agent', 'vibeness-site', '--include-default-customizations=false', '--sandbox'], mcpServers: [mcp] };
+    },
     toolOf: ({ name, rawInput, args }) => {
       const input = rawInput ?? args;
       return name === 'call_mcp_tool' && input?.ServerName === 'vibeness' ? String(input.ToolName) : null;

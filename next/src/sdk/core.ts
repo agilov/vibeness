@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import type { BroughtChat } from '../base/bring.ts';
-import type { Chat, ChatSummary } from '../base/chat.ts';
+import type { Chat, ChatSummary, JournalLine, Origin } from '../base/chat.ts';
 import type { Client } from '../base/clients.ts';
 import type { Profile, Settings, Value } from '../base/profiles.ts';
 import type { Terminals } from '../base/terminals.ts';
@@ -11,13 +11,14 @@ import type { Cell, Readable } from '../kernel/cell.ts';
 import type { Offer, Releases } from '../program/messages.ts';
 import { point, type AddOptions, type Point } from '../kernel/point.ts';
 
-export { CHIP, wordsOf } from '../base/chat.ts';
+export { CHIP, EMPTY as NO_CHAT, replay, statusOf, wordsOf } from '../base/chat.ts';
 export { Turns } from '../base/bring.ts';
 export type { BroughtChat, BroughtSubagent, BroughtTurn } from '../base/bring.ts';
 export type { Part } from '../base/chat.ts';
 export type { NewChip } from '../base/chats.ts';
+export { newRelayIdentity, openRelay, pairingLink, type Relay, type RelayClient, type RelayIdentity, type RelayMessage } from './relay.ts';
 export { point };
-export type { AddOptions, Cell, Chat, ChatSummary, Client, Offer, Point, Profile, Readable, Releases, Settings };
+export type { AddOptions, Cell, Chat, ChatSummary, Client, JournalLine, Offer, Point, Profile, Readable, Releases, Settings };
 
 export interface StateOptions<T> {
   /** What a client other than the owner gets to see. */
@@ -66,12 +67,18 @@ export interface CoreApi {
     list: Readable<ChatSummary[]>;
     get(id: string): Chat;
     has(id: string): boolean;
-    /** Without an agent or wants, those of the profile. */
-    create(chat: { profile: string; folder: string; title: string; agent?: string; wants?: Record<string, string> }): string;
+    /** Without an agent or wants, those of the profile. `from`: it is for somebody else, and its agent is limited. */
+    create(chat: { profile: string; folder: string; title: string; agent?: string; wants?: Record<string, string>; from?: Origin }): string;
     send(id: string, text: string): Promise<string>;
     stop(id: string): void;
     /** The agent is not needed any more. A message would start another, which goes on with the session. */
     leave(id: string): Promise<void>;
+    /** A chat `from` a website, as that website may use it: the base looks at what it says and keeps back what is not for it. */
+    asGuest(id: string): {
+      send(text: string): Promise<string>;
+      /** All lines so far, then every new one. Returns how to stop. */
+      follow(on: (line: JournalLine) => void): () => void;
+    };
     /**
      * A chat that was held elsewhere, with everything that was said and when. It goes on with its session if the agent still has
      * it. The same key gives the same chat again. Throws, and changes nothing, if it makes no sense or was removed here.
@@ -127,6 +134,14 @@ export interface KeptSession {
   at: number;
 }
 
+/** How an agent is started for a website. */
+export interface Confined {
+  args?: string[];
+  env?: Record<string, string | null>;
+  mcpServers?: unknown[];
+  meta?: object;
+}
+
 /** An agent that speaks ACP. The keys of the entries are what chats remember. */
 export interface AgentKind {
   title: string;
@@ -147,14 +162,20 @@ export interface AgentKind {
    * the user has allowed for themself. Without it, pages and websites cannot use the agent.
    */
   careful?: { mode: string; meta?: object };
-  /** How it runs without any tools but those behind `mcp`, for websites. Without this, they cannot use it. */
-  confined?(mcp: McpServer): { args?: string[]; env?: Record<string, string | null>; mcpServers?: unknown[]; meta?: object };
   /** What was said to its own program, without Vibeness. */
   sessions?: {
     /** In any order. */
     list(profile: LoginOf): Promise<KeptSession[]>;
     read(profile: LoginOf, id: string): Promise<Pick<BroughtChat, 'folder' | 'title' | 'at' | 'turns'> | null>;
   };
+  /**
+   * How it runs without any tools but those behind `mcp`, for websites. Without this, they cannot use it. It throws when that
+   * cannot be promised, and then nothing starts. `folder` is that of the chat, `env` the logins of its profile. The core waits, so
+   * it has to be quick.
+   */
+  confined?(mcp: McpServer, chat: { folder: string; env: Record<string, string | null> }): Confined;
+  /** Confined, it uses its tools without asking. Then it has only those that need no question. */
+  silent?: true;
   /** The name of the tool, if this call is for one of Vibeness. By what the agent itself says, and not the model. */
   toolOf?(toolCall: Record<string, any>): string | null;
 }
@@ -203,6 +224,17 @@ export interface Tool {
   run(args: any, chat: Chat): unknown;
 }
 export const AgentTool = point.map<Tool>('base.tool');
+
+/**
+ * Tools that only one chat has, known when its agent asks for them, such as those of a website. An agent sees them as
+ * `<feature>_<name>`. `free` is as for `Tool`, and holds for all of them.
+ */
+export const ChatTools = point.list<{
+  free?: boolean;
+  list(chat: Chat): Promise<Array<{ name: string; description?: string; inputSchema: object }>>;
+  /** What MCP calls a result. */
+  call(chat: Chat, name: string, args: object): Promise<{ content: object[]; isError?: boolean }>;
+}>('base.chat-tools');
 
 /** Something to tell the agent with a message. Features add to a message; none can change it. */
 export const PromptContext = point.list<(chat: Chat) => string | null | undefined>('base.context');

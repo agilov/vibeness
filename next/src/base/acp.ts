@@ -135,8 +135,11 @@ export const answerAsk = (rpc: Rpc, option: string | null): ChatEvent => ({
   line: line({ id: rpc, result: { outcome: option ? { outcome: 'selected', optionId: option } : { outcome: 'cancelled' } } }),
 });
 
-/** What a line of the agent means. `isFree`: a tool that may be used without a question. */
-export function readLine(chat: Chat, raw: string, isFree: (toolCall: Row) => boolean = () => false): ChatEvent[] {
+/** `free`: may be used without a question. `refuse`: the agent should not even have it. */
+export type Judgement = 'free' | 'ask' | 'refuse';
+
+/** What a line of the agent means. `judge` says what becomes of a tool that the agent asks for. */
+export function readLine(chat: Chat, raw: string, judge: (toolCall: Row) => Judgement = () => 'ask'): ChatEvent[] {
   let msg: Row;
   try {
     msg = JSON.parse(raw);
@@ -180,8 +183,10 @@ export function readLine(chat: Chat, raw: string, isFree: (toolCall: Row) => boo
       .map((o) => ({ id: String(o.optionId), name: String(o.name ?? o.optionId), kind: o.kind }))
       // What is allowed once and for all would hold for whatever a website asks for later.
       .filter((o) => !(chat.from && o.kind === 'allow_always'));
+    const judgement = judge(call);
+    if (judgement === 'refuse') return [answerAsk(msg.id, options.find((o) => o.kind === 'reject_once')?.id ?? null)];
     const once = options.find((o) => o.kind === 'allow_once');
-    if (once && isFree(call)) return [answerAsk(msg.id, once.id)];
+    if (once && judgement === 'free') return [answerAsk(msg.id, once.id)];
     return [{ type: 'ask', rpc: msg.id, title: text(call.title) ?? text(call.name) ?? 'Permission', kind: text(call.kind), input: short(call.rawInput ?? call.args), options, of }];
   }
   // While it loads a session, the agent repeats what is in the journal already.
