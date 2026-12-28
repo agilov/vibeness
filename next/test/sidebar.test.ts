@@ -8,7 +8,7 @@ import {
 } from '../features/sidebar/layout.ts';
 import { buildRelease } from '../scripts/release.ts';
 import { statusOf } from '../src/base/chat.ts';
-import { accept, AGENT, chatOf, drop, Remote, startCore, temp, until, writeFeature } from './help.ts';
+import { accept, AGENT, chatOf, drop, Remote, repository, startCore, temp, until, writeFeature } from './help.ts';
 
 /** `a [g: b c] d` for a list of items. */
 const show = (items: SidebarItem[]): string => items.map((i) => (isGroup(i) ? `[${i.group}: ${show(i.items)}]` : i.chat)).join(' ');
@@ -606,7 +606,7 @@ test('a chat is removed here or elsewhere, and one that is needed is not', async
   await pick(page, 'c', 'Remove');
   await becomes(() => tree(page), ['Work', 'd']);
 
-  await owner.call('tasks.add', { title: 'needed', brief: 'hello', folder: home });
+  await owner.call('tasks.add', { title: 'needed', brief: 'hello', folder: repository(path.join(home, 'project')) });
   await owner.call('tasks.start', { id: 'T1' });
   await becomes(() => tree(page), ['needed', 'Work', 'd']);
   await pick(page, 'needed', 'Remove');

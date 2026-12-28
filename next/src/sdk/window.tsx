@@ -1,15 +1,23 @@
 /** What the window half of a feature may import. Built into every feature; only React exists once. */
 import { Component, useMemo, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
-import { EMPTY, isActive, statusOf, type Ask, type Chat, type ChatStatus, type ChatSummary, type Command as AgentCommand, type FileRef, type Message, type Option, type Part, type PlanEntry, type Rpc, type Subagent, type SubagentSummary } from '../base/chat.ts';
+import { CHIP, EMPTY, isActive, statusOf, wordsOf, type Ask, type Chat, type ChatStatus, type ChatSummary, type Chip, type Command as AgentCommand, type Message, type Option, type Part, type PlanEntry, type Rpc, type Subagent, type SubagentSummary } from '../base/chat.ts';
 import type { Client } from '../base/clients.ts';
 import type { AgentInfo } from '../base/core.ts';
+import type { NewChip } from '../base/chats.ts';
 import type { FeatureInfo } from '../base/features.ts';
 import type { Profile, Setting, Settings, Value } from '../base/profiles.ts';
 import { cell, derived, type Cell, type Readable } from '../kernel/cell.ts';
 import { point, type AddOptions, type Choices, type Entry, type Point, type Verdict } from '../kernel/point.ts';
 
-export { cell, derived, EMPTY as NO_CHAT, isActive, point, statusOf };
-export type { AddOptions, AgentCommand, AgentInfo, Ask, Cell, Chat, ChatStatus, ChatSummary, Choices, Client, Entry, FeatureInfo, FileRef, Message, Option, Part, PlanEntry, Point, Profile, Readable, Rpc, Setting, Settings, Subagent, SubagentSummary, Value, Verdict };
+export { cell, CHIP, derived, EMPTY as NO_CHAT, isActive, point, statusOf, wordsOf };
+export { keepInView, usePopover } from './popover.ts';
+export type { AddOptions, AgentCommand, AgentInfo, Ask, Cell, Chat, ChatStatus, ChatSummary, Choices, Client, Chip, Entry, FeatureInfo, NewChip, Message, Option, Part, PlanEntry, Point, Profile, Readable, Rpc, Setting, Settings, Subagent, SubagentSummary, Value, Verdict };
+
+/** A message that is being written: `CHIP` in the text stands for the next of the chips. */
+export interface Draft {
+  text: string;
+  chips: NewChip[];
+}
 
 export interface WindowApi {
   readonly id: string;
@@ -57,8 +65,8 @@ export interface WindowApi {
     subagent: Cell<{ chat: string; id: string } | null>;
     /** The key of a page, or null for the chat. */
     page: Cell<string | null>;
-    /** Text in the composer. */
-    draft: Cell<string>;
+    /** What is in the composer. Whoever adds to it sets a new one. */
+    draft: Cell<Draft>;
     /** Where new chats start. */
     folder: Cell<string>;
     /** What else new chats start with. In the window of the owner it is kept in the profile. */

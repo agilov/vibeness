@@ -10,12 +10,13 @@ import type { Scope } from '../kernel/scope.ts';
 import type { Build } from '../platform/builder.ts';
 import type { AgentCommand, Agents } from '../program/agents.ts';
 import { AgentKind, AgentTool, CanRemoveChat, PromptContext, type CoreApi, type LoginOf, type McpServer, type StateOptions, type Tool } from '../sdk/core.ts';
-import { summaryOf, type Chat, type ChatEvent, type ChatSummary, type Command, type JournalLine, type Option, type Rpc } from './chat.ts';
-import { Chats, type NewChat, type NewFile } from './chats.ts';
+import { CHIP, summaryOf, type Chat, type ChatEvent, type ChatSummary, type Command, type JournalLine, type Option, type Rpc } from './chat.ts';
+import { Chats, type NewChat, type NewChip } from './chats.ts';
 import { readData, writeData } from './data.ts';
-import { OWNER, seesChat, startsIn, type Client } from './clients.ts';
+import { OWNER, seesChat, seesFolder, startsIn, type Client } from './clients.ts';
 import { Features, type FeatureInfo, type Origin, type Resolved } from './features.ts';
 import { Terminals } from './terminals.ts';
+import { probe } from './probe.ts';
 import { FIRST, Profiles, type Profile, type Settings } from './profiles.ts';
 
 export interface CoreOptions {
@@ -256,6 +257,22 @@ export class Core {
   }
 
   /** What an agent offers belongs to the agent and the account; what is chosen, to the chat. */
+  private readonly asked = new Map<string, Promise<void>>();
+
+  /** What it offers, without a chat. Several windows may want to know at once. */
+  private askAgent(agent: string, profile: string): Promise<void> {
+    const key = `${profile} ${agent}`;
+    let asked = this.asked.get(key);
+    if (!asked) {
+      const command = { ...this.commandOf(agent), cwd: this.options.home };
+      asked = probe(this.options.agents, { ...command, env: { ...this.loginsOf(profile), ...command.env } }, 60_000)
+        .then((chat) => this.keepOffer({ ...chat, agent, profile }))
+        .finally(() => this.asked.delete(key));
+      this.asked.set(key, asked);
+    }
+    return asked;
+  }
+
   private offerOf = (profile: string, agent: string | undefined): Offer => ({ ...NOTHING, ...this.offers.get()[profile]?.[agent ?? ''] });
 
   private keepOffer({ agent, profile, options, commands }: Chat): void {
@@ -418,8 +435,14 @@ export class Core {
         return stop;
       },
     });
+    const { home } = this.options;
     return {
       id,
+      get folder() {
+        const folder = path.join(home, 'files', id);
+        mkdirSync(folder, { recursive: true, mode: 0o700 });
+        return folder;
+      },
       add: (point, value, options) => scope.onStop(this.points.add(id, point, value, options)),
       read: (point) => followed(this.points.read(point)),
       state: (name, initial, options) => followed(this.keep(scope, id, name, null, initial, options)),
@@ -457,6 +480,7 @@ export class Core {
             throw error;
           }),
         stop: (chat) => chats.stop(chat),
+        leave: (chat) => chats.leave(chat),
       },
     };
   }
@@ -540,7 +564,9 @@ export class Core {
           return run(args, client);
         },
       });
-    chat<{ chat: string; text: string; files?: NewFile[] }>('send', ({ chat, text, files }, client) => this.send(chat, client.kind === 'guest' ? fromWebsite(text) : text, client.kind === 'guest' ? [] : files));
+    chat<{ chat: string; text: string; chips?: unknown }>('send', ({ chat, text, chips }, client) =>
+      client.kind === 'guest' ? this.send(chat, fromWebsite(text)) : this.send(chat, String(text), readChips(chips, (at) => seesFolder(client, path.resolve(this.chats.get(chat).folder, at)))),
+    );
     chat('stop', ({ chat }) => this.chats.stop(chat));
     chat<{ chat: string; rpc: Rpc; option: string | null }>('answer', ({ chat, rpc, option }, client) => {
       // The agent asks whether it may do something on the owner's computer.
@@ -588,6 +614,13 @@ export class Core {
         if (line?.client !== client) return;
         line.parts.get(part)?.();
         line.parts.delete(part);
+      },
+    });
+    this.offer(null, 'agents.ask', {
+      feature: null,
+      run: ({ agent }: { agent: string }, client, profile) => {
+        if (client.kind !== 'owner') throw new Refused(403, 'Only in the window of the owner');
+        return this.askAgent(agent, profile);
       },
     });
     this.offer(null, 'agents.account', {
@@ -654,15 +687,17 @@ export class Core {
   }
 
   /** Features may add to a message. One that is late or fails adds nothing. */
-  async send(id: string, text: string, files?: NewFile[]): Promise<void> {
+  async send(id: string, text: string, chips?: NewChip[]): Promise<string> {
     const chat = this.chats.get(id);
+    // Its agent would work somewhere else.
+    if (!existsSync(chat.folder)) throw new Refused(410, 'The folder of this chat is gone, so it can only be read');
     const found = await Promise.all(
       this.points.read(PromptContext).get().filter(({ feature }) => chat.from?.kind !== 'guest' || this.mayUse({ kind: 'guest', chat: id }, feature)).map(async ({ feature, value }) => {
         const said = await within(1_000, Promise.resolve().then(() => value(chat))).catch(() => null);
         return said ? [{ feature, text: said }] : [];
       }),
     );
-    this.chats.send(id, text, found.flat(), files);
+    return this.chats.send(id, text, found.flat(), chips);
   }
 
   // ── Connections ──
@@ -889,7 +924,7 @@ function forWebsite(event: ChatEvent): Array<Partial<ChatEvent>> {
     case 'created':
       return [{ ...event, folder: '', profile: undefined }];
     case 'user':
-      return [{ ...event, context: [] }];
+      return [{ ...event, context: [], chips: undefined }];
     case 'tool':
       return event.of ? [] : [{ type: 'tool', id: event.id, title: event.title && 'Tool', kind: event.kind, status: event.status }];
     case 'text':
@@ -914,12 +949,25 @@ function forWebsite(event: ChatEvent): Array<Partial<ChatEvent>> {
   }
 }
 
+/** From a window, which may send anything. `maySee`: a path of the project. */
+function readChips(chips: unknown, maySee: (path: string) => boolean): NewChip[] {
+  if (chips === undefined) return [];
+  if (!Array.isArray(chips) || chips.length > 100) throw new Refused(400, 'These are no chips');
+  return chips.map((c): NewChip => {
+    if (c?.kind === 'file') return { kind: 'file', name: String(c.name), type: String(c.type), data: String(c.data) };
+    if (c?.kind === 'note') return { kind: 'note', name: String(c.name).slice(0, 200), text: String(c.text).slice(0, 100_000) };
+    if (c?.kind !== 'path' || typeof c.path !== 'string') throw new Refused(400, 'This is no chip');
+    if (!maySee(c.path)) throw new Refused(403, 'Not in this folder');
+    return { kind: 'path', path: c.path, ...(c.folder && { folder: true }) };
+  });
+}
+
 /** Commands bring permissions of their own, and `@path` would attach a file without a question. */
 function fromWebsite(text: unknown): string {
   const said = typeof text === 'string' ? text.trim() : '';
   if (!said || said.length > 20_000) throw new Refused(400, 'The message is empty or too long');
   if (said.startsWith('/')) throw new Refused(400, 'Commands are not available here');
-  return said.replaceAll('@', '@\u200b');
+  return said.replaceAll('@', '@\u200b').replaceAll(CHIP, '');
 }
 
 async function body(req: IncomingMessage): Promise<unknown> {

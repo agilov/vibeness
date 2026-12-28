@@ -1,4 +1,6 @@
-import type { AskOption, Chat, ChatEvent, Diff, Opening, Option, PlanEntry, Rpc, SubagentState } from './chat.ts';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { CHIP, type AskOption, type Chat, type ChatEvent, type Diff, type Message, type Opening, type Option, type PlanEntry, type Rpc, type SubagentState } from './chat.ts';
 
 type Row = Record<string, any>;
 
@@ -41,13 +43,8 @@ export function nextStep(chat: Chat, newRun: () => string, session: (run: string
   if (run.working || waiting.length === 0) return null;
   const message = chat.messages.find((m) => m.id === waiting[0])!;
   const prompt = [
-    ...(message.context ?? []).map((c) => ({ type: 'text', text: `<context from="${c.feature}">\n${c.text}\n</context>` })),
-    ...(message.files ?? []).map((f) =>
-      f.type.startsWith('image/')
-        ? { type: 'image', mimeType: f.type, data: `${FILE}${f.id}` }
-        : { type: 'resource', resource: { uri: `attachment:///${encodeURIComponent(f.name)}`, mimeType: f.type, text: `${FILE}${f.id}` } },
-    ),
-    { type: 'text', text: message.parts.map((p) => (p.type === 'text' ? p.text : '')).join('') },
+    ...(message.context ?? []).map((c) => words(`<context from="${c.feature}">\n${c.text}\n</context>`)),
+    ...promptOf(message, chat.folder),
   ];
   return {
     type: 'out',
@@ -55,6 +52,35 @@ export function nextStep(chat: Chat, newRun: () => string, session: (run: string
     user: message.id,
     line: line({ id, method: 'session/prompt', params: { sessionId: run.session, prompt } }),
   };
+}
+
+const words = (text: string) => ({ type: 'text', text });
+
+/** The text with everything in it where the user has put it. What is described at length comes at the end. */
+function promptOf({ parts, chips = [] }: Message, folder: string): object[] {
+  const text = parts.map((p) => (p.type === 'text' ? p.text : '')).join('');
+  const blocks: object[] = [];
+  const notes: string[] = [];
+  let said = '';
+  const flush = () => {
+    if (said) blocks.push(words(said));
+    said = '';
+  };
+  text.split(CHIP).forEach((piece, i) => {
+    const chip = i > 0 ? chips[i - 1] : undefined;
+    if (chip?.kind === 'note') {
+      notes.push(`<attached name="${chip.name}">\n${chip.text}\n</attached>`);
+      said += `[${chip.name}]`;
+    } else if (chip) {
+      flush();
+      if (chip.kind === 'path') blocks.push({ type: 'resource_link', uri: pathToFileURL(path.resolve(folder, chip.path)).href, name: chip.path, ...(chip.folder && { mimeType: 'inode/directory' }) });
+      else if (chip.type.startsWith('image/')) blocks.push({ type: 'image', mimeType: chip.type, data: `${FILE}${chip.id}` });
+      else blocks.push({ type: 'resource', resource: { uri: `attachment:///${encodeURIComponent(chip.name)}`, mimeType: chip.type, text: `${FILE}${chip.id}` } });
+    }
+    said += piece;
+  });
+  flush();
+  return [...blocks, ...(notes.length > 0 ? [words(notes.join('\n'))] : [])];
 }
 
 /** In the journal a file is only named; it is filled in on the way to the agent. */

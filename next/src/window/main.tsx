@@ -5,7 +5,7 @@ import { cell, derived } from '../kernel/cell.ts';
 import { Loader, type Wanted } from '../kernel/loader.ts';
 import { Points, type Choices } from '../kernel/point.ts';
 import type { Scope } from '../kernel/scope.ts';
-import { DRAWING_FAILED, Guard, One, Root, type DrawingFailed, type WindowApi } from '../sdk/window.tsx';
+import { CHIP, DRAWING_FAILED, Guard, One, Root, type Draft, type DrawingFailed, type WindowApi } from '../sdk/window.tsx';
 import { startAppearance } from '@vibeness/ui';
 import type { Profile, Settings } from '../base/profiles.ts';
 import { Connection } from './connection.ts';
@@ -23,12 +23,19 @@ if (!given) {
 
 startAppearance();
 /** What is being typed outlives loading the window again. */
-const draft = cell(sessionStorage.getItem('draft') ?? '');
+const NOTHING: Draft = { text: '', chips: [] };
+const draft = cell<Draft>(JSON.parse(sessionStorage.getItem('draft') ?? 'null') ?? NOTHING);
 sessionStorage.removeItem('draft');
-const connection = new Connection(given?.base ?? '', token, () => {
-  sessionStorage.setItem('draft', draft.get());
-  location.reload();
+window.addEventListener('pagehide', () => {
+  const { text, chips } = draft.get();
+  try {
+    sessionStorage.setItem('draft', JSON.stringify({ text, chips }));
+  } catch {
+    // Pictures may be too large for it. The words are not.
+    sessionStorage.setItem('draft', JSON.stringify({ text: text.replaceAll(CHIP, ''), chips: [] }));
+  }
 });
+const connection = new Connection(given?.base ?? '', token, () => location.reload());
 const points = new Points();
 const loader = new Loader();
 const infos = connection.state<FeatureInfo[]>('base.features');

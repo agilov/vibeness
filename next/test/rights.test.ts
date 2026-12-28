@@ -3,7 +3,7 @@ import { mkdirSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { buildRelease } from '../scripts/release.ts';
 import { statusOf } from '../src/base/chat.ts';
-import { accept, AGENT, chatOf, drop, journalText, linesOf, Remote, startCore, temp, textOf, until, writeFeature } from './help.ts';
+import { accept, AGENT, chatOf, drop, journalText, linesOf, Remote, repository, startCore, temp, textOf, until, writeFeature } from './help.ts';
 
 let folder: string;
 let home: string;
@@ -57,7 +57,7 @@ test('a client of a project cannot leave its folder', async () => {
 
 test('nobody gets what was sent to the agent; context only where its feature may be used', async () => {
   const { owner } = running;
-  await owner.call('tasks.add', { title: 'Private title', brief: 'hello', folder: home });
+  await owner.call('tasks.add', { title: 'Private title', brief: 'hello', folder: repository(path.join(home, 'project')) });
   await owner.call('tasks.start', { id: 'T1' });
   const { chat } = (await owner.states())['tasks.all'][0];
   await until('the answer', () => chatOf(home, chat).messages.length === 2 && statusOf(chatOf(home, chat)) === 'idle');

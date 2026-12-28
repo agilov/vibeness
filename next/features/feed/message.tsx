@@ -1,6 +1,6 @@
 import { Markdown } from '@vibeness/markdown';
-import { memo } from 'react';
-import type { FileRef, Message, Part } from '@vibeness/sdk/window';
+import { Fragment, memo } from 'react';
+import { CHIP, type Chip, type Message, type Part } from '@vibeness/sdk/window';
 import { Activity, Dots, Plan, Thought } from './activity.tsx';
 import type { ToolCall } from './api.ts';
 import type { Picture } from './lightbox.tsx';
@@ -17,7 +17,8 @@ export interface MessageProps {
   /** The agent is at it. */
   going: boolean;
   looks: Looks;
-  addressOf(file: FileRef): string;
+  /** Of a file that was sent. */
+  addressOf(file: string): string;
   onOpenPicture(picture: Picture): void;
   onOpenSubagent(id: string): void;
 }
@@ -45,21 +46,29 @@ export const Busy = ({ text }: { text: string }) => (
   <div className="dt-activity-standalone"><Dots /><span>{text}</span></div>
 );
 
+function ChipView({ chip, addressOf, onOpenPicture }: { chip: Chip } & Pick<MessageProps, 'addressOf' | 'onOpenPicture'>) {
+  if (chip.kind === 'path') return <span className="dt-msg-inline-chip dt-inline-mention-chip" title={chip.path}>@{chip.path.split(/[\\/]/).at(-1)}</span>;
+  if (chip.kind === 'note') return <span className="dt-msg-inline-chip" title={chip.text}><code>{chip.name}</code></span>;
+  if (!chip.type.startsWith('image/')) return <a className="dt-msg-inline-chip dt-inline-file-chip" href={addressOf(chip.id)} target="_blank" rel="noreferrer">{chip.name}</a>;
+  const src = addressOf(chip.id);
+  return (
+    <button type="button" className="dt-msg-inline-chip dt-inline-file-chip dt-image-chip" title={chip.name} onClick={() => onOpenPicture({ src, name: chip.name })}>
+      <img className="dt-inline-file-thumb" src={src} alt="" />
+      <span>{chip.name}</span>
+    </button>
+  );
+}
+
 function UserMessage({ message, waits, addressOf, onOpenPicture }: MessageProps) {
-  const text = message.parts.map((p) => (p.type === 'text' ? p.text : '')).join('');
+  const pieces = message.parts.map((p) => (p.type === 'text' ? p.text : '')).join('').split(CHIP);
   return (
     <article className="dt-msg dt-msg-user" data-role="user" data-waits={waits}>
-      {message.files && (
-        <div className="feed-files">
-          {message.files.map((file) => (
-            <button key={file.id} type="button" className="dt-msg-inline-chip dt-inline-file-chip dt-image-chip" title={file.name} onClick={() => onOpenPicture({ src: addressOf(file), name: file.name })}>
-              <img className="dt-inline-file-thumb" src={addressOf(file)} alt="" />
-              <span>{file.name}</span>
-            </button>
-          ))}
-        </div>
-      )}
-      <div className="dt-msg-bubble dt-msg-bubble-user">{text}</div>
+      <div className="dt-msg-bubble dt-msg-bubble-user">
+        {pieces.map((piece, i) => {
+          const chip = i > 0 ? message.chips?.[i - 1] : undefined;
+          return <Fragment key={i}>{chip && <ChipView chip={chip} addressOf={addressOf} onOpenPicture={onOpenPicture} />}{piece}</Fragment>;
+        })}
+      </div>
     </article>
   );
 }
