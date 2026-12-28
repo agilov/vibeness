@@ -520,6 +520,7 @@ the SDK kept a variable of its own, so a feature did not notice changes in anoth
 
 ## Not solved
 
+- **Sharing features:** the proposal, and what of the API has to change before the first release, is in [HUB.md](HUB.md).
 - **In the page:** nothing is seen of what is inside its frames and closed shadow roots. If a framework removes an open modal dialog without closing it, the panel in it
   loads again; what was typed stays.
 - **A call of a tool when the core crashes** is lost if it was running; one that comes later waits.
