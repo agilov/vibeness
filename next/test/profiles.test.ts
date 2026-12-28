@@ -4,7 +4,7 @@ import path from 'node:path';
 import { buildRelease } from '../scripts/release.ts';
 import { statusOf } from '../src/base/chat.ts';
 import { Program } from '../src/program/program.ts';
-import { accept, AGENT, chatOf, drop, freePort, Remote, startCore, temp, textOf, until, writeFeature } from './help.ts';
+import { accept, AGENT, chatOf, drop, freePort, Remote, repository, startCore, temp, textOf, until, writeFeature } from './help.ts';
 
 let folder: string;
 let release: string;
@@ -139,10 +139,12 @@ test('new settings need the approval of the user like new code', async () => {
 test('chats, tasks and what is found stay in their profile', async () => {
   const { owner, core, url } = await begin();
   const work = await owner.call<string>('profiles.add', { name: 'Work' });
-  await owner.call('tasks.add', { title: 'Shed at home', brief: 'hello', folder: home });
-  await owner.call('tasks.add', { title: 'Shed at work', brief: 'hello', folder: home }, work);
+  const project = repository(path.join(home, 'project'));
+  await owner.call('tasks.add', { title: 'Shed at home', brief: 'hello', folder: project });
+  await owner.call('tasks.add', { title: 'Shed at work', brief: 'hello', folder: project }, work);
   // An agent proposes to its own profile, and a task is worked on there.
-  await say(owner, 'tool tasks_propose {"title":"Shed, proposed"}', { profile: work });
+  const proposing = await owner.call<string>('chats.create', { folder: project, title: 'x' }, work);
+  await say(owner, 'tool tasks_propose {"title":"Shed, proposed","brief":"hello"}', { chat: proposing });
   await owner.call('tasks.start', { id: 'T1' }, work);
   const states = await owner.states();
   expect(states['tasks.all'].map((t: any) => t.title)).toEqual(['Shed at home']);

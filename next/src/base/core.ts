@@ -435,8 +435,14 @@ export class Core {
         return stop;
       },
     });
+    const { home } = this.options;
     return {
       id,
+      get folder() {
+        const folder = path.join(home, 'files', id);
+        mkdirSync(folder, { recursive: true, mode: 0o700 });
+        return folder;
+      },
       add: (point, value, options) => scope.onStop(this.points.add(id, point, value, options)),
       read: (point) => followed(this.points.read(point)),
       state: (name, initial, options) => followed(this.keep(scope, id, name, null, initial, options)),
@@ -474,6 +480,7 @@ export class Core {
             throw error;
           }),
         stop: (chat) => chats.stop(chat),
+        leave: (chat) => chats.leave(chat),
       },
     };
   }
@@ -682,6 +689,8 @@ export class Core {
   /** Features may add to a message. One that is late or fails adds nothing. */
   async send(id: string, text: string, chips?: NewChip[]): Promise<string> {
     const chat = this.chats.get(id);
+    // Its agent would work somewhere else.
+    if (!existsSync(chat.folder)) throw new Refused(410, 'The folder of this chat is gone, so it can only be read');
     const found = await Promise.all(
       this.points.read(PromptContext).get().filter(({ feature }) => chat.from?.kind !== 'guest' || this.mayUse({ kind: 'guest', chat: id }, feature)).map(async ({ feature, value }) => {
         const said = await within(1_000, Promise.resolve().then(() => value(chat))).catch(() => null);
