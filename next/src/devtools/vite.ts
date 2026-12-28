@@ -35,7 +35,8 @@ export function vibeness({ afterChange, ...options }: ViteOptions = {}): Plugin 
     async closeBundle() {
       await stop?.();
     },
-    transformIndexHtml: () => [{ tag: 'script', attrs: SCRIPT, injectTo: 'body' }],
+    // First of all: it hears the keys and the console before the page does.
+    transformIndexHtml: () => [{ tag: 'script', attrs: SCRIPT, injectTo: 'head-prepend' }],
     /** A button in the bar of Vite DevTools, where that is on. */
     ...({ devtools: { setup: ({ docks }: any) => docks.register({ id: 'vibeness', title: 'Vibeness Web DevTools', icon: `${BASE}/assets/logo.svg`, type: 'action', action: { importFrom: `${BASE}/assets/dock.js` } }) } } as object),
   };

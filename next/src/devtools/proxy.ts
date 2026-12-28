@@ -157,27 +157,43 @@ export async function startProxy({ target: address, port, project, trust, say = 
 const UNPACK: Record<string, (() => Duplex) | (() => null)> = { '': () => null, identity: () => null, gzip: createGunzip, br: createBrotliDecompress, deflate: createInflate };
 const POLICY = /<meta\s[^>]*http-equiv\s*=\s*["']?content-security-policy[^>]*>/gi;
 
-/** Adds the script before the end of the page. What the server sends at once goes on at once: a page may arrive in pieces. */
+/**
+ * Adds the script at the beginning of the head, where it hears the keys and the console before the page does. What the server sends
+ * at once goes on at once: a page may arrive in pieces.
+ */
 function withPanel(): Transform {
   // As single bytes: whatever the text is written in, a tag is the same.
   let rest = '';
+  let isAdded = false;
   let isEmpty = true;
-  const bytes = (text: string) => Buffer.from(text.replace(POLICY, ''), 'latin1');
+  const next = (text: string) => {
+    let ready = text.replace(POLICY, '');
+    if (!isAdded) {
+      const head = /<head(\s[^>]*)?>/i.exec(ready);
+      // A page need not have one. Then it belongs to whatever comes first after `<!doctype>` and `<html>`.
+      const other = head ? null : /<(?!!|html\b|\/)[a-z][^>]*>/i.exec(ready);
+      const at = head ? head.index + head[0].length : other?.index;
+      if (at !== undefined) {
+        ready = ready.slice(0, at) + TAG + ready.slice(at);
+        isAdded = true;
+      }
+    }
+    return Buffer.from(ready, 'latin1');
+  };
   return new Transform({
     transform(chunk: Buffer, _, done) {
       isEmpty = false;
       rest += chunk.toString('latin1');
-      // The last end of the body may be the one, and a tag may be cut in two.
+      // A tag may be cut in two.
       const open = rest.lastIndexOf('<');
-      const last = rest.toLowerCase().lastIndexOf('</body');
-      const at = Math.min(rest.indexOf('>', open) === -1 && open !== -1 ? open : rest.length, last === -1 ? rest.length : last);
+      const at = open !== -1 && rest.indexOf('>', open) === -1 ? open : rest.length;
       const ready = rest.slice(0, at);
       rest = rest.slice(at);
-      done(null, bytes(ready));
+      done(null, next(ready));
     },
     flush(done) {
-      const isBody = rest.toLowerCase().startsWith('</body');
-      done(null, isEmpty ? undefined : bytes(isBody ? TAG + rest : rest + TAG));
+      const last = next(rest);
+      done(null, isEmpty ? undefined : isAdded ? last : Buffer.concat([last, Buffer.from(TAG)]));
     },
   });
 }

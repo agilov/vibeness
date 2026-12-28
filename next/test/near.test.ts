@@ -212,7 +212,8 @@ test('the proxy: tools of the project only if they are trusted, no foreign names
   const rest: Uint8Array[] = [];
   for (let part = await reader.read(); !part.done; part = await reader.read()) rest.push(part.value);
   text += Buffer.concat(rest).toString();
-  expect(text).toMatch(/<p>Done ünd<\/p><script src="[^"]*inject\.js"[^>]*><\/script><\/body><\/html>$/);
+  expect(text).toMatch(/^<!doctype html><html><head><script src="[^"]*inject\.js"[^>]*><\/script><title>é/);
+  expect(text).toEndWith('<p>Done ünd</p></body></html>');
   expect(text).toContain('const a = 1 < 2, s = "</body>";');
   expect(text).not.toContain('Content-Security-Policy');
   await off.stop();

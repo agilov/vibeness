@@ -126,6 +126,8 @@ test('the header: chats with new, rename, remove and undo; the window around it'
     const at = (await panel.locator('.pan-space').boundingBox())!;
     await page.mouse.move(at.x + at.width / 2, at.y + 4);
     await page.mouse.down();
+    // The panel tells the page. A hand is slower than that, and this one is not.
+    await page.waitForTimeout(150);
     await page.mouse.move(at.x + at.width / 2 - 200, at.y - 96, { steps: 5 });
     await page.mouse.up();
   };
@@ -135,6 +137,7 @@ test('the header: chats with new, rename, remove and undo; the window around it'
   await panel.getByRole('button', { name: 'Layout' }).click();
   await panel.getByRole('menuitemradio', { name: 'Floating window' }).click();
   await panel.getByRole('button', { name: 'Hide' }).waitFor();
+  await page.waitForTimeout(400);
   const before = (await box())!;
   await pull();
   await until('it to move', async () => Math.abs((await box())!.x - before.x + 200) < 8 && Math.abs((await box())!.y - before.y + 100) < 8);

@@ -84,7 +84,7 @@ test('what the server gets and gives goes through as it is', async () => {
   const html = await get('/', { headers: { accept: 'text/html', origin: here, referer: `${here}/a`, 'if-none-match': '"1"' } });
   const text = await html.text();
   expect(text.match(/inject\.js/g)).toHaveLength(1);
-  expect(text.indexOf('inject.js')).toBeGreaterThan(text.indexOf('const s'));
+  expect(text.indexOf('inject.js')).toBeLessThan(text.indexOf('<title>'));
   for (const name of ['content-security-policy', 'x-frame-options', 'cross-origin-opener-policy', 'etag', 'content-encoding']) expect(html.headers.get(name)).toBeNull();
   // The server believes that it is asked directly.
   expect(seen.at(-1)).toMatchObject({ host: new URL(at).host, origin: at, referer: `${at}/a` });
