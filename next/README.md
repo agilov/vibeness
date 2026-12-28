@@ -1,10 +1,11 @@
 # Prototype of the next Vibeness
 
 The architecture of [docs/FEATURES.md](../docs/FEATURES.md) in about as little code as it takes. Not a workspace: the
-products do not depend on it, and it writes only to `dist/` and temporary folders.
+products do not depend on it, and it writes only to `dist/` and temporary folders; the app has a home of its own.
 
 ```bash
 bun run dev          # on http://127.0.0.1:1520/#dev
+bun run app --open   # Vibeness Next.app in dist/app, with the home ~/.vibeness-next (or VIBENESS_NEXT_HOME)
 bun run typecheck
 bun run test
 bun run real claude haiku        # with the real agent: uses your login and a little of your limit
@@ -25,6 +26,7 @@ src/program    what holds the port and the agents, and changes cores
 src/platform   building features with Bun or with Vite
 src/sdk        what features import
 src/window     the window without its content
+shell/         the application around it (Tauri): starts the program and shows its page
 src/devtools   the Vite plugin and the script in the page
 features/      everything the user sees
 products.json  which features make the desktop, and which the panel

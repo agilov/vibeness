@@ -390,13 +390,17 @@ the SDK kept a variable of its own, so a feature did not notice changes in anoth
   written loses its selection; muted text has a contrast a little below 4.5 (the tokens of the desktop).
 - **npm packages** in features of the user: they work if they are in the folder; nothing installs them yet.
 
-Not tried: signing in for real, a separate login with the real Claude Code, Codex and Antigravity, the window of Tauri, Windows and Linux.
+Not tried: signing in for real, a separate login with the real Claude Code, Codex and Antigravity, Windows and Linux.
 
 ## The way there
 
 1. **Base** and **window** are there: chats, agents, profiles, signing in, feed, composer, sidebar, tasks, terminal. Missing in the base:
    moving and copying chats between Vibeness, Web DevTools and the agents' own programs.
-2. **Use it every day**, next to the old one and with a home of its own, first in a browser and then in the window of Tauri.
+2. **Use it every day**, next to the old one and with a home of its own, in a browser or in a window: `bun run --cwd next app --open`
+   builds `Vibeness Next.app` with the home `~/.vibeness-next`. The shell (`next/shell`) starts the program, shows the page
+   at its address and ends it; nothing the user sees is in it. The program does the rest: the PATH of a terminal, a port that
+   stays (drafts belong to the address), its end when the shell is gone. The page may move the window and nothing else of
+   the system. Not there: a signature, an icon of its own, an update.
 3. **Features:** import, hosts, websites; the chats of today are imported.
 4. **Web DevTools** with its own core, then connected.
 5. **Releases:** signatures, servers. Then the old app, tools, extensions and the update through git go.

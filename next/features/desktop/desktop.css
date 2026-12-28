@@ -15,8 +15,14 @@
 .desk-drawer { position: relative; flex: none; min-height: 120px; max-height: 70%; border-top: 1px solid var(--border); }
 .desk-grip { position: absolute; z-index: 1; top: -4px; left: 0; right: 0; height: 7px; cursor: row-resize; touch-action: none; }
 .desk-grip:hover, .desk-grip:focus-visible { background: var(--accent-border); outline: 0; }
-.desk-side { position: relative; }
-.desk-side > div:last-child { height: 100%; overflow: auto; }
+.desk-side { position: relative; display: flex; flex-direction: column; }
+.desk-side[hidden] { display: none; }
+/* Clear of the buttons of the window, as far as the shell says they reach (shell/src/controls.js). */
+.desk-strip { display: none; flex: none; height: 44px; }
+:root[data-window-controls='left'] .desk-strip { display: block; }
+:root[data-window-controls='left'] .desk-main > header[data-first='true'] { padding-left: calc(var(--window-controls-inset-left) + 12px); }
+[data-tauri-drag-region] { user-select: none; -webkit-user-select: none; cursor: default; }
+.desk-side > div:last-child { flex: 1; min-height: 0; overflow: auto; }
 .desk-edge { position: absolute; z-index: 1; top: 0; right: -4px; bottom: 0; width: 7px; cursor: col-resize; touch-action: none; }
 .desk-edge:hover, .desk-edge:focus-visible { background: var(--accent-border); outline: 0; }
 .desk-body { position: relative; }

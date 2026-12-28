@@ -6,6 +6,7 @@
   "description": "Prototype of the architecture in docs/FEATURES.md. Not a workspace: nothing in the products depends on it.",
   "scripts": {
     "dev": "bun scripts/dev.ts",
+    "app": "bun scripts/app.ts",
     "release": "bun scripts/release.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun scripts/test.ts",

@@ -102,15 +102,17 @@ export default feature((v) => {
               setWidth(side + (e.key === 'ArrowRight' ? 20 : -20));
             }}
           />
+          {/* In the window of the desktop, its own buttons are here. */}
+          <div className="desk-strip" data-tauri-drag-region />
           <div><One entry={sidebar} props={{}} /></div>
         </aside>
         <main className="desk-main">
-          <header>
+          <header data-tauri-drag-region data-first={side === 0}>
             <Button size="icon" variant="ghost" aria-label={side ? 'Fold the sidebar' : 'Show the sidebar'} title={shortcut('b')} onClick={fold}><PanelLeft size={14} /></Button>
-            <span>{current?.value.title ?? title ?? 'New chat'}</span>
+            <span data-tauri-drag-region>{current?.value.title ?? title ?? 'New chat'}</span>
             {safe && <em role="status">Safe mode: your features do not run</em>}
             {!connected && <em>Connecting…</em>}
-            <nav aria-label="Panels">
+            <nav aria-label="Panels" data-tauri-drag-region>
               {panels.map(({ key, value: { icon: Icon, title: name } }, i) => (
                 <Button key={key} variant={open === key ? 'secondary' : 'ghost'} size="sm" aria-label={counts[i] ? `${name}, ${counts[i]}` : name} aria-pressed={open === key} onClick={() => shown.set(open === key ? null : key)}>
                   <Icon size={14} /> {name}
