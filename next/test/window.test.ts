@@ -59,7 +59,7 @@ test('the desktop: chat, tasks, features, a change of the core', async () => {
   await feed.getByText('249 250').waitFor();
   expect((await feed.locator('article').last().innerText()).trim()).toBe(Array.from({ length: 250 }, (_, i) => i + 1).join(' '));
   expect(await page.evaluate(() => (window as any).same)).toBe(true);
-  expect(await page.getByLabel('Message', { exact: true }).inputValue()).toBe('a draft');
+  expect(await page.getByLabel('Message', { exact: true }).innerText()).toBe('a draft');
 
   await send('ask');
   await shot(page, 'asks');
@@ -130,7 +130,7 @@ test('the panel on a page: chat, picked element, tools', async () => {
   await panel.getByLabel('Message', { exact: true }).fill('Look at');
   await panel.getByRole('button', { name: 'Pick an element' }).click();
   await page.getByText('Two').click();
-  await page.waitForFunction(() => (document.querySelector('iframe')!.contentDocument!.querySelector('textarea') as HTMLTextAreaElement).value.includes('nth-of-type(2)'));
+  await panel.getByRole('button', { name: 'Remove p:nth-of-type(2)' }).waitFor();
   await panel.getByLabel('Message', { exact: true }).press('Enter');
   await panel.getByRole('log').getByText('(1)').waitFor();
   await shot(page, 'panel');
@@ -161,29 +161,34 @@ test('agent, model and mode are chosen beside the message', async () => {
   const running = await startCore({ release: one, home, agent: { ...AGENT, args: [...AGENT.args, '--offers', 'config'] } });
   await running.say('hello');
   const { page, problems } = await open(`${running.url}/#owner`);
-  const choose = async (from: string, to: string) => {
-    await page.locator('.choices').getByRole('combobox').filter({ hasText: from }).click();
-    await page.getByRole('option', { name: to, exact: true }).click();
+  const menu = page.getByRole('menu', { name: 'Model' });
+  const trigger = (name: string) => page.locator('.choices').getByRole('button').filter({ hasText: name });
+  const choose = async (name: string, mode = false) => {
+    await page.locator('.choices').getByRole('button', { name: /^Model/ }).click();
+    if (mode) await menu.getByRole('button', { name: /^Permission mode/ }).click();
+    await menu.getByRole('menuitemradio', { name, exact: true }).click();
+    await menu.waitFor({ state: 'detached' });
   };
   const send = async (text: string) => {
     await page.getByLabel('Message', { exact: true }).fill(text);
     await page.keyboard.press('Enter');
   };
   // In a new chat, before the agent has said anything.
-  await choose('SMALL', 'BIG');
+  await choose('BIG');
   await send('settings');
   await page.getByRole('log').getByText('big low ask').waitFor();
-  await choose('ASK', 'FREE');
-  await page.locator('.choices').getByRole('combobox').filter({ hasText: 'FREE' }).waitFor();
+  await choose('FREE', true);
+  await trigger('(FREE)').waitFor();
   await send('settings');
   await page.getByRole('log').getByText('big low free').waitFor();
-  await choose('BIG', 'BROKEN');
-  await page.getByTitle('Not in your plan').getByRole('combobox').filter({ hasText: 'BIG' }).waitFor();
+  await choose('BROKEN');
+  await page.getByTitle('Not in your plan').getByRole('button').filter({ hasText: 'BIG' }).waitFor();
   await shot(page, 'choices');
   // The next chat begins with the choice for new chats, not with that of this chat.
   await page.getByRole('button', { name: 'New chat' }).click();
-  await page.locator('.choices').getByRole('combobox').filter({ hasText: 'BIG' }).waitFor();
-  await page.locator('.choices').getByRole('combobox').filter({ hasText: 'Custom' }).click();
+  await trigger('BIG').waitFor();
+  await page.locator('.choices').getByRole('button', { name: 'Agent: Custom' }).click();
+  await page.getByRole('menuitemradio', { name: 'Codex' }).waitFor();
   await shot(page, 'agents');
   expect(problems).toEqual([]);
   await page.close();
@@ -273,9 +278,9 @@ test('two profiles in the window, and another window beside it', async () => {
 
   // The choice for new chats belongs to the profile.
   await side.getByRole('button', { name: 'New chat' }).click();
-  const model = (name: string) => page.locator('.choices').getByRole('combobox').filter({ hasText: name });
+  const model = (name: string) => page.locator('.choices').getByRole('button', { name: `Model: ${name}` });
   await model('SMALL').click();
-  await page.getByRole('option', { name: 'BIG', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'BIG', exact: true }).click();
   await model('BIG').waitFor();
   await pick('Profile', 'Personal');
   await model('SMALL').waitFor();
@@ -302,7 +307,7 @@ test('a window from an older release loads itself again and keeps what is being 
   writeFileSync(html, readFileSync(html, 'utf8').replace(/data-window="\w+"/, 'data-window="another"'));
   expect(await program.use(newer)).toBe(true);
   await page.waitForFunction(() => !(window as any).same && document.documentElement.dataset.window === 'another');
-  await page.waitForFunction(() => document.querySelector('textarea')?.value === 'a draft');
+  await page.getByLabel('Message', { exact: true }).getByText('a draft').waitFor();
   // And only once.
   await page.evaluate(() => void ((window as any).same = true));
   await Bun.sleep(500);
@@ -343,7 +348,7 @@ test('the feed: plan, activity, diff, Markdown, pictures and subagents', async (
     const blob = await new Promise<Blob>((r) => canvas.toBlob((b) => r(b!)));
     const data = new DataTransfer();
     data.items.add(new File([blob], 'drawing.png', { type: 'image/png' }));
-    document.querySelector('textarea')!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    document.querySelector('[role=textbox]')!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
   });
   await page.getByRole('button', { name: 'Remove drawing.png' }).waitFor();
   await page.getByLabel('Message', { exact: true }).press('Enter');
@@ -372,7 +377,7 @@ test('the feed: plan, activity, diff, Markdown, pictures and subagents', async (
   await send('count 60 10');
   await feed.getByText('1 2 3').waitFor();
   await send('remember');
-  await feed.locator('[data-waits=true]').getByText('remember').waitFor();
+  await page.getByRole('list', { name: 'Queued messages' }).getByText('remember').waitFor();
   await feed.getByText('59 60').waitFor();
   await feed.getByText(/count 60 10\|remember$/).waitFor();
   expect(await feed.locator('article').filter({ hasText: /^1 2 3/ }).innerText()).toContain('59 60');

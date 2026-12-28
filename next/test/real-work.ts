@@ -19,9 +19,9 @@ const core = new Remote(program.url, program.token);
 const say = (what: string, ok: boolean, more = '') => console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}: ${more}`);
 
 /** Says something in a chat of its own, and answers every question in the same way. */
-async function chat(text: string, { from, files, answer = 'allow_once' }: { from?: Origin; files?: object[]; answer?: string } = {}) {
+async function chat(text: string, { from, chips, answer = 'allow_once' }: { from?: Origin; chips?: object[]; answer?: string } = {}) {
   const id = await core.call<string>('chats.create', { folder, title: 'x', agent: `${agent}.agent`, wants: model ? { model } : {}, from });
-  await core.call('chats.send', { chat: id, text, files });
+  await core.call('chats.send', { chat: id, text, chips });
   const asked: string[] = [];
   await until(
     'the end of the turn',
@@ -65,7 +65,7 @@ const tests: Record<string, () => Promise<void>> = {
     say('it changes a file', readFileSync(file, 'utf8') === 'one\nthree\n' && calls.some((c) => c.diffs?.length), `${calls.map((c) => `${c.name ?? '-'}/${c.kind}/${c.title}/${c.status}`).join(', ')} | ${said}`);
   },
   async 'it looks at a picture'() {
-    const { said } = await chat('Which colour is this picture? One word.', { files: [{ name: 'square.png', type: 'image/png', data: red() }] });
+    const { said } = await chat('Which colour is this picture? One word.', { chips: [{ kind: 'file', name: 'square.png', type: 'image/png', data: red() }] });
     say('it looks at a picture', /red/i.test(said), said);
   },
   async 'it starts a subagent'() {

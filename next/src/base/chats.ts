@@ -5,7 +5,7 @@ import path from 'node:path';
 import { cell, type Cell } from '../kernel/cell.ts';
 import type { AgentCommand, AgentLine, Agents } from '../program/agents.ts';
 import { answerAsk, cancel, fillIn, nextStep, readLine } from './acp.ts';
-import { EMPTY, FORMAT, replay, summaryOf, type Chat, type ChatEvent, type ChatSummary, type FileRef, type JournalLine, type Origin, type Rpc } from './chat.ts';
+import { CHIP, EMPTY, FORMAT, replay, summaryOf, type Chat, type ChatEvent, type ChatSummary, type Chip, type JournalLine, type Origin, type Rpc } from './chat.ts';
 
 interface Live {
   chat: Chat;
@@ -28,8 +28,10 @@ export interface NewChat {
   from?: Origin;
 }
 
-/** A picture or a text on its way in. */
+/** A chip on its way in: a picture or a text comes with what is in it. */
+export type NewChip = NewFile | Exclude<Chip, { kind: 'file' }>;
 export interface NewFile {
+  kind: 'file';
   name: string;
   type: string;
   /** Base64. */
@@ -257,17 +259,22 @@ export class Chats {
     return id;
   }
 
-  send(id: string, text: string, context: Array<{ feature: string; text: string }> = [], files: NewFile[] = []): void {
+  send(id: string, text: string, context: Array<{ feature: string; text: string }> = [], chips: NewChip[] = []): string {
     const live = this.writable(id);
-    const kept = files.map((file) => this.keepFile(id, file));
-    this.append(live, [{ type: 'user', id: randomUUID(), text, context, ...(kept.length > 0 && { files: kept }) }]);
+    const kept = chips.map((chip): Chip => (chip.kind === 'file' ? this.keepFile(id, chip) : chip));
+    // As many places as chips: those without one come first.
+    const places = text.split(CHIP).length - 1;
+    const whole = places > kept.length ? text.replaceAll(CHIP, '') : CHIP.repeat(kept.length - places) + text;
+    const message = randomUUID();
+    this.append(live, [{ type: 'user', id: message, text: whole, context, ...(kept.length > 0 && places <= kept.length && { chips: kept }) }]);
     void this.drive(live);
+    return message;
   }
 
   private fileAt = (chat: string, id: string) => path.join(this.options.folder, 'files', chat, id);
 
   /** Beside the journal: in it, every picture would be read at every start. */
-  private keepFile(chat: string, { name, type, data }: NewFile): FileRef {
+  private keepFile(chat: string, { name, type, data }: NewFile): Chip {
     const isPicture = PICTURES.includes(type);
     if (!isPicture && type !== 'text/plain') throw new Error(`${name} is neither a text nor a picture that agents can look at`);
     const bytes = Buffer.from(String(data), 'base64');
@@ -277,14 +284,14 @@ export class Chats {
     const file = this.fileAt(chat, id);
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, bytes);
-    return { id, name: String(name).slice(0, 200), type };
+    return { kind: 'file', id, name: String(name).slice(0, 200), type };
   }
 
   /** Only what was sent in this chat, as what it was sent. */
   file(chat: string, id: string): { type: string; bytes: Buffer } | null {
-    const found = this.get(chat).messages.flatMap((m) => m.files ?? []).find((f) => f.id === id);
+    const found = this.get(chat).messages.flatMap((m) => m.chips ?? []).find((c) => c.kind === 'file' && c.id === id);
     const file = this.fileAt(chat, id);
-    return found && existsSync(file) ? { type: found.type, bytes: readFileSync(file) } : null;
+    return found?.kind === 'file' && existsSync(file) ? { type: found.type, bytes: readFileSync(file) } : null;
   }
 
   private filled = (live: Live, line: string) => fillIn(line, (id) => readFileSync(this.fileAt(live.chat.id, id)));

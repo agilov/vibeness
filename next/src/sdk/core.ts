@@ -8,6 +8,7 @@ import type { Terminals } from '../base/terminals.ts';
 import type { Cell, Readable } from '../kernel/cell.ts';
 import { point, type AddOptions, type Point } from '../kernel/point.ts';
 
+export { wordsOf } from '../base/chat.ts';
 export { point };
 export type { AddOptions, Cell, Chat, ChatSummary, Client, Point, Readable, Settings };
 
@@ -47,7 +48,7 @@ export interface CoreApi {
     has(id: string): boolean;
     /** Without an agent or wants, those of the profile. */
     create(chat: { profile: string; folder: string; title: string; agent?: string; wants?: Record<string, string> }): string;
-    send(id: string, text: string): Promise<void>;
+    send(id: string, text: string): Promise<string>;
     stop(id: string): void;
   };
 }

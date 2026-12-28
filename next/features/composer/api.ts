@@ -1,7 +1,19 @@
 import type { ComponentType } from 'react';
 import { point, type Chat } from '@vibeness/sdk/window';
 
+type InChat = ComponentType<{ chat: Chat | null }>;
+
 /** Above the field. An entry that has nothing to say returns null. */
-export const AboveComposer = point.list<ComponentType<{ chat: Chat | null }>>('composer.above');
+export const AboveComposer = point.list<InChat>('composer.above');
 /** Buttons in the field. */
-export const ComposerAction = point.list<ComponentType<{ chat: Chat | null }>>('composer.action');
+export const ComposerAction = point.list<InChat>('composer.action');
+/** Below the field, on the right: what holds for this chat. */
+export const ComposerFooter = point.list<InChat>('composer.footer');
+/** In the menu behind the plus. */
+export const ComposerMenu = point.map<{
+  title: string;
+  icon: ComponentType<{ size?: number; className?: string }>;
+  /** A letter, together with Ctrl or Cmd. */
+  key?: string;
+  run(): void;
+}>('composer.menu');

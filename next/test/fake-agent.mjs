@@ -75,7 +75,8 @@ async function team(sessionId, write) {
 async function turn(sessionId, prompt) {
   prompts++;
   cancelled = false;
-  const text = prompt.at(-1).text;
+  const contexts = prompt.filter((p) => p.type === 'text' && p.text.startsWith('<context'));
+  const text = prompt.filter((p) => p.type === 'text' && !contexts.includes(p)).map((p) => p.text).join('').trim();
   known[sessionId].push(text);
   sessions[sessionId] = known[sessionId];
   if (memory) writeFileSync(memory, JSON.stringify(sessions));
@@ -108,7 +109,8 @@ async function turn(sessionId, prompt) {
       await sleep(4);
     }
     write(`${rest[0]} calls, ${failed} failed`);
-  } else if (word === 'context') write(prompt.slice(0, -1).map((p) => p.text).join('\n') || 'none');
+  } else if (word === 'context') write(contexts.map((p) => p.text).join('\n') || 'none');
+  else if (word === 'blocks') write(prompt.map((p) => `${p.type}:${p.text ?? p.name ?? p.resource?.uri ?? p.mimeType}`).join(' | '));
   else if (word === 'settings') write(`${set.model} ${set.effort} ${set.mode}`);
   else if (word === 'mode') {
     set.mode = rest[0];

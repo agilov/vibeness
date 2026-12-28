@@ -1,6 +1,6 @@
 import { ArrowDown, ArrowLeft } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { All, cell, feature, Feed, isActive, useLive, type Chat, type FileRef, type Message, type Subagent } from '@vibeness/sdk/window';
+import { All, cell, feature, Feed, isActive, useLive, type Chat, type Message, type Subagent } from '@vibeness/sdk/window';
 import { AboveComposer } from '@features/composer';
 import { MessageFooter, ToolLook, type ToolCall } from './api.ts';
 import { AskCard, AskFrame } from './asks.tsx';
@@ -73,7 +73,7 @@ export default feature((v) => {
       before.current = 0;
     }, [most, viewport]);
     const { id } = chat;
-    const addressOf = useCallback((file: FileRef) => v.base.file(id, file.id), [id]);
+    const addressOf = useCallback((file: string) => v.base.file(id, file), [id]);
     const openSubagent = useCallback((agent: string) => shown.set({ chat: id, id: agent }), [id]);
     const close = useCallback(() => setPicture(null), []);
     return (
@@ -132,15 +132,17 @@ export default feature((v) => {
   function View({ chat }: { chat: Chat }) {
     const open = useLive(shown);
     const agent = open?.chat === chat.id ? chat.subagents.find((a) => a.id === open.id) : undefined;
+    const works = chat.run?.working ?? false;
+    // What waits behind an answer is above the composer, where it can be changed.
+    const messages = useMemo(() => (works ? chat.messages.filter((m) => !chat.waiting.includes(m.id)) : chat.messages), [works, chat.messages, chat.waiting]);
     if (agent) return <SubagentView key={agent.id} chat={chat} agent={agent} />;
     const answered = chat.messages.filter((m) => !chat.waiting.includes(m.id)).at(-1);
-    const works = chat.run?.working ?? false;
     const going = works && answered?.role === 'agent' ? answered : undefined;
     // Before the first word of the answer there is no message yet.
     const busy = !going && (works || chat.waiting.length > 0) ? (chat.run?.session ? 'Thinking…' : 'Starting the agent…') : null;
     return (
       <div className="feed">
-        <Messages key={chat.id} chat={chat} messages={chat.messages} going={going}>
+        <Messages key={chat.id} chat={chat} messages={messages} going={going}>
           {busy && <Busy text={busy} />}
         </Messages>
       </div>
