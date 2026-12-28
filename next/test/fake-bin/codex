@@ -1,0 +1,8 @@
+#!/bin/sh
+# Codex as far as signing in goes. Says what it has to say where the real one does.
+login="${CODEX_HOME:-/nowhere}/login"
+case "$1 $2" in
+  'login status')
+    [ -n "$FAKE_OLD" ] && { echo 'error: something else' >&2; exit 2; }
+    if [ -f "$login" ]; then echo "Logged in using $(cat "$login")" >&2; else echo 'Not logged in' >&2; exit 1; fi ;;
+esac

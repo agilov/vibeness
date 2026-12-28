@@ -1,4 +1,5 @@
 @import '../../../packages/ui/src/styles.css';
+@import '@xterm/xterm/css/xterm.css' layer(vendor);
 @layer reset, tokens, themes, vendor, primitives, app, features;
 @layer app {
   html, body, #root { height: 100%; margin: 0; }

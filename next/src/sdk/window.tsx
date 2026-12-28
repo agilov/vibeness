@@ -5,13 +5,14 @@ import type { Client } from '../base/clients.ts';
 import type { AgentInfo } from '../base/core.ts';
 import type { NewChip } from '../base/chats.ts';
 import type { FeatureInfo } from '../base/features.ts';
+import type { Account } from './core.ts';
 import type { Profile, Setting, Settings, Value } from '../base/profiles.ts';
 import { cell, derived, type Cell, type Readable } from '../kernel/cell.ts';
 import { point, type AddOptions, type Choices, type Entry, type Point, type Verdict } from '../kernel/point.ts';
 
 export { cell, CHIP, derived, EMPTY as NO_CHAT, isActive, point, statusOf, wordsOf };
 export { keepInView, usePopover } from './popover.ts';
-export type { AddOptions, AgentCommand, AgentInfo, Ask, Cell, Chat, ChatStatus, ChatSummary, Choices, Client, Chip, Entry, FeatureInfo, NewChip, Message, Option, Part, PlanEntry, Point, Profile, Readable, Rpc, Setting, Settings, Subagent, SubagentSummary, Value, Verdict };
+export type { Account, AddOptions, AgentCommand, AgentInfo, Ask, Cell, Chat, ChatStatus, ChatSummary, Choices, Client, Chip, Entry, FeatureInfo, NewChip, Message, Option, Part, PlanEntry, Point, Profile, Readable, Rpc, Setting, Settings, Subagent, SubagentSummary, Value, Verdict };
 
 /** A message that is being written: `CHIP` in the text stands for the next of the chips. */
 export interface Draft {

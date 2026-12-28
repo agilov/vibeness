@@ -628,7 +628,8 @@ export class Core {
       run: ({ agent }: { agent: string }, client, profile) => {
         if (client.kind !== 'owner') throw new Refused(403, 'Only in the window of the owner');
         const { feature, value } = this.kindOf(agent);
-        return value.account ? within(10_000, Promise.resolve(value.account(this.loginOf(feature, profile)))) : null;
+        // One that fails or is late does not know, such as while the folder of the login is not chosen.
+        return within(10_000, Promise.resolve().then(() => value.account?.(this.loginOf(feature, profile)))).catch(() => null);
       },
     });
     this.offer(null, 'chats.create', {
@@ -835,6 +836,8 @@ export class Core {
       stream.write({ type: 'state', name, value });
     };
     const check = () => {
+      // What ends with this core comes back with the next one, and the window need not notice.
+      if (this.stopped) return;
       for (const [name, { state, stop }] of followed) {
         if (this.states.get(name) === state && this.maySee(client, state)) continue;
         stop();

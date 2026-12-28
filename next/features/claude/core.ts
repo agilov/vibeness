@@ -1,12 +1,30 @@
-import { AgentKind, feature, findProgram, loginIn } from '@vibeness/sdk';
+import { AgentKind, askProgram, feature, findProgram, loginIn, type Account, type LoginOf } from '@vibeness/sdk';
 
 /** All that touch files, commands or the network. `tools: []` removes them already; this holds if an adapter ignores it. */
 const OWN_TOOLS = ['Agent', 'Bash', 'Edit', 'Glob', 'Grep', 'KillShell', 'MultiEdit', 'NotebookEdit', 'PowerShell', 'Read', 'Skill', 'Task', 'WebFetch', 'WebSearch', 'Write'];
 
+const env = loginIn('CLAUDE_CONFIG_DIR', '.claude', ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN']);
+
+async function account(profile: LoginOf): Promise<Account | null> {
+  const claude = findProgram('claude');
+  const own = env(profile);
+  let status: { loggedIn?: boolean; email?: string; subscriptionType?: string; authMethod?: string } | null = null;
+  try {
+    if (claude) status = JSON.parse((await askProgram(claude, ['auth', 'status'], own)).out);
+  } catch {
+    // An old version, or it had no time.
+  }
+  if (status?.loggedIn) return { signedIn: true, name: [status.email, status.subscriptionType].filter(Boolean).join(' · ') || status.authMethod };
+  if ({ ...process.env, ...own }.ANTHROPIC_API_KEY?.trim()) return { signedIn: true, name: 'ANTHROPIC_API_KEY' };
+  return status?.loggedIn === false ? { signedIn: false } : null;
+}
+
 export default feature((v) =>
   v.add(AgentKind, {
     title: 'Claude Code',
-    env: loginIn('CLAUDE_CONFIG_DIR', '.claude', ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN']),
+    env,
+    signIn: 'claude auth login',
+    account,
     careful: 'default',
     confined: ({ name, type, url }) => ({
       // Without the first two, what the user has allowed for themself would hold here, too.

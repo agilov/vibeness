@@ -32,10 +32,13 @@ export class Terminals {
   close = (id: string): Promise<void> => this.processes.stop(own(id));
   resize = (id: string, cols: number, rows: number): Promise<void> => this.processes.resize(own(id), within(cols, 20, 400), within(rows, 5, 200));
 
-  /** The program writes the same number once. The time goes on where the core before has stopped. */
-  write(id: string, text: string): Promise<void> {
-    this.last = Math.max(this.last + 1, Date.now() * 1000);
-    return this.processes.write(own(id), this.last, text);
+  /**
+   * The program writes the same number once, and none that is lower than the last. The time goes on where the core before
+   * has stopped. Whoever may have to send a text again gives it a number: the time in microseconds.
+   */
+  write(id: string, text: string, nth = Math.max(this.last + 1, Date.now() * 1000)): Promise<void> {
+    this.last = Math.max(this.last, nth);
+    return this.processes.write(own(id), nth, text);
   }
 
   /** What it says after `after`, as far as it is remembered. `gone` comes last. */

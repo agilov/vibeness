@@ -14,6 +14,12 @@ import { PROTOCOL } from '../src/program/messages.ts';
 
 export const AGENT = { command: 'node', args: [path.join(import.meta.dir, 'fake-agent.mjs')] };
 
+// The page of features asks the agents who is signed in. In a test, these are never the real ones of whoever runs it.
+const FAKES = path.join(import.meta.dir, 'fake-bin');
+if (process.env.NODE_ENV === 'test') process.env.PATH = `${FAKES}${path.delimiter}${process.env.PATH}`;
+/** For tests that look at what a shell says. */
+export const PLAIN_SHELL = path.join(FAKES, 'plain-shell');
+
 export const temp = () => mkdtempSync(path.join(os.tmpdir(), 'vibeness-next-'));
 export const drop = (folder: string) => rmSync(folder, { recursive: true, force: true });
 

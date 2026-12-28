@@ -10,6 +10,10 @@
 .mgr-text .mgr-needs { color: var(--warning); }
 .mgr-text .mgr-adds { color: var(--text-muted); font: var(--font-size-xs) / var(--leading-xs) var(--font-mono); }
 .mgr-text pre { margin: 6px 0 0; padding: 8px 10px; white-space: pre-wrap; border-radius: var(--radius-sm); background: var(--danger-bg); font: var(--font-size-xs) / var(--leading-xs) var(--font-mono); }
+.mgr-login { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 4px; min-height: var(--control-sm); color: var(--text-muted); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.mgr-login [data-out='true'] { color: var(--warning); }
+.mgr-login code { padding: 2px 6px; border-radius: var(--radius-xs); background: var(--bg-hover); font: var(--font-size-xs) / var(--leading-xs) var(--font-mono); }
+.mgr-login small, .mgr-login p { flex-basis: 100%; }
 .mgr-actions { display: flex; align-items: center; gap: 4px; flex: none; }
 .mgr-required { color: var(--text-muted); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
 .mgr-safe { display: flex; align-items: center; gap: 12px; margin: 16px 0 0; padding: 10px 14px; border: 1px solid var(--warning-border); background: var(--warning-bg); border-radius: var(--radius-md); }

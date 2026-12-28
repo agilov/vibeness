@@ -164,7 +164,7 @@ test('tasks use everything and import nothing of the core', async () => {
     const text = readFileSync(path.join(import.meta.dir, '../features', name), 'utf8');
     for (const [, from] of text.matchAll(/from '([^']+)'/g)) {
       if (from!.startsWith('node:') && !name.endsWith('.tsx') && !name.endsWith('/api.ts')) continue;
-      expect(from).toMatch(/^(react|react-dom|lucide-react|@vibeness\/(sdk|sdk\/window|ui|markdown)|@features\/\w+|\.\/[\w.-]+)$/);
+      expect(from).toMatch(/^(react|react-dom|lucide-react|@vibeness\/(sdk|sdk\/window|ui|markdown|terminal)|@features\/\w+|\.\/[\w.-]+)$/);
     }
   }
   // Node is only in the core.

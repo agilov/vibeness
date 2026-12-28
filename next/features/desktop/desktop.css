@@ -12,3 +12,6 @@
 .desk-chat h1 { font: 500 var(--font-size-3xl) / var(--leading-3xl) var(--font-display); text-align: center; margin: 0 0 20px; }
 .desk-page { flex: 1; overflow: auto; padding: 24px 32px; }
 .desk-panel { width: 340px; flex: none; border-left: 1px solid var(--border); overflow: auto; padding: 16px; }
+.desk-drawer { position: relative; flex: none; min-height: 120px; max-height: 70%; border-top: 1px solid var(--border); }
+.desk-grip { position: absolute; z-index: 1; top: -4px; left: 0; right: 0; height: 7px; cursor: row-resize; touch-action: none; }
+.desk-grip:hover, .desk-grip:focus-visible { background: var(--accent-border); outline: 0; }
