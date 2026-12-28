@@ -14,7 +14,7 @@ type Thing = Omit<Seen['things'][number], 'frame'>;
 export async function look(page: Page): Promise<Seen> {
   const seen: Seen = { text: '', things: [] };
   for (const frame of page.frames()) {
-    const box = frame === page.mainFrame() ? { width: 1, height: 1 } : await (await frame.frameElement().catch(() => null))?.boundingBox();
+    const box = frame === page.mainFrame() ? { width: 1e4, height: 1e4 } : await (await frame.frameElement().catch(() => null))?.boundingBox();
     if (!box || box.width < 40 || box.height < 20) continue;
     const { text, things } = await lookInto(frame, seen.things.length).catch(() => ({ text: '', things: [] as Thing[] }));
     if (text) seen.text += `${seen.text ? '\n\n=== In a frame on top of that:\n' : ''}${text}`;
