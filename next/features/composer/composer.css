@@ -6,7 +6,6 @@
 
 .dt-composer-wrap {
   position: relative;
-  padding: 0;
   border-top: none;
   background: transparent;
   display: flex;
@@ -1208,13 +1207,6 @@ button.dt-image-chip:hover {
   border-color: var(--accent);
 }
 
-.comp .dt-composer-wrap {
-  width: 100%;
-  max-width: 784px;
-  margin: 0 auto 10px;
-  padding: 0 12px;
-  box-sizing: border-box;
-}
 
 .comp .dt-composer-box {
   z-index: 6;
