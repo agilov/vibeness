@@ -41,7 +41,7 @@ async function open(url: string) {
 
 test('the desktop: chat, tasks, features, a change of the core', async () => {
   const home = path.join(folder, 'desktop');
-  const program = new Program({ home, release: one, port: await freePort(), agent: AGENT });
+  const program = new Program({ unsigned: true, home, release: one, port: await freePort(), agent: AGENT });
   await program.start();
   // Tasks need a repository.
   await new Remote(program.url, program.token).call('profiles.change', { id: 'default', folder: repository(path.join(folder, 'project')) });
@@ -224,7 +224,7 @@ test('safe mode says so, and an agent that is silent at its start can be stopped
 }, 20_000);
 
 test('a window without the key says so, and takes the key when it is added to the address', async () => {
-  const program = new Program({ home: path.join(folder, 'key'), release: one, port: await freePort(), agent: AGENT });
+  const program = new Program({ unsigned: true, home: path.join(folder, 'key'), release: one, port: await freePort(), agent: AGENT });
   await program.start();
   const { page } = await open(`${program.url}/`);
   await page.getByText('The window was opened without its key').waitFor();
@@ -302,7 +302,7 @@ test('two profiles in the window, and another window beside it', async () => {
 }, 30_000);
 
 test('a window from an older release loads itself again and keeps what is being typed', async () => {
-  const program = new Program({ home: path.join(folder, 'newer'), release: one, port: await freePort(), agent: AGENT });
+  const program = new Program({ unsigned: true, home: path.join(folder, 'newer'), release: one, port: await freePort(), agent: AGENT });
   await program.start();
   const { page, problems } = await open(`${program.url}/#${program.token}`);
   await openSettings(page, 'Features');
@@ -427,7 +427,7 @@ test('a page asks in a frame that its scripts cannot reach', async () => {
 
 test('a profile is removed with its chats and shells, and the first one stays', async () => {
   const home = path.join(folder, 'removing');
-  const program = new Program({ home, release: one, port: await freePort(), agent: AGENT });
+  const program = new Program({ unsigned: true, home, release: one, port: await freePort(), agent: AGENT });
   await program.start();
   const owner = new Remote(program.url, program.token);
   await expect(owner.call('profiles.add', { name: 'Bad', color: 'red' })).rejects.toThrow('colour');
@@ -473,7 +473,7 @@ test('a profile is removed with its chats and shells, and the first one stays', 
 }, 30_000);
 
 test('panels: one at a time, kept with the window, and closed for the settings', async () => {
-  const program = new Program({ home: path.join(folder, 'panels'), release: one, port: await freePort(), agent: AGENT });
+  const program = new Program({ unsigned: true, home: path.join(folder, 'panels'), release: one, port: await freePort(), agent: AGENT });
   await program.start();
   const { page, problems } = await open(`${program.url}/#${program.token}`);
   const notes = page.getByRole('region', { name: 'Notes' });

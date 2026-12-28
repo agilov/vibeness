@@ -14,7 +14,7 @@ beforeAll(async () => {
   home = path.join(folder, 'home');
   const built = await releases(folder);
   two = built.two;
-  program = new Program({ home, release: built.one, port: await freePort(), agent: { ...AGENT, args: [...AGENT.args, '--offers', 'config'] } });
+  program = new Program({ unsigned: true, home, release: built.one, port: await freePort(), agent: { ...AGENT, args: [...AGENT.args, '--offers', 'config'] } });
   await program.start();
   owner = new Remote(program.url, program.token);
   writeFeature(path.join(home, 'user-features'), 'shell', {

@@ -4,7 +4,8 @@ import path from 'node:path';
 import { lockHome } from '../platform/lock.ts';
 import { AgentProcesses } from './agents.ts';
 import { Door } from './door.ts';
-import { PROTOCOL, type AgentCall, type CoreConfig, type ToCore, type ToProgram } from './messages.ts';
+import { PROTOCOL, type AgentCall, type CoreConfig, type Known, type Offer, type Releases, type ToCore, type ToProgram } from './messages.ts';
+import { aboutOf, checkFolder, clean, folderOf, install, isNewer, readHead, sealedOf, sizeOf, unfit, type Manifest, type Trust } from './releases.ts';
 
 export interface ProgramOptions {
   home: string;
@@ -14,6 +15,10 @@ export interface ProgramOptions {
   /** One more than features bring, and the first. */
   agent?: { command: string; args: string[] };
   token?: string;
+  /** The public key of whoever makes releases. Without it, only the release that the program came with runs. */
+  key?: string;
+  /** For development: releases that nobody has signed run, too. */
+  unsigned?: boolean;
   /** A core that is silent for this long hangs. */
   hangsAfterMs?: number;
   log?(text: string): void;
@@ -30,6 +35,12 @@ interface CoreProcess {
   lastSeen: number;
   pid: number;
   over: boolean;
+}
+
+/** What is kept in `release.json` of the home, by folder. */
+interface Kept extends Pick<Releases, 'passed'> {
+  current: string;
+  previous: string | null;
 }
 
 const PREPARE_WITHIN_MS = 15_000;
@@ -49,11 +60,16 @@ export class Program {
   private readonly timer: ReturnType<typeof setInterval>;
   private closed = false;
   private crashes: number[] = [];
+  /** As it is once the core that starts now has started. */
+  private kept: Kept;
+  private readonly trust: Trust;
 
   constructor(private readonly options: ProgramOptions) {
     this.token = options.token ?? randomBytes(24).toString('hex');
     this.file = path.join(options.home, 'release.json');
     mkdirSync(options.home, { recursive: true });
+    this.trust = { key: options.key ?? '', unsigned: options.unsigned };
+    this.kept = this.read();
     this.timer = setInterval(() => this.checkOn(), 250);
   }
 
@@ -69,20 +85,44 @@ export class Program {
     this.options.log?.(text);
   }
 
-  private releases(): { current: string; previous: string | null } {
+  /**
+   * Which release to start with. The one that the program came with takes the place of an older one, so that a newer
+   * application is never held back by what an old one has fetched, unless the user has gone back from it or it did not start.
+   */
+  private read(): Kept {
+    const { release: own, home, unsigned } = this.options;
+    let known: Partial<Kept> = {};
     try {
-      const known = JSON.parse(readFileSync(this.file, 'utf8')) as { current: string; previous: string | null };
-      const there = (release: string | null) => release !== null && existsSync(path.join(release, 'core', 'main.js'));
-      if (there(known.current)) return { ...known, previous: there(known.previous) ? known.previous : null };
+      known = JSON.parse(readFileSync(this.file, 'utf8')) as Partial<Kept>;
     } catch {
       // The first start.
     }
-    return { current: this.options.release, previous: null };
+    const passed = known.passed ?? {};
+    // Another copy of the application may have been here before, with a release that is not ours.
+    const there = (release: string | null | undefined): release is string =>
+      typeof release === 'string' && (release === own || unsigned === true || path.dirname(release) === path.join(home, 'releases')) && existsSync(path.join(release, 'core', 'main.js'));
+    const previous = there(known.previous) ? known.previous : null;
+    if (!there(known.current)) return { current: own, previous: previous === own ? null : previous, passed };
+    const version = versionOf(own);
+    if (isNewer(version, versionOf(known.current)) && !(version in passed)) return { current: own, previous: known.current, passed };
+    return { current: known.current, previous, passed };
   }
 
-  private remember(current: string, previous: string | null): void {
-    writeFileSync(`${this.file}.tmp`, JSON.stringify({ current, previous }));
+  private remember(kept: Kept): void {
+    this.kept = kept;
+    writeFileSync(`${this.file}.tmp`, JSON.stringify({ ...kept, passed: Object.keys(kept.passed).length > 0 ? kept.passed : undefined }));
     renameSync(`${this.file}.tmp`, this.file);
+  }
+
+  /** What is neither used nor waits to be used goes. */
+  private tidy(): void {
+    const { current, previous, passed } = this.kept;
+    const waits = (folder: string) => isNewer(path.basename(folder), versionOf(current)) && !(path.basename(folder) in passed);
+    try {
+      clean(this.options.home, (folder) => folder === current || folder === previous || waits(folder));
+    } catch (error) {
+      this.log(`Old releases cannot be removed: ${error}`);
+    }
   }
 
   private inTurn<T>(work: () => Promise<T>): Promise<T> {
@@ -101,29 +141,44 @@ export class Program {
     });
   }
 
-  /** As it was; without features of the user; the release before. */
-  private async startAny(from: 'normal' | 'safe' = 'normal'): Promise<void> {
-    const { current, previous } = this.releases();
+  /** As it was; without features of the user; another release. `other`: this one has failed too often. */
+  private async startAny(from: 'normal' | 'safe' | 'other' = 'normal'): Promise<void> {
+    const kept = this.read();
+    const { current, previous, passed } = kept;
+    const failed = (release: string) => Boolean(passed[versionOf(release)]);
+    const others = [...new Set([previous, this.options.release])].filter((r): r is string => r !== null && r !== current);
+    const good = others.filter((r) => !failed(r));
+    const both = (release: string) => [{ release, safe: false }, { release, safe: true }];
     const ways = [
       ...(from === 'normal' ? [{ release: current, safe: false }] : []),
-      { release: current, safe: true },
-      ...(previous ? [{ release: previous, safe: false }, { release: previous, safe: true }] : []),
+      ...(from !== 'other' || good.length === 0 ? [{ release: current, safe: true }] : []),
+      ...[...good, ...(from === 'other' ? [] : others.filter(failed))].flatMap(both),
     ];
-    let reason: unknown;
+    let reason: unknown = from === 'other' ? new Error('It has crashed again and again') : undefined;
+    let ofCurrent = reason;
     for (const way of ways) {
       let core: CoreProcess | null = null;
+      // One that does not even start in safe mode is not tried again by itself.
+      const next = way.release === current ? kept : { current: way.release, previous: null, passed: { ...passed, [versionOf(current)]: messageOf(ofCurrent) } };
+      this.kept = next;
       try {
         core = this.spawn(way.release, way.safe);
         await core.prepared;
         await this.goLive(core);
-        return;
       } catch (error) {
         this.log(`${way.release}${way.safe ? ' (safe mode)' : ''} did not start: ${error}`);
         reason = error;
+        if (way.release === current) ofCurrent = error;
         core?.kill();
         await core?.ended;
+        continue;
       }
+      if (way.release !== current) this.crashes = [];
+      this.remember(next);
+      this.tidy();
+      return;
     }
+    this.kept = kept;
     throw reason;
   }
 
@@ -151,16 +206,29 @@ export class Program {
 
   /** Changes the core and keeps the agents working. Resolves to whether the new one runs. */
   use(release: string): Promise<boolean> {
+    return this.change(release).then(
+      () => true,
+      (error) => {
+        this.log(`${release} is not used: ${error}`);
+        return false;
+      },
+    );
+  }
+
+  private change(release: string): Promise<void> {
     return this.inTurn(async () => {
       const old = this.core;
-      let next: CoreProcess | null = null;
+      const { kept } = this;
+      const { current } = kept;
+      /** So that nobody offers it as if nothing had happened. */
+      const failed = (error: unknown) => release !== current && this.remember({ ...kept, passed: { ...kept.passed, [versionOf(release)]: messageOf(error) } });
+      const next = this.spawn(release, false);
       try {
-        next = this.spawn(release, false);
         await next.prepared;
       } catch (error) {
-        this.log(`${release} is not usable, nothing has changed: ${error}`);
-        next?.kill();
-        return false;
+        next.kill();
+        failed(error);
+        throw error;
       }
       // From here on the journal has a single writer: the old core is gone before the new one starts.
       this.core = null;
@@ -173,21 +241,54 @@ export class Program {
         clearTimeout(slow);
       }
       this.letGo();
+      const { [versionOf(release)]: _, ...passed } = kept.passed;
+      if (isNewer(versionOf(current), versionOf(release))) passed[versionOf(current)] = '';
+      this.kept = { current: release, previous: release === current ? kept.previous : current, passed };
       try {
         await this.goLive(next);
       } catch (error) {
-        this.log(`${release} did not start, going back: ${error}`);
         next.kill();
         await next.ended;
         this.letGo();
+        this.kept = kept;
+        failed(error);
         await this.startAny();
-        return false;
+        throw error;
       }
-      const { current, previous } = this.releases();
-      this.remember(release, release === current ? previous : current);
+      this.remember(this.kept);
+      this.tidy();
       this.crashes = [];
-      return true;
     });
+  }
+
+  // ── Releases ──
+
+  private known(folder: string): Known {
+    const { version, notes }: Partial<Manifest> = sealedOf(folder) ?? {};
+    return { version: version ?? versionOf(folder), notes: notes ?? null };
+  }
+
+  /** The folder of a version that is on this computer, or null. */
+  private folderOf(version: string): string | null {
+    const { release: own, home } = this.options;
+    const all = [this.kept.current, this.kept.previous, ...(/^\w[\w.+-]*$/.test(version) ? [folderOf(home, version)] : []), own];
+    return all.find((folder) => folder !== null && versionOf(folder) === version) ?? null;
+  }
+
+  get releases(): Releases {
+    const { current, previous, passed } = this.kept;
+    return { current: this.known(current), previous: previous === null ? null : this.known(previous), passed };
+  }
+
+  look(head: string): Offer {
+    const manifest = readHead(head, this.trust);
+    const { version, notes = null, link = null } = manifest;
+    return { version, notes, link, newer: isNewer(version, versionOf(this.kept.current)), installed: this.folderOf(version) !== null, unfit: unfit(manifest), size: sizeOf(manifest) };
+  }
+
+  /** From the file of a release. Older ones are refused: only the user goes back, to one that was here. */
+  install(file: Buffer): Promise<string> {
+    return this.inTurn(async () => install(file, this.options.home, this.trust, versionOf(this.kept.current)).version);
   }
 
   private letGo(): void {
@@ -210,12 +311,14 @@ export class Program {
     void this.door.shut();
     this.letGo();
     this.crashes = [...this.crashes.filter((at) => Date.now() - at < 60_000), Date.now()];
-    void this.inTurn(() => this.startAny(this.crashes.length > 2 ? 'safe' : 'normal')).catch((error) => this.log(`No core starts: ${error}`));
+    void this.inTurn(() => this.startAny(this.crashes.length > 5 ? 'other' : this.crashes.length > 2 ? 'safe' : 'normal')).catch((error) => this.log(`No core starts: ${error}`));
   }
 
   private spawn(release: string, safe: boolean): CoreProcess {
-    const { version, protocol } = JSON.parse(readFileSync(path.join(release, 'release.json'), 'utf8')) as { version: string; protocol: number };
-    if (!(protocol <= PROTOCOL)) throw new Error(`Version ${version} needs a newer program`);
+    const about = release === this.options.release ? aboutOf(release) : checkFolder(release, this.trust);
+    const { version } = about;
+    const reason = unfit(about);
+    if (reason) throw new Error(reason);
     const config: CoreConfig = { protocol: PROTOCOL, release, version, safe, home: this.options.home, port: this.options.port, token: this.token, agent: this.options.agent };
     const prepared = Promise.withResolvers<void>();
     const live = Promise.withResolvers<number>();
@@ -274,6 +377,14 @@ export class Program {
       else if (call.do === 'keep') await this.agents.keep(call.runs);
       else if (call.do === 'list') value = await this.agents.list();
       else if (call.do === 'has') value = await this.agents.has(call.run);
+      else if (call.do === 'releases') value = this.releases;
+      else if (call.do === 'look') value = this.look(call.head);
+      else if (call.do === 'install') value = await this.install(readFileSync(call.file));
+      else if (call.do === 'use') {
+        const folder = this.folderOf(call.version);
+        if (!folder) throw new Error(`Version ${call.version} is not on this computer`);
+        await this.change(folder);
+      }
       else if (call.do !== 'follow') throw new Error('This program is too old for that');
       else {
         this.unfollow.get(call.run)?.();
@@ -296,5 +407,16 @@ export class Program {
     this.door.close();
     await this.agents.stopAll();
     this.unlock();
+  }
+}
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/** Empty when nobody can say. */
+function versionOf(release: string): string {
+  try {
+    return aboutOf(release).version;
+  } catch {
+    return '';
   }
 }

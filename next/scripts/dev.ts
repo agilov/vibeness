@@ -28,6 +28,7 @@ const program = new Program({
   port: Number(option('port') ?? 1520),
   agent: { command, args },
   token: 'dev',
+  unsigned: true,
   log: (text) => console.error(`[program] ${text}`),
 });
 await program.start();

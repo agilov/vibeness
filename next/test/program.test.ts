@@ -20,7 +20,7 @@ beforeAll(async () => {
 afterAll(() => drop(folder));
 
 const begin = async (options: { hangsAfterMs?: number } = {}) => {
-  program = new Program({ home, release: one, port: await freePort(), agent: AGENT, log: (t) => log.push(t), ...options });
+  program = new Program({ unsigned: true, home, release: one, port: await freePort(), agent: AGENT, log: (t) => log.push(t), ...options });
   await program.start();
   core = new Remote(program.url, program.token);
 };
@@ -157,7 +157,7 @@ test('an agent that ends or does not exist says so, once', async () => {
   await core.call('chats.send', { chat: id, text: 'hello' });
   await until('a new agent', () => textOf(chatOf(home, id)) === 'hello (1)');
   await program.stop();
-  program = new Program({ home, release: one, port: await freePort(), agent: { command: '/does/not/exist', args: [] } });
+  program = new Program({ unsigned: true, home, release: one, port: await freePort(), agent: { command: '/does/not/exist', args: [] } });
   await program.start();
   core = new Remote(program.url, program.token);
   const other = await chat('hello');
@@ -193,7 +193,7 @@ test('a core that no longer listens does not bring down the program', async () =
     path.join(deaf, 'core', 'main.js'),
     'process.on("message", () => { process.send({ type: "live", port: 9 }); setTimeout(() => process.disconnect(), 20); }); process.send({ type: "prepared" }); setTimeout(() => {}, 5_000)',
   );
-  program = new Program({ home, release: deaf, port: await freePort(), agent: AGENT });
+  program = new Program({ unsigned: true, home, release: deaf, port: await freePort(), agent: AGENT });
   await program.start();
   await Bun.sleep(150);
   expect(program.running).not.toBeNull();

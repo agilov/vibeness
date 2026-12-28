@@ -7,11 +7,16 @@ products do not depend on it, and it writes only to `dist/` and temporary folder
 bun run dev          # on http://127.0.0.1:1520/#dev
 bun run app --open   # Vibeness Next.app in dist/app, with the home ~/.vibeness-next (or VIBENESS_NEXT_HOME)
 bun run shot         # pictures of every screen, in a home of its own: `bun run shot welcome tasks --light`
+bun run pack --version 1.2.0 --dev   # a release as one signed file, with latest.json, in dist/pack
 bun run typecheck
 bun run test
 bun run real claude haiku        # with the real agent: uses your login and a little of your limit
 bun run real:work claude haiku   # what it does, and what it may not do for pages and websites
 ```
+
+`pack` signs with a key of this checkout (`--dev`), or with one of yours: `bun run pack --new-key ~/keys/vibeness.pem`, then
+`--key` or `VIBENESS_RELEASE_KEY`. `app` builds the public half of that key into the program, which takes releases of nobody
+else. To try an update, serve `dist/pack` on this computer and enter the address under Settings → Updates.
 
 `dev` turns every change in `src` and `features` into a release and changes the core under the open window.
 

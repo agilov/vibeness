@@ -6,11 +6,14 @@
  *   options: --light  --theme claude|codex|antigravity  --size 1280x720  --out <folder>
  */
 import { chromium, type Page } from 'playwright';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { generateKeyPairSync } from 'node:crypto';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { AGENT, freePort, Remote, repository, until } from '../test/help.ts';
+import { PROTOCOL } from '../src/program/messages.ts';
 import { Program } from '../src/program/program.ts';
+import { publicOf, seal } from '../src/program/releases.ts';
 import { buildRelease } from './release.ts';
 
 const args = process.argv.slice(2);
@@ -68,14 +71,24 @@ const SCREENS: Record<string, (page: Page, core: Remote) => Promise<unknown>> = 
   design: (page) => settings(page, 'Design System'),
   more: (page) => settings(page, 'More agents'),
   profile: (page) => settings(page, 'Profiles'),
+  updates: async (page, core) => {
+    await core.call('settings.set', { feature: 'update', name: 'server', value: updates.url.href });
+    await settings(page, 'Updates');
+    await page.getByRole('button', { name: 'Download' }).waitFor();
+  },
 };
 
 const wanted = args.filter((a) => !a.startsWith('--'));
 for (const name of wanted) if (!SCREENS[name]) throw new Error(`No screen ${name}. There are: ${Object.keys(SCREENS).join(', ')}`);
 
-const release = await buildRelease(path.join(folder, 'release'), 'shot');
+const release = await buildRelease(path.join(folder, 'release'), '1.0.0');
 const project = repository(path.join(folder, 'acme-shop'), { 'src/cart.ts': 'export const total = 1;\n', 'README.md': 'A shop\n' });
-const program = new Program({ home: path.join(folder, 'home'), release, port: await freePort(), agent: { ...AGENT, args: [...AGENT.args, '--offers', 'config'] } });
+const key = generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }) as string;
+cpSync(release, path.join(folder, 'newer'), { recursive: true });
+writeFileSync(path.join(folder, 'newer', 'release.json'), JSON.stringify({ version: '1.1.0', protocol: PROTOCOL }));
+const latest = seal(path.join(folder, 'newer'), key, { notes: '- Chats with thousands of messages open at once\n- A task remembers which files it may change\n- **Fixed:** the terminal lost its size after a change of the window' });
+const updates = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response(latest) });
+const program = new Program({ home: path.join(folder, 'home'), key: publicOf(key), release, port: await freePort(), agent: { ...AGENT, args: [...AGENT.args, '--offers', 'config'] } });
 // The shell of whoever takes the pictures is their own matter.
 writeFileSync(path.join(folder, '.bash_profile'), "PS1='acme-shop $ '\n");
 Object.assign(process.env, { SHELL: '/bin/bash', HOME: folder, BASH_SILENCE_DEPRECATION_WARNING: '1' });
@@ -117,5 +130,6 @@ for (const [name, go] of Object.entries(SCREENS)) {
 }
 await browser.close();
 await program.stop();
+void updates.stop(true);
 rmSync(folder, { recursive: true, force: true });
 process.exit(failed ? 1 : 0);

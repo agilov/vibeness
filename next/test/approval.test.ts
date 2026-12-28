@@ -21,7 +21,7 @@ afterEach(async () => {
 });
 
 test('what was approved stays approved in the next release, and is built for it', async () => {
-  const program = new Program({ home, release, port: await freePort(), agent: AGENT });
+  const program = new Program({ unsigned: true, home, release, port: await freePort(), agent: AGENT });
   await program.start();
   stop = () => program.stop();
   const core = new Remote(program.url, program.token);

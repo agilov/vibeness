@@ -7,11 +7,12 @@ import type { Client } from '../base/clients.ts';
 import type { Settings } from '../base/profiles.ts';
 import type { Terminals } from '../base/terminals.ts';
 import type { Cell, Readable } from '../kernel/cell.ts';
+import type { Offer, Releases } from '../program/messages.ts';
 import { point, type AddOptions, type Point } from '../kernel/point.ts';
 
 export { wordsOf } from '../base/chat.ts';
 export { point };
-export type { AddOptions, Cell, Chat, ChatSummary, Client, Point, Readable, Settings };
+export type { AddOptions, Cell, Chat, ChatSummary, Client, Offer, Point, Readable, Releases, Settings };
 
 export interface StateOptions<T> {
   /** What a client other than the owner gets to see. */
@@ -46,6 +47,16 @@ export interface CoreApi {
   readonly folder: string;
   /** Shells of the user. They stay while the core changes, so remember their ids. */
   terminals: Pick<Terminals, 'open' | 'has' | 'write' | 'resize' | 'close' | 'follow'>;
+  /** Null without a program, as in a dev server. The program checks who has signed a release; nobody else needs to. */
+  releases: {
+    known(): Promise<Releases>;
+    /** What the first line of a release says. Fails when it was not signed by Vibeness. */
+    look(head: string): Promise<Offer>;
+    /** Puts the release in this file into the home and says its version. Only one that is newer than what runs. */
+    install(file: string): Promise<string>;
+    /** Changes the core, and this feature ends with it. Fails if the core stays. */
+    use(version: string): Promise<void>;
+  } | null;
   chats: {
     list: Readable<ChatSummary[]>;
     get(id: string): Chat;
