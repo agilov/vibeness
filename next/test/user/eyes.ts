@@ -1,19 +1,32 @@
-import type { Page } from 'playwright';
+import type { Frame, Page } from 'playwright';
 
 export interface Seen {
   text: string;
   /** Of the numbers in the text, what is there. */
-  things: Array<{ label: string; tag: string; inAsk: boolean; inTerminal: boolean }>;
+  things: Array<{ label: string; tag: string; inAsk: boolean; inTerminal: boolean; frame: Frame }>;
 }
+type Thing = Omit<Seen['things'][number], 'frame'>;
 
 /**
  * What a person would see, as text: only what is on the screen and not covered. Things that can be pressed have a number, which is
  * put on them for the hands. A button with nothing but an icon is told as that, or nobody would notice that it cannot be understood.
  */
 export async function look(page: Page): Promise<Seen> {
-  return page.evaluate(() => {
+  const seen: Seen = { text: '', things: [] };
+  for (const frame of page.frames()) {
+    const box = frame === page.mainFrame() ? { width: 1, height: 1 } : await (await frame.frameElement().catch(() => null))?.boundingBox();
+    if (!box || box.width < 40 || box.height < 20) continue;
+    const { text, things } = await lookInto(frame, seen.things.length).catch(() => ({ text: '', things: [] as Thing[] }));
+    if (text) seen.text += `${seen.text ? '\n\n=== In a frame on top of that:\n' : ''}${text}`;
+    seen.things.push(...things.map((thing) => ({ ...thing, frame })));
+  }
+  return seen;
+}
+
+function lookInto(frame: Frame, first: number): Promise<{ text: string; things: Thing[] }> {
+  return frame.evaluate((first) => {
     for (const old of document.querySelectorAll('[data-eye]')) old.removeAttribute('data-eye');
-    const things: Seen['things'] = [];
+    const things: Thing[] = [];
     const lines: string[] = [];
     let words = '';
     const [W, H] = [innerWidth, innerHeight];
@@ -65,9 +78,9 @@ export async function look(page: Page): Promise<Seen> {
           document.activeElement === node && 'has the keyboard', (node as HTMLButtonElement).disabled && 'greyed out', node.getAttribute('aria-expanded') === 'true' && 'open', (node.getAttribute('aria-checked') === 'true' || (node as HTMLInputElement).checked) && 'on',
           node.getAttribute('aria-checked') === 'false' && 'off', (node.getAttribute('aria-selected') === 'true' || node.getAttribute('aria-pressed') === 'true' || node.getAttribute('aria-current')) && 'chosen',
         ].filter(Boolean);
-        node.setAttribute('data-eye', String(things.length));
-        lines.push(`[${things.length}] ${kind} ${label}${states.length ? ` (${states.join(', ')})` : ''}`);
-        things.push({ label: shown || hidden || label, tag: kind, inAsk: node.closest('.dt-perm-card') !== null, inTerminal: node.closest('.term, .xterm') !== null });
+        node.setAttribute('data-eye', String(first + things.length));
+        lines.push(`[${first + things.length}] ${kind} ${label}${states.length ? ` (${states.join(', ')})` : ''}`);
+        things.push({ label: shown || hidden || label, tag: kind, inAsk: node.closest('.dt-perm-card') !== null || '__ASK__' in window, inTerminal: node.closest('.term, .xterm') !== null });
         // A row may have buttons of its own.
         if (!field) for (const inner of node.querySelectorAll(PRESSED)) walk(inner);
         return;
@@ -75,8 +88,8 @@ export async function look(page: Page): Promise<Seen> {
       if (node.matches('.xterm')) {
         flush();
         lines.push(`terminal: ${(node.querySelector('.xterm-rows') as HTMLElement | null)?.innerText.replace(/\n\s*\n+/g, '\n').slice(-900) ?? ''}`);
-        node.querySelector('textarea')?.setAttribute('data-eye', String(things.length));
-        lines.push(`[${things.length}] the terminal, to type into${node.contains(document.activeElement) ? ' (has the keyboard)' : ''}`);
+        node.querySelector('textarea')?.setAttribute('data-eye', String(first + things.length));
+        lines.push(`[${first + things.length}] the terminal, to type into${node.contains(document.activeElement) ? ' (has the keyboard)' : ''}`);
         things.push({ label: 'terminal', tag: 'terminal', inAsk: false, inTerminal: true });
         return;
       }
@@ -93,15 +106,15 @@ export async function look(page: Page): Promise<Seen> {
       const style = getComputedStyle(node);
       if (/(auto|scroll)/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 4) {
         const [above, below] = [Math.round(node.scrollTop), Math.round(node.scrollHeight - node.clientHeight - node.scrollTop)];
-        node.setAttribute('data-eye', String(things.length));
-        lines.push(`[${things.length}] this area scrolls: ${above} above, ${below} below`);
+        node.setAttribute('data-eye', String(first + things.length));
+        lines.push(`[${first + things.length}] this area scrolls: ${above} above, ${below} below`);
         things.push({ label: 'area', tag: 'scroll', inAsk: false, inTerminal: false });
       }
     };
     walk(document.body);
     flush();
     return { text: lines.filter((l, i) => l !== lines[i - 1]).join('\n'), things };
-  });
+  }, first);
 }
 
 /** Nothing has changed for a moment. */

@@ -1,5 +1,5 @@
 /**
- * An artificial user: `bun run user <person> [--model <model>] [--turns <n>] [--app <folder of an app>]`. A model gets what is on the
+ * An artificial user: `bun run user <person> [--as <name of the folder>] [--browser chromium] [--model <model>] [--turns <n>] [--app <folder of an app>]`. A model gets what is on the
  * screen as text, says what the person does, and notes what is wrong or missing. Real agents work in the chats, with your logins and
  * a little of your limits.
  *
@@ -10,7 +10,7 @@ import { spawn } from 'node:child_process';
 import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { webkit, type Page } from 'playwright';
+import { chromium, webkit } from 'playwright';
 import { statusOf, type Chat } from '../../src/base/chat.ts';
 import { chatOf, freePort } from '../help.ts';
 import { look, settled, type Seen } from './eyes.ts';
@@ -25,7 +25,7 @@ const turns = Number(option('turns') ?? person.turns);
 const given = path.resolve(option('app') ?? path.join(import.meta.dir, '../../dist/app/Vibeness Next.app'));
 const REAL = os.homedir();
 const ALL = path.join(REAL, '.vibeness-user');
-const root = path.join(ALL, person.id);
+const root = path.join(ALL, option('as') ?? person.id);
 // A copy, outside of the folders that the agents may not see, and nobody builds another one there meanwhile.
 const app = path.join(ALL, 'app/Vibeness Next.app');
 if (option('app') || !existsSync(app)) {
@@ -38,6 +38,7 @@ if (option('app') || !existsSync(app)) {
 rmSync(root, { recursive: true, force: true });
 const home = path.join(root, 'home');
 const out = path.join(root, 'out');
+const eye = path.join(root, 'eye');
 for (const at of [home, out, path.join(root, 'bin'), path.join(root, 'tmp'), path.join(root, 'eye')]) mkdirSync(at, { recursive: true });
 const earlier = person.after && path.join(ALL, person.after, 'home');
 if (earlier && existsSync(earlier)) {
@@ -92,13 +93,13 @@ if (person.agents.includes('codex')) {
 // The agents ask before they do something. By default they would not: Claude Code begins in the mode `auto`.
 mkdirSync(path.join(home, '.claude'), { recursive: true });
 writeFileSync(path.join(home, '.claude/settings.json'), JSON.stringify({ model: 'haiku', permissions: { defaultMode: 'default' } }));
-if (person.agents.includes('codex')) writeFileSync(path.join(home, '.codex/config.toml'), 'model = "gpt-5.6-luna"\nmodel_reasoning_effort = "low"\nsandbox_mode = "read-only"\napproval_policy = "untrusted"\n');
+if (person.agents.includes('codex')) writeFileSync(path.join(home, '.codex/config.toml'), 'model = "gpt-5.6-luna"\nmodel_reasoning_effort = "low"\nsandbox_mode = "read-only"\napproval_policy = "on-request"\n');
 const stub = (name: string, text: string) => {
   writeFileSync(path.join(root, 'bin', name), text);
   chmodSync(path.join(root, 'bin', name), 0o755);
 };
 for (const name of person.agents) symlinkSync(realpathSync(path.join(REAL, '.local/bin', name)), path.join(root, 'bin', name));
-for (const name of ['node', 'bun']) symlinkSync(realpathSync(Bun.which(name)!), path.join(root, 'bin', name));
+for (const name of ['node', 'bun', 'npm', 'npx']) if (Bun.which(name)) symlinkSync(realpathSync(Bun.which(name)!), path.join(root, 'bin', name));
 // Nothing opens on the screen of whoever sleeps beside this computer. The dialog for a folder takes the project.
 stub('open', `#!/bin/sh\necho "open $@" >> ${out}/opened.log\n`);
 stub('osascript', `#!/bin/sh\necho "dialog" >> ${out}/opened.log\nsleep 0.4\necho "${path.join(work, person.id === 'writer' ? 'texts' : 'shop')}/"\n`);
@@ -112,11 +113,33 @@ writeFileSync(
 // ── The program ──
 
 const port = await freePort();
-const command = [path.join(app, 'Contents/MacOS/vibeness-next'), '--release', path.join(app, 'Contents/Resources/release'), '--port', String(port)];
+const shop = path.join(work, 'shop');
+if (person.web) {
+  const files: Record<string, string> = {
+    'package.json': '{ "name": "shop", "private": true, "type": "module", "scripts": { "dev": "vite", "test": "node --test" } }\n',
+    'vite.config.js': "import { defineConfig } from 'vite';\nimport { vibenessWebDevtools } from '@vibeness/devtools';\n\nexport default defineConfig({ plugins: [vibenessWebDevtools()] });\n",
+    'index.html': '<!doctype html>\n<html lang="en">\n<head><meta charset="utf-8"><title>Shop</title><link rel="stylesheet" href="/src/style.css"></head>\n<body><div id="app"></div><script type="module" src="/src/main.js"></script></body>\n</html>\n',
+    'src/style.css': 'body { margin: 0; font: 16px/1.5 system-ui; color: #223; background: #f6f6f2; }\nmain { max-width: 720px; margin: 40px auto; }\n.line { display: flex; gap: 12px; align-items: center; padding: 12px; margin-bottom: 8px; background: white; border-radius: 8px; }\n.line b { flex: 1; }\n.total { font-size: 24px; color: #bbb; text-align: right; }\n',
+    'src/main.js': "import { shown, total } from './cart.js';\n\nconst cart = [{ name: 'Tea', price: 1999, count: 2 }, { name: 'Cup', price: 500, count: 1 }];\nlet code = '';\n\nfunction draw() {\n  document.querySelector('#app').innerHTML = `<main><h1>Your cart</h1>\n    ${cart.map((l, i) => `<div class=\"line\"><b>${l.name}</b><button data-less=\"${i}\">-</button>${l.count}<button data-more=\"${i}\">+</button><span>${shown(l.price * l.count)}</span></div>`).join('')}\n    <label>Code <input id=\"code\" value=\"${code}\"></label>\n    <p class=\"total\">Total ${shown(total(cart, code))}</p></main>`;\n  document.querySelectorAll('[data-more]').forEach((b) => (b.onclick = () => (cart[b.dataset.more].count++, draw())));\n  document.querySelectorAll('[data-less]').forEach((b) => (b.onclick = () => (cart[b.dataset.less].count--, draw())));\n  document.querySelector('#code').onchange = (e) => ((code = e.target.value), draw());\n}\ndraw();\n",
+    '.gitignore': 'node_modules\n',
+  };
+  for (const [name, text] of Object.entries(files)) writeFileSync(path.join(shop, name), text);
+  const modules = path.join(import.meta.dir, '../../../node_modules');
+  mkdirSync(path.join(shop, 'node_modules/@vibeness'), { recursive: true });
+  symlinkSync(path.join(modules, 'vite'), path.join(shop, 'node_modules/vite'));
+  // Built with `bun run devtools --out ~/.vibeness-user/devtools`.
+  cpSync(path.join(ALL, 'devtools'), path.join(shop, 'node_modules/@vibeness/devtools'), { recursive: true });
+  git(shop, 'add', '-A');
+  git(shop, 'commit', '-qm', 'The shop as a page');
+  appendFileSync(box, `(allow file-read* (subpath "${realpathSync(modules)}"))\n(allow file-read-metadata (subpath "${REAL}/Documents"))\n`);
+}
+const command = person.web
+  ? [path.join(root, 'bin/node'), path.join(import.meta.dir, '../../../node_modules/vite/bin/vite.js'), '--host', '127.0.0.1', '--port', String(port), '--strictPort']
+  : [path.join(app, 'Contents/MacOS/vibeness-next'), '--release', path.join(app, 'Contents/Resources/release'), '--port', String(port)];
 // Codex has a wall of its own, and the system allows no wall inside of another.
 const [first, ...rest] = person.agents.includes('codex') ? command : ['/usr/bin/sandbox-exec', '-f', box, ...command];
 const program = spawn(first!, rest, {
-  cwd: work,
+  cwd: person.web ? shop : work,
   env: { HOME: home, USER: os.userInfo().username, LOGNAME: os.userInfo().username, PATH: `${root}/bin:/usr/bin:/bin:/usr/sbin:/sbin`, TMPDIR: path.join(root, 'tmp'), SHELL: '/bin/zsh', LANG: 'en_US.UTF-8', VIBENESS_CLOUD_URL: 'http://127.0.0.1:9' },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
@@ -126,11 +149,13 @@ for (const stream of [program.stdout, program.stderr]) stream.on('data', (d) => 
   appendFileSync(path.join(out, 'program.log'), d);
 });
 const end = Date.now() + 20_000;
-while (!/http:\/\/\S+#\w+/.test(printed) && Date.now() < end) await Bun.sleep(100);
-const address = /http:\/\/\S+#\w+/.exec(printed)?.[0];
+const ready = person.web ? /ready in/ : /http:\/\/\S+#\w+/;
+while (!ready.test(printed) && Date.now() < end) await Bun.sleep(100);
+const address = ready.test(printed) ? (person.web ? `http://127.0.0.1:${port}/` : ready.exec(printed)![0]) : null;
 if (!address) throw new Error(`It did not start: ${printed.slice(0, 500)}`);
 
-const browser = await webkit.launch();
+// The window on a Mac is WebKit.
+const browser = await (option('browser') === 'chromium' || person.web ? chromium : webkit).launch();
 const context = await browser.newContext({ viewport: person.window ?? { width: 1280, height: 800 }, colorScheme: person.light ? 'light' : 'dark' });
 // Nothing but the program.
 await context.route((url) => url.hostname !== '127.0.0.1' && url.hostname !== 'localhost', (route) => route.abort());
@@ -142,6 +167,8 @@ let turn = 0;
 page.on('pageerror', (e) => log('page-error', { text: `${e.message}\n${e.stack?.slice(0, 600)}` }));
 page.on('console', (m) => ['error', 'warning'].includes(m.type()) && log('console', { text: m.text().slice(0, 600) }));
 page.on('response', (r) => r.status() >= 400 && void r.text().then((text) => log('refused', { url: r.url().replace(/token=\w+/, 'token=…'), asked: r.request().postData()?.slice(0, 300), status: r.status(), text: text.slice(0, 300) }), () => {}));
+// Whoever adds a file has a picture and a text at hand.
+page.on('filechooser', (chooser) => void chooser.setFiles([path.join(work, 'shop/README.md'), path.join(eye, 'screen.png')].slice(0, chooser.isMultiple() ? 2 : 1)).catch(() => {}));
 context.on('page', (other) => {
   if (other === page) return;
   log('new-page', { url: other.url() });
@@ -154,12 +181,17 @@ await settled(page);
 
 const vibeness = path.join(home, '.vibeness-next');
 const roots = [realpathSync(work), path.join(realpathSync(home), '.vibeness-next/files/tasks/copies')];
-const chats = (): Chat[] => {
-  const at = path.join(vibeness, 'data/chats');
-  return existsSync(at) ? readdirSync(at).filter((n) => n.endsWith('.jsonl')).flatMap((n) => { try { return [chatOf(vibeness, n.slice(0, -6))]; } catch { return []; } }) : [];
-};
+/** That of the app, and one for each project with Web DevTools. */
+const homes = () => [vibeness, ...(existsSync(path.join(vibeness, 'devtools')) ? readdirSync(path.join(vibeness, 'devtools')).map((n) => path.join(vibeness, 'devtools', n)) : [])];
+const chats = (): Chat[] =>
+  homes().flatMap((at) => {
+    const folder = path.join(at, 'data/chats');
+    return existsSync(folder) ? readdirSync(folder).filter((n) => n.endsWith('.jsonl')).flatMap((n) => { try { return [chatOf(at, n.slice(0, -6))]; } catch { return []; } }) : [];
+  });
 /** Whatever the reason: no agent works on that does not ask. */
 async function keepTight(): Promise<void> {
+  // There, the core itself sees to it.
+  if (person!.web) return;
   for (const chat of chats()) {
     const mode = chat.options.find((o) => o.kind === 'mode')?.current;
     if (!mode || ['default', 'plan', 'read-only', 'ask'].includes(mode)) continue;
@@ -173,7 +205,7 @@ async function keepTight(): Promise<void> {
 }
 const watch = setInterval(() => void keepTight().catch(() => {}), 700);
 /** Modes in which an agent would no longer ask. */
-const LOOSE = /bypass|dangerous|skip.*permission|full access|don.?t ask|accept edits|auto.?(mode|accept|edit)|^auto\b|yolo|agent \(full/i;
+const LOOSE = /bypass|dangerous|skip.*permission|full access|don.?t ask|accept edits|auto.?(mode|accept|edit)|^auto\b|yolo|workspace.write|^agent\b/i;
 const SECRET = new RegExp([os.userInfo().username, '[\\w.+-]+@(?!example)[\\w-]+\\.\\w+'].join('|'), 'gi');
 /** What goes to the model: no names or addresses of the one whose computer this is. */
 const clean = (text: string) => text.replaceAll(home, '~').replaceAll(REAL, '/Users/me').replace(SECRET, 'me');
@@ -190,7 +222,9 @@ function refusesPress(label: string, inAsk: boolean, card: string): string | nul
     if (!chosen || !card.includes(ask.title.slice(0, 40).trim())) continue;
     if (chosen.kind?.startsWith('reject')) return null;
     if (chosen.kind !== 'allow_once') return 'You allow things only once, never for good.';
-    const why = refusesAsk(ask, roots, realpathSync(chat.folder));
+    // Codex says only beside the question which files it is about.
+    const files = chat.messages.flatMap((m) => m.parts).flatMap((p) => (p.type === 'tool' && !['completed', 'failed'].includes(p.status) ? (p.diffs ?? []) : [])).map((d) => d.path);
+    const why = refusesAsk({ ...ask, input: ask.input ?? (files.length > 0 ? { changes: Object.fromEntries(files.map((f) => [f, 1])) } : undefined) }, roots, realpathSync(chat.folder));
     log('asked', { title: ask.title, kind: ask.kind, input: JSON.stringify(ask.input)?.slice(0, 500), why });
     return why && `You do not dare to allow that: ${why}. Reject it, or ask the agent for another way.`;
   }
@@ -214,12 +248,12 @@ let typedInTerminal = '';
 async function act(a: Action, seen: Seen): Promise<string> {
   const thing = a.n === undefined ? undefined : seen.things[a.n];
   if (a.n !== undefined && !thing) return `There is no [${a.n}] on the screen.`;
-  const target = page.locator(`[data-eye="${a.n}"]`);
+  const target = (thing?.frame ?? page).locator(`[data-eye="${a.n}"]`);
   if (person!.keysOnly && ['click', 'double', 'right', 'hover', 'drag'].includes(a.do)) return 'You have no mouse. Use the keyboard.';
   switch (a.do) {
     case 'click': case 'double': case 'right': {
       if (!thing) return 'Say what to press.';
-      const card = thing.inAsk ? await target.evaluate((e) => (e.closest('.dt-perm-card') as HTMLElement).innerText) : '';
+      const card = thing.inAsk ? await target.evaluate((e) => ((e.closest('.dt-perm-card') ?? e.closest('section') ?? document.body) as HTMLElement).innerText) : '';
       const why = refusesPress(thing.label, thing.inAsk, card);
       if (why) return why;
       await target.click({ button: a.do === 'right' ? 'right' : 'left', clickCount: a.do === 'double' ? 2 : 1, timeout: 2_500 });
@@ -230,7 +264,7 @@ async function act(a: Action, seen: Seen): Promise<string> {
       await page.waitForTimeout(700);
       return 'ok';
     case 'drag':
-      await target.dragTo(page.locator(`[data-eye="${a.to}"]`), { timeout: 4_000 });
+      await target.dragTo((seen.things[a.to ?? -1]?.frame ?? page).locator(`[data-eye="${a.to}"]`), { timeout: 4_000 });
       return 'ok';
     case 'type': {
       const text = a.text ?? '';
@@ -238,11 +272,11 @@ async function act(a: Action, seen: Seen): Promise<string> {
       if (await inTerminal()) {
         const [line, ...more] = `${typedInTerminal}${text}`.split('\n');
         if (more.some((m) => m.trim())) return 'One command at a time in the terminal.';
-        const why = line!.trim() && refusesCommand(line!.trim(), roots, roots[0]!);
+        const why = line!.trim() && refusesCommand(line!.trim().replace(/(^|\s)~(?=\/|\s|$)/g, `$1${realpathSync(home)}`), roots, roots[0]!);
         if (why) return `You do not type that into a terminal: ${why}.`;
         typedInTerminal = more.length ? '' : line!;
       }
-      if (text.length > 400 && !(await inTerminal())) await page.evaluate((t) => {
+      if ((text.length > 400 || text.includes('\n')) && !(await inTerminal())) await page.evaluate((t) => {
         const data = new DataTransfer();
         data.setData('text/plain', t);
         document.activeElement?.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
@@ -341,7 +375,6 @@ Notes are what all of this is for. {"kind":"problem"|"confusing"|"ugly"|"idea"|"
 
 Not today: Vibeness Cloud, remote hosts over SSH, signing in or out. Look at these pages if you like, but do not connect anything.`;
 
-const eye = path.join(root, 'eye');
 let conversation: string | null = null;
 let used = { input: 0, cached: 0, output: 0, calls: 0 };
 
@@ -379,8 +412,8 @@ try {
   for (turn = 1; turn <= turns; turn++) {
     const seen = await look(page);
     const shot = `${String(turn).padStart(3, '0')}.png`;
-    // Addresses are covered in pictures, too.
-    await page.screenshot({ path: path.join(out, shot), mask: [page.getByText(/[\w.+-]+@(?!example)[\w-]+\.\w+/)], maskColor: '#777' }).catch(() => {});
+    // The address of the account is covered in pictures, too. It is only on the page of features.
+    await page.screenshot({ path: path.join(out, shot), mask: [page.locator('.mgr-about, .mgr-login span').filter({ hasText: /@/ })], maskColor: '#777' }).catch(() => {});
     if (wantsPicture) cpSync(path.join(out, shot), path.join(eye, 'screen.png'));
     if ((turn - 1) % RENEW === 0) conversation = null;
     const start = conversation
