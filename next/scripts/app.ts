@@ -1,5 +1,6 @@
 /**
- * Builds the desktop: `bun run app [--open]`. Everything is in `dist/app` and `dist/target`.
+ * Builds the desktop: `bun run app [--open]`. Everything is in `dist/app` and `dist/target`; in `dist/app/new`
+ * while the one before is open.
  *
  * The release in it is signed with the key in VIBENESS_RELEASE_KEY (the PEM or its file), and the program takes further
  * releases only from there. Without one, that is a key of this checkout.
@@ -43,11 +44,14 @@ rmSync(path.join(TARGET, 'release/release'), { recursive: true, force: true });
 await $`${tauri} build`.cwd(SHELL).env({ ...process.env, CARGO_TARGET_DIR: TARGET });
 
 if (process.platform === 'darwin') {
-  const app = path.join(OUT, 'Vibeness Next.app');
+  // One that is open reads its release from there: it must not be taken away under it, so the new one lies beside it.
+  const usual = path.join(OUT, 'Vibeness Next.app');
+  const isOpen = (await $`ps -axo command=`.text()).split('\n').some((line) => line.startsWith(`${usual}/`));
+  const app = isOpen ? path.join(OUT, 'new/Vibeness Next.app') : usual;
   rmSync(app, { recursive: true, force: true });
   cpSync(path.join(TARGET, 'release/bundle/macos/Vibeness Next.app'), app, { recursive: true, verbatimSymlinks: true });
   if (isSigned) await $`codesign --verify --deep --strict ${app}`;
-  console.log(app);
+  console.log(isOpen ? `${app}\nThe one before is open, and was left as it is.` : app);
   console.log(`${version}, ${isSigned ? `signed${isNotarised ? ' and notarised' : ', not notarised'}` : 'not signed'}. Takes releases made with ${named ? 'your key' : 'the key of this checkout (dist/dev-key.pem)'}.`);
   if (process.argv.includes('--open')) await $`open ${app}`;
 }
