@@ -22,5 +22,5 @@
 .desk-body { position: relative; }
 /* Not enough room beside each other. */
 @media (max-width: 960px) {
-  .desk-panel { position: absolute; z-index: 5; top: 0; right: 0; bottom: 0; width: min(340px, 90%); background: var(--bg-canvas); box-shadow: var(--shadow-dialog); }
+  .desk-panel { position: absolute; z-index: 20; top: 0; right: 0; bottom: 0; width: min(340px, 90%); background: var(--bg-canvas); box-shadow: var(--shadow-dialog); }
 }
