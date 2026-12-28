@@ -23,6 +23,10 @@ const NOT_HERE = ['content-security-policy', 'content-security-policy-report-onl
 /** Of this connection, and not of the message. */
 const OF_CONNECTION = ['connection', 'keep-alive', 'proxy-connection', 'transfer-encoding', 'upgrade', 'te', 'trailer'];
 
+const MOST_HEAD = 64 * 1024;
+
+const listen = (server: net.Server, port: number) => new Promise<void>((resolve, reject) => void server.once('error', reject).listen(port, '127.0.0.1', resolve));
+
 const LOCAL = /^(([\w-]+\.)*localhost|127\.\d+\.\d+\.\d+|\[::1\]|0\.0\.0\.0)$/;
 
 export async function startProxy({ target: address, port, project, say = console.warn, ...options }: ProxyOptions): Promise<{ url: string; stop(): Promise<void> }> {
@@ -93,37 +97,55 @@ export async function startProxy({ target: address, port, project, say = console
     res.on('close', () => asked.destroy());
     req.pipe(asked);
   };
-  // Live reload and whatever else the page has open.
-  server.on('upgrade', (req, socket, head) => {
-    const there = isSafe ? tls.connect(at) : net.connect(at);
-    there.once(isSafe ? 'secureConnect' : 'connect', () => {
-      const lines = [`${req.method} ${req.url} HTTP/1.1`];
-      for (let i = 0; i < req.rawHeaders.length; i += 2) {
-        const name = req.rawHeaders[i]!;
-        const value = req.rawHeaders[i + 1]!;
-        lines.push(`${name}: ${/^host$/i.test(name) ? target.host : /^origin$/i.test(name) && value === here(req) ? target.origin : value}`);
-      }
-      there.write(`${lines.join('\r\n')}\r\n\r\n`);
-      there.write(head);
-      there.pipe(socket).pipe(there);
-    });
-    for (const [one, other] of [[there, socket], [socket, there]] as const) {
-      one.on('error', () => other.destroy());
-      one.on('close', () => other.destroy());
-    }
-  });
-  await new Promise<void>((resolve, reject) => void server.once('error', reject).listen(port, '127.0.0.1', resolve)).catch(async (error) => {
+  await listen(server, 0).catch(async (error) => {
     await devtools.stop();
     throw error;
   });
-  return {
-    url: `http://localhost:${(server.address() as AddressInfo).port}/`,
-    stop: async () => {
-      server.close();
-      await devtools.stop();
-      server.closeAllConnections();
-    },
+  const inside = { host: '127.0.0.1', port: (server.address() as AddressInfo).port };
+
+  /** Live reload and whatever else the page has open goes straight to the server, after a few words of its own. */
+  const forLive = (head: string) => {
+    const mine = /^host: *(\S+)/im.exec(head)?.[1];
+    return head.replace(/^(host: *)\S+/im, `$1${target.host}`).replace(/^(origin: *)(\S+)/im, (whole, name: string, origin: string) => (origin === `http://${mine}` ? name + target.origin : whole));
   };
+  const open = new Set<net.Socket>();
+  // The server of Bun loses what is written to a connection that is not HTTP any more. So those never get there.
+  const front = net.createServer((socket) => {
+    let begun = Buffer.alloc(0);
+    open.add(socket);
+    socket.on('close', () => open.delete(socket));
+    socket.on('error', () => socket.destroy());
+    const look = (chunk: Buffer) => {
+      begun = Buffer.concat([begun, chunk]);
+      const end = begun.indexOf('\r\n\r\n');
+      if (end === -1 && begun.length < MOST_HEAD) return;
+      socket.off('data', look);
+      socket.pause();
+      const head = begun.subarray(0, Math.max(end, 0)).toString('latin1');
+      const isLive = /^upgrade:/im.test(head);
+      const there = !isLive ? net.connect(inside) : isSafe ? tls.connect(at) : net.connect(at);
+      there.once(isLive && isSafe ? 'secureConnect' : 'connect', () => {
+        there.write(isLive ? Buffer.concat([Buffer.from(forLive(head), 'latin1'), begun.subarray(end)]) : begun);
+        there.pipe(socket).pipe(there);
+      });
+      there.on('error', () => socket.destroy());
+      there.on('close', () => socket.destroy());
+      socket.on('close', () => there.destroy());
+    };
+    socket.on('data', look);
+  });
+  const stop = async () => {
+    front.close();
+    await devtools.stop();
+    for (const socket of open) socket.destroy();
+    server.close();
+    server.closeAllConnections();
+  };
+  await listen(front, port).catch(async (error) => {
+    await stop();
+    throw error;
+  });
+  return { url: `http://localhost:${(front.address() as AddressInfo).port}/`, stop };
 }
 
 function unpack(bytes: Buffer, how = ''): string | null {
