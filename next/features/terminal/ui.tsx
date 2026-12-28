@@ -1,0 +1,195 @@
+import { Button } from '@vibeness/ui';
+import { Plus, RotateCw, SquareTerminal, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { cell, Command, derived, feature, useLive } from '@vibeness/sdk/window';
+import { openScreen } from '@vibeness/terminal';
+import { Drawer } from '@features/desktop';
+import { Shell } from './api.ts';
+import type { OpenShell, Place, Said } from './types.ts';
+import './terminal.css';
+
+/** Of this window: loading it again brings back what was open. */
+const KEPT = 'vibeness-next:terminal';
+const MAC = /^Mac/.test(navigator.platform);
+
+export default feature((v) => {
+  const kept = JSON.parse(sessionStorage.getItem(KEPT) ?? '{}') as { open?: boolean; front?: Record<string, string> };
+  const open = cell(kept.open ?? false);
+  /** The shell that is shown, by profile. */
+  const front = cell(kept.front ?? {});
+  const keep = () => sessionStorage.setItem(KEPT, JSON.stringify({ open: open.get(), front: front.get() }));
+  const shells = v.live<OpenShell[]>('shells');
+  let size = { cols: 100, rows: 16 };
+
+  /** The next screen takes the keyboard, because the user has asked for it and not only loaded the window again. */
+  let takesKeys = false;
+  const wishes = cell(0);
+  const takeKeys = () => {
+    takesKeys = true;
+    wishes.set(wishes.get() + 1);
+  };
+  /** Who had the keyboard before. */
+  let before: Element | null = null;
+  front.subscribe(keep);
+  open.subscribe(() => {
+    keep();
+    if (open.get()) {
+      before = document.activeElement;
+      takeKeys();
+    } else if (document.activeElement?.closest('.term') && before instanceof HTMLElement) before.focus();
+  });
+
+  const place = (): Place => {
+    const chat = v.base.chats.get().find((c) => c.id === v.app.chat.get());
+    const profile = v.base.profiles.get().find((p) => p.id === v.app.profile.get());
+    return { folder: chat?.folder ?? profile?.folder ?? v.app.folder.get(), ...size };
+  };
+  const show = (id: string) => {
+    front.set({ ...front.get(), [v.app.profile.get()]: id });
+    takeKeys();
+  };
+
+  let nth = 0;
+  /** One request at a time: two at once may overtake each other and swap the letters. */
+  const typing = (id: string) => {
+    let waiting = '';
+    let busy = false;
+    return async (text: string) => {
+      waiting += text;
+      if (busy) return;
+      busy = true;
+      while (waiting) {
+        const next = waiting;
+        waiting = '';
+        nth = Math.max(nth + 1, Date.now() * 1000);
+        // The core may be on its way back. It may also have written this already, and the number keeps it from doing so twice.
+        for (let tries = 0; tries < 20; tries++) {
+          if (await v.call('write', { id, text: next, nth }).then(() => true, () => false)) break;
+          await new Promise((r) => setTimeout(r, 200));
+        }
+      }
+      busy = false;
+    };
+  };
+
+  function Screen({ id }: { id: string }) {
+    const host = useRef<HTMLDivElement>(null);
+    const focus = useRef(() => {});
+    useEffect(() => {
+      let last = 0;
+      let seen = Infinity;
+      // A program may have asked the terminal something. What was answered once must not be typed into the shell again.
+      let answers = false;
+      const type = typing(id);
+      const screen = openScreen(host.current!, {
+        onText: (text) => void (answers && type(text)),
+        onSize: (cols, rows) => {
+          size = { cols, rows };
+          void v.call('resize', { id, cols, rows }).catch(() => {});
+        },
+      });
+      const stop = v.follow<Said>('said', () => ({ id, after: last }), (said) => {
+        if ('seen' in said) seen = said.seen;
+        else if (said.seq > last) {
+          last = said.seq;
+          screen.write(said.line ?? `\r\n\x1b[90m[${said.gone}]\x1b[0m\x1b[?25l`);
+        }
+        if (!answers && last >= seen) screen.write('', () => (answers = true));
+      });
+      focus.current = screen.focus;
+      return () => {
+        stop();
+        screen.close();
+      };
+    }, [id]);
+    const wish = useLive(wishes);
+    useEffect(() => {
+      if (takesKeys) focus.current();
+      takesKeys = false;
+    }, [id, wish]);
+    return <div className="term-screen" ref={host} />;
+  }
+
+  function View() {
+    const at = useLive(v.app.profile);
+    const connected = useLive(v.base.connected);
+    const all = useLive(shells) ?? [];
+    const chosen = useLive(front)[at];
+    const [error, setError] = useState<string | null>(null);
+    const current = all.find((s) => s.id === chosen) ?? all.at(-1);
+    const attempt = (work: Promise<unknown>) => void work.then(() => setError(null), (e: Error) => setError(e.message));
+    useEffect(() => {
+      if (connected) attempt(v.call('first', place()));
+    }, [at, connected]);
+    const close = async (id: string) => {
+      const isLast = all.every((s) => s.id === id);
+      await v.call('close', { id });
+      if (isLast) open.set(false);
+      else if (id === current?.id) takeKeys();
+    };
+    return (
+      <div className="term">
+        <header>
+          <div className="term-tabs" role="tablist" aria-label="Shells">
+            {all.map((s) => {
+              const name = s.command ?? (s.folder.split(/[\\/]/).filter(Boolean).at(-1) || s.folder);
+              return (
+                <div key={s.id} className="term-tab" role="presentation" data-current={s === current}>
+                  <button role="tab" aria-selected={s === current} title={s.folder} onClick={() => show(s.id)}>
+                    <span>{name}</span>
+                    {s.ended !== undefined && <em>ended</em>}
+                  </button>
+                  <button aria-label={`Close ${name}`} onClick={() => attempt(close(s.id))}><X size={11} /></button>
+                </div>
+              );
+            })}
+          </div>
+          {current?.ended !== undefined && (
+            <Button size="sm" variant="ghost" onClick={() => attempt(v.call<string>('restart', { id: current.id, ...size }).then(show))}><RotateCw size={12} /> Restart</Button>
+          )}
+          <Button size="icon" variant="ghost" aria-label="New shell" onClick={() => attempt(v.call<string>('open', place()).then(show))}><Plus size={13} /></Button>
+          <Button size="icon" variant="ghost" aria-label="Hide the terminal" onClick={() => open.set(false)}><X size={13} /></Button>
+        </header>
+        {error && <p role="alert">{error}</p>}
+        {current && <Screen key={current.id} id={current.id} />}
+      </div>
+    );
+  }
+
+  v.add(Drawer, { title: 'Terminal', icon: SquareTerminal, open, render: View });
+  const toggle = () => open.set(!open.get());
+  v.add(Command, { title: 'Show or hide the terminal', keys: MAC ? '⌘J' : 'Ctrl+J', run: toggle }, { name: 'toggle' });
+
+  v.add(Shell, {
+    run: async (command) => {
+      const id = await v.call<string>('open', { ...place(), command });
+      show(id);
+      open.set(true);
+      const own = derived(() => shells.get()?.find((s) => s.id === id));
+      await new Promise<void>((resolve) => {
+        // The answer may be faster than the news of the shell.
+        let known = false;
+        const look = () => {
+          const shell = own.get();
+          known ||= shell !== undefined;
+          if (!known || (shell && shell.ended === undefined)) return;
+          stop();
+          resolve();
+        };
+        const stop = own.subscribe(look);
+        v.onStop(() => (stop(), resolve()));
+        look();
+      });
+    },
+  });
+
+  // Before the terminal gets it. On a Mac, Ctrl+J belongs to the shell.
+  const onKey = (e: KeyboardEvent) => {
+    if (e.code !== 'KeyJ' || !(MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat) toggle();
+  };
+  window.addEventListener('keydown', onKey, true);
+  v.onStop(() => window.removeEventListener('keydown', onKey, true));
+});

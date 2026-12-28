@@ -800,6 +800,8 @@ export class Core {
       stream.write({ type: 'state', name, value });
     };
     const check = () => {
+      // What ends with this core comes back with the next one, and the window need not notice.
+      if (this.stopped) return;
       for (const [name, { state, stop }] of followed) {
         if (this.states.get(name) === state && this.maySee(client, state)) continue;
         stop();

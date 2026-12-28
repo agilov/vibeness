@@ -160,7 +160,7 @@ test('tasks use everything and import nothing of the core', async () => {
   const sources = new Bun.Glob('**/*.{ts,tsx}').scanSync(path.join(import.meta.dir, '../features'));
   for (const name of sources) {
     const text = readFileSync(path.join(import.meta.dir, '../features', name), 'utf8');
-    for (const [, from] of text.matchAll(/from '([^']+)'/g)) expect(from).toMatch(/^(react|react-dom|lucide-react|@vibeness\/(sdk|sdk\/window|ui|markdown)|@features\/\w+|\.\/[\w.]+)$/);
+    for (const [, from] of text.matchAll(/from '([^']+)'/g)) expect(from).toMatch(/^(react|react-dom|lucide-react|@vibeness\/(sdk|sdk\/window|ui|markdown|terminal)|@features\/\w+|\.\/[\w.]+)$/);
   }
 });
 

@@ -4,12 +4,13 @@ import { EMPTY, isActive, statusOf, type Ask, type Chat, type ChatStatus, type C
 import type { Client } from '../base/clients.ts';
 import type { AgentInfo } from '../base/core.ts';
 import type { FeatureInfo } from '../base/features.ts';
+import type { Account } from './core.ts';
 import type { Profile, Setting, Settings, Value } from '../base/profiles.ts';
 import { cell, derived, type Cell, type Readable } from '../kernel/cell.ts';
 import { point, type AddOptions, type Choices, type Entry, type Point, type Verdict } from '../kernel/point.ts';
 
 export { cell, derived, EMPTY as NO_CHAT, isActive, point, statusOf };
-export type { AddOptions, AgentCommand, AgentInfo, Ask, Cell, Chat, ChatStatus, ChatSummary, Choices, Client, Entry, FeatureInfo, FileRef, Message, Option, Part, PlanEntry, Point, Profile, Readable, Rpc, Setting, Settings, Subagent, Value, Verdict };
+export type { Account, AddOptions, AgentCommand, AgentInfo, Ask, Cell, Chat, ChatStatus, ChatSummary, Choices, Client, Entry, FeatureInfo, FileRef, Message, Option, Part, PlanEntry, Point, Profile, Readable, Rpc, Setting, Settings, Subagent, Value, Verdict };
 
 export interface WindowApi {
   readonly id: string;

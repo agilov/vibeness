@@ -1,0 +1,9 @@
+#!/bin/sh
+# Claude Code as far as signing in goes. The login is a file in its folder; without a folder nobody is signed in.
+login="${CLAUDE_CONFIG_DIR:-/nowhere}/login"
+case "$1 $2" in
+  'auth status')
+    [ -n "$FAKE_OLD" ] && { echo 'error: unknown command'; exit 1; }
+    if [ -f "$login" ]; then echo "{\"loggedIn\": true, \"email\": \"$(cat "$login")\", \"subscriptionType\": \"max\"}"; else echo '{"loggedIn": false}'; exit 1; fi ;;
+  'auth login') printf 'Who are you? '; read -r who; printf %s "$who" > "$login" && echo "Hello $who" ;;
+esac

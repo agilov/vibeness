@@ -1,0 +1,5 @@
+#!/bin/sh
+# Antigravity: `FAKE_AGY` is the code with which it says whether somebody is signed in.
+[ "$1 $2" = 'login --status' ] || exit 0
+[ "$FAKE_AGY" = 2 ] && echo 'flag provided but not defined: -status' >&2
+exit "${FAKE_AGY:-1}"

@@ -8,6 +8,7 @@
       "@vibeness/sdk": ["./src/sdk/core.ts"],
       "@vibeness/sdk/window": ["./src/sdk/window.tsx"],
       "@vibeness/markdown": ["./src/window/markdown.tsx"],
+      "@vibeness/terminal": ["./src/window/terminal.ts"],
       "@features/*": ["./features/*/api.ts"]
     }
   },

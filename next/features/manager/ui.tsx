@@ -1,8 +1,9 @@
 import { Badge, Button, Input, Select, Switch } from '@vibeness/ui';
 import { Blocks } from 'lucide-react';
-import { useState } from 'react';
-import { feature, useLive, type FeatureInfo, type Setting, type Value } from '@vibeness/sdk/window';
+import { useEffect, useRef, useState } from 'react';
+import { feature, useLive, type Account, type AgentInfo, type FeatureInfo, type Setting, type Value } from '@vibeness/sdk/window';
 import { Page } from '@features/desktop';
+import { Shell } from '@features/terminal';
 import './manager.css';
 
 type Filter = 'all' | 'mine' | 'attention';
@@ -58,7 +59,58 @@ export default feature((v) => {
     );
   }
 
+  /** The same for every agent: its feature says how to ask and how to sign in. `again` is anything after which to look again. */
+  function Login({ agent: { id, missing, oneLogin, signIn }, again }: { agent: AgentInfo; again: string }) {
+    const shell = useLive(v.read(Shell));
+    const connected = useLive(v.base.connected);
+    // Undefined while it is being asked.
+    const [account, setAccount] = useState<Account | null | undefined>(undefined);
+    const [error, setError] = useState<string | null>(null);
+    const [ended, setEnded] = useState(0);
+    const own = useRef<HTMLDivElement>(null);
+    const [copied, setCopied] = useState(false);
+    useEffect(() => {
+      if (missing || !connected) return;
+      let late = false;
+      const set = (found: Account | null, reason: string | null) => {
+        if (late) return;
+        setAccount(found);
+        setError(reason);
+      };
+      void v.base.call<Account | null>('agents.account', { agent: id }).then((found) => set(found, null), (e: Error) => set(null, e.message));
+      return () => void (late = true);
+    }, [id, missing, connected, again, ended]);
+    if (missing) return <p className="mgr-login">{missing}</p>;
+    if (!signIn && !account) return null;
+    const run = () =>
+      void shell!.value.run(signIn!).then(() => {
+        setEnded((n) => n + 1);
+        // The drawer may cover it.
+        own.current?.scrollIntoView({ block: 'nearest' });
+      }, (e: Error) => setError(e.message));
+    return (
+      <div ref={own} className="mgr-login" role="group" aria-label="Login">
+        <span data-out={account?.signedIn === false}>
+          {account === undefined ? 'Looking who is signed in…' : account === null ? 'Not known whether somebody is signed in' : !account.signedIn ? 'Nobody is signed in' : account.name ? `Signed in: ${account.name}` : 'Signed in'}
+        </span>
+        {signIn && account !== undefined && (shell ? (
+          <Button size="sm" variant={account?.signedIn ? 'ghost' : 'outline'} onClick={run}>{account?.signedIn ? 'Sign in again' : 'Sign in'}</Button>
+        ) : !account?.signedIn && (
+          <>
+            <code>{signIn}</code>
+            <Button size="sm" variant="ghost" onClick={() => void navigator.clipboard.writeText(signIn).then(() => setCopied(true), (e: Error) => setError(e.message))}>{copied ? 'Copied' : 'Copy'}</Button>
+            {!oneLogin && <small>In a terminal outside of Vibeness, this signs in for the computer and not for a profile.</small>}
+          </>
+        ))}
+        {error && <p role="alert" className="mgr-needs">{error}</p>}
+      </div>
+    );
+  }
+
   function Row({ f, error }: { f: FeatureInfo; error: string | null }) {
+    const at = useLive(v.app.profile);
+    const settings = JSON.stringify(useLive(v.base.settings)[f.id]);
+    const agents = useLive(v.base.agents).filter((a) => a.id.split('.')[0] === f.id);
     const [adds, setAdds] = useState<Array<{ point: string; key: string }> | null>(null);
     const [open, setOpen] = useState(false);
     const [refused, setRefused] = useState<string | null>(null);
@@ -74,6 +126,7 @@ export default feature((v) => {
           {f.needs && f.needs !== 'broken' && <p className="mgr-needs">{NEEDS[f.needs]}</p>}
           {refused && <p role="alert" className="mgr-needs">{refused}</p>}
           {error && <pre role="alert">{error}</pre>}
+          {agents.map((a) => <Login key={`${at} ${a.id}`} agent={a} again={`${settings} ${open}`} />)}
           {open && f.settings.length > 0 && <Fields f={f} />}
           {adds && <p className="mgr-adds">{adds.length ? adds.map((a) => a.point).join(' · ') : 'Adds nothing in the core'}</p>}
         </div>

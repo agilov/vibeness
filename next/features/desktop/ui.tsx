@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Button } from '@vibeness/ui';
 import { cell, Composer, feature, Feed, NO_CHAT, One, Root, useDerived, useLive } from '@vibeness/sdk/window';
-import { Page, Panel, Sidebar } from './api.ts';
+import { Drawer, Page, Panel, Sidebar } from './api.ts';
 import './desktop.css';
+
+const HEIGHT = 'vibeness-next:drawer';
 
 export default feature((v) => {
   const none = cell(NO_CHAT);
@@ -22,6 +24,30 @@ export default feature((v) => {
     );
   }
 
+  /** All drawers have one height, and it stays. */
+  const height = cell(Number(localStorage.getItem(HEIGHT)) || 280);
+  height.subscribe(() => localStorage.setItem(HEIGHT, String(height.get())));
+
+  function Drawn({ title, children }: { title: string; children: ReactNode }) {
+    const now = useLive(height);
+    const set = (next: number) => height.set(Math.round(Math.min(window.innerHeight * 0.7, Math.max(120, next))));
+    return (
+      <section className="desk-drawer" aria-label={title} style={{ height: now }}>
+        <div
+          className="desk-grip" role="separator" aria-orientation="horizontal" aria-label={`Height of ${title}`} aria-valuenow={now} tabIndex={0}
+          onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+          onPointerMove={(e) => e.currentTarget.hasPointerCapture(e.pointerId) && set(e.currentTarget.parentElement!.getBoundingClientRect().bottom - e.clientY)}
+          onKeyDown={(e) => {
+            if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+            e.preventDefault();
+            set(now + (e.key === 'ArrowUp' ? 20 : -20));
+          }}
+        />
+        {children}
+      </section>
+    );
+  }
+
   function Window() {
     const sidebar = useLive(v.read(Sidebar));
     const page = useLive(v.app.page);
@@ -29,6 +55,8 @@ export default feature((v) => {
     const panels = [...useLive(v.read(Panel)).values()];
     // As text, so that the same numbers are the same value.
     const counts = JSON.parse(useDerived(() => JSON.stringify([...v.read(Panel).get().values()].map((p) => p.value.count?.() ?? 0)), [])) as number[];
+    const drawers = [...useLive(v.read(Drawer)).values()];
+    const isOpen = JSON.parse(useDerived(() => JSON.stringify([...v.read(Drawer).get().values()].map((d) => d.value.open.get())), [])) as boolean[];
     const chatId = useLive(v.app.chat);
     const title = useLive(v.base.chats).find((c) => c.id === chatId)?.title;
     const connected = useLive(v.base.connected);
@@ -53,6 +81,11 @@ export default feature((v) => {
                   {counts[i]! > 0 && <span className="desk-count">{counts[i]}</span>}
                 </Button>
               ))}
+              {drawers.map(({ key, value: { icon: Icon, title: name, open: opened } }, i) => (
+                <Button key={key} variant={isOpen[i] ? 'secondary' : 'ghost'} size="sm" aria-pressed={isOpen[i]} onClick={() => opened.set(!opened.get())}>
+                  <Icon size={14} /> {name}
+                </Button>
+              ))}
             </nav>
           </header>
           <div className="desk-body">
@@ -69,6 +102,11 @@ export default feature((v) => {
               </section>
             )}
           </div>
+          {drawers.map((d, i) => isOpen[i] && (
+            <Drawn key={d.key} title={d.value.title}>
+              <One entry={{ ...d, value: d.value.render }} props={{}} />
+            </Drawn>
+          ))}
         </main>
       </div>
     );

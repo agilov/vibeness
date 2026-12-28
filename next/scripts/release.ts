@@ -35,7 +35,8 @@ async function shared(out: string): Promise<Record<string, string>> {
   const ui = path.join(ROOT, '../packages/ui/src/index.ts');
   const icons = Bun.resolveSync('lucide-react', ROOT);
   await bundle({ entrypoints: [ui], outdir: path.join(out, 'window', 'shared'), naming: `${entry('@vibeness/ui')}.js`, target: 'browser', external: [...REACT, 'lucide-react'], minify: true });
-  await bundle({ entrypoints: [path.join(ROOT, 'src/window/markdown.tsx')], outdir: path.join(out, 'window', 'shared'), naming: `${entry('@vibeness/markdown')}.js`, target: 'browser', external: REACT, minify: true });
+  for (const [name, file] of [['@vibeness/markdown', 'markdown.tsx'], ['@vibeness/terminal', 'terminal.ts']] as const)
+    await bundle({ entrypoints: [path.join(ROOT, 'src/window', file)], outdir: path.join(out, 'window', 'shared'), naming: `${entry(name)}.js`, target: 'browser', external: REACT, minify: true });
   await bundle({ entrypoints: [icons], outdir: path.join(out, 'window', 'shared'), naming: 'lucide-react.js', target: 'browser', external: REACT, minify: true });
   return Object.fromEntries(SHARED.map((n) => [n, `/assets/shared/${entry(n)}.js`]));
 }

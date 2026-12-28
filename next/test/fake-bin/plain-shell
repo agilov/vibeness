@@ -1,0 +1,3 @@
+#!/bin/sh
+# A shell without the settings of whoever runs the tests. Its prompt is `$ `.
+PS1='$ ' BASH_SILENCE_DEPRECATION_WARNING=1 HISTFILE=/dev/null exec /bin/bash --noprofile --norc -i

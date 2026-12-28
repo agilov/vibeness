@@ -1,9 +1,26 @@
-import { AgentKind, feature, findProgram, loginIn } from '@vibeness/sdk';
+import { AgentKind, askProgram, feature, findProgram, loginIn, type Account, type LoginOf } from '@vibeness/sdk';
+
+const KEYS = ['OPENAI_API_KEY', 'CODEX_API_KEY'];
+const env = loginIn('CODEX_HOME', '.codex', KEYS);
+
+async function account(profile: LoginOf): Promise<Account | null> {
+  const codex = findProgram('codex');
+  const own = env(profile);
+  const { code, out, errors } = codex ? await askProgram(codex, ['login', 'status'], own) : { code: null, out: '', errors: '' };
+  const said = `${out}\n${errors}`;
+  // Behind the dash it shows a part of the key.
+  if (code === 0 && !/not logged in/i.test(said) && /logged in/i.test(said)) return { signedIn: true, name: /logged in using (.+?)(?: - |$)/im.exec(said)?.[1] };
+  const key = KEYS.find((name) => ({ ...process.env, ...own })[name]?.trim());
+  if (key) return { signedIn: true, name: key };
+  return /not logged in/i.test(said) ? { signedIn: false } : null;
+}
 
 export default feature((v) =>
   v.add(AgentKind, {
     title: 'Codex',
-    env: loginIn('CODEX_HOME', '.codex', ['OPENAI_API_KEY', 'CODEX_API_KEY']),
+    env,
+    signIn: 'codex login',
+    account,
     careful: 'read-only',
     command: () => {
       if (!findProgram('codex')) return { missing: 'Codex is not installed: https://developers.openai.com/codex/cli' };

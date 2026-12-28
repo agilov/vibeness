@@ -1,4 +1,5 @@
 /** What the core half of a feature may import. Built into every feature, so it must hold no state. */
+import { execFile } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import type { Chat, ChatSummary } from '../base/chat.ts';
@@ -87,8 +88,8 @@ export interface AgentKind {
   env?(profile: LoginOf): Record<string, string | null>;
   /** How to sign in, as the user would type it in a terminal of the profile. */
   signIn?: string;
-  /** Whether somebody is signed in, and who. Without it, nobody knows before the first message. */
-  account?(profile: LoginOf): Account | Promise<Account>;
+  /** Whether somebody is signed in, and who. Null if it cannot be found out. Without it, nobody knows before the first message. */
+  account?(profile: LoginOf): Account | null | Promise<Account | null>;
   /** The mode in which it asks before every edit and command. Without one, pages and websites cannot use it. */
   careful?: string;
   /** How it runs without any tools but those behind `mcp`, for websites. Without this, they cannot use it. */
@@ -100,6 +101,17 @@ export const AgentKind = point.map<AgentKind>('base.agent');
 
 /** Finds a program as a terminal would, also when Vibeness was not started from one. */
 export { findBinaryInPath as findProgram } from '../../../packages/agent-core/src/binaries.ts';
+
+/** What a program answers. `env` is on top of the variables of Vibeness; null takes one away. `code` is null if it did not end by itself. */
+export const askProgram = (command: string, args: string[], env: Record<string, string | null> = {}): Promise<{ code: number | null; out: string; errors: string }> =>
+  new Promise((resolve) => {
+    // The last one is there when Vibeness itself was started by Claude Code.
+    const all = Object.fromEntries(Object.entries({ ...process.env, ...env, CLAUDECODE: null }).filter(([, value]) => value !== null)) as NodeJS.ProcessEnv;
+    const child = execFile(command, args, { env: all, timeout: 8_000 }, (error, out, errors) =>
+      resolve({ code: !error ? 0 : typeof error.code === 'number' ? error.code : null, out, errors }),
+    );
+    child.stdin?.end();
+  });
 
 /**
  * For agents that keep their login in a folder named by a variable, with the settings `login` (`computer`, `own` or
