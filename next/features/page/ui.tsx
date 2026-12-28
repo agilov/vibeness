@@ -1,7 +1,7 @@
 import { Camera, Crop, Crosshair, X } from 'lucide-react';
 import { useState } from 'react';
 import { cell, CHIP, derived, feature, isMac, useLive, type NewChip } from '@vibeness/sdk/window';
-import { AboveComposer, ComposerAction, ComposerMenu } from '@features/composer';
+import { AboveComposer, BeforeSend, ComposerAction, ComposerMenu } from '@features/composer';
 import { ToolLook } from '@features/feed';
 import { Card } from '@features/panel';
 import './page.css';
@@ -76,7 +76,39 @@ export default feature((v) => {
     else void v.call('tab', { ...tab, key }).catch(() => {});
   };
   // The agent works in the tab from which it was asked.
-  const stopSent = v.app.sent.subscribe(() => v.app.sent.get() && void v.call('sent', { key, message: v.app.sent.get() }).catch(() => {}));
+  const claim = (message: string) => {
+    sessionStorage.removeItem(SENDING);
+    void v.call('sent', { key, message }).catch(() => {});
+  };
+  const stopSent = v.app.sent.subscribe(() => v.app.sent.get() && claim(v.app.sent.get()!));
+  // The page may be loaded again before it has heard under which name its message was taken.
+  const SENDING = 'vibeness:sending';
+  v.add(BeforeSend, () => {
+    sessionStorage.setItem(SENDING, String(Date.now()));
+    return '';
+  });
+  const since = Number(sessionStorage.getItem(SENDING));
+  let stopLooking = () => {};
+  if (since && Date.now() - since < 10_000) {
+    // A new chat had no name yet. In any other one, somebody else may have written at the same time.
+    const own = v.app.chat.get();
+    const look = () => {
+      const chat = v.base.chats.get().find((c) => c.at >= since && (own === null || c.id === own));
+      if (!chat) return;
+      stopLooking();
+      const source = v.base.chat(chat.id);
+      const read = () => {
+        const message = source.get().messages.find((m) => m.role === 'user' && m.at >= since);
+        if (!message) return;
+        stopLooking();
+        claim(message.id);
+      };
+      stopLooking = source.subscribe(read);
+      read();
+    };
+    stopLooking = v.base.chats.subscribe(look);
+    look();
+  } else sessionStorage.removeItem(SENDING);
 
   // ── What the page says ──
 
@@ -117,6 +149,7 @@ export default feature((v) => {
   v.onStop(() => {
     leaveKey();
     stopSent();
+    stopLooking();
     stopBadge();
     window.removeEventListener('message', onMessage);
     window.removeEventListener('pagehide', leaveKey);

@@ -125,6 +125,26 @@ test('waits for new code, and tells what broke', async () => {
   await context.close();
 }, 60_000);
 
+test('a page that is loaded again while it sends is still the one that was asked', async () => {
+  const context = await browser.newContext();
+  const { page, field } = await open(context);
+  // The core has the message, and the page never hears so.
+  let isCut = false;
+  await page.route('**/__vibeness/call*', async (route) => {
+    if (isCut || !route.request().postData()?.includes('"chats.send"')) return route.continue();
+    isCut = true;
+    await route.fetch();
+    await page.goto(`${site.url}/shop.html?again`);
+  });
+  await field.fill('tool page_get_state {}');
+  await field.press('Enter');
+  const answer = await until('the answer', async () => Object.values(await chats()).flatMap((c) => (c.messages[0]?.parts[0]?.type === 'text' && c.messages[0].parts[0].text === 'tool page_get_state {}' && c.messages.length === 2 && statusOf(c) === 'idle' ? [textOf(c)] : [])).at(0), 15_000);
+  expect(isCut).toBe(true);
+  expect(answer).toContain('shop.html?again');
+  expect(answer).toContain('In the cart');
+  await context.close();
+}, 40_000);
+
 test('a question can be answered after the agent has been in the page', async () => {
   const context = await browser.newContext();
   const { page, panel, field, tool, chat } = await open(context);
