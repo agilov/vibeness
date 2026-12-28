@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { CoreOptions } from '../src/base/core.ts';
 import { buildRelease } from '../scripts/release.ts';
-import { accept, chatOf, DESKTOP, drop, Remote, startCore, temp, textOf, until, writeFeature } from './help.ts';
+import { accept, chatOf, DESKTOP, drop, Remote, repository, startCore, temp, textOf, until, writeFeature } from './help.ts';
 
 let release: string;
 let home: string;
@@ -29,7 +29,7 @@ const start = async (options: Partial<CoreOptions> = {}) => {
 /** What an agent and the user notice of the features. */
 async function whatIsThere({ owner, say }: Awaited<ReturnType<typeof start>>) {
   const { answer: tools } = await say('tools');
-  await owner.call('tasks.add', { title: 'Find me', brief: 'count 2', folder: home });
+  await owner.call('tasks.add', { title: 'Find me', brief: 'count 2', folder: repository(path.join(home, 'project')) });
   await owner.call('notes.add', { text: 'find me too' });
   const found = (await owner.call<Array<{ title: string }>>('search.find', { query: 'find me' })).map((f) => f.title);
   const states = Object.keys(await owner.states()).sort();
@@ -55,13 +55,14 @@ test('1. the order of loading changes nothing', async () => {
 test('2. every optional feature can be off, and the others work', async () => {
   const running = await start();
   const { owner, info, say } = running;
+  const project = repository(path.join(home, 'project'));
   for (const id of ['tasks', 'search', 'notes']) {
     await owner.call('features.set', { id, on: false });
     expect(await info(id)).toMatchObject({ on: false, hash: null });
     expect(Object.keys(await owner.states()).some((name) => name.startsWith(`${id}.`))).toBe(false);
     const { answer } = await say('tools');
     expect(answer).toBe({ tasks: 'notes_add', search: 'notes_add tasks_propose', notes: 'tasks_propose' }[id]!);
-    for (const [other, action, args] of [['tasks', 'tasks.add', { title: 'x', folder: home }], ['notes', 'notes.add', { text: 'x' }], ['search', 'search.find', { query: 'x' }]] as const) {
+    for (const [other, action, args] of [['tasks', 'tasks.add', { title: 'x', brief: 'x', folder: project }], ['notes', 'notes.add', { text: 'x' }], ['search', 'search.find', { query: 'x' }]] as const) {
       const call = owner.call(action, args);
       if (other === id) await expect(call).rejects.toThrow('There is no action');
       else await call;
@@ -145,23 +146,32 @@ test('a copy takes the place of the original, with its data, and gives it back',
 
 test('tasks use everything and import nothing of the core', async () => {
   const { owner, say } = await start();
-  const { answer } = await say('tool tasks_propose {"title":"Count","brief":"count 3"}');
+  const project = await owner.call<string>('chats.create', { folder: repository(path.join(home, 'project')), title: 'x' });
+  const { answer } = await say('tool tasks_propose {"title":"Count","brief":"count 3"}', project);
   expect(answer).toContain('T1');
   await owner.call('tasks.start', { id: 'T1' });
   const [task] = (await owner.states())['tasks.all'];
   await until('the work', () => textOf(chatOf(home, task.chat)) === '1 2 3 ');
   expect(chatOf(home, task.chat).messages[0]!.context![0]!.text).toContain('“Count”');
-  expect((await say('tools', task.chat)).answer).toBe('notes_add tasks_propose tasks_report');
+  expect((await say('tools', task.chat)).answer).toBe('notes_add tasks_report');
   expect(await owner.call('chats.remove', { chat: task.chat })).toMatchObject({ removed: false, verdict: 'deny' });
   await say('tool tasks_report {"summary":"Counted"}', task.chat);
-  expect((await owner.states())['tasks.all'][0]).toMatchObject({ state: 'started', result: 'Counted' });
-  await owner.call('tasks.finish', { id: 'T1', state: 'done' });
+  expect((await owner.states())['tasks.all'][0]).toMatchObject({ state: 'started', result: { summary: 'Counted' } });
+  await owner.call('tasks.drop', { id: 'T1' });
   expect(await owner.call('chats.remove', { chat: task.chat })).toMatchObject({ removed: true });
   const sources = new Bun.Glob('**/*.{ts,tsx}').scanSync(path.join(import.meta.dir, '../features'));
   for (const name of sources) {
     const text = readFileSync(path.join(import.meta.dir, '../features', name), 'utf8');
-    for (const [, from] of text.matchAll(/from '([^']+)'/g)) expect(from).toMatch(/^(react|react-dom|lucide-react|@vibeness\/(sdk|sdk\/window|ui|markdown|terminal)|@features\/\w+|\.\/[\w.]+)$/);
+    for (const [, from] of text.matchAll(/from '([^']+)'/g)) {
+      if (from!.startsWith('node:') && !name.endsWith('.tsx') && !name.endsWith('/api.ts')) continue;
+      expect(from).toMatch(/^(react|react-dom|lucide-react|@vibeness\/(sdk|sdk\/window|ui|markdown|terminal)|@features\/\w+|\.\/[\w.-]+)$/);
+    }
   }
+  // Node is only in the core.
+  const uses = (file: string): string[] =>
+    [...readFileSync(file, 'utf8').matchAll(/^(?:import|export) (?!type ).*from '([^']+)'/gm)].flatMap(([, from]) => [from!, ...(from!.startsWith('./') ? uses(path.join(path.dirname(file), from!)) : [])]);
+  for (const name of new Bun.Glob('*/ui.tsx').scanSync(path.join(import.meta.dir, '../features')))
+    expect(uses(path.join(import.meta.dir, '../features', name)).filter((from) => from.startsWith('node:'))).toEqual([]);
 });
 
 test('everybody sees only what is theirs', async () => {

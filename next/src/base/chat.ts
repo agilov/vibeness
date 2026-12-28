@@ -35,12 +35,16 @@ export interface Command {
   hint?: string;
 }
 
-/** A picture or a text that was sent along. The file itself is beside the journal. */
-export interface FileRef {
-  id: string;
-  name: string;
-  type: string;
-}
+/** Stands in the text of a message where a chip was put. */
+export const CHIP = '\uFFFC';
+export type Chip =
+  /** A picture or a text that was sent along. The file itself is beside the journal. */
+  | { kind: 'file'; id: string; name: string; type: string }
+  /** A file or folder of the project. */
+  | { kind: 'path'; path: string; folder?: true }
+  /** Something a feature describes for the agent, such as an element of a page. */
+  | { kind: 'note'; name: string; text: string };
+
 export interface Diff {
   path: string;
   before?: string;
@@ -58,7 +62,7 @@ type Of = { of?: string };
 export type ChatEvent =
   | { type: 'created'; id: string; folder: string; title: string; agent?: string; profile?: string; from?: Origin }
   | { type: 'renamed'; title: string }
-  | { type: 'user'; id: string; text: string; context: Array<{ feature: string; text: string }>; files?: FileRef[] }
+  | { type: 'user'; id: string; text: string; context: Array<{ feature: string; text: string }>; chips?: Chip[] }
   /** An agent process was started. `run` is its name at the one who holds it. `mode`: the only one it may work in. */
   | { type: 'start'; run: string; mode?: string }
   /** Something was sent to the agent: `line` is exactly what. */
@@ -135,7 +139,8 @@ export interface Message {
   doneAt?: number;
   parts: Part[];
   plan?: PlanEntry[];
-  files?: FileRef[];
+  /** In the order of their places in the text. */
+  chips?: Chip[];
   context?: Array<{ feature: string; text: string }>;
   error?: string;
   /** The agent got this in a new session and knows nothing of what was said before. */
@@ -313,7 +318,7 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
         ...chat,
         at: line.at,
         waiting: [...chat.waiting, e.id],
-        messages: [...chat.messages, { id: e.id, role: 'user', at: line.at, parts: [{ type: 'text', text: e.text }], context: e.context, ...(e.files && { files: e.files }) }],
+        messages: [...chat.messages, { id: e.id, role: 'user', at: line.at, parts: [{ type: 'text', text: e.text }], context: e.context, ...(e.chips && { chips: e.chips }) }],
       };
     case 'start':
       return { ...chat, run: { id: e.run, mode: e.mode ?? null, offered: false, seq: 0, calls: {}, sent: 0, ready: false, can: [], opening: null, session: null, told: {}, setting: null, working: false } };
@@ -427,6 +432,14 @@ function heard(chat: Chat): Chat {
   if (!chat.run) return chat;
   const same = chat.options.filter((o) => chat.wants[o.id] === o.current).map((o) => [o.id, o.current]);
   return { ...chat, run: { ...chat.run, told: { ...chat.run.told, ...Object.fromEntries(same) } } };
+}
+
+const nameOf = (chip: Chip) => (chip.kind === 'path' ? `@${chip.path}` : `[${chip.name}]`);
+
+/** A message in plain words, for titles, lists and searching. */
+export function wordsOf({ parts, chips = [] }: Pick<Message, 'parts' | 'chips'>): string {
+  let at = 0;
+  return parts.map((p) => (p.type === 'text' ? p.text : '')).join('').replaceAll(CHIP, () => (chips[at] ? nameOf(chips[at++]!) : ''));
 }
 
 export type ChatStatus = 'idle' | 'working' | 'asks' | 'failed' | 'broken';

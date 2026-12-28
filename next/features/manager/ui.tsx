@@ -72,12 +72,7 @@ export default feature((v) => {
     useEffect(() => {
       if (missing || !connected) return;
       let late = false;
-      const set = (found: Account | null, reason: string | null) => {
-        if (late) return;
-        setAccount(found);
-        setError(reason);
-      };
-      void v.base.call<Account | null>('agents.account', { agent: id }).then((found) => set(found, null), (e: Error) => set(null, e.message));
+      void v.base.call<Account | null>('agents.account', { agent: id }).catch(() => null).then((found) => late || setAccount(found));
       return () => void (late = true);
     }, [id, missing, connected, again, ended]);
     if (missing) return <p className="mgr-login">{missing}</p>;

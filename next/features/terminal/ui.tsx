@@ -29,14 +29,19 @@ export default feature((v) => {
     wishes.set(wishes.get() + 1);
   };
   /** Who had the keyboard before. */
-  let before: Element | null = null;
+  let before: { element: Element | null; at?: Range } = { element: null };
   front.subscribe(keep);
   open.subscribe(() => {
     keep();
     if (open.get()) {
-      before = document.activeElement;
+      const chosen = getSelection();
+      before = { element: document.activeElement, at: chosen?.rangeCount ? chosen.getRangeAt(0) : undefined };
       takeKeys();
-    } else if (document.activeElement?.closest('.term') && before instanceof HTMLElement) before.focus();
+    } else if (document.activeElement?.closest('.term') && before.element instanceof HTMLElement) {
+      before.element.focus();
+      // The composer would begin at its start again.
+      if (before.element.isContentEditable && before.at) getSelection()?.setBaseAndExtent(before.at.startContainer, before.at.startOffset, before.at.endContainer, before.at.endOffset);
+    }
   });
 
   const place = (): Place => {

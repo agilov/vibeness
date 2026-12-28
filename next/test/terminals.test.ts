@@ -140,7 +140,7 @@ test('commands are known before the first message of the next chat', async () =>
 
 test('what waits can be taken back or go first; texts go along', async () => {
   const chat = await owner.call<string>('chats.create', { folder, title: 'x' });
-  const send = (text: string, files?: object[]) => owner.call('chats.send', { chat, text, files });
+  const send = (text: string, chips?: object[]) => owner.call('chats.send', { chat, text, chips });
   await send('count 500 10');
   await until('the answer to begin', () => textOf(chatOf(home, chat)).startsWith('1 2'));
   for (const text of ['a', 'b', 'c']) await send(text);
@@ -150,9 +150,9 @@ test('what waits can be taken back or go first; texts go along', async () => {
   await until('the rest', () => statusOf(chatOf(home, chat)) === 'idle');
   expect(chatOf(home, chat).messages.filter((m) => m.role === 'user').map((m) => m.id).slice(1)).toEqual([c!, a!]);
   expect(await owner.call('chats.take', { chat, message: a })).toBe(false);
-  await send('look', [{ name: 'my notes.md', type: 'text/plain', data: Buffer.from('a "quoted"\nПривет').toString('base64') }]);
+  await send('look', [{ kind: 'file', name: 'my notes.md', type: 'text/plain', data: Buffer.from('a "quoted"\nПривет').toString('base64') }]);
   await until('the text', () => textOf(chatOf(home, chat)) === 'attachment:///my%20notes.md: a "quoted"\nПривет');
-  await expect(send('x', [{ name: 'x', type: 'text/plain', data: Buffer.from([0xff, 0xfe, 0x00]).toString('base64') }])).rejects.toThrow('not a text');
+  await expect(send('x', [{ kind: 'file', name: 'x', type: 'text/plain', data: Buffer.from([0xff, 0xfe, 0x00]).toString('base64') }])).rejects.toThrow('not a text');
   // Words that look like the place of a file are only words.
   await send('look "data":"vibeness-file:00000000000000000000000000000000"');
   await until('an answer', () => statusOf(chatOf(home, chat)) === 'idle' && textOf(chatOf(home, chat)) === 'no picture');

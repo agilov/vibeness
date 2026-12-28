@@ -85,7 +85,7 @@ test('each agent says who is signed in, for each profile', async () => {
   expect(await account('codex', work)).toEqual({ signedIn: true, name: 'ChatGPT' });
   // A folder that the user has chosen, and one that is not chosen yet.
   await owner.call('settings.set', { feature: 'claude', name: 'login', value: 'folder' }, work);
-  await expect(account('claude', work)).rejects.toThrow('not chosen yet');
+  expect(await account('claude', work)).toBeNull();
   await owner.call('settings.set', { feature: 'claude', name: 'path', value: home }, work);
   expect(await account('claude', work)).toEqual({ signedIn: false });
   await expect(owner.call('agents.account', { agent: 'nobody.agent' })).rejects.toThrow('nobody');
@@ -141,7 +141,8 @@ test('signing in from the page of features, in the login of the profile', async 
   await claude.getByText('Nobody is signed in').waitFor();
   await owner.call('settings.set', { feature: 'claude', name: 'login', value: 'folder' }, work);
   await claude.getByText('Not known whether somebody is signed in').waitFor();
-  await claude.getByRole('alert').getByText('not chosen yet').waitFor();
+  await claude.getByRole('button', { name: 'Sign in' }).click();
+  await claude.getByRole('alert').getByText('The folder of the login is not chosen yet').waitFor();
   expect(problems.filter((p) => !p.includes('500'))).toEqual([]);
 }, 40_000);
 

@@ -142,7 +142,7 @@ test('the drawer: button, keys, the keyboard goes back, height', async () => {
   await toggle(page);
   await drawer.waitFor({ state: 'detached' });
   await page.keyboard.type(', longer');
-  expect(await message.inputValue()).toBe('a draft, longer');
+  expect((await message.innerText()).trim()).toBe('a draft, longer');
   // The same shell, by the button.
   const [shell] = await shellsOf();
   await page.getByRole('button', { name: 'Terminal' }).click();
@@ -231,8 +231,8 @@ test('after loading the window again everything is there, and old questions are 
     await sees(page, /^answer [1-9]/);
     await Bun.sleep(300);
     expect((await rows(page)).at(-1)).toBe('$');
-    // Loading the window takes the keyboard from nobody.
-    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+    // Only the user gives it the keyboard.
+    expect(await page.evaluate(() => document.activeElement!.closest('.term'))).toBeNull();
   }
   await page.locator('.xterm').click();
   await press(page, 'echo "kept $KEPT"');

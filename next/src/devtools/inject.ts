@@ -32,7 +32,7 @@ addEventListener('message', ({ origin, source, data }) => {
       e.preventDefault();
       e.stopPropagation();
       document.documentElement.style.cursor = '';
-      frame.contentWindow!.postMessage({ vibeness: { picked: selectorOf(e.target as Element) } }, location.origin);
+      frame.contentWindow!.postMessage({ vibeness: { picked: { selector: selectorOf(e.target as Element), html: (e.target as Element).outerHTML.slice(0, 2_000) } } }, location.origin);
     },
     { capture: true, once: true },
   );

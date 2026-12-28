@@ -84,11 +84,11 @@ test('a picture goes to the agent, stays out of the journal, and is there after 
   await program.start();
   const owner = new Remote(program.url, program.token);
   const id = await owner.call<string>('chats.create', { folder: at, title: 'x' });
-  await owner.call('chats.send', { chat: id, text: 'look', files: [{ name: 'dot.png', type: 'image/png', data: PNG }] });
+  await owner.call('chats.send', { chat: id, text: 'look', chips: [{ kind: 'file', name: 'dot.png', type: 'image/png', data: PNG }] });
   await program.use(two);
   await until('the answer', () => textOf(chatOf(at, id)) === `image/png, ${Buffer.from(PNG, 'base64').length} bytes`);
   expect(readFileSync(chatFile(at, id), 'utf8')).not.toContain(PNG.slice(0, 40));
-  const [file] = chatOf(at, id).messages[0]!.files!;
+  const [file] = chatOf(at, id).messages[0]!.chips! as unknown as [{ id: string }];
   const get = (chat: string, name: string, token = program.token) => fetch(`${program.url}/file?chat=${chat}&id=${name}&token=${token}`);
   const response = await get(id, file!.id);
   expect(response.headers.get('content-type')).toBe('image/png');
@@ -96,7 +96,7 @@ test('a picture goes to the agent, stays out of the journal, and is there after 
   // Nothing else is served, whatever the name.
   for (const name of ['../../secrets.json', `../${id}/${file!.id}`, 'ffff']) expect((await get(id, name)).status).toBe(404);
   expect((await get(id, file!.id, 'guess')).status).toBe(403);
-  const send = (type: string, data: string) => owner.call('chats.send', { chat: id, text: 'x', files: [{ name: 'x', type, data }] });
+  const send = (type: string, data: string) => owner.call('chats.send', { chat: id, text: 'x', chips: [{ kind: 'file', name: 'x', type, data }] });
   await expect(send('image/svg+xml', PNG)).rejects.toThrow('neither a text nor a picture');
   await expect(send('image/png', '')).rejects.toThrow('empty');
   // A refused file refuses the message.

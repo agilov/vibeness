@@ -9,6 +9,7 @@ import type { Terminals } from '../base/terminals.ts';
 import type { Cell, Readable } from '../kernel/cell.ts';
 import { point, type AddOptions, type Point } from '../kernel/point.ts';
 
+export { wordsOf } from '../base/chat.ts';
 export { point };
 export type { AddOptions, Cell, Chat, ChatSummary, Client, Point, Readable, Settings };
 
@@ -40,6 +41,8 @@ export interface CoreApi {
   /** An error is shown at the feature, and the timer goes on. */
   every(ms: number, run: () => unknown): void;
   onStop(end: () => unknown): void;
+  /** For files of this feature that are not data, such as working copies: one folder for all profiles. It is made when it is asked for. */
+  readonly folder: string;
   /** Shells of the user. They stay while the core changes, so remember their ids. */
   terminals: Pick<Terminals, 'open' | 'has' | 'write' | 'resize' | 'close' | 'follow'>;
   chats: {
@@ -48,8 +51,10 @@ export interface CoreApi {
     has(id: string): boolean;
     /** Without an agent or wants, those of the profile. */
     create(chat: { profile: string; folder: string; title: string; agent?: string; wants?: Record<string, string> }): string;
-    send(id: string, text: string): Promise<void>;
+    send(id: string, text: string): Promise<string>;
     stop(id: string): void;
+    /** The agent is not needed any more. A message would start another, which goes on with the session. */
+    leave(id: string): Promise<void>;
   };
 }
 

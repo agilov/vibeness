@@ -1,54 +1,189 @@
-import { Select } from '@vibeness/ui';
-import { feature, useLive, type Chat, type Option } from '@vibeness/sdk/window';
-import { ComposerAction } from '@features/composer';
+import { Check, ChevronDown, ChevronRight, ChevronUp, Loader2, RotateCw } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { feature, keepInView, useLive, usePopover, type AgentInfo, type Chat, type Option } from '@vibeness/sdk/window';
+import { ComposerFooter } from '@features/composer';
+import { modelsOf, tierOf, usualOf, type Model } from './models.ts';
 import './choices.css';
 
-/** Two lists are enough beside the field: model, effort and mode. What else an agent offers is behind them. */
 export default feature((v) => {
-  function Choice({ option, value, onChoose }: { option: Option; value: string; onChoose(value: string): void }) {
-    // Longer lists begin with the usual ones, and names are clear by themselves.
-    const options = option.choices.map((c) => ({ value: c.id, label: c.name }));
-    return (
-      <span title={option.refused ? `${option.name}: ${option.refused}` : option.name} data-refused={Boolean(option.refused)}>
-        <Select className="choice" value={value} options={options} placeholder={option.name} onValueChange={onChoose} />
-      </span>
-    );
-  }
+  /** Which agents are being asked what they offer, and what came of it. */
+  const asking = new Set<string>();
 
-  function View({ chat }: { chat: Chat | null }) {
+  /** What there is to choose, and what is chosen, for this chat or the next one. */
+  function useChoices(chat: Chat | null) {
     const agents = useLive(v.base.agents);
     const client = useLive(v.base.client).kind;
     const start = useLive(v.app.start);
     const profile = useLive(v.app.profile);
     const kept = useLive(v.base.profiles).find((p) => p.id === profile)?.wants;
     const agent = agents.find((a) => a.id === (chat ? chat.agent : start.agent)) ?? agents[0];
-    if (!agent) return null;
     // Before the first answer, what the agent offered the last time.
-    const options = chat?.options.length ? chat.options : agent.options;
+    const options = chat?.options.length ? chat.options : (agent?.options ?? []);
     const wants = chat ? chat.wants : start.wants;
-    const mine = options.filter((o) => o.kind === 'model' || o.kind === 'effort' || (o.kind === 'mode' && client === 'owner'));
-    const choose = (id: string, value: string) => {
-      if (chat) void v.base.call('chats.configure', { chat: chat.id, option: id, value });
-      else v.app.start.set({ ...start, wants: { ...wants, [id]: value } });
+    const of = (kind: Option['kind']) => options.find((o) => o.kind === kind && (kind !== 'mode' || (client === 'owner' && !chat?.from)));
+    /** A choice waits until the agent has taken it, or stays when there is no process to take it. */
+    const valueOf = (o: Option | undefined) => (!o ? undefined : o.refused || chat?.run ? o.current : (wants[o.id] ?? o.current));
+    const choose = (picked: Record<string, string>) => {
+      if (!chat) return v.app.start.set({ ...start, wants: { ...wants, ...picked } });
+      for (const [option, value] of Object.entries(picked)) void v.base.call('chats.configure', { chat: chat.id, option, value });
     };
+    const chooseAgent = (id: string) => v.app.start.set({ agent: id, wants: kept?.[id] ?? {} });
+    return { agents, client, agent, model: of('model'), effort: of('effort'), mode: of('mode'), valueOf, choose, chooseAgent };
+  }
+
+  function AgentPicker({ agents, agent, onChoose }: { agents: AgentInfo[]; agent: AgentInfo; onChoose(id: string): void }) {
+    const { ref, isOpen, setOpen, close } = usePopover();
     return (
-      <div className="choices">
-        {chat ? (
-          <em>{agent.title}</em>
-        ) : (
-          <Select
-            className="choice"
-            value={agent.id}
-            options={agents.filter((a) => !a.missing).map((a) => ({ value: a.id, label: a.title }))}
-            onValueChange={(id) => v.app.start.set({ agent: id, wants: kept?.[id] ?? {} })}
-          />
+      <div className="vn-hm-wrap" ref={ref}>
+        <button type="button" className="vn-hm-trigger vn-harness-trigger" data-open={isOpen} aria-expanded={isOpen} aria-label={`Agent: ${agent.title}`} onClick={() => setOpen(!isOpen)}>
+          <span>{agent.title}</span><ChevronDown size={11} className="vn-hm-trigger-caret" />
+        </button>
+        {isOpen && (
+          <div ref={keepInView} className="vn-hm-popover vn-harness-menu" data-dir="up" role="menu" aria-label="Agent">
+            <div className="vn-md-header"><span>Agent</span></div>
+            <div className="vn-harness-list">
+              {agents.map((a) => (
+                <button key={a.id} type="button" role="menuitemradio" aria-checked={a.id === agent.id} className="vn-md-row" data-selected={a.id === agent.id} disabled={a.missing !== null} title={a.missing ?? a.title} onClick={() => { close(); onChoose(a.id); }}>
+                  <span className="vn-md-row-main"><span className="vn-md-row-name">{a.title}</span>{a.missing && <span className="vn-md-row-tier">Not installed</span>}</span>
+                  {a.id === agent.id && <span className="vn-md-row-right"><Check size={13} className="vn-hm-check" /></span>}
+                </button>
+              ))}
+            </div>
+          </div>
         )}
-        {mine.map((o) => (
-          // A choice waits until the agent has taken it, or stays when there is no process to take it.
-          <Choice key={o.id} option={o} value={o.refused ? o.current : (chat?.run ? o.current : (wants[o.id] ?? o.current))} onChoose={(value) => choose(o.id, value)} />
-        ))}
       </div>
     );
   }
-  v.add(ComposerAction, View, { order: -1 });
+
+  function View({ chat }: { chat: Chat | null }) {
+    const { agents, client, agent, model, effort, mode, valueOf, choose, chooseAgent } = useChoices(chat);
+    const { ref, isOpen, setOpen, close } = usePopover();
+    const [, redraw] = useState(0);
+    const [error, setError] = useState<string | null>(null);
+    const [showOld, setShowOld] = useState(false);
+    const [showModes, setShowModes] = useState(false);
+    const [efforts, setEfforts] = useState<string | null>(null);
+    const models = useMemo(() => modelsOf(model), [model]);
+    const id = agent?.id;
+    const isAsking = id !== undefined && asking.has(`${v.app.profile.get()} ${id}`);
+
+    const ask = (agentId: string) => {
+      const key = `${v.app.profile.get()} ${agentId}`;
+      if (asking.has(key)) return;
+      asking.add(key);
+      setError(null);
+      redraw((n) => n + 1);
+      void v.base.call('agents.ask', { agent: agentId }).catch((e: Error) => setError(e.message)).finally(() => {
+        asking.delete(key);
+        redraw((n) => n + 1);
+      });
+    };
+    // An agent that has never been used has not said yet what there is.
+    const isUnknown = agent !== undefined && agent.options.length === 0 && agent.commands.length === 0 && !agent.missing;
+    useEffect(() => {
+      if (isOpen && isUnknown && client === 'owner') ask(id!);
+      if (!isOpen) {
+        setShowOld(false);
+        setShowModes(false);
+        setEfforts(null);
+      }
+    }, [isOpen, isUnknown, id, client]);
+
+    // Shift+Tab in the field goes on to the next mode.
+    const next = mode && mode.choices[(mode.choices.findIndex((c) => c.id === valueOf(mode)) + 1) % mode.choices.length];
+    useEffect(() => {
+      if (!mode || !next) return;
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key !== 'Tab' || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || (e.target as HTMLElement).getAttribute('role') !== 'textbox') return;
+        e.preventDefault();
+        choose({ [mode.id]: next.id });
+      };
+      window.addEventListener('keydown', onKey);
+      return () => window.removeEventListener('keydown', onKey);
+    });
+
+    if (!agent) return null;
+    const current = valueOf(model);
+    const chosen = models.find((m) => m.variants.some((x) => x.id === current));
+    const isVariant = (m: Model) => m.variants.length > 1;
+    const modeNow = mode?.choices.find((c) => c.id === valueOf(mode));
+    const effortNow = effort?.choices.find((c) => c.id === valueOf(effort));
+    const tier = chosen && isVariant(chosen) ? chosen.variants.find((x) => x.id === current)!.tier : effortNow ? tierOf(effortNow.name) : '';
+    const refused = [model, effort, mode].find((o) => o?.refused);
+    const name = chosen?.name.replace(/\s*\(recommended\)\s*/i, '') ?? (isAsking ? 'Loading…' : 'Model');
+
+    const row = (m: Model) => {
+      const isChosen = m === chosen;
+      const choices = isVariant(m) ? m.variants.map((x) => ({ key: x.id, label: x.tier || m.name, isNow: x.id === current, pick: { [model!.id]: x.id } })) : (effort?.choices ?? []).map((c) => ({ key: c.id, label: tierOf(c.name), isNow: isChosen && c.id === valueOf(effort), pick: { ...(!isChosen && { [model!.id]: usualOf(m) }), [effort!.id]: c.id } }));
+      const isWide = efforts === m.name;
+      return (
+        <div key={m.name} className="vn-md-row-wrap">
+          <div className="choices-row">
+            <button type="button" role="menuitemradio" aria-checked={isChosen} className="vn-md-row" data-selected={isChosen} title={m.about ?? m.name} onClick={() => { if (!isChosen) choose({ [model!.id]: usualOf(m) }); close(); }}>
+              <span className="vn-md-row-main"><span className="vn-md-row-name">{m.name}</span>{isChosen && tier && <span className="vn-md-row-tier">{tier}</span>}</span>
+              {isChosen && <Check size={13} className="vn-hm-check" />}
+            </button>
+            {choices.length > 1 && <button type="button" className="choices-more" aria-label={`Effort of ${m.name}`} aria-expanded={isWide} onClick={() => setEfforts(isWide ? null : m.name)}><ChevronRight size={13} className="vn-md-chevron" /></button>}
+          </div>
+          {isWide && (
+            <div className="choices-efforts" role="group" aria-label={`Effort of ${m.name}`}>
+              {choices.map((c) => <button key={c.key} type="button" role="menuitemradio" aria-checked={c.isNow} className="vn-md-flyout-item" data-selected={c.isNow} onClick={() => { choose(c.pick); close(); }}>{c.label}</button>)}
+            </div>
+          )}
+        </div>
+      );
+    };
+
+    return (
+      <div className="vn-dual-picker choices" data-refused={Boolean(refused)} title={refused ? `${refused.name}: ${refused.refused}` : undefined}>
+        {!chat && agents.length > 1 && <AgentPicker agents={agents} agent={agent} onChoose={chooseAgent} />}
+        <div className="vn-hm-wrap" ref={ref}>
+          <button type="button" className="vn-hm-trigger" data-open={isOpen} aria-expanded={isOpen} aria-label={`Model: ${name}`} onClick={() => setOpen(!isOpen)}>
+            {chat && <span className="choices-agent">{agent.title}</span>}
+            {isAsking && !chosen && <Loader2 size={13} className="vn-hm-spin" aria-hidden="true" />}
+            <span className="vn-hm-trigger-model">{name}</span>
+            {tier && tier !== 'Default' && <span className="vn-hm-trigger-tier">{tier}</span>}
+            {modeNow && <span className="vn-hm-trigger-mode">({modeNow.name})</span>}
+            <ChevronDown size={11} className="vn-hm-trigger-caret" />
+          </button>
+          {isOpen && (
+            <div ref={keepInView} className="vn-hm-popover vn-model-menu" data-dir="up" role="menu" aria-label="Model">
+              <div className="vn-md-header">
+                <span>Model</span>
+                {client === 'owner' && <button type="button" className="vn-md-refresh-btn" aria-label="Ask again" title="Ask again" disabled={isAsking} onClick={() => ask(id!)}><RotateCw size={12} className={isAsking ? 'vn-hm-spin' : undefined} /></button>}
+              </div>
+              {error && <div className="choices-error" role="alert">{error}</div>}
+              {isAsking && models.length === 0 && <div className="vn-hm-skeleton-wrap"><div className="vn-hm-skeleton-label"><Loader2 size={11} className="vn-hm-spin" /><span>Asking {agent.title}…</span></div></div>}
+              {!isAsking && !error && models.length === 0 && <div className="choices-none">{agent.title} offers nothing to choose.</div>}
+              <div className="vn-md-list">
+                {models.filter((m) => !m.isOld).map(row)}
+                {models.some((m) => m.isOld) && (
+                  <div className="vn-hm-older">
+                    <button type="button" className="vn-hm-older-toggle" aria-expanded={showOld} onClick={() => setShowOld(!showOld)}><span>Older models ({models.filter((m) => m.isOld).length})</span>{showOld ? <ChevronUp size={12} /> : <ChevronDown size={12} />}</button>
+                    {showOld && models.filter((m) => m.isOld).map(row)}
+                  </div>
+                )}
+              </div>
+              {mode && mode.choices.length > 1 && (
+                <div className="vn-md-modes">
+                  <button type="button" className="vn-hm-older-toggle" aria-expanded={showModes} title="Shift+Tab goes on to the next" onClick={() => setShowModes(!showModes)}><span>Permission mode: {modeNow?.name ?? '–'}</span>{showModes ? <ChevronUp size={12} /> : <ChevronDown size={12} />}</button>
+                  {showModes && (
+                    <div className="vn-md-mode-list">
+                      {mode.choices.map((c) => (
+                        <button key={c.id} type="button" role="menuitemradio" aria-checked={c === modeNow} className="vn-md-row" data-selected={c === modeNow} onClick={() => { choose({ [mode.id]: c.id }); close(); }}>
+                          <span className="choices-mode"><span className="vn-md-row-name">{c.name}</span>{c.about && <small>{c.about}</small>}</span>
+                          {c === modeNow && <Check size={13} className="vn-hm-check" />}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+  v.add(ComposerFooter, View);
 });
