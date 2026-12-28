@@ -353,9 +353,19 @@ agent → page/core.ts → stream to the panel of that tab → postMessage → s
   open. `page_use_tab` changes to another one, and the user is asked.
 - **A tab is known by a secret of its own**, which others with the same key do not know. A call has a number that only its tab was told, so nobody else
   can answer it.
-- All tools but `page_use_tab` are `free`: what they do in that tab, every script there can do without an agent. What they return is marked as content.
+- All tools but `page_use_tab` are `free`: what they do in that tab, every script there can do without an agent. What they return is marked as content, and so
+  is an error that comes from the page.
 - **What cannot be prevented:** a script of the page can lie about its own page, write to the agent in the name of the user, and make a message belong to no
   tab. It gets nothing done in another tab with that.
+- **Nothing is written into the elements of the page**, or a framework that compares them with what the server has sent finds a difference. The room for the
+  docked panel is a sheet in `document.adoptedStyleSheets`, and only while it is needed.
+- **A modal dialog of the page makes everything outside of it dead.** So our elements move into it and back, in the top layer and without loading the frame again
+  (`moveBefore`). Safari cannot do that: there the panel folds while the dialog is open, and says why.
+- **At the first visit** there is the crystal and a word about it, so that a new user sees their page. If the browser does not show the panel, such as for
+  `frame-src 'none'`, the box says what to allow.
+- **Where an element was written:** React says file and line of it and of its components, Svelte too, and Vue the files. What is in an open shadow root has a selector with
+  ` >>> `, which our tools understand.
+- A page that swallows all keys keeps `⌘.` from us only if its script was there first.
 - After a reload, the tab is the same one. Looking is done again; a click says where it has led to.
 - What the core cannot know without the dev server is handed in (`CoreOptions.site`): the line in the source for a stack of the browser, and when files
   have stopped changing. Without it, as behind a proxy, these two are missing.
@@ -481,8 +491,8 @@ the SDK kept a variable of its own, so a feature did not notice changes in anoth
 
 ## Not solved
 
-- **In the page:** the lines of the source are known for React only; content in shadow roots and frames of the page is not seen; a page with a modal dialog open
-  makes the panel inert, too.
+- **In the page:** nothing is seen of what is inside its frames and closed shadow roots. If a framework removes an open modal dialog without closing it, the panel in it
+  loads again; what was typed stays.
 - **A call of a tool when the core crashes** is lost if it was running; one that comes later waits.
 - **A feature that hangs** stops the core until the program notices, five seconds later. Real isolation needs a process per feature.
 - **Old journals** only grow. A chat with 1,500 questions (12 MB) opens in one to two seconds; much longer ones need a beginning that was

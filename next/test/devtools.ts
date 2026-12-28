@@ -1,5 +1,6 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync } from 'node:fs';
 import path from 'node:path';
+import type { Page } from 'playwright';
 import { AGENT, freePort, until } from './help.ts';
 
 export const SITE = path.join(import.meta.dir, 'site');
@@ -12,6 +13,12 @@ export function copySite(): string {
   cpSync(SITE, copy, { recursive: true });
   return copy;
 }
+
+/** The panel is open, as for somebody who has used it before. At a first visit there is only the crystal. */
+export const withPanel = (page: Page) =>
+  page.addInitScript(() => {
+    if (window === window.top && !localStorage.getItem('vibeness:shell')) localStorage.setItem('vibeness:shell', '{"folded":false}');
+  });
 
 /** The site in its dev server, on Node. */
 export async function startSite(release: string, home: string, cwd = SITE, desktop = `${home}-desktop`, env: Record<string, string | undefined> = {}) {

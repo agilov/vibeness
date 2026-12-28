@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import path from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { buildRelease } from '../scripts/release.ts';
-import { startSite } from './devtools.ts';
+import { startSite, withPanel } from './devtools.ts';
 import { AGENT, chatOf, drop, git, Remote, repository, startCore, statusIn, temp, textOf, until, writeFeature } from './help.ts';
 
 /** Pictures go here when it is set. */
@@ -45,6 +45,7 @@ async function begin(name: string, { files = {}, env, scheme = 'dark' }: Begin =
   await page.addInitScript(() => {
     if (window === window.top && !sessionStorage.getItem('vibeness:shell')) sessionStorage.setItem('vibeness:shell', JSON.stringify({ dock: 'float', folded: false, hidden: false, wanted: { w: 400, h: 560, dockW: 420, x: 16, y: 16, fromRight: true, fromBottom: true } }));
   });
+  await withPanel(page);
   await page.goto(site.url);
   const panel = page.frameLocator('iframe[title=Vibeness]');
   const field = panel.getByLabel('Message', { exact: true });

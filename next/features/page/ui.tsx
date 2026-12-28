@@ -28,6 +28,7 @@ interface Picked {
   html: string;
   about?: string;
   stacks?: unknown;
+  files?: unknown;
 }
 interface Place {
   name: string;
@@ -118,9 +119,10 @@ export default feature((v) => {
     v.app.draft.set({ text: `${text}${text && !/\s$/.test(text) ? ' ' : ''}${chips.map(() => `${CHIP} `).join('')}`, chips: [...before, ...chips] });
   };
   const onPicked = async (picked: Picked[]) => {
-    const places = await Promise.all(picked.map(({ stacks }) => (stacks ? v.call<Place[]>('locate', { stacks }).catch(() => []) : [])));
+    const places = await Promise.all(picked.map(({ stacks, files }) => (stacks || files ? v.call<Place[]>('locate', { stacks, files }).catch(() => []) : [])));
     attach(picked.map((p, i) => chipOf(p, places[i]!)));
   };
+  let isFolded = false;
   const onMessage = ({ origin, source, data }: MessageEvent) => {
     const said = data?.vibeness;
     if (origin !== location.origin || source !== window.parent || !said) return;
@@ -131,6 +133,9 @@ export default feature((v) => {
       trouble.set(said.taken.error ? `Screenshot failed: ${said.taken.error}` : null);
       if (said.taken.data) attach([{ kind: 'file', ...said.taken }]);
     } else if (said.shell) {
+      // Whoever opens it wants to write. A draft that is set anew puts the keyboard into the field.
+      if (isFolded && !said.shell.folded && (document.activeElement ?? document.body) === document.body) v.app.draft.set({ ...v.app.draft.get() });
+      isFolded = said.shell.folded;
       // The header keeps clear of the buttons of the window, as anywhere else.
       for (const side of ['left', 'right'] as const) document.documentElement.style.setProperty(`--window-controls-inset-${side}`, `${said.shell.clear?.[side] ?? 0}px`);
     }

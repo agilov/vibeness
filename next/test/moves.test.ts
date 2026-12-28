@@ -4,7 +4,7 @@ import path from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { buildRelease } from '../scripts/release.ts';
 import type { CoreOptions } from '../src/base/core.ts';
-import { startSite, SITE } from './devtools.ts';
+import { startSite, SITE, withPanel } from './devtools.ts';
 import { accept, AGENT, chatOf, drop, linesOf, pickProfile, Remote, startCore, temp, textOf, until, writeFeature } from './help.ts';
 
 const SHOTS = process.env.SHOTS;
@@ -290,6 +290,7 @@ test('in both windows: a link is copied, pasted, and the chat is there', async (
     const page = await context.newPage();
     page.setDefaultTimeout(8_000);
     page.on('pageerror', (e) => problems.push(e.message));
+    await withPanel(page);
     await page.goto(url);
     return page;
   };

@@ -23,6 +23,8 @@ export interface Picked {
   about?: string;
   /** Of the element itself first, then of the components around it. The core finds the lines. */
   stacks?: Array<{ name: string; stack: string }>;
+  /** The same, where the framework knows the files by itself (Vue, Svelte). */
+  files?: Array<{ name: string; file: string; line?: number }>;
 }
 
 /** From the panel. */

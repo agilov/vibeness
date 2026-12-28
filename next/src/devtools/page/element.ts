@@ -4,8 +4,18 @@ import { toolsIn } from './layer.ts';
 export const oneLine = (text: string, most: number): string => text.replace(/\s+/g, ' ').trim().slice(0, most);
 export const textOf = (element: Element, most: number): string => oneLine((element as HTMLElement).innerText ?? element.textContent ?? '', most);
 
+/** Between the element with a shadow root and what is in it. Browsers have no selector for that; our tools understand it. */
+export const INTO = ' >>> ';
+/** Also in the open shadow roots of the page. */
+export function* everywhere<E extends Element = HTMLElement>(root: ParentNode, selector: string): Generator<E> {
+  yield* root.querySelectorAll<E>(selector);
+  for (const { shadowRoot } of root.querySelectorAll('*')) if (shadowRoot) yield* everywhere<E>(shadowRoot, selector);
+}
+
 /** Short, and yet only this one: an id, or up to five steps with what tells them from their neighbours. */
 export function selectorOf(element: Element): string {
+  const root = element.getRootNode();
+  const before = root instanceof ShadowRoot ? `${selectorOf(root.host)}${INTO}` : '';
   const steps: string[] = [];
   for (let at: Element | null = element; at && steps.length < 5; at = at.parentElement) {
     if (at.id) {
@@ -14,10 +24,10 @@ export function selectorOf(element: Element): string {
     }
     const { tagName } = at;
     const classes = [...at.classList].slice(0, 2).map((name) => `.${CSS.escape(name)}`).join('');
-    const same = [...(at.parentElement?.children ?? [])].filter((e) => e.tagName === tagName);
+    const same = [...(at.parentNode?.children ?? [])].filter((e) => e.tagName === tagName);
     steps.unshift(`${tagName.toLowerCase()}${classes}${same.length > 1 ? `:nth-of-type(${same.indexOf(at) + 1})` : ''}`);
   }
-  return steps.join(' > ');
+  return before + steps.join(' > ');
 }
 
 /** What React keeps at an element in development. */
@@ -37,12 +47,47 @@ const nameOf = (type: any): string | undefined => {
   return type && typeof type === 'object' ? type.displayName || nameOf(type.render ?? type.type) : undefined;
 };
 
+/** What Vue keeps at an element in development. It knows the file of a component, and no line. */
+interface VueInstance {
+  type: { name?: string; __name?: string; __file?: string };
+  parent: VueInstance | null;
+}
+const vueOf = (element: Element): VueInstance | null => {
+  for (let at: Element | null = element; at; at = at.parentElement) if ('__vueParentComponent' in at) return at.__vueParentComponent as VueInstance;
+  return null;
+};
+const vueName = ({ type }: VueInstance): string => type.name ?? type.__name ?? type.__file?.split(/[\\/]/).at(-1)?.replace(/\.\w+$/, '') ?? '';
+
+/** Svelte says at each element where it was written, and at a component where it was used. */
+interface SvelteMeta {
+  loc?: { file: string; line: number };
+  parent?: (SvelteMeta & { type?: string; file?: string; line?: number; componentTag?: string }) | null;
+}
+
+/** Where the element was written and its components are used, if the framework says it by itself. */
+export function filesOf(element: Element): Picked['files'] {
+  const files: NonNullable<Picked['files']> = [];
+  let inner = '';
+  for (let at = vueOf(element); at && files.length < 6; at = at.parent) {
+    // Some come from a package, such as those of the router.
+    if (at.type.__file && !at.type.__file.includes('/node_modules/')) files.push({ name: files.length > 0 ? inner : '', file: at.type.__file });
+    inner = vueName(at);
+  }
+  const { loc, parent } = (element as { __svelte_meta?: SvelteMeta }).__svelte_meta ?? {};
+  if (loc) files.push({ name: '', file: loc.file, line: loc.line });
+  for (let at = parent; at && files.length < 6; at = at.parent) if (at.type === 'component' && at.file) files.push({ name: at.componentTag ?? '', file: at.file, line: at.line });
+  return files.length > 0 ? files : undefined;
+}
+
 export function componentOf(element: Element): string | undefined {
   for (let fiber = fiberOf(element); fiber; fiber = fiber.return) {
     const name = nameOf(fiber.type);
     if (name) return name;
   }
-  return undefined;
+  const vue = vueOf(element);
+  if (vue) return vueName(vue) || undefined;
+  // Of Svelte, only the file is known, which is named after it.
+  return (element as { __svelte_meta?: SvelteMeta }).__svelte_meta?.loc?.file.split('/').at(-1)?.replace(/\.svelte$/, '');
 }
 
 /** Where the element and the components around it were written, as stacks: only the dev server can read them. */
@@ -92,4 +137,5 @@ export const describe = (element: Element): Picked => ({
   html: htmlOf(element, 800),
   about: aboutOf(element),
   stacks: stacksOf(element),
+  files: filesOf(element),
 });

@@ -8,7 +8,7 @@ import { statusOf } from '../src/base/chat.ts';
 import { lockHome } from '../src/platform/lock.ts';
 import { viteBuild } from '../src/platform/vite-build.ts';
 import { Program } from '../src/program/program.ts';
-import { startSite, SITE } from './devtools.ts';
+import { startSite, SITE, withPanel } from './devtools.ts';
 import { accept, AGENT, chatOf, drop, freePort, infoOf, linesOf, releases, Remote, startCore, temp, textOf, until, writeFeature } from './help.ts';
 
 const ODD = (how: string) => ({ command: 'node', args: [path.join(import.meta.dir, 'odd-agent.mjs'), how] });
@@ -94,6 +94,7 @@ test('a page cannot show only the button of a question', async () => {
   const browser = await chromium.launch();
   stops.push(() => browser.close());
   const page = await browser.newPage();
+  await withPanel(page);
   await page.goto(site.url);
   const show = async (crop: boolean) => {
     await page.evaluate(([src, crop]) => {

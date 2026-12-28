@@ -7,6 +7,7 @@ import { gzipSync } from 'node:zlib';
 import { chromium, type Browser } from 'playwright';
 import { buildRelease } from '../scripts/release.ts';
 import { startProxy } from '../src/devtools/proxy.ts';
+import { withPanel } from './devtools.ts';
 import { AGENT, drop, temp, until, writeFeature } from './help.ts';
 
 let folder: string;
@@ -54,6 +55,7 @@ test('in front of any server: its pages with the panel, a chat, and a tool, with
   page.setDefaultTimeout(5_000);
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(e.message));
+  await withPanel(page);
   await page.goto(`${url}old`);
   // It stays here, and the cookie holds here.
   expect(page.url()).toBe(`${url}new?x=1`);

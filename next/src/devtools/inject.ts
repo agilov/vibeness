@@ -4,16 +4,16 @@
  */
 import type { ToPage } from './messages.ts';
 import { listen } from './page/console.ts';
-import { openLayer } from './page/layer.ts';
+import { hear, openLayer } from './page/layer.ts';
 import { pick } from './page/picker.ts';
 import { chooseArea, take } from './page/picture.ts';
-import { openShell } from './page/shell.ts';
+import { openShell, type Shell } from './page/shell.ts';
 import { runTool } from './page/tools.ts';
 
+let shell: Shell | null = null;
+
 function start(src: string): void {
-  listen();
-  openLayer();
-  const shell = openShell(src);
+  const shell = open(src);
   const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
   const room = () => ({ ...shell.room(), top: 0, height: innerHeight });
 
@@ -26,7 +26,7 @@ function start(src: string): void {
     told = JSON.stringify(tab);
     shell.tell({ tab });
   };
-  document.addEventListener('visibilitychange', () => tellTab());
+  hear('visibilitychange' as 'focus', () => tellTab());
   // Nothing tells of `pushState` or of another title in every browser.
   setInterval(() => tellTab(), 1_000);
 
@@ -55,7 +55,7 @@ function start(src: string): void {
     }
   };
 
-  window.addEventListener('message', ({ origin, source, data }) => {
+  hear('message', ({ origin, source, data }) => {
     if (origin !== location.origin || source !== shell.frame.contentWindow || !data?.vibeness) return;
     const message = data.vibeness as ToPage;
     if ('hello' in message) {
@@ -77,15 +77,28 @@ function start(src: string): void {
   });
 }
 
+function open(src: string): Shell {
+  const made = (shell = openShell(src));
+  openLayer({ onMoved: () => made.draw(), onBlocked: made.blocked });
+  return made;
+}
+
 // A page in a frame of another one that has Vibeness, or the script twice in one page.
 const already = Symbol.for('vibeness.page');
 if (window === window.top && !(already in window)) {
   Object.defineProperty(window, already, { value: true });
   const src = (document.currentScript as HTMLScriptElement | null)?.dataset.panel ?? '/__vibeness/panel';
-  try {
-    start(src);
-  } catch (error) {
-    // Never at the cost of the page.
-    console.warn('Vibeness could not start in this page:', error);
-  }
+  const begin = () => {
+    try {
+      start(src);
+    } catch (error) {
+      // Never at the cost of the page.
+      console.warn('Vibeness could not start in this page:', error);
+    }
+  };
+  // The earlier it is in the page, the more it hears. The rest waits until there is a body.
+  listen();
+  hear('keydown', (e) => shell?.onKey(e), { capture: true });
+  if (document.body) begin();
+  else document.addEventListener('readystatechange', begin, { once: true });
 }

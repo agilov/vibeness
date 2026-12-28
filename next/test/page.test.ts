@@ -6,7 +6,7 @@ import { chromium, webkit, type Browser, type BrowserContext, type Page } from '
 import { buildRelease } from '../scripts/release.ts';
 import type { Chat } from '../src/base/chat.ts';
 import { statusOf } from '../src/base/chat.ts';
-import { copySite, startSite } from './devtools.ts';
+import { copySite, startSite, withPanel } from './devtools.ts';
 import { chatOf, drop, Remote, temp, until } from './help.ts';
 
 const SHOTS = process.env.SHOTS;
@@ -27,11 +27,12 @@ afterAll(() => {
   drop(project);
 });
 
-async function open(context: BrowserContext, at = '/') {
+async function open(context: BrowserContext, at = '/', isFirst = false) {
   const page = await context.newPage();
   page.setDefaultTimeout(5_000);
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(e.message));
+  if (!isFirst) await withPanel(page);
   await page.goto(`${site.url}${at}`);
   return { page, problems, ...(await partsOf(page)) };
 }
