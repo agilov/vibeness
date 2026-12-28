@@ -8,7 +8,7 @@ import path from 'node:path';
 import { chromium } from 'playwright';
 import { buildRelease } from '../scripts/release.ts';
 import { statusOf } from '../src/base/chat.ts';
-import { copySite, startSite } from './devtools.ts';
+import { copySite, startSite, withPanel } from './devtools.ts';
 import { chatOf, drop, Remote, temp, textOf, until } from './help.ts';
 
 const [, , agent = 'claude', model] = process.argv;
@@ -24,6 +24,7 @@ const site = await startSite(await buildRelease(path.join(folder, 'r'), '1'), ho
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ viewport: { width: 1300, height: 860 } });
+  await withPanel(page);
   await page.goto(`${site.url}/shop.html`);
   const panel = page.frameLocator('iframe[title=Vibeness]');
   const field = panel.getByRole('textbox', { name: 'Message' });

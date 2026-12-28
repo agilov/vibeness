@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { chromium, type Browser } from 'playwright';
 import { buildPackage } from '../scripts/devtools-package.ts';
+import { withPanel } from './devtools.ts';
 import { AGENT, drop, freePort, temp, until, writeFeature } from './help.ts';
 
 const MODULES = path.join(import.meta.dir, '../../node_modules');
@@ -66,6 +67,7 @@ test('installed in a project with Vite, on Node: the panel, a chat, a tool with 
   page.setDefaultTimeout(8_000);
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(e.message));
+  await withPanel(page);
   await page.goto(url);
   const panel = page.frameLocator('iframe[title=Vibeness]');
   await panel.getByLabel('Message', { exact: true }).fill('tool page-theme_reset');
@@ -112,6 +114,7 @@ test('its command goes in front of a server without Vite, on Node and on Bun', a
     await until('the panel', async () => (await fetch(`http://localhost:${port}/__vibeness/panel`)).ok, 15_000);
     const page = await browser.newPage();
     page.setDefaultTimeout(8_000);
+    await withPanel(page);
     await page.goto(`http://localhost:${port}/`);
     const panel = page.frameLocator('iframe[title=Vibeness]');
     // Nobody has said which agent, so that comes first; the ones of this test are only half there.

@@ -1,3 +1,5 @@
+import { hear } from './layer.ts';
+
 export interface Logged {
   level: string;
   text: string;
@@ -34,8 +36,8 @@ export function listen(): void {
       return original.apply(this, said);
     };
   }
-  window.addEventListener('error', (e) => keep('error', [e.error ?? e.message]));
-  window.addEventListener('unhandledrejection', (e) => keep('error', ['Unhandled rejection:', e.reason]));
+  hear('error', (e) => keep('error', [e.error ?? e.message]));
+  hear('unhandledrejection', (e) => keep('error', ['Unhandled rejection:', e.reason]));
 }
 
 export const logs = (level = 'all'): Logged[] => logged.filter((l) => level === 'all' || l.level === level);

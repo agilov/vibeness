@@ -1,20 +1,26 @@
 import { errorsSince, logs, type Logged } from './console.ts';
 import { Cursor, standsStill } from './cursor.ts';
-import { componentOf, htmlOf, oneLine, selectorOf, stacksOf, textOf } from './element.ts';
-import { isOurs, sleep } from './layer.ts';
+import { componentOf, everywhere, filesOf, htmlOf, INTO, oneLine, selectorOf, stacksOf, textOf } from './element.ts';
+import { isOurs, openModal, sleep } from './layer.ts';
 import { take } from './picture.ts';
 
 type Args = Record<string, unknown>;
 const text = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null);
 const number = (value: unknown, otherwise: number): number => (typeof value === 'number' && Number.isFinite(value) ? value : otherwise);
 const shown = ({ level, text, at }: Logged) => ({ level, text, at: new Date(at).toISOString() });
-const main = () => document.getElementById('root') ?? document.body;
+/** What the user can use. A dialog may be anywhere beside the root of the application. */
+const main = (): HTMLElement => openModal() ?? document.body;
 
 const CLICKABLE = 'button, a, [role="button"], [role^="menuitem"], [role="tab"], [role="option"], [role="checkbox"], [role="switch"], summary, label, input[type="submit"], input[type="button"]';
 const FIELDS = `${CLICKABLE}, input, textarea, select, [contenteditable="true"]`;
 
 function bySelector(selector: string): HTMLElement {
-  const found = document.querySelector<HTMLElement>(selector);
+  let found: HTMLElement | null = null;
+  let root: Document | ShadowRoot | null | undefined = document;
+  for (const part of selector.split(INTO)) {
+    found = root?.querySelector<HTMLElement>(part) ?? null;
+    root = found?.shadowRoot;
+  }
   if (!found || isOurs(found)) throw new Error(`There is no element for the selector ${selector}`);
   return found;
 }
@@ -25,7 +31,7 @@ function find({ selector, text: words }: Args, among: string): HTMLElement {
   if (wanted) return bySelector(wanted);
   const needle = text(words)?.toLowerCase();
   if (!needle) throw new Error('Say which element: `selector` or `text`');
-  const found = [...document.body.querySelectorAll<HTMLElement>(among)]
+  const found = [...everywhere(main(), among)]
     .filter((e) => !isOurs(e) && e.getClientRects().length > 0)
     .map((element) => ({ element, said: (element.innerText || element.getAttribute('aria-label') || (element as HTMLInputElement).value || '').trim().toLowerCase() }))
     .filter(({ said }) => typeof said === 'string' && said.includes(needle))
@@ -38,10 +44,11 @@ let cursor: Cursor | null = null;
 
 const TOOLS: Record<string, (args: Args) => unknown> = {
   get_state() {
-    const elements = [...main().querySelectorAll<HTMLElement>(FIELDS)].filter((e) => !isOurs(e) && e.getClientRects().length > 0);
+    const elements = [...everywhere(main(), FIELDS)].filter((e) => !isOurs(e) && e.getClientRects().length > 0);
     return {
       url: location.href,
       title: document.title,
+      ...(openModal() && { dialog: 'A modal dialog is open. Only what is in it can be used.' }),
       viewport: { width: innerWidth, height: innerHeight },
       scroll: { y: Math.round(scrollY), height: document.documentElement.scrollHeight },
       text: textOf(main(), 1_500),
@@ -93,6 +100,7 @@ const TOOLS: Record<string, (args: Args) => unknown> = {
       box: { x: Math.round(left), y: Math.round(top), width: Math.round(width), height: Math.round(height) },
       html: htmlOf(element, Math.min(50_000, Math.max(1, number(max_length, 8_000)))),
       stacks: stacksOf(element),
+      files: filesOf(element),
     };
   },
 

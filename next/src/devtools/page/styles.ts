@@ -37,6 +37,17 @@ button { margin: 0; font: inherit; cursor: pointer; }
 .crystal:focus-visible { outline: 2px solid #5fa38e; outline-offset: -3px; border-radius: 8px; }
 .dot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: #5fa38e; }
 .dot[data-badge=asks] { background: #f59e0b; }
+.note {
+  position: fixed; z-index: 7; transform: translateY(-50%); max-width: min(300px, 70vw); padding: 6px 10px; border: 1px solid #5fa38e; border-radius: 8px;
+  background: #18181d; color: #f4f4f5; font: 12px/1.4 ${FONT}; box-shadow: 0 10px 30px rgb(0 0 0 / 45%);
+}
+.sorry { flex: 1; align-self: center; padding: 24px; color: #f4f4f5; font: 13px/1.5 ${FONT}; overflow-wrap: anywhere; }
+.sorry-title { margin-bottom: 6px; font-weight: 600; }
+.sorry-text { margin-bottom: 14px; color: #a1a1b0; }
+.sorry-code { color: #9fc9b8; font: 12px ${MONO}; }
+.sorry-button { margin-right: 8px; padding: 4px 12px; border: 1px solid #3d3d4a; border-radius: 6px; background: none; color: #f4f4f5; font-size: 12px; }
+.keys { position: fixed; top: 0; left: 0; width: 1px; height: 1px; border: 0; opacity: 0; }
+.pane { position: fixed; pointer-events: auto; cursor: crosshair; }
 .grip { position: absolute; z-index: 5; touch-action: none; }
 .grip[data-side=n], .grip[data-side=s] { left: 8px; right: 8px; height: 5px; cursor: ns-resize; }
 .grip[data-side=e], .grip[data-side=w] { top: 8px; bottom: 8px; width: 5px; cursor: ew-resize; }

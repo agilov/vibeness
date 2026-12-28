@@ -3,7 +3,7 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Program } from '../src/program/program.ts';
-import { startSite, SITE } from './devtools.ts';
+import { startSite, SITE, withPanel } from './devtools.ts';
 import { AGENT, drop, freePort, releases, Remote, repository, startCore, temp, writeFeature, openSettings, openPanel, pickProfile, willPick } from './help.ts';
 
 /** Pictures go here when it is set. */
@@ -35,6 +35,7 @@ async function open(url: string) {
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(e.message));
   page.on('console', (m) => m.type() === 'error' && !m.text().includes('ERR_') && problems.push(m.text()));
+  await withPanel(page);
   await page.goto(url);
   return { page, problems };
 }
