@@ -22,8 +22,8 @@ const begin = async (name: string) => {
 test('chats are found by what was said, in any form of a word, and only where they belong', async () => {
   const { home, running, find, titles } = await begin('words');
   const { owner } = running;
-  const say = async (title: string, text: string, profile?: string, from?: object) => {
-    const chat = await owner.call<string>('chats.create', { folder, title, from }, profile);
+  const say = async (title: string, text: string, profile?: string) => {
+    const chat = await owner.call<string>('chats.create', { folder, title }, profile);
     await running.say(text, chat);
     return chat;
   };
@@ -31,7 +31,6 @@ test('chats are found by what was said, in any form of a word, and only where th
   await say('Корзина', 'посчитай сумму в AcpSessionManager');
   const work = await owner.call<string>('profiles.add', { name: 'Work' });
   await say('На работе', 'секретный деплой', work);
-  await say('Гость', 'деплой от чужих', undefined, { kind: 'guest', site: 'https://example.com' }).catch(() => {});
   expect(await titles('деплоя')).toEqual(['Сервер']);
   expect((await find('магазин деплой'))[0]).toMatchObject({ chat: deploy });
   expect((await find('деплоя'))[0]!.detail).toContain('деплой для магазина');

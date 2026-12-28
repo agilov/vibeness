@@ -261,7 +261,7 @@ export default feature((v) => {
 
   // ── What agents may do ──
 
-  /** Not for chats in which a page or a website writes: a task gets more rights than they have. */
+  /** Not for chats in which a page writes: a task gets more rights than they have. */
   const mayPropose = (chat: Chat) => !chat.from && !workOf(chat);
   v.add(AgentTool, {
     ...PROPOSE,

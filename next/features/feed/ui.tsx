@@ -186,7 +186,6 @@ export default feature((v) => {
   function Asks({ chat }: { chat: Chat | null }) {
     const client = useLive(v.base.client);
     if (!chat || chat.asks.length === 0) return null;
-    if (client.kind === 'guest') return <p className="feed-anew">The owner has to answer the agent.</p>;
     const inFrame = client.kind === 'project' && !client.answers;
     return (
       <div className="feed-asks">

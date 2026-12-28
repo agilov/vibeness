@@ -245,7 +245,7 @@ export default feature((v) => {
             <p>It shows a link to be entered here. With <code>--relay wss://…</code> it is reached from everywhere, and with <code>--direct https://…</code> at an address of its own.</p>
           </div>
         )}
-        <p className="hosts-note">Only add computers that are yours: whoever is let in there can run commands on it. Logins and secrets stay where they are, so agents are signed in on each host. Tasks, websites and importing work on this computer only.</p>
+        <p className="hosts-note">Only add computers that are yours: whoever is let in there can run commands on it. Logins and secrets stay where they are, so agents are signed in on each host. Tasks and importing work on this computer only.</p>
       </div>
     );
   }

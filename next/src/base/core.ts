@@ -15,9 +15,9 @@ import { TALK } from '../hosts/link.ts';
 import type { Build } from '../platform/builder.ts';
 import { closeDialog, pickFolder } from '../platform/pick-folder.ts';
 import type { AgentCommand, Agents } from '../program/agents.ts';
-import { AgentKind, AgentTool, CanRemoveChat, ChatTools, PromptContext, type Confined, type CoreApi, type LoginOf, type Mark, type McpServer, type StateOptions, type Tool } from '../sdk/core.ts';
+import { AgentKind, AgentTool, CanRemoveChat, PromptContext, type CoreApi, type LoginOf, type Mark, type McpServer, type StateOptions, type Tool } from '../sdk/core.ts';
 import type { Judgement } from './acp.ts';
-import { CHIP, summaryOf, type Chat, type ChatEvent, type ChatSummary, type Command, type JournalLine, type Option, type Rpc } from './chat.ts';
+import { summaryOf, type Chat, type ChatEvent, type ChatSummary, type Command, type JournalLine, type Option, type Rpc } from './chat.ts';
 import { Chats, type NewChat, type NewChip } from './chats.ts';
 import { readData, writeData } from './data.ts';
 import { OWNER, seesChat, seesFolder, startsIn, type Client } from './clients.ts';
@@ -234,57 +234,26 @@ export class Core {
     const cwd = existsSync(chat.folder) ? chat.folder : this.options.home;
     if (!chat.from) return { command: { ...command, args, env: { ...logins, ...env }, cwd } };
     const { title, careful } = this.kindOf(chat.agent).value;
-    if (!careful) throw new Error(`${title} cannot be told to ask before it does something, so ${chat.from.kind === 'page' ? 'a page' : 'a website'} cannot use it`);
-    const limits: Confined = chat.from.kind === 'guest' ? this.confined(chat, run) : {};
-    if (chat.from.kind === 'guest') this.limits.set(run, limits);
-    return { command: { ...command, args: [...args, ...(limits.args ?? [])], env: { ...logins, ...env, ...limits.env }, cwd }, mode: careful.mode };
-  }
-
-  /** Asked once for the command and once for the session, and an agent may have to look around before it can say it. */
-  private readonly limits = new Map<string, Confined>();
-
-  private confined(chat: Chat, run: string): Confined {
-    const { title, confined } = this.kindOf(chat.agent).value;
-    if (!confined) throw new Error(`${title} cannot be kept from its own tools, so a website cannot use it`);
-    return confined(this.mcpFor(run), { folder: chat.folder, env: this.loginsOf(chat.profile) });
+    if (!careful) throw new Error(`${title} cannot be told to ask before it does something, so a page cannot use it`);
+    return { command: { ...command, args, env: { ...logins, ...env }, cwd }, mode: careful.mode };
   }
 
   private mcpFor = (run: string): McpServer => ({ type: 'http', name: 'vibeness', url: `${this.options.address}/mcp/${run}/${this.keyOf(run)}`, headers: [] });
 
   private sessionFor(chat: Chat, run: string): { mcpServers: unknown[]; _meta?: object } {
-    if (chat.from?.kind !== 'guest') return { mcpServers: [this.mcpFor(run)], ...(chat.from && { _meta: this.kindOf(chat.agent).value.careful?.meta }) };
-    const { mcpServers = [], meta } = this.limits.get(run) ?? this.confined(chat, run);
-    this.limits.delete(run);
-    return { mcpServers, _meta: meta };
+    return { mcpServers: [this.mcpFor(run)], ...(chat.from && { _meta: this.kindOf(chat.agent).value.careful?.meta }) };
   }
 
   /** The tools this chat has, by the name that agents know. Names may not contain dots everywhere. */
   private toolsOf(chat: Chat): Map<string, Entry<Tool>> {
     const mine = [...this.points.read(AgentTool).get().values()].filter(
-      (entry) => this.mayHave(chat, entry) && this.hear(entry.feature, () => entry.value.offered?.(chat) ?? true, false),
+      (entry) => this.hear(entry.feature, () => entry.value.offered?.(chat) ?? true, false),
     );
     return new Map(mine.map((entry) => [entry.key.replace('.', '_'), entry]));
   }
 
-  /**
-   * A website has only what is meant for it. If an agent does not ask, or nobody can tell by its question which tool it wants,
-   * the owner could not say no to a single one, so it has only the free ones.
-   */
-  private mayHave(chat: Chat, { feature, value: { free } }: Entry<{ free?: boolean }>): boolean {
-    if (chat.from?.kind !== 'guest') return true;
-    return this.mayUse({ kind: 'guest', chat: chat.id }, feature) && (this.asks(chat) || this.isFree(feature, free));
-  }
-
-  private asks(chat: Chat): boolean {
-    const kind = this.points.read(AgentKind).get().get(chat.agent ?? '')?.value;
-    return kind?.toolOf !== undefined && !kind.silent;
-  }
-
   /** What an entry says of itself counts only as it came with Vibeness. */
   private isFree = (feature: string, free: boolean | undefined) => free === true && this.resolved.get(feature)?.info.origin === 'release';
-
-  private sourcesOf = (chat: Chat) => this.points.read(ChatTools).get().filter((entry) => this.mayHave(chat, entry));
-  private sourceOf = (chat: Chat, name: unknown) => this.sourcesOf(chat).find((s) => String(name).startsWith(`${s.feature}_`));
 
   /** What a feature says to a question of the base. One that fails has said `otherwise`, and the others are heard. */
   private hear<T>(feature: string, question: () => T, otherwise: T): T {
@@ -299,10 +268,8 @@ export class Core {
   private judge(chat: Chat, toolCall: Record<string, any>): Judgement {
     const kind = this.points.read(AgentKind).get().get(chat.agent ?? '');
     const name = kind && this.hear(kind.feature, () => kind.value.toolOf?.(toolCall) ?? null, null);
-    const tool = name ? (this.toolsOf(chat).get(name) ?? this.sourceOf(chat, name)) : undefined;
-    if (tool) return this.isFree(tool.feature, tool.value.free) ? 'free' : 'ask';
-    // It has no tools of its own there. One that asks for something else has kept one all the same.
-    return chat.from?.kind === 'guest' ? 'refuse' : 'ask';
+    const tool = name ? this.toolsOf(chat).get(name) : undefined;
+    return tool && this.isFree(tool.feature, tool.value.free) ? 'free' : 'ask';
   }
 
   /**
@@ -403,7 +370,7 @@ export class Core {
     const { options } = this.offerOf(profile, id);
     const may = ([option]: [string, string]) => this.mayWant(client, options, option);
     if (!Object.entries(wants ?? {}).every(may)) throw new Refused(403, 'Only the owner chooses that');
-    // Whatever a page or a website says about itself: only the owner makes a chat for somebody else.
+    // Whatever a page says about itself: only the owner makes a chat for somebody else.
     const origin = client.kind === 'owner' ? from : client.kind === 'project' && !client.answers ? ({ kind: 'page' } as const) : undefined;
     return this.chats.create({ profile, folder, title, call, from: origin, agent: id, wants: wants ?? Object.fromEntries(Object.entries(kept[id ?? ''] ?? {}).filter(may)) });
   }
@@ -532,8 +499,6 @@ export class Core {
   private api(id: string, scope: Scope): CoreApi {
     const { chats } = this;
     const failed = (error: unknown) => scope.stopped || this.trouble(id, error);
-    const reading = new Set<() => void>();
-    scope.onStop(() => reading.forEach((stop) => stop()));
     scope.onStop(() => this.troubles.delete(id));
     /** Following ends with the feature, and a listener that fails does not disturb whoever has made the change. */
     const followed = <R extends Readable<any>>(source: R): R => ({
@@ -602,22 +567,6 @@ export class Core {
           }),
         stop: (chat) => chats.stop(chat),
         leave: (chat) => chats.leave(chat),
-        asGuest: (chat) => {
-          if (chats.get(chat).from?.kind !== 'guest') throw new Error('This chat was not made for a website');
-          const client: Client = { kind: 'guest', chat };
-          return {
-            send: (text) => this.act(client, { action: 'chats.send', args: { chat, text } }) as Promise<string>,
-            follow: (on) => {
-              const stop = chats.journal(chat, 0, (line) => on(this.shown(line, client) as JournalLine));
-              const end = () => {
-                reading.delete(end);
-                stop();
-              };
-              reading.add(end);
-              return end;
-            },
-          };
-        },
         bring: async (chat) => {
           this.profiles.get(chat.profile);
           return chats.bring(chat);
@@ -693,7 +642,7 @@ export class Core {
     );
     this.forProfiles(null, (profile) => {
       const own = (name: string, state: Readable<any>, view: State['view']) => this.share(null, `${name}@${profile}`, { cell: state as Cell<any>, feature: null, profile, view });
-      own('base.agents', derived(() => this.agents.get().map((a): AgentInfo => ({ ...a, ...this.offerOf(profile, a.id) }))), (all, client) => (client.kind === 'guest' ? [] : all));
+      own('base.agents', derived(() => this.agents.get().map((a): AgentInfo => ({ ...a, ...this.offerOf(profile, a.id) }))), (all) => all);
       // Of a secret, only whether there is one.
       const settings = derived(() =>
         Object.fromEntries(
@@ -703,11 +652,11 @@ export class Core {
           ]),
         ),
       );
-      own('base.settings', settings, (all: Record<string, Settings>, client) => Object.fromEntries(Object.entries(all).filter(([id]) => client.kind !== 'guest' && this.mayUse(client, id))));
+      own('base.settings', settings, (all: Record<string, Settings>, client) => Object.fromEntries(Object.entries(all).filter(([id]) => this.mayUse(client, id))));
     });
     // Where a host has a folder of the same name, it is another one: nobody but the window of the owner sees those chats.
     share('base.chats', this.everywhere, (all: ChatSummary[], client) =>
-      all.filter((c) => (hostOf(c.id) === null || isWindow(client)) && seesChat(client, c)).map((c) => (client.kind === 'guest' ? { ...c, folder: '', agent: null, session: null, subagents: [], error: c.error && 'This chat cannot be read' } : c)),
+      all.filter((c) => (hostOf(c.id) === null || isWindow(client)) && seesChat(client, c)),
     );
     const chat = <A extends { chat: string }>(name: string, run: (args: A, client: Client, call?: string) => unknown) =>
       this.offer(null, `chats.${name}`, {
@@ -720,7 +669,7 @@ export class Core {
         },
       });
     chat<{ chat: string; text: string; chips?: unknown }>('send', ({ chat, text, chips }, client, call) =>
-      client.kind === 'guest' ? this.send(chat, fromWebsite(text), [], call) : this.send(chat, String(text), readChips(chips, (at) => seesFolder(client, path.resolve(this.chats.get(chat).folder, at))), call),
+      this.send(chat, String(text), readChips(chips, (at) => seesFolder(client, path.resolve(this.chats.get(chat).folder, at))), call),
     );
     chat('stop', ({ chat }) => this.chats.stop(chat));
     chat<{ chat: string; rpc: Rpc; option: string | null }>('answer', ({ chat, rpc, option }, client) => {
@@ -968,7 +917,7 @@ export class Core {
     // Its agent would work somewhere else.
     if (!existsSync(chat.folder)) throw new Refused(410, 'The folder of this chat is gone, so it can only be read');
     const found = await Promise.all(
-      this.points.read(PromptContext).get().filter(({ feature }) => chat.from?.kind !== 'guest' || this.mayUse({ kind: 'guest', chat: id }, feature)).map(async ({ feature, value }) => {
+      this.points.read(PromptContext).get().map(async ({ feature, value }) => {
         const said = await within(1_000, Promise.resolve().then(() => value(chat))).catch(() => null);
         return said ? [{ feature, text: said }] : [];
       }),
@@ -980,7 +929,6 @@ export class Core {
 
   /** A key for somebody other than the owner. */
   admit(client: Client): string {
-    if (client.kind === 'guest' && this.chats.get(client.chat).from?.kind !== 'guest') throw new Error('This chat was not made for a website');
     const token = randomBytes(24).toString('hex');
     this.clients.set(token, client);
     return token;
@@ -1001,9 +949,7 @@ export class Core {
 
   /** Null for the owner, who has them all. */
   private profileOf(client: Client): string | null {
-    if (client.kind === 'owner') return null;
-    if (client.kind === 'project') return client.profile ?? FIRST;
-    return this.chats.has(client.chat) ? this.chats.get(client.chat).profile : FIRST;
+    return client.kind === 'owner' ? null : (client.profile ?? FIRST);
   }
 
   private maySee(client: Client, name: string, { feature, profile, onlyWindow }: State): boolean {
@@ -1245,7 +1191,6 @@ export class Core {
    */
   private shown(line: JournalLine, client: Client): object {
     const events = line.events.flatMap((event): Array<Partial<ChatEvent>> => {
-      if (client.kind === 'guest') return forWebsite(event);
       if (event.type === 'out') return [{ ...event, line: undefined }];
       if (event.type === 'user') return [{ ...event, context: event.context.filter((c) => client.kind === 'owner' || this.mayUse(client, c.feature)) }];
       return [event];
@@ -1267,25 +1212,10 @@ export class Core {
     const tools = this.toolsOf(chat);
     if (method === 'initialize')
       return answer({ protocolVersion: params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'vibeness', version: this.options.version } });
-    if (method === 'tools/list') {
-      // One that fails has none, and the others are there.
-      const more = await Promise.all(
-        this.sourcesOf(chat).map(async ({ feature, value }) => {
-          const found = await Promise.resolve().then(() => value.list(chat)).catch((error: unknown) => void this.trouble(feature, error));
-          return (found ?? []).map((tool) => ({ ...tool, name: `${feature}_${tool.name}` })).filter(({ name }) => !tools.has(name));
-        }),
-      );
-      return answer({
-        tools: [
-          ...[...tools].map(([name, { value }]) => ({ name, description: value.description, inputSchema: { type: 'object', properties: value.input } })),
-          ...more.flat(),
-        ],
-      });
-    }
+    if (method === 'tools/list')
+      return answer({ tools: [...tools].map(([name, { value }]) => ({ name, description: value.description, inputSchema: { type: 'object', properties: value.input } })) });
     if (method === 'tools/call') {
       try {
-        const source = tools.has(params?.name) ? undefined : this.sourceOf(chat, params?.name);
-        if (source) return answer(await source.value.call(chat, String(params.name).slice(source.feature.length + 1), params.arguments ?? {}));
         const tool = tools.get(params?.name);
         if (!tool) throw new Error(`There is no tool ${params?.name}`);
         const result = await tool.value.run(params.arguments ?? {}, chat);
@@ -1304,37 +1234,6 @@ const isWindow = (client: Client): boolean => client.kind === 'owner' && client.
 /** As the host calls it. */
 const withoutHost = (name: string, args: unknown): unknown => (name.startsWith('chats.') && typeof (args as any)?.chat === 'string' ? { ...(args as object), chat: idThere((args as any).chat) } : args);
 
-/** What a website may see: what was said, and that something is being done, but not what. */
-function forWebsite(event: ChatEvent): Array<Partial<ChatEvent>> {
-  switch (event.type) {
-    case 'created':
-      return [{ ...event, folder: '', profile: undefined }];
-    case 'user':
-      return [{ ...event, context: [], chips: undefined }];
-    case 'tool':
-      return event.of ? [] : [{ type: 'tool', id: event.id, title: event.title && 'Tool', kind: event.kind, status: event.status }];
-    case 'text':
-      return event.of ? [] : [event];
-    case 'ask':
-      return [{ ...event, title: 'Permission', input: undefined, options: [] }];
-    case 'turn-end':
-      return [{ ...event, error: event.error && 'The agent has failed' }];
-    case 'gone':
-      return [{ ...event, reason: 'The agent has stopped' }];
-    case 'out':
-      return [{ ...event, line: undefined }];
-    case 'start':
-    case 'ready':
-    case 'session':
-    case 'renamed':
-    case 'taken':
-    case 'first':
-      return [event];
-    default:
-      return [];
-  }
-}
-
 /** From a window, which may send anything. `maySee`: a path of the project. */
 function readChips(chips: unknown, maySee: (path: string) => boolean): NewChip[] {
   if (chips === undefined) return [];
@@ -1346,14 +1245,6 @@ function readChips(chips: unknown, maySee: (path: string) => boolean): NewChip[]
     if (!maySee(c.path)) throw new Refused(403, 'Not in this folder');
     return { kind: 'path', path: c.path, ...(c.folder && { folder: true }) };
   });
-}
-
-/** Commands bring permissions of their own, and `@path` would attach a file without a question. */
-function fromWebsite(text: unknown): string {
-  const said = typeof text === 'string' ? text.trim() : '';
-  if (!said || said.length > 20_000) throw new Refused(400, 'The message is empty or too long');
-  if (said.startsWith('/')) throw new Refused(400, 'Commands are not available here');
-  return said.replaceAll('@', '@\u200b').replaceAll(CHIP, '');
 }
 
 async function body(req: IncomingMessage): Promise<unknown> {

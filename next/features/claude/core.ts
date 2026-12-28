@@ -3,9 +3,6 @@ import path from 'node:path';
 import { AgentKind, askProgram, feature, findProgram, loginIn, type Account, type LoginOf } from '@vibeness/sdk';
 import { listSessions, readSession } from './sessions.ts';
 
-/** All that touch files, commands or the network. `tools: []` removes them already; this holds if an adapter ignores it. */
-const OWN_TOOLS = ['Agent', 'Bash', 'Edit', 'Glob', 'Grep', 'KillShell', 'MultiEdit', 'NotebookEdit', 'PowerShell', 'Read', 'Skill', 'Task', 'WebFetch', 'WebSearch', 'Write'];
-
 const env = loginIn('CLAUDE_CONFIG_DIR', '.claude', ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN']);
 /** Where its program keeps everything for this login. */
 const folderOf = (profile: LoginOf): string => {
@@ -37,10 +34,6 @@ export default feature((v) =>
     sessions: { list: async (profile) => listSessions(folderOf(profile)), read: async (profile, id) => readSession(folderOf(profile), id) },
     // The rules of the user and of the project may allow commands, and a page could then have them run.
     careful: { mode: 'default', meta: { claudeCode: { options: { settingSources: [] } } } },
-    confined: ({ name, type, url }) => ({
-      // Without the first two, what the user has allowed for themself would hold here, too.
-      meta: { claudeCode: { options: { settingSources: [], strictMcpConfig: true, permissionMode: 'default', tools: [], disallowedTools: OWN_TOOLS, mcpServers: { [name]: { type, url } } } } },
-    }),
     toolOf: (call) => /^mcp__vibeness__(.+)$/.exec(call._meta?.claudeCode?.toolName ?? '')?.[1] ?? null,
     command: () => {
       if (!findProgram('claude')) return { missing: 'Claude Code is not installed: https://docs.anthropic.com/en/docs/claude-code' };

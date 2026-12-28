@@ -4,7 +4,7 @@ import { FIRST } from './profiles.ts';
 
 /**
  * Who is connected. The window of the owner may do everything, the panel on a page sees the chats of its
- * project, a website has one chat.
+ * project.
  */
 export type Client =
   /** With `device`, the desktop of the owner on another computer. It has no window here, and only what it needs there. */
@@ -13,8 +13,7 @@ export type Client =
    * In one profile; without a word, the first. Every script on the page can do what the panel can, so it `answers` the
    * agent only if the owner says so. Otherwise that is done at `askAt`, where no script of the page gets.
    */
-  | { kind: 'project'; folder: string; profile?: string; answers?: boolean; askAt?: string }
-  | { kind: 'guest'; chat: string };
+  | { kind: 'project'; folder: string; profile?: string; answers?: boolean; askAt?: string };
 
 export const OWNER: Client = { kind: 'owner' };
 
@@ -34,7 +33,6 @@ function realPath(folder: string): string | null {
 /** Looks at the disk every time: a folder can become a link later. */
 export function seesFolder(client: Client, folder: string): boolean {
   if (client.kind === 'owner') return true;
-  if (client.kind === 'guest') return false;
   const [own, asked] = [realPath(client.folder), realPath(folder)];
   return own !== null && asked !== null && (asked === own || asked.startsWith(own.endsWith(path.sep) ? own : own + path.sep));
 }
@@ -44,6 +42,5 @@ export const startsIn = (client: Client, folder: string): boolean =>
   client.kind === 'owner' || (seesFolder(client, folder) && (statSync(folder, { throwIfNoEntry: false })?.isDirectory() ?? false));
 
 export function seesChat(client: Client, chat: { id: string; folder: string; profile: string }): boolean {
-  if (client.kind === 'guest') return client.chat === chat.id;
   return client.kind === 'owner' || ((client.profile ?? FIRST) === chat.profile && seesFolder(client, chat.folder));
 }

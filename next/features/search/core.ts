@@ -31,11 +31,10 @@ export default feature((v) => {
     index.close();
     await busy.catch(() => {});
   });
-  /** Chats of websites are left out: what is said there comes from strangers. */
   const sources = (): ChatSource[] =>
     v.chats.list
       .get()
-      .filter((c) => c.from?.kind !== 'guest' && c.status !== 'broken')
+      .filter((c) => c.status !== 'broken')
       .map((c) => ({
         key: c.id, profile: c.profile, agent: kinds.get().get(c.agent ?? '')?.value.title ?? 'an agent', title: c.title, folder: c.folder, at: c.at, running: c.status === 'working' || c.status === 'asks',
         stamp: `${c.at} ${c.status} ${c.title}`,

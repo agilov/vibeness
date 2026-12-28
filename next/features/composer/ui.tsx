@@ -424,8 +424,8 @@ export default feature((v) => {
             <div className="dt-footer-left">
               <div className="vn-env-breadcrumb">
                 <All entries={place} props={{ chat }} />
-                {kind !== 'guest' && <FolderPicker key={`folder ${here}`} folder={folder} recent={[...new Set([startFolder, ...chats.filter((c) => hostOf(c.id) === here).map((c) => c.folder)])].filter(Boolean).slice(0, 5)} onChoose={isWelcome ? (path) => v.app.folder.set(path) : null} list={listFolders} />}
-                {kind !== 'guest' && <Branch key={`branch ${here}`} folder={folder} news={`${works} ${chat?.messages.length}`} ask={branchOf} />}
+                <FolderPicker key={`folder ${here}`} folder={folder} recent={[...new Set([startFolder, ...chats.filter((c) => hostOf(c.id) === here).map((c) => c.folder)])].filter(Boolean).slice(0, 5)} onChoose={isWelcome ? (path) => v.app.folder.set(path) : null} list={listFolders} />
+                <Branch key={`branch ${here}`} folder={folder} news={`${works} ${chat?.messages.length}`} ask={branchOf} />
               </div>
             </div>
             <div className="dt-footer-right">

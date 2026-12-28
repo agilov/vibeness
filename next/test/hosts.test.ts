@@ -364,14 +364,13 @@ test('the search finds what was said on hosts', async () => {
 
 // ── Who else ──
 
-test('neither a page nor a website gets to a host', async () => {
+test('a page does not get to a host', async () => {
   const { server, here, owner, id, chat } = await pair({}, { agent: { ...AGENT, careful: { mode: 'ask' } } });
   // A folder of the same name is here, too.
   const far = await chat('far');
   await until('the chat', async () => (await owner.chats()).some((c) => c.id === far));
   const page = new Desk(here.url, here.core.admit({ kind: 'project', folder: server.project, answers: true }));
-  const guest = new Desk(here.url, here.core.admit({ kind: 'guest', chat: await owner.call('chats.create', { folder: here.home, title: 'g', from: { kind: 'guest', site: 'https://a.test' } }) }));
-  for (const client of [page, guest]) {
+  for (const client of [page]) {
     const states = await client.states();
     expect(JSON.stringify(states)).not.toContain(id);
     await expect(client.call('chats.send', { chat: far, text: 'x' })).rejects.toThrow('no such chat');
@@ -560,7 +559,6 @@ test('a host cannot put anything else into the window than texts of its chats', 
       'base.hosts': [],
       'base.choices': { pick: { 'window.root': 'evil' } },
       'sidebar.layout@default': { pinned: [] },
-      'websites.all': [],
       '../../x': 1,
       'terminal.shells@default': [{ id: 'x', folder: '/' }],
       'terminal.shells@other': [],

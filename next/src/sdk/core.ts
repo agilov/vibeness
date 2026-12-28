@@ -17,7 +17,6 @@ export { Turns } from '../base/bring.ts';
 export type { BroughtChat, BroughtSubagent, BroughtTurn } from '../base/bring.ts';
 export type { Part } from '../base/chat.ts';
 export type { NewChip } from '../base/chats.ts';
-export { newRelayIdentity, openRelay, pairingLink, type Relay, type RelayClient, type RelayIdentity, type RelayMessage } from './relay.ts';
 export { point };
 export type { AddOptions, Cell, Chat, ChatSummary, Client, JournalLine, Offer, Point, Profile, Readable, Releases, Settings };
 
@@ -77,12 +76,6 @@ export interface CoreApi {
     stop(id: string): void;
     /** The agent is not needed any more. A message would start another, which goes on with the session. */
     leave(id: string): Promise<void>;
-    /** A chat `from` a website, as that website may use it: the base looks at what it says and keeps back what is not for it. */
-    asGuest(id: string): {
-      send(text: string): Promise<string>;
-      /** All lines so far, then every new one. Returns how to stop. */
-      follow(on: (line: JournalLine) => void): () => void;
-    };
     /**
      * A chat that was held elsewhere, with everything that was said and when. It goes on with its session if the agent still has
      * it. The same key gives the same chat again. Throws, and changes nothing, if it makes no sense or was removed here.
@@ -139,14 +132,6 @@ export interface KeptSession {
   at: number;
 }
 
-/** How an agent is started for a website. */
-export interface Confined {
-  args?: string[];
-  env?: Record<string, string | null>;
-  mcpServers?: unknown[];
-  meta?: object;
-}
-
 /** An agent that speaks ACP. The keys of the entries are what chats remember. */
 export interface AgentKind {
   title: string;
@@ -164,7 +149,7 @@ export interface AgentKind {
   account?(profile: LoginOf): Account | null | Promise<Account | null>;
   /**
    * The mode in which it asks before every edit and command, and what else it has to be told for that, such as to forget what
-   * the user has allowed for themself. Without it, pages and websites cannot use the agent.
+   * the user has allowed for themself. Without it, pages cannot use the agent.
    */
   careful?: { mode: string; meta?: object };
   /** What was said to its own program, without Vibeness. */
@@ -173,14 +158,6 @@ export interface AgentKind {
     list(profile: LoginOf): Promise<KeptSession[]>;
     read(profile: LoginOf, id: string): Promise<Pick<BroughtChat, 'folder' | 'title' | 'at' | 'turns'> | null>;
   };
-  /**
-   * How it runs without any tools but those behind `mcp`, for websites. Without this, they cannot use it. It throws when that
-   * cannot be promised, and then nothing starts. `folder` is that of the chat, `env` the logins of its profile. The core waits, so
-   * it has to be quick.
-   */
-  confined?(mcp: McpServer, chat: { folder: string; env: Record<string, string | null> }): Confined;
-  /** Confined, it uses its tools without asking. Then it has only those that need no question. */
-  silent?: true;
   /** The name of the tool, if this call is for one of Vibeness. By what the agent itself says, and not the model. */
   toolOf?(toolCall: Record<string, any>): string | null;
 }
@@ -224,22 +201,11 @@ export interface Tool {
    * the user or an agent has written may have changed since the user looked at it.
    */
   free?: boolean;
-  /** Whether this chat has it; every chat by default. Websites have only those of features with `guest` in `clients`. */
+  /** Whether this chat has it; every chat by default. */
   offered?(chat: Chat): boolean;
   run(args: any, chat: Chat): unknown;
 }
 export const AgentTool = point.map<Tool>('base.tool');
-
-/**
- * Tools that only one chat has, known when its agent asks for them, such as those of a website. An agent sees them as
- * `<feature>_<name>`. `free` is as for `Tool`, and holds for all of them.
- */
-export const ChatTools = point.list<{
-  free?: boolean;
-  list(chat: Chat): Promise<Array<{ name: string; description?: string; inputSchema: object }>>;
-  /** What MCP calls a result. */
-  call(chat: Chat, name: string, args: object): Promise<{ content: object[]; isError?: boolean }>;
-}>('base.chat-tools');
 
 /** Something to tell the agent with a message. Features add to a message; none can change it. */
 export const PromptContext = point.list<(chat: Chat) => string | null | undefined>('base.context');

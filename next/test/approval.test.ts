@@ -66,7 +66,7 @@ test('every imported file belongs to what is approved', async () => {
     ['lib/word.ts', "export const word = 'y';"],
     ['mine/own.ts', "export const own = 'x';"],
     ['mine/node_modules/pack/index.js', "module.exports = 'x';"],
-    ['mine/feature.json', JSON.stringify({ id: 'mine', name: 'mine', api: 1, clients: ['guest'] })],
+    ['mine/feature.json', JSON.stringify({ id: 'mine', name: 'mine', api: 1, clients: ['project'] })],
   ] as const) {
     const at = path.join(user, file);
     const before = readFileSync(at, 'utf8');

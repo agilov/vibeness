@@ -177,17 +177,14 @@ test('tasks use everything and import nothing of the core', async () => {
 test('everybody sees only what is theirs', async () => {
   const { core, owner, url } = await start();
   const mine = await owner.call<string>('chats.create', { folder: '/projects/a', title: 'a' });
-  const other = await owner.call<string>('chats.create', { folder: '/projects/ab', title: 'ab', from: { kind: 'guest', site: 'https://example.com' } });
+  const other = await owner.call<string>('chats.create', { folder: '/projects/ab', title: 'ab' });
   await owner.call('notes.add', { text: 'note' });
   const project = new Remote(url, core.admit({ kind: 'project', folder: '/projects/a' }));
-  const guest = new Remote(url, core.admit({ kind: 'guest', chat: other }));
 
   const seen = await project.states();
   expect(seen['base.chats'].map((c: any) => c.id)).toEqual([mine]);
   expect(Object.keys(seen)).not.toContain('tasks.all');
   expect(seen['base.features'].map((f: any) => f.id).sort()).toEqual(['choices', 'composer', 'feed', 'notes']);
-  expect((await guest.states())['base.chats'].map((c: any) => c.id)).toEqual([other]);
-  expect(Object.keys(await guest.states())).not.toContain('notes.all');
 
   for (const [client, action, args] of [
     [project, 'chats.send', { chat: other, text: 'x' }],
@@ -195,8 +192,6 @@ test('everybody sees only what is theirs', async () => {
     [project, 'tasks.add', { title: 'x' }],
     [project, 'features.set', { id: 'notes', on: false }],
     [project, 'chats.remove', { chat: mine }],
-    [guest, 'chats.send', { chat: mine, text: 'x' }],
-    [guest, 'notes.add', { text: 'x' }],
     [new Remote(url, 'guess'), 'chats.send', { chat: mine, text: 'x' }],
   ] as const)
     await expect(client.call(action, args)).rejects.toThrow();

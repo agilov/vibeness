@@ -47,7 +47,7 @@ const line = text(1_000);
 const long = text(2_000_000);
 const agentName = exact(/^[\w-]{1,80}\.[\w-]{1,80}$/);
 
-const origin = orNull((v) => (isRecord(v) && v.kind === 'guest' ? { kind: 'guest' as const, site: line(v.site) } : { kind: 'page' as const }));
+const origin = orNull(() => ({ kind: 'page' as const }));
 const subagentState = one('running', 'waiting', 'done', 'failed', 'stopped');
 
 const summary: Read<ChatSummary> = fields({

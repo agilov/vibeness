@@ -247,7 +247,6 @@ replaced in the same way. One that hangs is ended and started again without the 
 | --- | --- |
 | **Owner**: the window | everything |
 | **Project**: the panel on a page | chats of one profile in its folder, features that name `project` in `clients` |
-| **Guest**: a website | one chat that was made for it: what was said, and that something is being done, but not what |
 
 The mode of an agent decides what it may do without asking, so only the owner sets it. Folders are compared by where they really lead, without `..` and links. The journal goes out without what was sent to the
 agent, which holds its key to the tools, and what a feature has told the agent only to those who may use that feature.
@@ -260,27 +259,15 @@ Whoever can write to an agent can have it do things. So it matters who has begun
 | --- | --- |
 | the owner | has the mode that the owner has chosen |
 | a page | always asks first, and nothing is allowed for ever |
-| a website | the same, has no tools of its own, no subagents, and only tools of features that name `guest` in `clients` |
 
-- **How an agent is limited, its feature knows** (`AgentKind`): `careful` is the mode in which it asks, `confined` starts it without
-  tools of its own. An agent without them cannot be used by pages or websites. For websites that are Claude Code and Antigravity, which can be
-  started with an empty list of tools. The tools of Codex can only be taken away by name; tried for real, it still read files (Dec 28, 2026), so websites cannot use it.
+- **How an agent is limited, its feature knows** (`AgentKind`): `careful` is the mode in which it asks. An agent without it cannot be used by pages.
 - The base brings the agent into that mode before the first message, and back into it if it leaves. If that does not work, the
-  agent is ended. What the user or the project allows by rule does not hold for pages and websites.
+  agent is ended. What the user or the project allows by rule does not hold for pages.
 - A page reads the chats of the owner in its folder and does not write in them.
 - **Every script on a page can do what the panel can**, also one from elsewhere. So the panel cannot answer the agent. The question is
   in a frame with an address of its own, which the browser keeps those scripts out of. It takes only clicks of a person, on
   something that was visible as a whole for a moment. `trustPage: true` in the Vite config turns this off.
-- A website sends neither commands (`/…`) nor files by their path (`@…`).
-- **Websites** (`features/websites`) come through the relay, in the protocol of today. A link is for one origin and one browser, waits an hour, and does nothing
-  until the owner has allowed the website that opened it; access then lasts 30 days or until the owner ends it. Every website gets another identity at the relay.
-- A website uses its chat through `chats.asGuest`, so the base applies the same limits as for any guest. Its own tools are a `ChatTools` of the feature: the
-  core calls them, so an agent never goes where a website sends it.
-- The agent of a website is refused, without a question, whatever it was not given. One that does not ask (`silent`), or that cannot say what it asks for (no
-  `toolOf`), has only free tools.
-- What the relay sends a second time is known by its mark and ignored. `openRelay` in the SDK is the side of a computer at the relay and knows nothing of websites.
-- **Agents may read other chats** of their profile (`search`) only where the user allows it, and only in chats of the owner. What they get is marked as a quote;
-  chats of websites are left out.
+- **Agents may read other chats** of their profile (`search`) only where the user allows it, and only in chats of the owner. What they get is marked as a quote.
 - **Tools of features** are asked about like those of the agent. A tool that says it is `free` is allowed without a question, but only in
   a feature as it came with Vibeness, not in a copy or one of the user. The feature with the agent says which tool a question is
   about, by what the agent itself reports and not the model.
@@ -367,7 +354,7 @@ leads there (`--direct`), through the relay (`--relay`), or through a tunnel.
   `"hosts": "there"` asks its core half at that host, one with `"both"` asks all of them (`v.hosts.ask`), such as the search.
 - A host belongs to profiles. The same profile is there under the same id, with its name and looks. Logins and secrets never go over: agents are signed in
   there, in its terminal.
-- Not there: tasks, websites, importing and the user's own features on a host; relays with an access token; forward secrecy.
+- Not there: tasks, importing and the user's own features on a host; relays with an access token; forward secrecy.
 
 `bun run --cwd next real:host claude|codex` checks with real agents that the server is changed under an answer and that the memory stays.
 
@@ -419,7 +406,7 @@ a test now: `review.test.ts`, and `daily.test.ts` in Chromium and in WebKit, whi
 A **third review** (Dec 28, 2026) of releases, import, search and the new window has found 13 more, in `review2.test.ts`.
 
 **What it does and may not do**, also by hand (`bun run real:work`, Dec 28, 2026): a diff, a picture, a subagent; for a page it asks before
-a command, for a website it has no tools.
+a command.
 
 Also: data of features there and back, rights of clients, approval, copies, damaged files, sessions after a restart, silent agents, going back to an old
 release, and the compiled program without Bun or repository.
@@ -430,7 +417,6 @@ the SDK kept a variable of its own, so a feature did not notice changes in anoth
 ## Not solved
 
 - **A call of a tool when the core crashes** is lost if it was running; one that comes later waits.
-- **Websites:** the real Antigravity knows the names and places of the user's skills, though it cannot read them; a website could ask for them.
 - **A feature that hangs** stops the core until the program notices, five seconds later. Real isolation needs a process per feature.
 - **Uncaught errors in the dev server.** There the process belongs to Vite, so such an error of a feature still ends it.
 - **Old journals** only grow. A chat with 1,500 questions (12 MB) opens in one to two seconds; much longer ones need a beginning that was

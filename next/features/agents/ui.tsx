@@ -46,7 +46,7 @@ export default feature((v) => {
         <header>
           <div>
             <h1>More agents</h1>
-            <p>Any agent that speaks the Agent Client Protocol. All profiles share its login, and pages and websites cannot use it.</p>
+            <p>Any agent that speaks the Agent Client Protocol. All profiles share its login, and pages cannot use it.</p>
           </div>
           {!draft && <Button size="sm" variant="outline" onClick={() => setDraft({ name: '', line: '' })}><Plus size={14} /> Add your own</Button>}
         </header>

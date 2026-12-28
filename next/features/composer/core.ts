@@ -38,7 +38,6 @@ function walk(root: string): string[] {
 export default feature((v) => {
   /** The panel on a page asks for its project, whatever it says. */
   const folderFor = (client: Client, asked: string): string => {
-    if (client.kind === 'guest') throw new Error('A website sees no files');
     const folder = client.kind === 'project' ? client.folder : asked;
     if (!path.isAbsolute(folder) || !statSync(folder, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`There is no folder ${folder}`);
     return folder;

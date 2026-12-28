@@ -10,8 +10,6 @@ import { generateKeyPairSync } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { GuestClient } from '../../packages/testkit/src/guest-client.ts';
-import { startRelay } from '../../packages/testkit/src/relay.ts';
 import { AGENT, freePort, Remote, repository, until } from '../test/help.ts';
 import { PROTOCOL } from '../src/program/messages.ts';
 import { Program } from '../src/program/program.ts';
@@ -36,20 +34,6 @@ const settings = async (page: Page, name: string) => {
 };
 const openChat = (page: Page, title: string) => page.getByRole('button', { name: `idle ${title}`, exact: true }).click();
 const ends: Array<() => unknown> = [];
-/** Websites behind a relay of their own on this computer: one that has access, one that asks, and a link. */
-const websites = async (core: Remote) => {
-  if (ends.length > 0) return;
-  const relay = await startRelay();
-  ends.push(() => relay.stop());
-  for (const [origin, isAllowed] of [['https://editor.example.com', true], ['https://studio.example.org', false], ['https://maps.example.net', null]] as const) {
-    const { id, link } = await core.call('websites.link', { origin, relay: relay.url, agent: 'claude.agent' });
-    if (isAllowed === null) continue;
-    void GuestClient.connect(link, { origin }).then((guest) => ends.unshift(() => guest.close()), () => {});
-    await until(origin, async () => (await core.states())['websites.all'].some((a: { id: string; state: string }) => a.id === id && a.state === 'asks'));
-    if (isAllowed) await core.call('websites.allow', { id });
-  }
-  await core.call('chats.create', { folder: path.join(folder, 'acme-shop'), title: 'editor.example.com', from: { kind: 'guest', site: 'https://editor.example.com' } });
-};
 const servers: Program[] = [];
 /** A server with a chat, and one that is gone. */
 const hosts = async (core: Remote) => {
@@ -149,14 +133,6 @@ const SCREENS: Record<string, (page: Page, core: Remote) => Promise<unknown>> = 
   import: async (page) => {
     await settings(page, 'Import chats');
     await page.getByLabel('Search chats').waitFor();
-  },
-  websites: async (page, core) => {
-    await websites(core);
-    await settings(page, 'Websites');
-  },
-  'website-chat': async (page, core) => {
-    await websites(core);
-    await openChat(page, 'editor.example.com');
   },
 };
 

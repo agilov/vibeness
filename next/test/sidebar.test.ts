@@ -8,7 +8,7 @@ import {
 } from '../features/sidebar/layout.ts';
 import { buildRelease } from '../scripts/release.ts';
 import { statusOf } from '../src/base/chat.ts';
-import { accept, AGENT, chatOf, drop, Remote, repository, startCore, temp, until, writeFeature, pickProfile } from './help.ts';
+import { chatOf, drop, Remote, repository, startCore, temp, until, writeFeature, pickProfile } from './help.ts';
 
 /** `a [g: b c] d` for a list of items. */
 const show = (items: SidebarItem[]): string => items.map((i) => (isGroup(i) ? `[${i.group}: ${show(i.items)}]` : i.chat)).join(' ');
@@ -178,14 +178,9 @@ test('the core gives a place to new chats, drops those that are gone, and keeps 
   await running.stop();
 }, 20_000);
 
-test('the list of chats tells of subagents, but not to a website', async () => {
+test('the list of chats tells of subagents', async () => {
   const home = path.join(folder, 'told');
-  writeFeature(path.join(home, 'user-features'), 'site', {
-    'core.ts': `import { AgentKind, feature } from '@vibeness/sdk';
-      export default feature((v) => v.add(AgentKind, { title: 'Confined', careful: { mode: 'ask' }, command: () => (${JSON.stringify({ command: AGENT.command, args: [...AGENT.args, '--offers', 'config'] })}), confined: () => ({}) }, { name: 'agent' }));`,
-  });
   let running = await begin('told');
-  await accept(running.owner, 'site');
   const { owner } = running;
   const id = await owner.call<string>('chats.create', { folder: home, title: 'x' });
   await owner.call('chats.send', { chat: id, text: 'team' });
@@ -195,12 +190,6 @@ test('the list of chats tells of subagents, but not to a website', async () => {
     { id: 'sub-1', parent: null, number: 1, title: 'Read the docs', state: 'done' },
     { id: 'sub-2', parent: null, number: 2, title: 'Try it', state: 'waiting' },
   ]);
-  const site = await owner.call<string>('chats.create', { folder: home, title: 'site', agent: 'site.agent', from: { kind: 'guest', site: 'https://example.com' } });
-  const guest = new Remote(running.url, running.core.admit({ kind: 'guest', chat: site }));
-  await owner.call('chats.send', { chat: site, text: 'team' });
-  await until('subagents', () => chatOf(home, site).subagents.length === 2);
-  expect((await guest.states())['base.chats']).toEqual([expect.objectContaining({ id: site, agent: null, subagents: [] })]);
-  expect((await guest.states())['sidebar.layout']).toBeUndefined();
   await running.stop();
 
   // Also of a chat that is not read any more.

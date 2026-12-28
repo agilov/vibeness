@@ -34,8 +34,6 @@ export default feature((v) =>
     careful: { mode: 'read-only' },
     // The mark is of the adapter, and not of the model.
     toolOf: ({ rawInput, _meta }) => (_meta?.is_mcp_tool_approval === true && rawInput?.server === 'vibeness' ? String(rawInput.tool) : null),
-    // No `confined`: its tools can only be taken away one by one, by name. With version 0.179 it still read files, through a
-    // server for JavaScript that it brings along, and the next version may bring another one.
     command: () => {
       if (!findProgram('codex')) return { missing: 'Codex is not installed: https://developers.openai.com/codex/cli' };
       const adapter = findProgram('codex-acp');

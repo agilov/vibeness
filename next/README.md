@@ -11,7 +11,7 @@ bun run pack --version 1.2.0 --dev   # a release as one signed file, with latest
 bun run typecheck
 bun run test
 bun run real claude haiku        # with the real agent: uses your login and a little of your limit
-bun run real:work claude haiku   # what it does, and what it may not do for pages and websites
+bun run real:work claude haiku   # what it does, and what it may not do for pages
 ```
 
 `pack` signs with a key of this checkout (`--dev`), or with one of yours: `bun run pack --new-key ~/keys/vibeness.pem`, then

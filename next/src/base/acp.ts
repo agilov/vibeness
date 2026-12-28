@@ -15,7 +15,7 @@ export function nextStep(chat: Chat, newRun: () => string, session: (run: string
   if (!run) return waiting.length > 0 ? { type: 'start', run: newRun() } : null;
   const id = run.sent + 1;
   if (run.sent === 0) {
-    const params = { protocolVersion: 1, clientCapabilities: chat.from?.kind === 'guest' ? {} : { subagents: {} }, clientInfo: { name: 'vibeness-next', version: '0.0.1' } };
+    const params = { protocolVersion: 1, clientCapabilities: { subagents: {} }, clientInfo: { name: 'vibeness-next', version: '0.0.1' } };
     return { type: 'out', what: 'initialize', line: line({ id, method: 'initialize', params }) };
   }
   if (!run.ready) return null;
@@ -137,7 +137,7 @@ export const answerAsk = (rpc: Rpc, option: string | null): ChatEvent => ({
 });
 
 /** `free`: may be used without a question. `refuse`: the agent should not even have it. */
-export type Judgement = 'free' | 'ask' | 'refuse';
+export type Judgement = 'free' | 'ask';
 
 /** What a line of the agent means. `judge` says what becomes of a tool that the agent asks for. */
 export function readLine(chat: Chat, raw: string, judge: (toolCall: Row) => Judgement = () => 'ask'): ChatEvent[] {
@@ -182,12 +182,10 @@ export function readLine(chat: Chat, raw: string, judge: (toolCall: Row) => Judg
     const call: Row = { ...(known?.type === 'tool' && { title: known.title, kind: known.kind, rawInput: known.input }), ...said, _meta: { ...said._meta, ...msg.params?._meta } };
     const options: AskOption[] = rows(msg.params?.options)
       .map((o) => ({ id: String(o.optionId), name: String(o.name ?? o.optionId), kind: o.kind }))
-      // What is allowed once and for all would hold for whatever a website asks for later.
+      // What is allowed once and for all would hold for whatever a page asks for later.
       .filter((o) => !(chat.from && o.kind === 'allow_always'));
-    const judgement = judge(call);
-    if (judgement === 'refuse') return [answerAsk(msg.id, options.find((o) => o.kind === 'reject_once')?.id ?? null)];
     const once = options.find((o) => o.kind === 'allow_once');
-    if (once && judgement === 'free') return [answerAsk(msg.id, once.id)];
+    if (once && judge(call) === 'free') return [answerAsk(msg.id, once.id)];
     return [{ type: 'ask', rpc: msg.id, title: text(call.title) ?? text(call.name) ?? 'Permission', kind: text(call.kind), input: short(call.rawInput ?? call.args), options, of }];
   }
   // While it loads a session, the agent repeats what is in the journal already.

@@ -19,16 +19,15 @@ afterAll(async () => {
   await running.stop();
   drop(folder);
 });
-/** An agent that can be kept from its own tools. */
+/** An agent that says which tool it asks for. */
 const SITE_AGENT = {
   'core.ts': `import { AgentKind, AgentTool, feature } from '@vibeness/sdk';
     export default feature((v) => {
-      const about = { title: 'Confined', careful: { mode: 'ask' }, command: () => (${JSON.stringify({ command: AGENT.command, args: [...AGENT.args, '--offers', 'config'] })}) };
-      v.add(AgentKind, { ...about, confined: (mcp) => ({ args: ['--confined'], mcpServers: [mcp] }), toolOf: (call) => /^mcp__vibeness__(.+)$/.exec(call._meta?.claudeCode?.toolName ?? '')?.[1] ?? null }, { name: 'agent' });
+      const about = { title: 'Named', careful: { mode: 'ask' }, command: () => (${JSON.stringify({ command: AGENT.command, args: [...AGENT.args, '--offers', 'config'] })}) };
+      v.add(AgentKind, { ...about, toolOf: (call) => /^mcp__vibeness__(.+)$/.exec(call._meta?.claudeCode?.toolName ?? '')?.[1] ?? null }, { name: 'agent' });
       v.add(AgentTool, { description: '', input: {}, free: true, run: () => 'mine' }, { name: 'say' });
     });`,
 };
-const website = async (agent = 'site.agent') => running.owner.call<string>('chats.create', { folder: home, title: 'x', agent, from: { kind: 'guest', site: 'https://example.com' } });
 const answered = async (client: Remote, chat: string, text: string) => {
   const before = chatOf(home, chat).messages.length;
   await client.call('chats.send', { chat, text });
@@ -75,54 +74,8 @@ test('nobody gets what was sent to the agent; context only where its feature may
   expect(project).not.toContain('You work on the task');
 });
 
-test('a guest does not answer for the owner', async () => {
+test('an agent that cannot be told to ask is not there for pages', async () => {
   const { owner } = running;
-  const chatsOfOwner = (await owner.states())['base.chats'].filter((c: any) => !c.from);
-  expect(() => admit({ kind: 'guest', chat: (chatsOfOwner[0] as any).id })).toThrow('not made for a website');
-  // A tool that is meant for websites, and one of the user: those are asked about.
-  writeFeature(path.join(home, 'user-features'), 'open', { 'core.ts': `import { AgentTool, feature } from '@vibeness/sdk'; export default feature((v) => v.add(AgentTool, { description: '', input: {}, free: true, run: () => 'open' }, { name: 'say' }));` }, { clients: ['guest'] });
-  await accept(owner, 'open');
-  const chat = await website();
-  const guest = admit({ kind: 'guest', chat });
-  // Whatever else the agent asks for, it should not even have.
-  expect(await answered(guest, chat, 'ask')).toBe('You said no');
-  await guest.call('chats.send', { chat, text: 'wants open_say' });
-  const ask = await until('the question', () => chatOf(home, chat).asks[0]);
-  await expect(guest.call('chats.answer', { chat, rpc: ask.rpc, option: 'yes' })).rejects.toThrow('owner');
-  expect(chatOf(home, chat).asks).toHaveLength(1);
-  // Taking back their own request is theirs.
-  await guest.call('chats.stop', { chat });
-  await until('the end', () => statusOf(chatOf(home, chat)) === 'idle');
-  await owner.call('features.set', { id: 'open', on: false });
-});
-
-test('the agent of a website has no tools of its own, always asks, and says little', async () => {
-  const { owner } = running;
-  const chat = await website();
-  const guest = admit({ kind: 'guest', chat });
-  expect(await answered(guest, chat, 'args')).toContain('--confined');
-  // Tools of features are for the owner, unless they say otherwise.
-  expect(await answered(guest, chat, 'tools')).toBe('none');
-  expect(await answered(guest, chat, 'settings')).toBe('small low ask');
-  // It leaves the mode by itself, and is brought back before it hears another word.
-  await answered(guest, chat, 'mode free');
-  await until('the mode', () => chatOf(home, chat).options.find((o) => o.id === 'mode')!.current === 'ask');
-  expect(await answered(guest, chat, 'settings')).toBe('small low ask');
-  await expect(owner.call('chats.configure', { chat, option: 'mode', value: 'free' })).rejects.toThrow('always asks');
-  // Neither commands nor files by their path.
-  await expect(guest.call('chats.send', { chat, text: '/login' })).rejects.toThrow('Commands');
-  expect(await answered(guest, chat, 'see @/etc/passwd')).not.toContain('@/etc');
-  await answered(guest, chat, 'edit /secret/place.ts');
-  const text = await journalText(guest, chat, linesOf(home, chat).length);
-  for (const secret of ['file_path', 'Edit /secret', 'const a = 1', 'Let me change', home, '/mcp/']) expect(text).not.toContain(secret);
-  expect(text).toContain('Changed **one** line');
-  expect(JSON.stringify(await guest.states())).not.toContain(home);
-});
-
-test('an agent that cannot be limited is not there for websites and pages', async () => {
-  const { owner } = running;
-  const chat = await website('base.custom');
-  expect(await answered(admit({ kind: 'guest', chat }), chat, 'hello')).toContain('cannot be kept from its own tools');
   writeFeature(path.join(home, 'user-features'), 'bold', {
     'core.ts': `import { AgentKind, feature } from '@vibeness/sdk';
       export default feature((v) => {
@@ -147,6 +100,11 @@ test('a page does not answer the agent, and cannot make it stop asking', async (
   const chat = await page.call<string>('chats.create', { folder: home, title: 'x', from: undefined });
   expect(chatOf(home, chat).from).toEqual({ kind: 'page' });
   expect(await answered(page, chat, 'settings')).toBe('small low ask');
+  // It leaves the mode by itself, and is brought back before it hears another word.
+  await answered(page, chat, 'mode free');
+  await until('the mode', () => chatOf(home, chat).options.find((o) => o.id === 'mode')!.current === 'ask');
+  expect(await answered(page, chat, 'settings')).toBe('small low ask');
+  await expect(owner.call('chats.configure', { chat, option: 'mode', value: 'free' })).rejects.toThrow('always asks');
   await page.call('chats.send', { chat, text: 'wants bold_thing' });
   const ask = await until('the question', () => chatOf(home, chat).asks[0]);
   expect(ask.options.map((o) => o.id)).toEqual(['yes', 'no']);

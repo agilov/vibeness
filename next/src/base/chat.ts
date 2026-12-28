@@ -21,11 +21,8 @@ export interface Option {
   refused?: string;
 }
 
-/**
- * Who has begun a chat, if not the owner. For a `page`, the agent always asks first. A `guest` is a website: its agent
- * has no tools of its own.
- */
-export type Origin = { kind: 'page' } | { kind: 'guest'; site: string };
+/** Who has begun a chat, if not the owner. For a `page`, the agent always asks first. */
+export type Origin = { kind: 'page' };
 
 /** Something the agent does when a message begins with `/<name>`. */
 export interface Command {

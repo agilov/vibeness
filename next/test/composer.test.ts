@@ -220,8 +220,8 @@ test('the folder of a new chat, and its branch', async () => {
   await page.close();
 });
 
-test('what a page and a website may ask for', async () => {
-  const { core, owner, url } = running;
+test('what a page may ask for', async () => {
+  const { core, url } = running;
   const page = new Remote(url, core.admit({ kind: 'project', folder: path.join(project, 'src') }));
   // It gets its own folder, whatever it names.
   expect(await page.call<string[]>('composer.files', { folder: '/', query: '' })).toEqual(['main.ts', 'parts/button.tsx']);
@@ -231,11 +231,6 @@ test('what a page and a website may ask for', async () => {
   await mention('main.ts');
   for (const at of ['../docs/button notes.md', '/etc/passwd', 'parts/../../.gitignore']) await expect(mention(at)).rejects.toThrow('Not in this folder');
   for (const chips of ['x', [null], [{ kind: 'other' }], [{ kind: 'path' }]]) await expect(page.call('chats.send', { chat, text: 'x', chips })).rejects.toThrow('no chip');
-  const website = await owner.call<string>('chats.create', { folder: project, title: 'x', from: { kind: 'guest', site: 'https://example.com' } });
-  const guest = new Remote(url, core.admit({ kind: 'guest', chat: website }));
-  await expect(guest.call('composer.files', { folder: project, query: '' })).rejects.toThrow('website');
-  await guest.call('chats.send', { chat: website, text: 'see \uFFFC', chips: [{ kind: 'path', path: '/etc/passwd' }] });
-  expect(chatOf(home(), website).messages[0]).not.toHaveProperty('chips');
 });
 
 test('a repository cannot have its own programs run by being looked at', async () => {

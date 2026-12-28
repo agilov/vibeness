@@ -20,7 +20,7 @@ export default feature((v) => {
       const npx = known?.npx && findProgram('npx');
       return npx ? { command: npx, args: ['-y', known.npx!, ...args] } : { missing: `There is no program ${own.command}` };
     };
-    // Nothing is known about how they ask or keep logins apart, so no page and no website can use them.
+    // Nothing is known about how they ask or keep logins apart, so no page can use them.
     there.set(own.id, v.add(AgentKind, { title: own.name, signIn: known?.signIn, command }, { name: own.id, order: 10 }));
   };
   for (const one of added.get()) begin(one);
