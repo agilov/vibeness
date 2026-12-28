@@ -1,4 +1,4 @@
-import { EMPTY, replay, type Chat, type JournalLine } from '../base/chat.ts';
+import { EMPTY, replay, type Chat, type ChatSummary, type JournalLine } from '../base/chat.ts';
 import type { Client } from '../base/clients.ts';
 import { cell, derived, type Cell, type Readable } from '../kernel/cell.ts';
 
@@ -121,7 +121,9 @@ export class Connection {
   chat(id: string): Readable<Chat> {
     let found = this.chats.get(id);
     if (found) return found;
-    const chat = cell<Chat>(EMPTY);
+    // Until its journal arrives, it is this chat all the same: what is written in the meantime is for it.
+    const known = this.state<ChatSummary[]>('base.chats').get()?.find((c) => c.id === id);
+    const chat = cell<Chat>({ ...EMPTY, id, ...(known && { title: known.title, folder: known.folder, profile: known.profile, from: known.from, agent: known.agent }) });
     let last = 0;
     let lookers = 0;
     let end: (() => void) | null = null;

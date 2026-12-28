@@ -215,6 +215,8 @@ export class Chats {
 
   /** Lets go of the agents without stopping them. */
   release(): void {
+    // From here on, the journals belong to the next core.
+    this.isClosed = true;
     clearInterval(this.timer);
     this.writeIndex();
     for (const live of this.live.values()) {
@@ -393,8 +395,19 @@ export class Chats {
     this.summarize();
   }
 
+  /** Brings back a chat that was removed. Its agent has ended. */
+  restore(id: string): void {
+    const file = path.join(this.options.folder, `${id}.jsonl`);
+    if (!/^[\w-]+$/.test(id) || this.has(id) || !existsSync(`${file}.removed`)) throw new Error('This chat cannot be brought back');
+    renameSync(`${file}.removed`, file);
+    this.load(file);
+    const live = this.find(id);
+    if (live.broken === null && live.chat.run) this.append(live, [{ type: 'gone', reason: 'The chat was removed' }]);
+    this.summarize();
+  }
+
   private append(live: Live, events: ChatEvent[], seq?: number): void {
-    if (live.removed) return;
+    if (live.removed || this.isClosed) return;
     const format = live.lines.findLast((l) => l.v !== undefined)?.v;
     const line: JournalLine = { n: live.lines.length + 1, ...(format !== FORMAT && { v: FORMAT }), at: Date.now(), seq, events };
     appendFileSync(live.file, `${JSON.stringify(line)}\n`);
@@ -421,9 +434,10 @@ export class Chats {
 
   /** Features may write in chats while they start. The agents of these are known only when all of them have. */
   private isReady = false;
+  private isClosed = false;
 
   private async drive(live: Live): Promise<void> {
-    while (this.isReady && !live.removed) {
+    while (this.isReady && !live.removed && !this.isClosed) {
       const event = nextStep(live.chat, randomUUID, (run) => this.options.session(live.chat, run));
       if (!event) return;
       if (event.type === 'gone') return this.end(live, event.reason, true);

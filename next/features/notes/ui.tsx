@@ -15,8 +15,8 @@ export default feature((v) => {
         <Input aria-label="New note" placeholder="New note" value={text} onChange={(e) => setText(e.target.value)} />
         {notes.map((note, at) => (
           <p key={at} style={{ display: 'flex', alignItems: 'center', margin: '6px 0' }}>
-            <span style={{ flex: 1 }}>{note}</span>
-            <Button type="button" size="icon" variant="ghost" aria-label={`Remove ${note}`} onClick={() => void v.call('remove', { at })}><X size={13} /></Button>
+            <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{note}</span>
+            <Button type="button" size="icon" variant="ghost" aria-label={`Remove ${note}`} onClick={() => void v.call('remove', { at, text: note })}><X size={13} /></Button>
           </p>
         ))}
       </form>

@@ -694,6 +694,7 @@ export class Core {
       if (verdict === 'allow' || (verdict === 'ask' && sure)) await this.chats.remove(chat);
       return { removed: !this.chats.has(chat), verdict, reasons };
     });
+    owner<{ chat: string }>('chats.restore', ({ chat }) => this.chats.restore(chat));
     owner<{ chat: string; title: string }>('chats.rename', ({ chat, title }) => this.chats.rename(chat, title));
     const change = <A>(name: string, run: (args: A) => unknown) =>
       owner<A>(`features.${name}`, async (args) => {

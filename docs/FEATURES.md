@@ -66,6 +66,9 @@ written down before it is done. That is how a window catches up after a lost con
 
 ### Lifetimes
 
+**What was typed and not sent belongs to the window** (`v.app.draft`), for every chat and profile: the feature with the field may be
+replaced at any moment. Widths and the like a feature keeps with `v.kept`, under a name of its own.
+
 All that a feature adds belongs to its scope and goes with it: entries, actions, states, timers, styles. Its data stays.
 
 ## A feature
@@ -226,8 +229,11 @@ newer program is refused.
 **The terminals of the user** are held by the program like agents (`v.terminals`): the shells go on, and what they have said is still
 there.
 
-**Nothing is done twice.** When a core goes, a browser repeats a request by itself. Every call of a window has a number; the core
-remembers the answers for half a minute and hands them on to the next one.
+**Nothing is done twice.** When a core goes, the window asks again. Every call has a number: the core remembers the answers for half a
+minute and hands them on to the next one, and a message has the number in the journal, for the case that the core has crashed.
+
+**Two never write in one home.** The program and a dev server lock it. A dev server that begins anew because its config has changed waits
+for its core before, and takes over the agents.
 
 The agents notice nothing, because the program holds their processes, **and the port**: a connection that arrives while there
 is no core waits for the next one. The window reconnects by itself and keeps what is being typed. If the release brings another window, it loads itself again
@@ -258,10 +264,11 @@ Whoever can write to an agent can have it do things. So it matters who has begun
 - **How an agent is limited, its feature knows** (`AgentKind`): `careful` is the mode in which it asks, `confined` starts it without
   tools of its own. An agent without them cannot be used by pages or websites. For websites that is only Claude Code so far.
 - The base brings the agent into that mode before the first message, and back into it if it leaves. If that does not work, the
-  agent is ended.
+  agent is ended. What the user or the project allows by rule does not hold for pages and websites.
+- A page reads the chats of the owner in its folder and does not write in them.
 - **Every script on a page can do what the panel can**, also one from elsewhere. So the panel cannot answer the agent. The question is
   in a frame with an address of its own, which the browser keeps those scripts out of. It takes only clicks of a person, on
-  something that was visible for a moment. `trustPage: true` in the Vite config turns this off.
+  something that was visible as a whole for a moment. `trustPage: true` in the Vite config turns this off.
 - A website sends neither commands (`/…`) nor files by their path (`@…`).
 - **Tools of features** are asked about like those of the agent. A tool that says it is `free` is allowed without a question, but only in
   a feature as it came with Vibeness, not in a copy or one of the user. The feature with the agent says which tool a question is
@@ -324,6 +331,8 @@ and the features the user has approved, already built.
 - **Approval is for the sources**, by hash: every imported file, also the `api.ts` of others and packages, and
   `feature.json` with its `clients`. It lasts over releases; the feature is only built again for the new SDK. If an `api.ts`
   that it imports has changed in the release, the user is asked.
+- **Nothing of a feature runs before that**, not even while it is built: macros of Bun are refused, and Vite reads no config from its
+  folder.
 - **Only what the user saw** can be approved: the window sends the hash of that version, and another one is refused.
 - An import from outside the feature is an error, because nobody would notice that it changes. An address that the code works
   out while it runs is beyond this check.
@@ -355,6 +364,9 @@ If the window itself is broken, a small page outside all features names the culp
 **With the real Claude Code**, by hand (`bun run real`, Dec 27, 2026): three changes of the core during one answer, a tool of a
 feature, a session that goes on after a new start, a chosen model, and stopping.
 
+**Two independent reviews** (Dec 28, 2026), one of the core and one by using the window for a day, have found 14 and 12 defects. Each has
+a test now: `review.test.ts`, and `daily.test.ts` in Chromium and in WebKit, which the window of the desktop is.
+
 **What it does and may not do**, also by hand (`bun run real:work`, Dec 28, 2026): a diff, a picture, a subagent; for a page it asks before
 a command, for a website it has no tools.
 
@@ -374,6 +386,8 @@ the SDK kept a variable of its own, so a feature did not notice changes in anoth
 - **Uncaught errors in the dev server.** There the process belongs to Vite, so such an error of a feature still ends it.
 - **Old journals** only grow. A chat with 1,500 questions (12 MB) opens in one to two seconds; much longer ones need a beginning that was
   put together before.
+- **In the window:** what is typed into a new task is lost when one looks at a chat in between; text selected in an answer that is still being
+  written loses its selection; muted text has a contrast a little below 4.5 (the tokens of the desktop).
 - **npm packages** in features of the user: they work if they are in the folder; nothing installs them yet.
 
 Not tried: signing in for real, a separate login with the real Claude Code, Codex and Antigravity, the window of Tauri, Windows and Linux.
@@ -383,7 +397,7 @@ Not tried: signing in for real, a separate login with the real Claude Code, Code
 1. **Base** and **window** are there: chats, agents, profiles, signing in, feed, composer, sidebar, tasks, terminal. Missing in the base:
    moving and copying chats between Vibeness, Web DevTools and the agents' own programs.
 2. **Use it every day**, next to the old one and with a home of its own, first in a browser and then in the window of Tauri.
-3. **Features:** settings of the look, import, hosts, websites; the chats of today are imported.
+3. **Features:** import, hosts, websites; the chats of today are imported.
 4. **Web DevTools** with its own core, then connected.
 5. **Releases:** signatures, servers. Then the old app, tools, extensions and the update through git go.
 

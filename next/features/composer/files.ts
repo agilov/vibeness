@@ -4,7 +4,7 @@ const PICTURE = /^image\/(png|jpeg|gif|webp)$/;
 const MOST_PICTURE = 10 * 1024 * 1024;
 const MOST_TEXT = 512 * 1024;
 
-const asBase64 = (file: File) =>
+export const asBase64 = (file: Blob) =>
   new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(reader.error);

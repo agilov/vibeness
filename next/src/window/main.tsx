@@ -1,14 +1,15 @@
 import { useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { FeatureInfo } from '../base/features.ts';
-import { cell, derived } from '../kernel/cell.ts';
+import { cell, derived, type Cell } from '../kernel/cell.ts';
 import { Loader, type Wanted } from '../kernel/loader.ts';
 import { Points, type Choices } from '../kernel/point.ts';
 import type { Scope } from '../kernel/scope.ts';
-import { CHIP, DRAWING_FAILED, Guard, One, Root, type Draft, type DrawingFailed, type WindowApi } from '../sdk/window.tsx';
+import { DRAWING_FAILED, Guard, One, Root, type Draft, type DrawingFailed, type WindowApi } from '../sdk/window.tsx';
 import { startAppearance } from '@vibeness/ui';
 import type { Profile, Settings } from '../base/profiles.ts';
 import { Connection } from './connection.ts';
+import { keepDrafts, NO_DRAFT } from './drafts.ts';
 import { keepProfile } from './profile.ts';
 
 /** Set by whoever serves the page; the desktop puts the token into the address. */
@@ -22,19 +23,6 @@ if (!given) {
 }
 
 startAppearance();
-/** What is being typed outlives loading the window again. */
-const NOTHING: Draft = { text: '', chips: [] };
-const draft = cell<Draft>(JSON.parse(sessionStorage.getItem('draft') ?? 'null') ?? NOTHING);
-sessionStorage.removeItem('draft');
-window.addEventListener('pagehide', () => {
-  const { text, chips } = draft.get();
-  try {
-    sessionStorage.setItem('draft', JSON.stringify({ text, chips }));
-  } catch {
-    // Pictures may be too large for it. The words are not.
-    sessionStorage.setItem('draft', JSON.stringify({ text: text.replaceAll(CHIP, ''), chips: [] }));
-  }
-});
 const connection = new Connection(given?.base ?? '', token, () => location.reload());
 const points = new Points();
 const loader = new Loader();
@@ -42,18 +30,25 @@ const infos = connection.state<FeatureInfo[]>('base.features');
 const choices = connection.state<Choices>('base.choices');
 choices.subscribe(() => points.choices.set(choices.get() ?? {}));
 
-const remembered = (name: string) => {
+/** Of this window, also after loading it again. A new window begins where the last one was changed, if it is for all. */
+const remembered = (name: string, forAll = true) => {
   const key = `vibeness-next:${name}`;
-  const value = cell<string | null>(localStorage.getItem(key));
-  value.subscribe(() => (value.get() === null ? localStorage.removeItem(key) : localStorage.setItem(key, value.get()!)));
+  const value = cell<string | null>(sessionStorage.getItem(key) ?? (forAll ? localStorage.getItem(key) : null));
+  value.subscribe(() => {
+    for (const store of forAll ? [sessionStorage, localStorage] : [sessionStorage]) {
+      if (value.get() === null) store.removeItem(key);
+      else store.setItem(key, value.get()!);
+    }
+  });
   return value;
 };
 const folder = cell(given?.folder ?? '');
 const start = cell<ReturnType<WindowApi['app']['start']['get']>>({ wants: {} });
 const chat = remembered('chat');
+const draft = cell<Draft>(NO_DRAFT);
 const subagent = cell<{ chat: string; id: string } | null>(null);
 chat.subscribe(() => subagent.get()?.chat !== chat.get() && subagent.set(null));
-const app: WindowApi['app'] = { profile: connection.profile, chat, subagent, page: cell<string | null>(null), draft, folder, start };
+const app: WindowApi['app'] = { profile: connection.profile, chat, subagent, page: remembered('page', false), draft, draftOf: (of) => draftOf(of), sent: cell<string | null>(null), folder, start };
 
 const profiles = derived(() => connection.state<Profile[]>('base.profiles').get() ?? []);
 const allChats = connection.state<ReturnType<WindowApi['base']['chats']['get']>>('base.chats');
@@ -64,6 +59,8 @@ const ownSettings = connection.own<Record<string, Settings>>('base.settings');
 const settings = derived(() => ownSettings.get() ?? {});
 const NONE: Settings = {};
 keepProfile({ connection, profiles, folder, start, chat, remembered: remembered(given ? 'panel-profile' : 'profile') });
+// After the profile is known, and before anything is drawn.
+const draftOf = keepDrafts(connection.profile, chat, draft);
 const features = derived(() => infos.get() ?? []);
 /** Errors while drawing, each with the version of the feature: another one begins without them. */
 const undrawn = cell<Record<string, { hash: string; error: string }>>({});
@@ -82,11 +79,24 @@ const failed = derived(() =>
   ),
 );
 
+function kept<T>(key: string, initial: T, store: Storage): Cell<T> {
+  let value = initial;
+  try {
+    value = JSON.parse(store.getItem(key) ?? 'null') ?? initial;
+  } catch {
+    // From another time.
+  }
+  const made = cell(value);
+  made.subscribe(() => store.setItem(key, JSON.stringify(made.get())));
+  return made;
+}
+
 const api = (id: string, scope: Scope): WindowApi => ({
   id,
   add: (point, value, options) => scope.onStop(points.add(id, point, value, options)),
   read: (point) => points.read(point),
   live: (name) => connection.own(`${id}.${name}`),
+  kept: (name, initial, { own = false } = {}) => kept(`vibeness-next:feature:${id}:${name}`, initial, own ? sessionStorage : localStorage),
   settings: derived(() => settings.get()[id] ?? NONE),
   call: (action, args) => connection.call(`${id}.${action}`, args),
   follow: (name, args, on) => {

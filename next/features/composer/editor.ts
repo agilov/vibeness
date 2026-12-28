@@ -8,6 +8,8 @@ export interface Word {
 
 interface Owner {
   onChange(): void;
+  /** Only the cursor. */
+  onMove(): void;
   onOpenPicture(src: string, name: string): void;
 }
 
@@ -24,6 +26,11 @@ const ICONS = {
  * with it what people expect, from undoing to other languages. `Draft` is the same as a value.
  */
 export class Editor {
+  /** The browser undoes only what it has done itself, and the chips are ours. */
+  private past: Draft[] = [];
+  private future: Draft[] = [];
+  private now: Draft = { text: '', chips: [] };
+  private typedAt = 0;
   private readonly chips = new Map<HTMLElement, NewChip>();
   private readonly ends = new AbortController();
   /** Where the cursor was before a menu or a dialog took it. */
@@ -32,14 +39,92 @@ export class Editor {
 
   constructor(readonly field: HTMLElement, private readonly owner: Owner) {
     const { signal } = this.ends;
-    document.addEventListener('selectionchange', () => (this.last = this.cursor() ?? this.last), { signal });
+    field.addEventListener('beforeinput', (e) => {
+      if (e.inputType !== 'historyUndo' && e.inputType !== 'historyRedo') return;
+      e.preventDefault();
+      this.undo(e.inputType === 'historyRedo');
+    }, { signal });
+    document.addEventListener('selectionchange', () => {
+      const now = this.cursor();
+      if (!now) return;
+      this.last = now;
+      this.owner.onMove();
+    }, { signal });
   }
 
   /** The user has typed. */
   changed(): void {
     for (const element of this.chips.keys()) if (!this.field.contains(element) && element !== this.dragged) this.chips.delete(element);
     this.last = this.cursor() ?? this.last;
+    this.remember(true);
     this.owner.onChange();
+  }
+
+  /** Back to what it was, or forth again. */
+  undo(again = false): void {
+    const [from, to] = again ? [this.future, this.past] : [this.past, this.future];
+    const next = from.pop();
+    if (!next) return;
+    to.push(this.now);
+    this.now = next;
+    this.typedAt = 0;
+    this.show(next);
+    this.focus();
+    this.owner.onChange();
+  }
+
+  /** What is typed without a pause is one step. */
+  private remember(isTyping: boolean): void {
+    const next = this.read();
+    if (next.text === this.now.text && next.chips.every((c, i) => c === this.now.chips[i])) return void (this.now = next);
+    if (!isTyping || Date.now() - this.typedAt > 800) this.past.push(this.now);
+    if (this.past.length > 200) this.past.shift();
+    this.typedAt = isTyping ? Date.now() : 0;
+    this.future = [];
+    this.now = next;
+  }
+
+  /** How much of the text is before this place. */
+  private offsetOf(range: Range): number {
+    const before = document.createRange();
+    before.selectNodeContents(this.field);
+    before.setEnd(range.startContainer, range.startOffset);
+    const box = document.createElement('div');
+    box.append(before.cloneContents());
+    for (const chip of box.querySelectorAll('[data-chip]')) chip.replaceWith(CHIP);
+    let length = 0;
+    const walk = (node: Node) => {
+      if (node instanceof Text) length += node.data.length;
+      else if (node instanceof HTMLBRElement) length++;
+      else {
+        if (node !== box && length > 0) length++;
+        node.childNodes.forEach(walk);
+      }
+    };
+    walk(box);
+    return length;
+  }
+
+  private rangeAt(offset: number): Range {
+    let left = offset;
+    for (const node of this.field.childNodes) {
+      const length = node instanceof Text ? node.data.length : 1;
+      if (left <= length && node instanceof Text) {
+        const range = document.createRange();
+        range.setStart(node, left);
+        range.collapse(true);
+        return range;
+      }
+      if (left < length || (left === length && !(node.nextSibling instanceof Text))) {
+        const range = document.createRange();
+        if (left === 0) range.setStartBefore(node);
+        else range.setStartAfter(node);
+        range.collapse(true);
+        return range;
+      }
+      left -= length;
+    }
+    return this.end();
   }
 
   destroy(): void {
@@ -72,6 +157,22 @@ export class Editor {
     selection.removeAllRanges();
     selection.addRange(range);
     this.last = range.cloneRange();
+    // A long text may have moved it out of sight.
+    const cursor = this.placeOf(range);
+    const view = this.field.getBoundingClientRect();
+    if (cursor && cursor.bottom > view.bottom) this.field.scrollTop += cursor.bottom - view.bottom + 4;
+    else if (cursor && cursor.top < view.top) this.field.scrollTop -= view.top - cursor.top + 4;
+  }
+
+  /** Between two elements a cursor has no place of its own; then it is that of what is before it. */
+  private placeOf(range: Range): DOMRect | undefined {
+    const own = range.getClientRects()[0];
+    const before = range.startContainer.childNodes[range.startOffset - 1];
+    if (own || !before) return own;
+    if (before instanceof HTMLElement) return before.getBoundingClientRect();
+    const last = document.createRange();
+    last.selectNodeContents(before);
+    return [...last.getClientRects()].at(-1);
   }
 
   focus(): void {
@@ -100,17 +201,24 @@ export class Editor {
     this.field.childNodes.forEach(walk);
     // The last line ends with a break that is only there to be seen.
     if (this.field.lastChild instanceof HTMLBRElement) text = text.slice(0, -1);
-    return { text, chips };
+    return { text, chips, ...(this.last && this.field.contains(this.last.startContainer) && { at: this.offsetOf(this.last) }) };
   }
 
-  write({ text, chips }: Draft): void {
+  write(draft: Draft): void {
+    this.show(draft);
+    this.past = [];
+    this.future = [];
+    this.now = draft;
+    this.owner.onChange();
+  }
+
+  private show({ text, chips, at }: Draft): void {
     this.chips.clear();
     this.field.replaceChildren();
     this.last = null;
     const { fragment } = this.nodesOf(text, chips);
     this.field.append(fragment);
-    this.last = this.end();
-    this.owner.onChange();
+    this.last = at === undefined ? this.end() : this.rangeAt(at);
   }
 
   private nodesOf(text: string, chips: NewChip[]): { fragment: DocumentFragment; last: Node | null } {
@@ -133,6 +241,7 @@ export class Editor {
     at.setStartAfter(last);
     this.field.focus();
     this.putCursor(at);
+    this.remember(false);
     this.owner.onChange();
   }
 
@@ -183,6 +292,7 @@ export class Editor {
     to.setStartAfter(chip);
     this.field.focus();
     this.putCursor(to);
+    this.remember(false);
     this.owner.onChange();
     return true;
   }
@@ -225,6 +335,7 @@ export class Editor {
       e.stopPropagation();
       element.remove();
       this.field.focus();
+      this.remember(false);
       this.owner.onChange();
     });
     element.append(label, remove);

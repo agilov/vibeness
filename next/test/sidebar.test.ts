@@ -612,7 +612,7 @@ test('a chat is removed here or elsewhere, and one that is needed is not', async
   await pick(page, 'needed', 'Remove');
   await page.getByRole('alertdialog').getByText('Finish the task first').waitFor();
   await shot(page, 'question');
-  await page.getByRole('button', { name: 'OK' }).click();
+  await page.getByRole('button', { name: 'OK', exact: true }).click();
   await page.getByRole('alertdialog').waitFor({ state: 'detached' });
   expect(await tree(page)).toEqual(['needed', 'Work', 'd']);
   // What fails says so. The core is asked for a chat that it has just let go of.

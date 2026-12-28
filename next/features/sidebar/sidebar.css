@@ -499,3 +499,5 @@ body[data-dragging] * {
 }
 
 @keyframes side-pulse { 0%, 80%, 100% { opacity: 0.3; } 40% { opacity: 1; } }
+.side-gone { display: flex; align-items: center; gap: 6px; margin: 4px 2px 8px; padding: 4px 4px 4px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-secondary); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.side-gone span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -4,3 +4,4 @@
 .search button:hover { background: var(--bg-hover); }
 .search b { font-weight: 500; }
 .search span, .search p { color: var(--text-muted); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.search button[data-chosen='true'] { background: var(--bg-hover); }

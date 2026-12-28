@@ -36,13 +36,30 @@ export function keepInView(element: HTMLElement | null): (() => void) | undefine
   };
 }
 
-/** Something that opens at a button, and closes with Escape or a click elsewhere. `ref` is around both. */
+/**
+ * Something that opens at a button, and closes with Escape or a click elsewhere. `ref` is around both. A menu gets the keyboard
+ * while it is open; afterwards it goes back to where it was.
+ */
 export function usePopover() {
   const ref = useRef<HTMLDivElement>(null);
   const [isOpen, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   useEffect(() => {
     if (!isOpen) return;
+    const before = document.activeElement;
+    const menu = ref.current?.querySelector<HTMLElement>('[role=menu]');
+    const items = () => [...(menu?.querySelectorAll<HTMLElement>('[role^=menuitem]:not(:disabled)') ?? [])];
+    const first = items().find((i) => i.getAttribute('aria-checked') === 'true') ?? items()[0];
+    first?.focus({ preventScroll: true });
+    const onArrow = (e: KeyboardEvent) => {
+      const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      if (!step || e.target instanceof HTMLInputElement) return;
+      e.preventDefault();
+      const all = items();
+      const at = all.indexOf(document.activeElement as HTMLElement);
+      all[at === -1 ? (step === 1 ? 0 : all.length - 1) : (at + step + all.length) % all.length]?.focus();
+    };
+    menu?.addEventListener('keydown', onArrow);
     const onDown = (e: MouseEvent) => ref.current?.contains(e.target as Node) || close();
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
@@ -55,6 +72,9 @@ export function usePopover() {
     return () => {
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey, true);
+      // Unless something else has taken it in the meantime.
+      const now = document.activeElement;
+      if (menu && (now === document.body || now === null || menu.contains(now)) && before instanceof HTMLElement) before.focus({ preventScroll: true });
     };
   }, [isOpen, close]);
   return { ref, isOpen, setOpen, close };

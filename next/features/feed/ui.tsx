@@ -24,8 +24,8 @@ export default feature((v) => {
     }, [all]);
   }
 
-  /** Stays at the end while the user is there, and nowhere else. */
-  function useEnd(changes: unknown) {
+  /** Stays at the end while the user is there, and nowhere else. `sent` changes when something was written in this window. */
+  function useEnd(changes: unknown, sent: unknown) {
     const viewport = useRef<HTMLDivElement>(null);
     const follows = useRef(true);
     const [away, setAway] = useState(false);
@@ -33,6 +33,12 @@ export default feature((v) => {
       const at = viewport.current;
       if (at) at.scrollTop = at.scrollHeight;
     }, []);
+    const go = useCallback(() => {
+      follows.current = true;
+      toEnd();
+    }, [toEnd]);
+    // Whoever has asked wants to see the answer.
+    useLayoutEffect(go, [sent, go]);
     useLayoutEffect(() => {
       if (follows.current) toEnd();
     }, [changes, toEnd]);
@@ -41,25 +47,41 @@ export default feature((v) => {
       // Its own height changes with what is above the composer, and pictures and closed messages get theirs late.
       const observer = new ResizeObserver(() => follows.current && toEnd());
       observer.observe(at);
+      let last = at.scrollTop;
+      let height = at.scrollHeight;
       const onScroll = () => {
         const left = at.scrollHeight - at.clientHeight - at.scrollTop;
-        follows.current = left < 40;
+        // Every movement up is the user, however small, unless the text has become shorter.
+        if (at.scrollTop < last - 0.5 && at.scrollHeight >= height) follows.current = false;
+        else if (at.scrollTop > last && left < 4) follows.current = true;
+        last = at.scrollTop;
+        height = at.scrollHeight;
         setAway(left > 200);
       };
+      // Before the next words arrive, which would take the user back to the end.
+      const onWheel = (e: WheelEvent) => {
+        if (e.deltaY < 0 && at.scrollHeight > at.clientHeight) follows.current = false;
+      };
       at.addEventListener('scroll', onScroll, { passive: true });
+      at.addEventListener('wheel', onWheel, { passive: true });
       return () => {
         observer.disconnect();
         at.removeEventListener('scroll', onScroll);
+        at.removeEventListener('wheel', onWheel);
       };
     }, [toEnd]);
-    return { viewport, away, toEnd };
+    return { viewport, away, follows, toEnd: go };
   }
 
   function Messages({ chat, messages, going, children }: { chat: Chat; messages: Message[]; going: Message | undefined; children?: React.ReactNode }) {
     const footers = useLive(v.read(MessageFooter));
     const looks = useLooks();
-    const { viewport, away, toEnd } = useEnd(messages);
+    const { viewport, away, follows, toEnd } = useEnd(messages, useLive(v.app.sent));
     const [most, setMost] = useState(STEP);
+    // What somebody is reading does not go because there is something new.
+    const count = useRef(messages.length);
+    if (messages.length > count.current && !follows.current) setMost(most + messages.length - count.current);
+    count.current = messages.length;
     const [picture, setPicture] = useState<Picture | null>(null);
     const hidden = Math.max(0, messages.length - most);
     const before = useRef(0);

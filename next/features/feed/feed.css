@@ -5,6 +5,10 @@
 .feed .vn-scroll-bottom-btn { bottom: 10px; }
 .feed article[data-waits='true'] { opacity: 0.55; }
 .feed .dt-error-banner { border: 1px solid var(--danger-border); border-radius: var(--radius-sm); }
+.feed .dt-table { overflow-x: auto; margin: 12px 0; }
+.feed .dt-table > table { margin: 0; }
+.feed .dt-table :is(th, td) { min-width: 60px; overflow-wrap: normal; }
+.feed .dt-markdown { overflow-wrap: anywhere; }
 .feed-anew { color: var(--text-muted); font-size: var(--font-size-sm); line-height: var(--leading-sm); text-align: center; }
 .feed a.dt-msg-inline-chip { text-decoration: none; }
 .feed .dt-reasoning-toggle { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 10px; border: 0; background: none; color: var(--text-secondary); font-size: var(--font-size-sm); line-height: var(--leading-sm); text-align: left; cursor: pointer; }
@@ -38,8 +42,6 @@
   flex-direction: column;
   gap: 6px;
   max-width: 100%;
-  content-visibility: auto;
-  contain-intrinsic-size: auto 96px;
 }
 
 .dt-msg-user {

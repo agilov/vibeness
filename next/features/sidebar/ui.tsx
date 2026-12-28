@@ -19,11 +19,26 @@ export default feature((v) => {
     v.app.subagent.set(chat && subagent ? { chat, id: subagent } : null);
   };
   const rename = (chat: string, title: string) => void v.base.call('chats.rename', { chat, title }).catch(failed);
+  /** Removed a moment ago. One click does it, so one click has to undo it. */
+  const gone = cell<{ chat: string; title: string } | null>(null);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  v.onStop(() => clearTimeout(timer));
+  const undo = () => {
+    const { chat } = gone.get()!;
+    gone.set(null);
+    void v.base.call('chats.restore', { chat }).then(() => open(chat), failed);
+  };
+
   const remove = async (chat: string, sure = false) => {
+    const title = v.base.chats.get().find((c) => c.id === chat)?.title;
     try {
       const answer = await v.base.call<Verdict & { removed: boolean }>('chats.remove', { chat, sure });
       question.set(answer.removed ? null : { chat, answer });
-      if (answer.removed && v.app.chat.get() === chat) v.app.chat.set(null);
+      if (!answer.removed) return;
+      if (v.app.chat.get() === chat) v.app.chat.set(null);
+      gone.set({ chat, title: title ?? 'The chat' });
+      clearTimeout(timer);
+      timer = setTimeout(() => gone.set(null), 12_000);
     } catch (error) {
       failed(error as Error);
     }
@@ -42,6 +57,13 @@ export default feature((v) => {
         {mayGo && <Button size="sm" variant="destructive" onClick={() => void remove(chat, true)}>Remove</Button>}
         <Button size="sm" variant="ghost" onClick={() => question.set(null)}>{mayGo ? 'Keep' : 'OK'}</Button>
       </div>
+    );
+  }
+
+  function Gone() {
+    const now = useLive(gone);
+    return now && (
+      <div role="status" className="side-gone"><span>Removed “{now.title}”</span><Button size="sm" variant="ghost" onClick={undo}>Undo</Button></div>
     );
   }
 
@@ -69,6 +91,7 @@ export default feature((v) => {
           ))}
         </div>
         <Question />
+        <Gone />
         {layout && (
           <Threads
             key={profile}

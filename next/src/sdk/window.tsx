@@ -11,6 +11,7 @@ import { cell, derived, type Cell, type Readable } from '../kernel/cell.ts';
 import { point, type AddOptions, type Choices, type Entry, type Point, type Verdict } from '../kernel/point.ts';
 
 export { cell, CHIP, derived, EMPTY as NO_CHAT, isActive, point, statusOf, wordsOf };
+export { isMac, isShortcut, shortcut } from './keys.ts';
 export { keepInView, usePopover } from './popover.ts';
 export type { Account, AddOptions, AgentCommand, AgentInfo, Ask, Cell, Chat, ChatStatus, ChatSummary, Choices, Client, Chip, Entry, FeatureInfo, NewChip, Message, Option, Part, PlanEntry, Point, Profile, Readable, Rpc, Setting, Settings, Subagent, SubagentSummary, Value, Verdict };
 
@@ -18,6 +19,8 @@ export type { Account, AddOptions, AgentCommand, AgentInfo, Ask, Cell, Chat, Cha
 export interface Draft {
   text: string;
   chips: NewChip[];
+  /** Where the cursor is; at the end without it. */
+  at?: number;
 }
 
 export interface WindowApi {
@@ -31,6 +34,11 @@ export interface WindowApi {
    * is asked again, so `args` says from where.
    */
   follow<T>(name: string, args: () => unknown, on: (data: T) => void): () => void;
+  /**
+   * Something small about how the window looks, such as a width: kept in this browser under a name of this feature, so that no
+   * two use the same. With `own`, every window has its own.
+   */
+  kept<T>(name: string, initial: T, options?: { own?: boolean }): Cell<T>;
   /** An action of the half in the core. */
   call<R = unknown>(action: string, args?: unknown): Promise<R>;
   /** What the user has set at this feature, in the profile of the window. Of a secret, only whether there is one. */
@@ -68,6 +76,10 @@ export interface WindowApi {
     page: Cell<string | null>;
     /** What is in the composer. Whoever adds to it sets a new one. */
     draft: Cell<Draft>;
+    /** That of any chat of this profile; null for the next new one. */
+    draftOf(chat: string | null): Pick<Cell<Draft>, 'get' | 'set'>;
+    /** The message that this window has sent last. */
+    sent: Cell<string | null>;
     /** Where new chats start. */
     folder: Cell<string>;
     /** What else new chats start with. In the window of the owner it is kept in the profile. */

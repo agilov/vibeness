@@ -1,5 +1,5 @@
-.desk { display: grid; grid-template-columns: var(--left-sidebar-width) minmax(0, 1fr); height: 100%; }
-.desk-side { background: var(--bg-sidebar); border-right: 1px solid var(--border); min-height: 0; overflow: auto; }
+.desk { display: grid; grid-template-columns: auto minmax(0, 1fr); height: 100%; }
+.desk-side { background: var(--bg-sidebar); border-right: 1px solid var(--border); min-height: 0; }
 .desk-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .desk-main > header { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 12px 0 20px; border-bottom: 1px solid var(--border); flex: none; }
 .desk-main > header > span { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -9,9 +9,18 @@
 .desk-body { flex: 1; display: flex; min-height: 0; }
 .desk-chat { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .desk-chat[data-empty='true'] { justify-content: center; padding-bottom: 12vh; }
-.desk-chat h1 { font: 500 var(--font-size-3xl) / var(--leading-3xl) var(--font-display); text-align: center; margin: 0 0 20px; }
+.desk-chat > h1 { font: 500 var(--font-size-3xl) / var(--leading-3xl) var(--font-display); text-align: center; margin: 0 0 20px; }
 .desk-page { flex: 1; overflow: auto; padding: 24px 32px; }
 .desk-panel { width: 340px; flex: none; border-left: 1px solid var(--border); overflow: auto; padding: 16px; }
 .desk-drawer { position: relative; flex: none; min-height: 120px; max-height: 70%; border-top: 1px solid var(--border); }
 .desk-grip { position: absolute; z-index: 1; top: -4px; left: 0; right: 0; height: 7px; cursor: row-resize; touch-action: none; }
 .desk-grip:hover, .desk-grip:focus-visible { background: var(--accent-border); outline: 0; }
+.desk-side { position: relative; }
+.desk-side > div:last-child { height: 100%; overflow: auto; }
+.desk-edge { position: absolute; z-index: 1; top: 0; right: -4px; bottom: 0; width: 7px; cursor: col-resize; touch-action: none; }
+.desk-edge:hover, .desk-edge:focus-visible { background: var(--accent-border); outline: 0; }
+.desk-body { position: relative; }
+/* Not enough room beside each other. */
+@media (max-width: 960px) {
+  .desk-panel { position: absolute; z-index: 5; top: 0; right: 0; bottom: 0; width: min(340px, 90%); background: var(--bg-canvas); box-shadow: var(--shadow-dialog); }
+}

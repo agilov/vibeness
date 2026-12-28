@@ -1,10 +1,9 @@
-import { useState, type ReactNode } from 'react';
+import { PanelLeft } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { Button } from '@vibeness/ui';
-import { cell, Composer, feature, Feed, NO_CHAT, One, Root, useDerived, useLive } from '@vibeness/sdk/window';
+import { cell, Command, Composer, feature, isShortcut, shortcut, Feed, NO_CHAT, One, Root, useDerived, useLive } from '@vibeness/sdk/window';
 import { Drawer, Page, Panel, Sidebar } from './api.ts';
 import './desktop.css';
-
-const HEIGHT = 'vibeness-next:drawer';
 
 export default feature((v) => {
   const none = cell(NO_CHAT);
@@ -25,8 +24,7 @@ export default feature((v) => {
   }
 
   /** All drawers have one height, and it stays. */
-  const height = cell(Number(localStorage.getItem(HEIGHT)) || 280);
-  height.subscribe(() => localStorage.setItem(HEIGHT, String(height.get())));
+  const height = v.kept('drawer', 280);
 
   function Drawn({ title, children }: { title: string; children: ReactNode }) {
     const now = useLive(height);
@@ -48,6 +46,31 @@ export default feature((v) => {
     );
   }
 
+  /** 0 when it is folded away. */
+  const width = v.kept('width', 244);
+  let wide = width.get() || 244;
+  const fold = () => width.set(width.get() ? 0 : wide);
+  const setWidth = (next: number) => width.set((wide = Math.round(Math.min(480, Math.max(180, next)))));
+  /** The panel that is open, by its key. */
+  const shown = v.kept<string | null>('panel', null, { own: true });
+
+  const newChat = () => {
+    v.app.page.set(null);
+    v.app.chat.set(null);
+  };
+  v.add(Command, { title: 'New chat', keys: shortcut('n'), run: newChat }, { name: 'new' });
+  v.add(Command, { title: 'Fold the sidebar', keys: shortcut('b'), run: fold }, { name: 'fold' });
+  const onKey = (e: KeyboardEvent) => {
+    const run = isShortcut(e, 'n') ? newChat : isShortcut(e, 'b') ? fold : null;
+    // What is open above a page closes first, and has taken the key then.
+    if (e.key === 'Escape' && !e.defaultPrevented && v.app.page.get() !== null) return v.app.page.set(null);
+    if (!run) return;
+    e.preventDefault();
+    run();
+  };
+  window.addEventListener('keydown', onKey);
+  v.onStop(() => window.removeEventListener('keydown', onKey));
+
   function Window() {
     const sidebar = useLive(v.read(Sidebar));
     const page = useLive(v.app.page);
@@ -61,22 +84,35 @@ export default feature((v) => {
     const title = useLive(v.base.chats).find((c) => c.id === chatId)?.title;
     const connected = useLive(v.base.connected);
     const safe = useLive(v.base.safe);
-    const [open, setOpen] = useState<string | null>(null);
+    const open = useLive(shown);
+    const side = useLive(width);
     const current = page ? pages.get(page) : undefined;
     const panel = panels.find((p) => p.key === open);
     return (
       <div className="desk">
-        <aside className="desk-side">
-          <One entry={sidebar} props={{}} />
+        <aside className="desk-side" style={{ width: side }} hidden={side === 0}>
+          <div
+            className="desk-edge" role="separator" aria-orientation="vertical" aria-label="Width of the sidebar" aria-valuenow={side} tabIndex={0}
+            onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+            onPointerMove={(e) => e.currentTarget.hasPointerCapture(e.pointerId) && setWidth(e.clientX)}
+            onDoubleClick={fold}
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+              e.preventDefault();
+              setWidth(side + (e.key === 'ArrowRight' ? 20 : -20));
+            }}
+          />
+          <div><One entry={sidebar} props={{}} /></div>
         </aside>
         <main className="desk-main">
           <header>
+            <Button size="icon" variant="ghost" aria-label={side ? 'Fold the sidebar' : 'Show the sidebar'} title={shortcut('b')} onClick={fold}><PanelLeft size={14} /></Button>
             <span>{current?.value.title ?? title ?? 'New chat'}</span>
             {safe && <em role="status">Safe mode: your features do not run</em>}
             {!connected && <em>Connecting…</em>}
             <nav aria-label="Panels">
               {panels.map(({ key, value: { icon: Icon, title: name } }, i) => (
-                <Button key={key} variant={open === key ? 'secondary' : 'ghost'} size="sm" aria-label={counts[i] ? `${name}, ${counts[i]}` : name} aria-pressed={open === key} onClick={() => setOpen(open === key ? null : key)}>
+                <Button key={key} variant={open === key ? 'secondary' : 'ghost'} size="sm" aria-label={counts[i] ? `${name}, ${counts[i]}` : name} aria-pressed={open === key} onClick={() => shown.set(open === key ? null : key)}>
                   <Icon size={14} /> {name}
                   {counts[i]! > 0 && <span className="desk-count">{counts[i]}</span>}
                 </Button>

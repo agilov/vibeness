@@ -1,54 +1,73 @@
 import { ArrowUp, Paperclip, Plus, SlashSquare, Square, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
-import { All, CHIP, Composer, feature, keepInView, statusOf, useLive, usePopover, wordsOf, type AgentCommand, type Chat, type Draft, type NewChip } from '@vibeness/sdk/window';
+import { All, cell, CHIP, Composer, feature, isMac, isShortcut, keepInView, shortcut, statusOf, useLive, usePopover, wordsOf, type AgentCommand, type Chat, type Draft, type NewChip } from '@vibeness/sdk/window';
 import { AboveComposer, ComposerAction, ComposerFooter, ComposerMenu } from './api.ts';
 import { Editor, type Word } from './editor.ts';
-import { readFiles } from './files.ts';
+import { asBase64, readFiles } from './files.ts';
 import { Branch, FolderPicker, type Listing } from './folder.tsx';
 import { matching, Suggest, type Suggestion } from './suggest.tsx';
 import './composer.css';
 
 const NOTHING: Draft = { text: '', chips: [] };
-const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
-const withKey = (key: string) => (isMac ? `⌘ ${key.toUpperCase()}` : `Ctrl ${key.toUpperCase()}`);
-const isShortcut = (e: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }) => (isMac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey;
 const isEmpty = ({ text, chips }: Draft) => chips.length === 0 && text.trim() === '';
 
 export default feature((v) => {
-  /** What was not sent stays with its chat. */
-  const drafts = new Map<string | null, Draft>();
-  let current = v.app.chat.get();
-  v.onStop(
-    v.app.chat.subscribe(() => {
-      drafts.set(current, v.app.draft.get());
-      current = v.app.chat.get();
-      v.app.draft.set(drafts.get(current) ?? NOTHING);
-    }),
-  );
-
   /** The agent that was chosen may be gone by now. */
-  const beginning = () => {
+  const settings = () => {
     const { agent, wants } = v.app.start.get();
     if (agent !== undefined && !v.base.agents.get().some((a) => a.id === agent)) return {};
     // Nothing chosen: the profile says what new chats begin with.
     return { agent, ...(Object.keys(wants).length > 0 && { wants }) };
   };
 
-  const send = async (draft: Draft, chat: Chat | null, now: boolean): Promise<void> => {
-    const text = draft.text.trim();
-    const title = wordsOf({ parts: [{ type: 'text', text }], chips: draft.chips.map((c) => (c.kind === 'file' ? { ...c, id: '' } : c)) });
-    const id = chat?.id ?? (await v.base.call<string>('chats.create', { folder: v.app.folder.get(), title: title.replace(/\s+/g, ' ').trim().slice(0, 60), ...beginning() }));
-    try {
-      const message = await v.base.call<string>('chats.send', { chat: id, text, chips: draft.chips });
-      if (now) await v.base.call('chats.now', { chat: id, message });
-    } finally {
-      if (!chat && v.app.chat.get() === null) {
-        // What was typed in the meantime is for the chat that has just begun.
-        drafts.set(id, v.app.draft.get());
-        v.app.draft.set(NOTHING);
-        v.app.chat.set(id);
-      }
+  /** What did not go well, and in which chat. */
+  const problem = cell<{ chat: string | null; text: string } | null>(null);
+  /** It goes back where it came from, before what was typed in the meantime. */
+  const putBack = (chat: string | null, { text, chips }: Draft) => {
+    const own = v.app.draftOf(chat);
+    const now = own.get();
+    own.set(isEmpty(now) ? { text, chips } : { text: `${text}\n${now.text}`, chips: [...chips, ...now.chips] });
+  };
+
+  /** The chat that is being made for the first message. The second one may be quicker than it. */
+  let beginning: Promise<string> | null = null;
+  const begin = async ({ text, chips }: Draft): Promise<string> => {
+    const profile = v.app.profile.get();
+    const title = wordsOf({ parts: [{ type: 'text', text }], chips: chips.map((c) => (c.kind === 'file' ? { ...c, id: '' } : c)) });
+    const own = v.app.draftOf(null);
+    const id = await v.base.call<string>('chats.create', { folder: v.app.folder.get(), title: title.replace(/\s+/g, ' ').trim().slice(0, 60), ...settings() });
+    if (v.app.chat.get() === null && v.app.profile.get() === profile) {
+      // What was typed in the meantime is for the chat that has just begun.
+      const typed = own.get();
+      own.set(NOTHING);
+      v.app.chat.set(id);
+      v.app.draft.set(typed);
     }
+    return id;
+  };
+
+  /** One after the other, or the second message could overtake the first. */
+  let turn: Promise<unknown> = Promise.resolve();
+  const send = (draft: Draft, chat: Chat | null, now: boolean): Promise<void> => {
+    if (!chat) beginning ??= begin(draft).finally(() => (beginning = null));
+    const target = chat ? Promise.resolve(chat.id) : beginning!;
+    let known: string | null = chat?.id ?? null;
+    problem.set(null);
+    // The answer comes in the chat, not in that of a subagent.
+    v.app.subagent.set(null);
+    const work = turn.then(async () => {
+      known = await target;
+      const message = await v.base.call<string>('chats.send', { chat: known, text: draft.text.trim(), chips: draft.chips });
+      v.app.sent.set(message);
+      if (now) await v.base.call('chats.now', { chat: known, message });
+    });
+    // Without a listener of its own, a failure would count as nobody's.
+    target.catch(() => {});
+    turn = work.catch((e: Error) => {
+      putBack(known, draft);
+      problem.set({ chat: known, text: e.message });
+    });
+    return turn as Promise<void>;
   };
 
   const branchOf = (folder: string) => v.call<string | null>('branch', { folder });
@@ -78,10 +97,9 @@ export default feature((v) => {
   /** Messages that wait until the agent has finished. */
   function Queue({ chat }: { chat: Chat }) {
     const take = async (id: string) => {
-      const message = chat.messages.find((m) => m.id === id)!;
-      if (!(await v.base.call<boolean>('chats.take', { chat: chat.id, message: id }))) return;
-      // Its files are with the core already; the words go back where they came from, if there is room.
-      if (isEmpty(v.app.draft.get()) && !message.chips?.some((c) => c.kind === 'file')) v.app.draft.set({ text: message.parts.map((p) => (p.type === 'text' ? p.text : '')).join(''), chips: (message.chips ?? []) as NewChip[] });
+      const { parts, chips = [] } = chat.messages.find((m) => m.id === id)!;
+      const back = await Promise.all(chips.map(async (c): Promise<NewChip> => (c.kind === 'file' ? { kind: 'file', name: c.name, type: c.type, data: await asBase64(await (await fetch(v.base.file(chat.id, c.id))).blob()) } : c)));
+      if (await v.base.call<boolean>('chats.take', { chat: chat.id, message: id })) putBack(chat.id, { text: parts.map((p) => (p.type === 'text' ? p.text : '')).join(''), chips: back });
     };
     // The next one is on its way when nobody is being answered.
     if (!chat.run?.working || chat.waiting.length === 0) return null;
@@ -144,7 +162,7 @@ export default feature((v) => {
     all.current = items;
     useEffect(() => {
       const onKey = (e: globalThis.KeyboardEvent) => {
-        const item = isShortcut(e) && all.current.find((i) => i.key === e.key.toLowerCase());
+        const item = all.current.find((i) => i.key && isShortcut(e, i.key));
         if (!item) return;
         e.preventDefault();
         item.run();
@@ -159,7 +177,7 @@ export default feature((v) => {
           <div ref={keepInView} className="dt-menu-popover" data-dir="up" role="menu">
             {items.map(({ id, title, icon: Icon, key, run }) => (
               <button key={id} type="button" className="dt-menu-item" role="menuitem" onClick={() => { close(); run(); }}>
-                <Icon size={14} className="dt-menu-icon" /><span className="dt-menu-label">{title}</span>{key && <span className="dt-menu-hint">{withKey(key)}</span>}
+                <Icon size={14} className="dt-menu-icon" /><span className="dt-menu-label">{title}</span>{key && <span className="dt-menu-hint">{shortcut(key)}</span>}
               </button>
             ))}
           </div>
@@ -178,7 +196,9 @@ export default feature((v) => {
     const folder = chat?.folder ?? startFolder;
     const commands = useCommands(chat);
     const draftNow = useLive(v.app.draft);
-    const [error, setError] = useState<string | null>(null);
+    const problemNow = useLive(problem);
+    const error = problemNow?.chat === (chat?.id ?? null) ? problemNow.text : null;
+    const setError = (text: string | null) => problem.set(text === null ? null : { chat: chat?.id ?? null, text });
     const [empty, setEmpty] = useState(true);
     const [lines, setLines] = useState<'one' | 'two' | 'more'>('one');
     const [word, setWord] = useState<(Word & { range: Range }) | null>(null);
@@ -194,7 +214,9 @@ export default feature((v) => {
     const works = chat !== null && ['working', 'asks'].includes(statusOf(chat));
 
     const measure = useCallback((draft: Draft) => {
-      const at = field.current!;
+      const at = field.current;
+      // It is just being taken away.
+      if (!at) return;
       const { length } = draft.text;
       const breaks = draft.text.split('\n').length - 1;
       // With two lines the field is wider, and the same text may fit into one again. So it goes back only when the text
@@ -217,8 +239,15 @@ export default feature((v) => {
           setWord(made.word());
           setChosen(0);
         },
+        // In a very long text it is not worth the counting with every step.
+        onMove: () => own.text.length < 20_000 && leave(),
         onOpenPicture: setPicture,
       });
+      // Where the cursor was, for whoever comes back.
+      const leave = () => {
+        own = made.read();
+        v.app.draft.set(own);
+      };
       editor.current = made;
       made.write(own);
       const stop = v.app.draft.subscribe(() => {
@@ -232,6 +261,17 @@ export default feature((v) => {
         made.destroy();
       };
     }, [broken, measure]);
+    useEffect(() => {
+      if (!picture) return;
+      const onKey = (e: globalThis.KeyboardEvent) => {
+        if (e.key !== 'Escape') return;
+        e.preventDefault();
+        e.stopPropagation();
+        setPicture(null);
+      };
+      window.addEventListener('keydown', onKey, true);
+      return () => window.removeEventListener('keydown', onKey, true);
+    }, [picture]);
     // Whoever opens a chat wants to write in it.
     useEffect(() => editor.current?.focus(), [chat?.id]);
 
@@ -255,14 +295,7 @@ export default feature((v) => {
       const draft = editor.current.read();
       if (isEmpty(draft)) return;
       v.app.draft.set(NOTHING);
-      setError(null);
-      try {
-        await send(draft, chat, now && works);
-      } catch (e) {
-        // The core may be on its way back: nothing that was typed is lost.
-        if (isEmpty(v.app.draft.get())) v.app.draft.set(draft);
-        setError(e instanceof Error ? e.message : String(e));
-      }
+      await send(draft, chat, now && works);
     };
     const addFiles = (list: Iterable<File>, place?: Range) =>
       void readFiles([...list]).then(({ chips, refused }) => {
@@ -272,7 +305,12 @@ export default feature((v) => {
 
     const onKeyDown = (e: KeyboardEvent) => {
       // Enter ends a word of another language, and not the message.
-      if (e.nativeEvent.isComposing) return;
+      // Safari says so only by this number.
+      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+      if ((isMac ? e.metaKey : e.ctrlKey) && !e.altKey && (e.code === 'KeyZ' || (!isMac && e.code === 'KeyY'))) {
+        e.preventDefault();
+        return editor.current.undo(e.shiftKey || e.code === 'KeyY');
+      }
       if (suggests) {
         if (e.key === 'Escape') {
           e.preventDefault();
