@@ -46,7 +46,7 @@ await $`${tauri} build`.cwd(SHELL).env({ ...process.env, CARGO_TARGET_DIR: TARGE
 if (process.platform === 'darwin') {
   // One that is open reads its release from there: it must not be taken away under it, so the new one lies beside it.
   const usual = path.join(OUT, 'Vibeness Next.app');
-  const isOpen = (await $`ps -axo command=`.text()).split('\n').some((line) => line.startsWith(`${usual}/`));
+  const isOpen = Bun.spawnSync(['ps', '-axo', 'command=']).stdout.toString().split('\n').some((line) => line.startsWith(`${usual}/`));
   const app = isOpen ? path.join(OUT, 'new/Vibeness Next.app') : usual;
   rmSync(app, { recursive: true, force: true });
   cpSync(path.join(TARGET, 'release/bundle/macos/Vibeness Next.app'), app, { recursive: true, verbatimSymlinks: true });
