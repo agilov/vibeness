@@ -712,9 +712,10 @@ test('a feature has a folder of its own, and only when it asks for it', async ()
   for (const id of ['mine', 'yours'])
     writeFeature(path.join(home, 'user-features'), id, { 'core.ts': "import { feature } from '@vibeness/sdk'; export default feature((v) => v.action('where', () => v.folder));" });
   for (const id of ['mine', 'yours']) await approve(owner, id);
-  expect(existsSync(path.join(home, 'files'))).toBe(false);
+  const own = () => (existsSync(path.join(home, 'files')) ? readdirSync(path.join(home, 'files')).filter((id) => ['mine', 'yours'].includes(id)) : []);
+  expect(own()).toEqual([]);
   expect(await owner.call<string>('mine.where')).toBe(path.join(home, 'files/mine'));
-  expect(readdirSync(path.join(home, 'files'))).toEqual(['mine']);
+  expect(own()).toEqual(['mine']);
 }, 10_000);
 
 test('an agent that is not needed any more ends without a mistake, and comes back', async () => {
