@@ -4,7 +4,7 @@
  * `storm <n>`, `env <name>…`, `crash`, `wants <tool>` (asks for a tool of Vibeness), `plan`, `edit <path>`, `run <command>`,
  * `look` (at the picture that was sent), `team` (two subagents, the second asks), `args`; anything else is repeated.
  *
- * `--memory <file>` keeps sessions, `--memory-in <variable>` in the folder it names, as a login does, `--can resume,load` says how to go on with one, `--breaks resume,load` fails at it,
+ * `--memory <file>` keeps sessions, `--memory-in <variable>` in the folder it names, as a login does, `--can resume,load,fork` says how to go on with one, `--breaks resume,load` fails at it,
  * `--offers config` or `--offers old` has models and modes, in the way of today or the one before; the model `broken`
  * cannot be set. `settings` says what is set.
  * `--slow <ms>` takes that long for every message while it loads.
@@ -153,13 +153,19 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   const { id, method, params, result } = JSON.parse(line);
   if (!method) return answers.get(id)?.(result);
   if (method === 'initialize')
-    say({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: can.includes('load'), sessionCapabilities: can.includes('resume') ? { resume: {} } : {} } } });
+    say({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: can.includes('load'), sessionCapabilities: { ...(can.includes('resume') && { resume: {} }), ...(can.includes('fork') && { fork: {} }) } } } });
   else if (method === 'session/new') {
     mcp = params.mcpServers[0]?.url;
     const sessionId = `s${Object.keys(sessions).length + 1}`;
     known[sessionId] = [];
     say({ id, result: { sessionId, ...offer() } });
     update(sessionId, { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'Make room', input: { hint: 'what to keep' } }, { name: 'review' }] });
+  } else if (method === 'session/fork') {
+    if (breaks.includes('fork') || !sessions[params.sessionId]) return say({ id, error: { code: -32000, message: 'Cannot fork' } });
+    mcp = params.mcpServers[0]?.url;
+    const sessionId = `${params.sessionId}-copy`;
+    known[sessionId] = [...sessions[params.sessionId]];
+    say({ id, result: { sessionId, ...offer() } });
   } else if (method === 'session/resume' || method === 'session/load') {
     const how = method.slice('session/'.length);
     const { sessionId } = params;

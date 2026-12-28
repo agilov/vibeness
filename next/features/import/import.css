@@ -1,0 +1,38 @@
+.imp { display: flex; flex-direction: column; gap: 28px; max-width: 780px; margin: 0 auto; }
+.imp h1 { margin: 0; font-size: var(--font-size-2xl); line-height: var(--leading-2xl); font-weight: 600; letter-spacing: -0.02em; }
+.imp h2 { margin: 0; font-size: var(--font-size-lg); line-height: var(--leading-lg); font-weight: 600; }
+.imp section, .imp-first section { display: flex; flex-direction: column; gap: 12px; }
+.imp p, .imp-first p { margin: 0; color: var(--text-secondary); font-size: var(--font-size-md); line-height: var(--leading-md); overflow-wrap: anywhere; }
+.imp [role='alert'], .imp-first [role='alert'] { color: var(--danger); }
+.imp p.imp-hint, .imp-first p.imp-hint { color: var(--text-muted); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+
+.imp-profiles, .imp-list { margin: 0; padding: 0; border-top: 1px solid var(--border); list-style: none; }
+.imp-profiles li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px; padding: 10px 8px; border-bottom: 1px solid var(--border); }
+.imp-profiles .ds-checkbox-label > span { display: inline-flex; align-items: center; gap: 8px; color: var(--text-primary); font-weight: 500; }
+.imp-profiles i { width: 8px; height: 8px; border-radius: 50%; }
+.imp-emoji { font-size: var(--font-size-md); line-height: 1; }
+.imp-count { flex: none; color: var(--text-secondary); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.imp-profiles small { flex-basis: 100%; padding-left: 26px; color: var(--text-muted); font-size: var(--font-size-sm); line-height: var(--leading-sm); overflow-wrap: anywhere; }
+.imp-go { display: flex; align-items: center; gap: 14px; min-height: var(--control-md); }
+.imp-go .ds-btn { flex: none; }
+.imp-progress { display: flex; align-items: center; gap: 14px; min-height: var(--control-md); color: var(--text-secondary); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.imp-progress .ds-progress-root { flex: 1; }
+
+.imp-search { position: relative; }
+.imp-search svg { position: absolute; top: 50%; left: 10px; color: var(--text-muted); transform: translateY(-50%); pointer-events: none; }
+.imp-search .ds-input { width: 100%; padding-left: 32px; }
+.imp-list li { border-bottom: 1px solid var(--border); }
+.imp-list button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 8px; border: 0; background: transparent; color: var(--text-primary); font-size: var(--font-size-md); line-height: var(--leading-md); text-align: left; cursor: pointer; }
+.imp-list button:hover:not(:disabled) { background: var(--bg-hover); }
+.imp-list button:disabled { cursor: default; }
+.imp-list svg { flex: none; }
+.imp-title { flex: 1; min-width: 0; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ─── Before the very first chat ─── */
+.imp-first { display: flex; flex: 1; flex-direction: column; align-items: center; gap: 28px; min-height: 0; padding: 56px 24px 40px; overflow-y: auto; background: radial-gradient(ellipse 60% 40% at 50% 0%, var(--hero-glow), transparent 70%), radial-gradient(ellipse 40% 30% at 85% 90%, var(--stage-glow), transparent 70%); }
+.imp-first::before, .imp-first::after { content: ''; flex: 1 0 0; }
+.imp-first::before { margin-bottom: -28px; }
+.imp-first::after { margin-top: -28px; }
+.imp-first section { width: 100%; max-width: 560px; }
+.imp-first h1 { margin: 0; font-family: var(--font-display); font-size: var(--font-size-4xl); line-height: var(--leading-4xl); font-weight: 500; letter-spacing: -0.01em; text-align: center; }
+.imp-first h1 + p { margin-bottom: 12px; text-align: center; }

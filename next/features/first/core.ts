@@ -5,8 +5,10 @@ import { feature } from '@vibeness/sdk';
 
 export default feature((v) => {
   const done = v.state('done', false);
-  // Who has chats has begun long ago.
-  if (!done.get() && v.chats.list.get().length > 0) done.set(true);
+  // Who has chats has begun, here or elsewhere.
+  const look = () => done.get() || (v.chats.list.get().length > 0 && done.set(true));
+  look();
+  v.chats.list.subscribe(look);
   v.action('finish', () => done.set(true));
   /** The folder as it is on the disk. It is made if only its last part is missing: more than that is a mistake in the path. */
   v.action('folder', ({ folder }: { folder: string }, client) => {

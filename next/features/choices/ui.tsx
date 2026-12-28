@@ -16,13 +16,13 @@ export default feature((v) => {
     const start = useLive(v.app.start);
     const profile = useLive(v.app.profile);
     const kept = useLive(v.base.profiles).find((p) => p.id === profile)?.wants;
-    const agent = agents.find((a) => a.id === (chat ? chat.agent : start.agent)) ?? agents[0];
+    const agent = agents.find((a) => a.id === (chat ? chat.agent : start.agent)) ?? (chat?.agent ? undefined : agents[0]);
     // Before the first answer, what the agent offered the last time.
     const options = chat?.options.length ? chat.options : (agent?.options ?? []);
     const wants = chat ? chat.wants : start.wants;
     const of = (kind: Option['kind']) => options.find((o) => o.kind === kind && (kind !== 'mode' || (client === 'owner' && !chat?.from)));
     /** A choice waits until the agent has taken it, or stays when there is no process to take it. */
-    const valueOf = (o: Option | undefined) => (!o ? undefined : o.refused || chat?.run ? o.current : (wants[o.id] ?? o.current));
+    const valueOf = (o: Option | undefined) => (!o ? undefined : o.refused || chat?.run || !o.choices.some((c) => c.id === wants[o.id]) ? o.current : wants[o.id]);
     const choose = (picked: Record<string, string>) => {
       if (!chat) return v.app.start.set({ ...start, wants: { ...wants, ...picked } });
       for (const [option, value] of Object.entries(picked)) void v.base.call('chats.configure', { chat: chat.id, option, value });

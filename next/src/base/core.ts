@@ -271,6 +271,13 @@ export class Core {
     return this.profiles.valuesOf(feature, this.resolved.get(feature)?.info.settings ?? [], profile);
   }
 
+  private set(profile: string, feature: string, name: string, value: unknown, isOwner = false): void {
+    const setting = this.resolved.get(feature)?.info.settings.find((s) => s.id === name);
+    if (!setting) throw new Refused(404, `There is no setting ${feature}.${name}`);
+    if (setting.type === 'secret' && !isOwner) throw new Refused(403, 'Only the owner sets a secret');
+    this.profiles.set(feature, setting, profile, value);
+  }
+
   /** Which agents there are. */
   private lookAtAgents(): void {
     this.agents.set(
@@ -522,6 +529,21 @@ export class Core {
           }),
         stop: (chat) => chats.stop(chat),
         leave: (chat) => chats.leave(chat),
+        bring: async (chat) => {
+          this.profiles.get(chat.profile);
+          return chats.bring(chat);
+        },
+      },
+      profiles: {
+        list: followed(this.profiles.list),
+        add: (profile) => this.profiles.add(profile),
+        change: (profile, change) => this.profiles.change(profile, change),
+        set: (profile, feature, name, value) => this.set(profile, feature, name, value),
+        loginOf: (profile, feature) => {
+          const secrets = this.resolved.get(feature)?.info.settings.filter((s) => s.type === 'secret').map((s) => s.id) ?? [];
+          const login = this.loginOf(feature, profile);
+          return { settings: Object.fromEntries(Object.entries(login.settings).filter(([name]) => !secrets.includes(name))), get folder() { return login.folder; } };
+        },
       },
     };
   }
@@ -595,7 +617,7 @@ export class Core {
       own('base.settings', settings, (all: Record<string, Settings>, client) => Object.fromEntries(Object.entries(all).filter(([id]) => client.kind !== 'guest' && this.mayUse(client, id))));
     });
     share('base.chats', this.chats.summaries, (all: ChatSummary[], client) =>
-      all.filter((c) => seesChat(client, c)).map((c) => (client.kind === 'guest' ? { ...c, folder: '', agent: null, subagents: [], error: c.error && 'This chat cannot be read' } : c)),
+      all.filter((c) => seesChat(client, c)).map((c) => (client.kind === 'guest' ? { ...c, folder: '', agent: null, session: null, subagents: [], error: c.error && 'This chat cannot be read' } : c)),
     );
     const chat = <A extends { chat: string }>(name: string, run: (args: A, client: Client, call?: string) => unknown) =>
       this.offer(null, `chats.${name}`, {
@@ -716,6 +738,7 @@ export class Core {
     owner<{ id: string; sure?: boolean }>('profiles.remove', async ({ id, sure }) => {
       const { name } = this.profiles.get(id);
       if (id === FIRST) throw new Refused(400, 'The first profile stays');
+      this.chats.settle();
       const chats = this.chats.summaries.get().filter((c) => c.profile === id);
       const said = await Promise.all(chats.map((c) => this.points.read(CanRemoveChat).get()(c)));
       const denied = said.flatMap((s, i) => (s.verdict === 'deny' ? [`${chats[i]!.title}: ${s.reasons.join(' ')}`] : []));
@@ -729,11 +752,7 @@ export class Core {
     });
     owner<{ id: string } & Parameters<Profiles['change']>[1]>('profiles.change', ({ id, ...change }) => this.profiles.change(id, change));
     // The profile is that of the window, like everything else a window sets.
-    owner<{ feature: string; name: string; value: unknown }>('settings.set', ({ feature, name, value }, profile) => {
-      const setting = this.resolved.get(feature)?.info.settings.find((s) => s.id === name);
-      if (!setting) throw new Refused(404, `There is no setting ${feature}.${name}`);
-      this.profiles.set(feature, setting, profile, value);
-    });
+    owner<{ feature: string; name: string; value: unknown }>('settings.set', ({ feature, name, value }, profile) => this.set(profile, feature, name, value, true));
     owner<{ id: string }>('features.adds', ({ id }) => this.points.of(id));
     owner('core.restart', () => this.change(this.options.release));
     owner<{ folder: string }>('release.use', ({ folder }) => this.change(folder));
