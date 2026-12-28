@@ -1,13 +1,21 @@
 /** Web DevTools: the same core inside a dev server, on Node, with another list of features. */
 import type { Plugin } from 'vite';
 import { viteBuild } from '../platform/vite-build.ts';
+import { siteOf } from './site.ts';
 import { BASE, SCRIPT, startDevtools, type DevtoolsOptions } from './start.ts';
 
-export type { DevtoolsOptions } from './start.ts';
+export interface ViteOptions extends DevtoolsOptions {
+  /**
+   * After a change of the code, waits for what Vite does not know about, such as a server that restarts. Resolves with what is
+   * wrong, or null.
+   */
+  afterChange?: () => Promise<string | null>;
+}
+
 /** As the package calls it. */
 export { vibeness as vibenessWebDevtools };
 
-export function vibeness(options: DevtoolsOptions = {}): Plugin {
+export function vibeness({ afterChange, ...options }: ViteOptions = {}): Plugin {
   let stop: (() => Promise<void>) | null = null;
   return {
     name: 'vibeness',
@@ -16,7 +24,7 @@ export function vibeness(options: DevtoolsOptions = {}): Plugin {
     config: () => ({ server: { watch: { ignored: ['**/.vibeness/**'] } } }),
     configureServer(server) {
       const { root, logger } = server.config;
-      const devtools = startDevtools({ ...options, project: root, build: viteBuild(root), say: (text) => logger.warn(text, { timestamp: true }), headers: server.config.server.headers });
+      const devtools = startDevtools({ ...options, project: root, build: viteBuild(root), say: (text) => logger.warn(text, { timestamp: true }), headers: server.config.server.headers, site: (home) => siteOf(server, home, afterChange) });
       server.middlewares.use(async (req, res, next) => {
         if (!(await devtools.handle(req, res))) next();
       });
@@ -29,6 +37,6 @@ export function vibeness(options: DevtoolsOptions = {}): Plugin {
     },
     transformIndexHtml: () => [{ tag: 'script', attrs: SCRIPT, injectTo: 'body' }],
     /** A button in the bar of Vite DevTools, where that is on. */
-    ...({ devtools: { setup: ({ docks }: any) => docks.register({ id: 'vibeness', title: 'Vibeness Web DevTools', icon: `${BASE}/assets/logo.svg`, type: 'action', action: { importFrom: `${BASE}/toggle.js` } }) } } as object),
+    ...({ devtools: { setup: ({ docks }: any) => docks.register({ id: 'vibeness', title: 'Vibeness Web DevTools', icon: `${BASE}/assets/logo.svg`, type: 'action', action: { importFrom: `${BASE}/assets/dock.js` } }) } } as object),
   };
 }

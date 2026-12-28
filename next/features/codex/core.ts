@@ -1,16 +1,8 @@
-import os from 'node:os';
-import path from 'node:path';
 import { AgentKind, askProgram, feature, findProgram, loginIn, type Account, type LoginOf } from '@vibeness/sdk';
 import { listSessions, readSession } from './sessions.ts';
 
 const KEYS = ['OPENAI_API_KEY', 'CODEX_API_KEY'];
-const env = loginIn('CODEX_HOME', '.codex', KEYS);
-/** Where its program keeps everything for this login. */
-const folderOf = (profile: LoginOf): string => {
-  const own = env(profile).CODEX_HOME;
-  return own ?? (own === undefined ? process.env.CODEX_HOME : undefined) ?? path.join(os.homedir(), '.codex');
-};
-
+const { env, login } = loginIn('CODEX_HOME', '.codex', KEYS);
 async function account(profile: LoginOf): Promise<Account | null> {
   const codex = findProgram('codex');
   const own = env(profile);
@@ -28,9 +20,10 @@ export default feature((v) =>
     title: 'Codex',
     mark: { color: 'var(--harness-codex)', lines: 'M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0', shape: 'M6 8a2 2 0 1 0 4 0a2 2 0 1 0-4 0' },
     env,
+    login,
     signIn: 'codex login',
     account,
-    sessions: { list: async (profile) => listSessions(folderOf(profile)), read: async (profile, id) => readSession(folderOf(profile), id) },
+    sessions: { list: async (profile) => listSessions(login.folder(profile)), read: async (profile, id) => readSession(login.folder(profile), id) },
     careful: { mode: 'read-only' },
     // The mark is of the adapter, and not of the model.
     toolOf: ({ rawInput, _meta }) => (_meta?.is_mcp_tool_approval === true && rawInput?.server === 'vibeness' ? String(rawInput.tool) : null),

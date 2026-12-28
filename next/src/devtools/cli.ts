@@ -11,7 +11,7 @@ const HELP = `Vibeness Web DevTools in front of any local server
   --proxy, -p   the server that is running
   --port        where to open it with DevTools (4173)
   --cwd         the project that the agent works in (this folder)
-  --home        where chats are kept (a folder for this project in ~/.vibeness/devtools)
+  --home        where chats are kept (a folder for this project in ~/.vibeness-next/devtools)
   --help, -h    --version, -v
 `;
 

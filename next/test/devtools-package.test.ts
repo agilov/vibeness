@@ -59,7 +59,7 @@ test('installed in a project with Vite, on Node: the panel, a chat, a tool with 
 
   const port = await freePort();
   const home = path.join(folder, 'user');
-  children.push(Bun.spawn(['node', 'node_modules/vite/bin/vite.js', '--port', String(port), '--strictPort'], { cwd: project, env: { ...process.env, NODE_ENV: undefined, VIBENESS_HOME: home, VIBENESS_NEXT_HOME: path.join(folder, 'next') }, stdout: 'ignore', stderr: 'inherit' }));
+  children.push(Bun.spawn(['node', 'node_modules/vite/bin/vite.js', '--port', String(port), '--strictPort'], { cwd: project, env: { ...process.env, NODE_ENV: undefined, VIBENESS_NEXT_HOME: home }, stdout: 'ignore', stderr: 'inherit' }));
   const url = `http://localhost:${port}`;
   await until('the dev server', async () => (await fetch(`${url}/__vibeness/panel`)).ok, 20_000);
   const page = await browser.newPage({ colorScheme: 'light' });
@@ -107,7 +107,7 @@ test('its command goes in front of a server without Vite, on Node and on Bun', a
     mkdirSync(project);
     writeFeature(path.join(project, '.vibeness/features'), 'page-theme', readme(), { name: 'Page theme' });
     const port = await freePort();
-    const child = Bun.spawn([runtime, cli, '--proxy', target, '--port', String(port), '--cwd', project], { env: { ...process.env, VIBENESS_HOME: path.join(folder, `user-${runtime}`), VIBENESS_NEXT_HOME: path.join(folder, 'next') }, stdout: 'pipe', stderr: 'inherit' });
+    const child = Bun.spawn([runtime, cli, '--proxy', target, '--port', String(port), '--cwd', project], { env: { ...process.env, VIBENESS_NEXT_HOME: path.join(folder, `user-${runtime}`) }, stdout: 'pipe', stderr: 'inherit' });
     children.push(child);
     await until('the panel', async () => (await fetch(`http://localhost:${port}/__vibeness/panel`)).ok, 15_000);
     const page = await browser.newPage();

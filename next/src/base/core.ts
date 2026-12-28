@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -15,9 +15,10 @@ import { TALK } from '../hosts/link.ts';
 import type { Build } from '../platform/builder.ts';
 import { closeDialog, pickFolder } from '../platform/pick-folder.ts';
 import type { AgentCommand, Agents } from '../program/agents.ts';
-import { AgentKind, AgentTool, CanRemoveChat, PromptContext, type CoreApi, type LoginOf, type Mark, type McpServer, type StateOptions, type Tool } from '../sdk/core.ts';
+import { AgentKind, AgentTool, CanRemoveChat, PromptContext, type CoreApi, type LoginOf, type Mark, type McpServer, type Site, type StateOptions, type Tool, type ToolContent } from '../sdk/core.ts';
 import type { Judgement } from './acp.ts';
 import { summaryOf, type Chat, type ChatEvent, type ChatSummary, type Command, type JournalLine, type Option, type Rpc } from './chat.ts';
+import { Moves, type Settle } from './moves.ts';
 import { Chats, type NewChat, type NewChip } from './chats.ts';
 import { readData, writeData } from './data.ts';
 import { mayWrite, OWNER, seesChat, seesFolder, startsIn, type Client } from './clients.ts';
@@ -51,6 +52,10 @@ export interface CoreOptions {
   useRelease?(folder: string): Promise<void>;
   /** Without a program there are none to change to. */
   releases?: NonNullable<CoreApi['releases']>;
+  /** Where cores of this user meet to hand over a chat. */
+  moves?: string;
+  /** Of the dev server that this core runs in. */
+  site?: Site;
   /** Shows chats of other computers, too. */
   hosts?: boolean;
   /** Without a window: desktops of the owner come from outside. `folder`: where new chats start in a profile that they bring along. */
@@ -132,11 +137,13 @@ class Refused extends Error {
 /** What a desktop asks of this computer, besides the features that say so. Neither other devices nor what runs here is among it. */
 const FOR_DEVICES = new Set([...['create', 'send', 'stop', 'answer', 'configure', 'take', 'now', 'remove', 'restore', 'rename'].map((name) => `chats.${name}`), 'agents.ask', 'agents.account', 'profiles.change']);
 
-const MIME: Record<string, string> = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.svg': 'image/svg+xml' };
+// With the charset: a script in somebody's page would be read in that of the page.
+const MIME: Record<string, string> = { '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.svg': 'image/svg+xml' };
 
 export class Core {
   readonly points = new Points();
   readonly chats: Chats;
+  private readonly moves: Moves;
   readonly features: Features;
   readonly profiles: Profiles;
   /** Of the owner. */
@@ -198,6 +205,19 @@ export class Core {
       startWithinMs: options.startWithinMs ?? 120_000,
       session: (chat, run) => this.sessionFor(chat, run),
       judge: (chat, call) => this.judge(chat, call),
+      isLeaving: (chat) => this.moves.isOffered(chat),
+    });
+    this.moves = new Moves({
+      folder: options.moves ?? null,
+      file: path.join(options.home, 'data', 'moves.json'),
+      chats: this.chats,
+      chatsFolder: path.join(options.home, 'data', 'chats'),
+      mustStay: async (chat) => {
+        const { verdict, reasons } = await this.points.read(CanRemoveChat).get()(summaryOf(chat));
+        return verdict === 'allow' ? null : reasons.join(' ');
+      },
+      loginOf: ({ agent, login, profile }) => login ?? this.loginFolder(agent, profile),
+      nameOf: (profile) => this.profiles.get(profile).name,
     });
     this.terminals = new Terminals(options.agents, (profile) => this.loginsOf(profile));
     this.hosts = options.hosts
@@ -230,7 +250,7 @@ export class Core {
   private commandFor(chat: Chat, run: string): { command: AgentCommand; mode?: string } {
     this.profiles.get(chat.profile);
     const { args, env, ...command } = this.commandOf(chat.agent);
-    const logins = this.loginsOf(chat.profile);
+    const logins = { ...this.loginsOf(chat.profile), ...(chat.login !== null && this.kindOf(chat.agent).value.login?.env(chat.login)) };
     const cwd = existsSync(chat.folder) ? chat.folder : this.options.home;
     if (!chat.from) return { command: { ...command, args, env: { ...logins, ...env }, cwd } };
     const { title, careful } = this.kindOf(chat.agent).value;
@@ -286,6 +306,27 @@ export class Core {
       }
     }
     return env;
+  }
+
+  /** Null: this agent has the same login everywhere, or nobody knows which. */
+  private loginFolder(agent: string | null, profile: string): string | null {
+    const { feature, value } = this.kindOf(agent);
+    return value.login?.folder(this.loginOf(feature, profile)) ?? null;
+  }
+
+  /** A chat from another core goes on with the login it had, or not at all: its session is known only there. */
+  private settle(client: Client, profile: string): Settle {
+    return ({ title, folder, agent, login, profile: name, from }) => {
+      if (!seesFolder(client, folder)) throw new Refused(403, `“${title}” works in ${folder}, which is not in this project`);
+      if (agent !== null && !this.points.read(AgentKind).get().has(agent)) throw new Refused(409, `The agent of this chat (${agent}) is not here. Turn it on first`);
+      const has = (id: string) => isSameFolder(this.loginFolder(agent, id), login);
+      const isSame = login === null || has(profile);
+      // What a page has begun may have been written by anybody, and in a page anybody may go on with it.
+      if (client.kind === 'project') return { profile, from: client.answers ? from : { kind: 'page' }, ...(!isSame && { login: login! }) };
+      if (isSame) return { profile, from };
+      const other = this.profiles.list.get().find((p) => attempt(() => has(p.id)));
+      throw new Refused(409, other ? `This chat has the login of the profile ${other.name}. Go there and paste the link again` : `No profile has the login of this chat (${login}, “${name}”). Set this folder as the login of its agent in a profile, and paste the link again`);
+    };
   }
 
   private loginOf(feature: string, profile: string): LoginOf {
@@ -409,6 +450,7 @@ export class Core {
     this.readAnswers();
     this.profiles.open();
     this.offers.set(this.readOffers());
+    this.moves.open();
     this.chats.open();
     this.points.read(AgentKind).subscribe(() => this.lookAtAgents());
     this.lookAtAgents();
@@ -449,6 +491,7 @@ export class Core {
     clearTimeout(this.secondLook);
     closeDialog();
     for (const watcher of this.watchers) watcher.close();
+    this.moves.close();
     this.chats.release();
     this.hosts?.close();
     await this.loader.sync(new Map());
@@ -550,6 +593,7 @@ export class Core {
       terminals: this.terminals,
       releases: this.options.releases ?? null,
       features: followed(this.infos),
+      site: this.options.site ?? null,
       every: (ms, run) => {
         const timer = setInterval(() => void Promise.resolve().then(run).catch(failed), ms);
         scope.onStop(() => clearInterval(timer));
@@ -674,6 +718,13 @@ export class Core {
       this.send(chat, String(text), readChips(chips, (at) => seesFolder(client, path.resolve(this.chats.get(chat).folder, at))), call),
     );
     chat('stop', ({ chat }) => this.chats.stop(chat));
+    chat('offer', ({ chat }) => this.moves.offer(chat));
+    chat('keep', ({ chat }) => this.moves.keep(chat));
+    this.offer(null, 'chats.receive', {
+      feature: null,
+      run: ({ link }: { link: string }, client, profile) => this.moves.take(String(link), this.settle(client, profile)),
+    });
+    share('base.offered', derived(() => Object.keys(this.moves.offered.get())), (all: string[], client) => all.filter((id) => this.chats.has(id) && seesChat(client, this.chats.get(id))));
     chat<{ chat: string; rpc: Rpc; option: string | null }>('answer', ({ chat, rpc, option }, client) => {
       // The agent asks whether it may do something on the owner's computer.
       if (client.kind !== 'owner' && !(client.kind === 'project' && client.answers)) throw new Refused(403, 'Only the owner answers the agent');
@@ -761,9 +812,13 @@ export class Core {
       });
     chat<{ chat: string; sure?: boolean }>('remove', async ({ chat, sure }) => {
       const { verdict, reasons } = await this.points.read(CanRemoveChat).get()(summaryOf(this.chats.get(chat)));
-      if (verdict === 'allow' || (verdict === 'ask' && sure)) await this.chats.remove(chat);
+      if (verdict === 'allow' || (verdict === 'ask' && sure)) {
+        this.moves.keep(chat);
+        await this.chats.remove(chat);
+      }
       return { removed: !this.chats.has(chat), verdict, reasons };
     });
+    owner<{ chat: string }>('chats.trust', ({ chat }) => this.chats.trust(chat));
     this.offer(null, 'chats.restore', {
       feature: null,
       run: ({ chat }: { chat: string }, client) => {
@@ -815,7 +870,10 @@ export class Core {
       if (denied.length > 0) return { removed: false, reasons: ['Something in it has to be finished first.', ...denied], denied: true };
       const goes = [chats.length === 1 ? '1 chat' : chats.length > 1 ? `${chats.length} chats` : null, 'the logins kept in it'].filter(Boolean).join(' and ');
       if (!sure) return { removed: false, reasons: [`${name} is removed with ${goes}. This cannot be undone.`] };
-      for (const { id: chat } of chats) await this.chats.remove(chat);
+      for (const { id: chat } of chats) {
+        this.moves.keep(chat);
+        await this.chats.remove(chat);
+      }
       await this.terminals.closeAll(id);
       await this.hosts?.leave(id);
       this.profiles.remove(id);
@@ -1218,6 +1276,7 @@ export class Core {
   private shown(line: JournalLine, client: Client): object {
     const events = line.events.flatMap((event): Array<Partial<ChatEvent>> => {
       if (event.type === 'out') return [{ ...event, line: undefined }];
+      if (event.type === 'created' && client.kind !== 'owner') return [{ ...event, login: undefined }];
       if (event.type === 'user') return [{ ...event, context: event.context.filter((c) => client.kind === 'owner' || this.mayUse(client, c.feature)) }];
       return [event];
     });
@@ -1245,7 +1304,8 @@ export class Core {
         const tool = tools.get(params?.name);
         if (!tool) throw new Error(`There is no tool ${params?.name}`);
         const result = await tool.value.run(params.arguments ?? {}, chat);
-        return answer({ content: [{ type: 'text', text: typeof result === 'string' ? result : JSON.stringify(result ?? 'Done') }] });
+        const parts = (result as Partial<ToolContent> | null | undefined)?.mcp;
+        return answer({ content: Array.isArray(parts) ? parts : [{ type: 'text', text: typeof result === 'string' ? result : JSON.stringify(result ?? 'Done') }] });
       } catch (error) {
         return answer({ isError: true, content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }] });
       }
@@ -1253,6 +1313,20 @@ export class Core {
     return json(res, 200, { jsonrpc: '2.0', id, error: { code: -32601, message: 'Not supported' } });
   }
 }
+
+const isSameFolder = (a: string | null, b: string | null): boolean => {
+  const real = (at: string) => (existsSync(at) ? realpathSync(at) : path.resolve(at));
+  return a === b || (a !== null && b !== null && real(a) === real(b));
+};
+
+/** A login whose folder is not chosen yet is not the one. */
+const attempt = (question: () => boolean): boolean => {
+  try {
+    return question();
+  } catch {
+    return false;
+  }
+};
 
 /** The owner at this computer, and not one of their others. */
 const isWindow = (client: Client): boolean => client.kind === 'owner' && client.device === undefined;

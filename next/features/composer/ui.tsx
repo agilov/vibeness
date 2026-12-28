@@ -1,7 +1,7 @@
 import { ArrowUp, Paperclip, Plus, SlashSquare, Square, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { All, cell, CHIP, Composer, feature, hostOf, isMac, isShortcut, keepInView, shortcut, statusOf, useLive, usePopover, wordsOf, type AgentCommand, type Chat, type Draft, type NewChip } from '@vibeness/sdk/window';
-import { AboveComposer, BeforeSend, ComposerAction, ComposerFooter, ComposerMenu, ComposerPlace } from './api.ts';
+import { AboveComposer, BeforeSend, ComposerAction, ComposerFooter, ComposerMenu, Pasted, ComposerPlace } from './api.ts';
 import { Editor, type Word } from './editor.ts';
 import { asBase64, readFiles } from './files.ts';
 import { Branch, FolderPicker, type Listing } from './folder.tsx';
@@ -195,6 +195,7 @@ export default feature((v) => {
   function View({ chat }: { chat: Chat | null }) {
     const above = useLive(v.read(AboveComposer));
     const actions = useLive(v.read(ComposerAction));
+    const pasted = useLive(v.read(Pasted));
     const footer = useLive(v.read(ComposerFooter));
     const place = useLive(v.read(ComposerPlace));
     const here = useLive(v.app.here);
@@ -407,6 +408,7 @@ export default feature((v) => {
                 onPaste={(e) => {
                   e.preventDefault();
                   if (e.clipboardData.files.length > 0) addFiles(e.clipboardData.files);
+                  else if (!typed && pasted.some(({ value }) => value(e.clipboardData.getData('text/plain')))) return;
                   // Only the words: what they looked like elsewhere is of no use to the agent.
                   else editor.current.insert(e.clipboardData.getData('text/plain').replaceAll('\r\n', '\n').replaceAll(CHIP, ''));
                 }}

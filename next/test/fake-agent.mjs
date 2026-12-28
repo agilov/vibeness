@@ -107,7 +107,7 @@ async function turn(sessionId, prompt) {
       update(sessionId, { sessionUpdate: 'tool_call', toolCallId: `t${prompts}`, title: rest[0], status: 'pending' });
       const { content } = await call('tools/call', { name: rest[0], arguments: JSON.parse(rest.slice(1).join(' ') || '{}') });
       update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: `t${prompts}`, status: 'completed', content: [{ type: 'content', content: content[0] }] });
-      write(content[0].text);
+      write(content.map((c) => (c.type === 'image' ? `${c.mimeType}, ${Buffer.from(c.data, 'base64').length} bytes. ` : c.text)).join(''));
     }
   } else if (word === 'storm') {
     let failed = 0;
@@ -157,6 +157,8 @@ async function turn(sessionId, prompt) {
     update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId, status: 'completed', content: [{ type: 'diff', path: rest[0], oldText: 'const a = 1;', newText: 'const a = 2;' }] });
     write('Changed **one** line:\n\n```ts\nconst a = 2;\n```\n\n| File | Lines |\n| --- | --- |\n| ' + rest[0] + ' | 1 |\n');
   } else if (word === 'write') {
+    // No real one is that quick.
+    await sleep(300);
     writeFileSync(rest[0], `${rest.slice(1).join(' ')}\n`);
     write(`Wrote ${rest[0]}`);
   } else if (word === 'run') {

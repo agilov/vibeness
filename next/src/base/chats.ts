@@ -59,6 +59,8 @@ export interface ChatsOptions {
   startWithinMs: number;
   /** An agent has said what can be chosen. */
   offered(chat: Chat): void;
+  /** It is on its way to another core, and nothing may be written in it. */
+  isLeaving(chat: string): boolean;
 }
 
 /** A chat at rest: what the list shows of it, as long as nobody has touched its journal. */
@@ -246,6 +248,7 @@ export class Chats {
   private writable(id: string): Live {
     const live = this.find(id);
     if (live.broken !== null) throw new Error(`This chat cannot be read. ${live.broken}`);
+    if (this.options.isLeaving(id)) throw new Error('This chat is being moved. Keep it here to go on with it');
     return live;
   }
 
@@ -382,6 +385,8 @@ export class Chats {
   /** Only what was sent in this chat, as what it was sent. */
   file(chat: string, id: string): { type: string; bytes: Buffer } | null {
     const found = this.get(chat).messages.flatMap((m) => m.chips ?? []).find((c) => c.kind === 'file' && c.id === id);
+    // The journal may come from elsewhere, and names a file that lies beside it, and no other.
+    if (!/^[0-9a-f]{32}$/.test(id)) return null;
     const file = this.fileAt(chat, id);
     return found?.kind === 'file' && existsSync(file) ? { type: found.type, bytes: readFileSync(file) } : null;
   }
@@ -424,27 +429,27 @@ export class Chats {
   stop(id: string): void {
     const live = this.writable(id);
     const { run } = live.chat;
-    if (run && (!run.session || (!run.working && live.chat.waiting.length > 0))) return this.end(live, 'Stopped');
+    if (run && (!run.session || (!run.working && live.chat.waiting.length > 0))) return void this.end(live, 'Stopped');
     if (!run?.working) return;
     this.perform(live, [...live.chat.asks.map((a) => answerAsk(a.rpc, null)), cancel(live.chat)]);
   }
 
-  /** Ends the process of an agent that has nothing to do. */
+  /** Ends the process of an agent that has nothing to do, and waits until it is gone. */
   async leave(id: string): Promise<void> {
     const live = this.find(id);
     if (!live.chat.run) return;
     // Nothing is written to a journal that cannot be read.
     if (live.broken !== null) return this.options.agents.stop(live.chat.run.id);
-    this.end(live, 'The agent was not needed any more');
+    await this.end(live, 'The agent was not needed any more');
   }
 
   /** The agent does not get as far as to be asked. */
-  private end(live: Live, reason: string, fails?: true): void {
+  private end(live: Live, reason: string, fails?: true): Promise<void> {
     const { id } = live.chat.run!;
     this.append(live, [{ type: 'gone', reason, ...(fails && { fails }) }]);
     live.unfollow?.();
     live.unfollow = null;
-    void this.options.agents.stop(id);
+    return this.options.agents.stop(id);
   }
 
   /** Every step of the start has its own time, and every sign of life begins it again. */
@@ -455,7 +460,7 @@ export class Chats {
     if (!again && step === (live.patience?.step ?? null)) return;
     clearTimeout(live.patience?.timer);
     const ms = this.options.startWithinMs;
-    live.patience = step === null ? null : { step, timer: setTimeout(() => this.end(live, run!.session ? `The agent did not answer for ${ms / 1000} s` : `The agent did not start: it said nothing for ${ms / 1000} s`), ms) };
+    live.patience = step === null ? null : { step, timer: setTimeout(() => void this.end(live, run!.session ? `The agent did not answer for ${ms / 1000} s` : `The agent did not start: it said nothing for ${ms / 1000} s`), ms) };
   }
 
   /** The journal stays on the disk under another name. */
@@ -465,9 +470,37 @@ export class Chats {
     live.unfollow?.();
     clearTimeout(live.patience?.timer);
     this.live.delete(id);
-    if (live.chat.run) await this.options.agents.stop(live.chat.run.id);
     if (existsSync(live.file)) renameSync(live.file, `${live.file}.removed`);
     this.summarize();
+    if (live.chat.run) await this.options.agents.stop(live.chat.run.id);
+  }
+
+  /** Another core has it now. What becomes of the journal is not our matter. */
+  letGo(id: string): void {
+    const live = this.live.get(id);
+    if (live) {
+      live.removed = true;
+      live.unfollow?.();
+      clearTimeout(live.patience?.timer);
+    }
+    this.live.delete(id);
+    this.resting.delete(id);
+    this.summarize();
+  }
+
+  /** Its journal has just come from another core. */
+  welcome(id: string): void {
+    this.load(path.join(this.options.folder, `${id}.jsonl`));
+    this.summarize();
+  }
+
+  /** The owner does without the limits of a chat that a page has begun. The agent hears of it with its next process. */
+  async trust(id: string): Promise<void> {
+    const live = this.writable(id);
+    if (!live.chat.from) return;
+    if (live.chat.run?.working || live.chat.waiting.length > 0) throw new Error('The agent is at work. Wait until it is done, or stop it');
+    await this.leave(id);
+    this.append(live, [{ type: 'trusted' }]);
   }
 
   /** What a chat was that was removed, or null. */

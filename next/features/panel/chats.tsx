@@ -17,11 +17,12 @@ interface Props {
   chats: ChatSummary[];
   open: string | null;
   onOpen(chat: string): void;
+  onRename(chat: string, title: string): void;
   onRemove(chat: ChatSummary): void;
 }
 
 /** The title of the chat, and behind it all chats of the project. */
-export function Chats({ v, chats, open, onOpen, onRemove }: Props) {
+export function Chats({ v, chats, open, onOpen, onRename, onRemove }: Props) {
   const { ref, isOpen, setOpen, close } = usePopover();
   /** The chat whose menu is open, and what is being done there. */
   const [at, setAt] = useState<{ chat: string; what: 'menu' | 'rename' | 'remove' } | null>(null);
@@ -35,7 +36,7 @@ export function Chats({ v, chats, open, onOpen, onRemove }: Props) {
   const isMine = (chat: ChatSummary) => client.kind === 'owner' || client.answers === true || chat.from !== null;
   const rename = (chat: string, title: string) => {
     setAt(null);
-    if (title.trim()) void v.base.call('chats.rename', { chat, title: title.trim() }).catch(() => {});
+    if (title.trim() && title.trim() !== chats.find((c) => c.id === chat)?.title) onRename(chat, title.trim());
   };
 
   const row = (chat: ChatSummary) => {

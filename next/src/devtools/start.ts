@@ -10,6 +10,7 @@ import { Core, type CoreOptions } from '../base/core.ts';
 import type { Build } from '../platform/builder.ts';
 import { lockHome } from '../platform/lock.ts';
 import { AgentProcesses } from '../program/agents.ts';
+import type { Site } from '../sdk/core.ts';
 
 export const BASE = '/__vibeness';
 /** What the page needs to load the script with the frame. */
@@ -23,7 +24,7 @@ export interface DevtoolsOptions {
    * elsewhere, can do whatever the agent can.
    */
   trustPage?: boolean;
-  /** Where chats are kept. Without it, a folder for this project in `~/.vibeness/devtools`. */
+  /** Where chats are kept. Without it, a folder for this project in `~/.vibeness-next/devtools`. */
   home?: string;
   release?: string;
 }
@@ -34,6 +35,8 @@ export interface Start extends DevtoolsOptions {
   say(text: string): void;
   /** Of the page around the panel, which decides what may be in it. */
   headers?: OutgoingHttpHeaders;
+  /** What is known of the dev server. The home is not part of the project, wherever it is. */
+  site?(home: string): Site;
 }
 
 interface Running {
@@ -75,10 +78,6 @@ export function startDevtools(options: Start): Devtools {
         res.writeHead(403, { 'content-type': 'text/plain' }).end(no);
         return true;
       }
-      if (at === `${BASE}/toggle.js`) {
-        res.writeHead(200, { 'content-type': 'text/javascript' }).end(`export default (at) => { window.dispatchEvent(new Event('vibeness:toggle')); setTimeout(() => at?.docks?.switchEntry?.(null)); };`);
-        return true;
-      }
       let core: Core;
       try {
         ({ core } = await own);
@@ -107,7 +106,7 @@ export function startDevtools(options: Start): Devtools {
   };
 }
 
-async function begin({ agent, trustPage = false, home: asked, release = fileURLToPath(new URL('..', import.meta.url)), project, build, say }: Start, earlier: Promise<Running> | undefined): Promise<Running> {
+async function begin({ agent, trustPage = false, home: asked, release = fileURLToPath(new URL('..', import.meta.url)), project, build, say, site }: Start, earlier: Promise<Running> | undefined): Promise<Running> {
   // After a change of its config, Vite begins anew before the server before is gone. Two cores would write the same
   // journals, so this one waits for that one, and takes over its agents.
   const before = await earlier?.catch(() => null);
@@ -130,7 +129,9 @@ async function begin({ agent, trustPage = false, home: asked, release = fileURLT
     address: side.url,
     agents,
     agent,
+    moves: path.join(ofUser(), 'moves'),
     build,
+    site: site?.(home),
   });
   let left: Promise<void> | null = null;
   const own: Running = {
@@ -160,6 +161,9 @@ async function begin({ agent, trustPage = false, home: asked, release = fileURLT
 
 // ── Where chats are kept ──
 
+/** What the desktop of the user has, too: there, cores meet to hand over a chat. */
+const ofUser = () => process.env.VIBENESS_NEXT_HOME ?? path.join(os.homedir(), '.vibeness-next');
+
 /**
  * Not in the project: a dev server or another one may serve all that is there, and what was said to an agent is nobody's
  * business. There it could also be committed, or copied into an image.
@@ -167,7 +171,7 @@ async function begin({ agent, trustPage = false, home: asked, release = fileURLT
 export function homeOf(project: string): string {
   const at = realpathSync(project);
   const name = path.basename(at).replace(/[^\w.-]+/g, '-') || 'project';
-  return path.join(process.env.VIBENESS_HOME || path.join(os.homedir(), '.vibeness'), 'devtools', `${name}-${createHash('sha256').update(at).digest('hex').slice(0, 10)}`);
+  return path.join(ofUser(), 'devtools', `${name}-${createHash('sha256').update(at).digest('hex').slice(0, 10)}`);
 }
 
 /** Two never write in one home. A dev server that is just ending gets a moment; one that stays has the chats, and this one others. */

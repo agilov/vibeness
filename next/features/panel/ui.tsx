@@ -119,7 +119,7 @@ export default feature((v) => {
     return (
       <header className="pan-head" data-moves={state?.dock === 'float'} style={{ paddingLeft: 10 + (state?.clear?.left ?? 0), paddingRight: 8 + (state?.clear?.right ?? 0) }} onPointerDown={grab} onDoubleClick={(e) => isEmpty(e) && state && tell({ shell: 'fold' })}>
         <img src="assets/logo.svg" alt="" width={19} height={19} draggable={false} />
-        <Chats v={v} chats={chats} open={open} onOpen={(id) => v.app.chat.set(id)} onRemove={(chat) => void remove(chat)} />
+        <Chats v={v} chats={chats} open={open} onOpen={(id) => v.app.chat.set(id)} onRename={(chat, title) => void attempt(v.base.call('chats.rename', { chat, title }))} onRemove={(chat) => void remove(chat)} />
         {!connected && <em role="status">Connecting…</em>}
         <span className="pan-space" />
         {open !== null && <button type="button" className="pan-icon" aria-label="New chat" title="New chat" onClick={() => v.app.chat.set(null)}><Plus size={15} /></button>}

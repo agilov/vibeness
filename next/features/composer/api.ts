@@ -13,6 +13,8 @@ export const ComposerAction = point.list<InChat>('composer.action');
 export const BeforeSend = point.list<() => string>('composer.before-send');
 /** Below the field, on the right: what holds for this chat. */
 export const ComposerFooter = point.list<InChat>('composer.footer');
+/** Asked about text that is pasted into an empty field. Whoever makes something else of it says true. */
+export const Pasted = point.list<(text: string) => boolean>('composer.pasted');
 /** In the menu behind the plus. */
 export const ComposerMenu = point.map<{
   title: string;

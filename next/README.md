@@ -37,7 +37,7 @@ src/platform   building features with Bun or with Vite
 src/sdk        what features import
 src/window     the window without its content
 shell/         the application around it (Tauri): starts the program and shows its page
-src/devtools   the Vite plugin and the script in the page
+src/devtools   the Vite plugin; page/ is what it puts into the page
 features/      everything the user sees
 products.json  which features make the desktop, and which the panel
 ```

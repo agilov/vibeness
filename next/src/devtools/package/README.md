@@ -86,7 +86,7 @@ They are built by themselves. For an editor that knows their types, install `@ty
 
 ```ts
 vibenessWebDevtools({
-  home: '…',        // where chats are kept, instead of a folder for this project in ~/.vibeness/devtools
+  home: '…',        // where chats are kept, instead of a folder for this project in ~/.vibeness-next/devtools
   trustPage: true,  // see below
 });
 ```
@@ -97,7 +97,7 @@ vibenessWebDevtools({
 - **A key for every start.** Without it, nothing is answered.
 - **Scripts of the page can do what the panel can**, also those from elsewhere. So the agent always asks before it changes a file or runs a command, whatever you have allowed it elsewhere, and the question is in a frame that those scripts cannot reach. `trustPage: true` turns that off: then every script on the page can do whatever your agent can.
 - **They can also call the actions of your tools.** So do not write one that runs a command, a query or a path that it is given.
-- **Chats stay out of the project.** They are in `~/.vibeness/devtools`, where nobody commits them and no server gives them away. Two dev servers of one project have chats of their own.
+- **Chats stay out of the project.** They are in `~/.vibeness-next/devtools`, where nobody commits them and no server gives them away. Two dev servers of one project have chats of their own.
 - Tools of a project run without a question, as its `vite.config.ts` does.
 
 Please report a weakness [in private](https://github.com/agilov/vibeness/security/advisories/new).

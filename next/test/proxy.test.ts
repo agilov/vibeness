@@ -18,6 +18,8 @@ const seen: http.IncomingHttpHeaders[] = [];
 /** A server that knows nothing of us, and has every header that could keep us out. */
 beforeAll(async () => {
   folder = temp();
+  // The proxy runs in this process, and must not find the home of whoever runs the tests.
+  process.env.VIBENESS_NEXT_HOME = path.join(folder, 'desktop');
   release = await buildRelease(path.join(folder, 'r'), '1');
   browser = await chromium.launch();
   shop = http.createServer((req, res) => {

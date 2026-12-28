@@ -16,6 +16,9 @@ interface Going {
 
 export default feature((v) => {
   const going = new Map<string, Going>();
+  /** From then on, the files belong to the next one. Git may still be looking. */
+  let isOver = false;
+  v.onStop(() => void (isOver = true));
   /** Where it took too long once. Every message would wait for it again. */
   const tooLarge = new Set<string>();
   const followers = new Map<string, Set<(all: Shown) => void>>();
@@ -23,6 +26,7 @@ export default feature((v) => {
   const goingFile = path.join(v.folder, 'going.json');
   const keepGoing = async () => {
     const all = await Promise.all([...going].map(async ([id, { before, done }]) => [id, { before: await before, done }] as const));
+    if (isOver) return;
     writeFileSync(goingFile, JSON.stringify(Object.fromEntries(all.filter(([id]) => going.has(id)))));
   };
   const works = ({ run, waiting }: Chat) => run?.working || waiting.length > 0;
@@ -39,6 +43,7 @@ export default feature((v) => {
   };
   const shown = (all: OfChat): Shown => Object.fromEntries(Object.entries(all).map(([id, { files, undone }]) => [id, { files, undone }]));
   const write = (chat: string, all: OfChat) => {
+    if (isOver) return;
     writeFileSync(`${fileOf(chat)}.tmp`, JSON.stringify(all));
     renameSync(`${fileOf(chat)}.tmp`, fileOf(chat));
     for (const tell of followers.get(chat) ?? []) tell(shown(all));
@@ -55,13 +60,13 @@ export default feature((v) => {
     return taken;
   };
 
-  // Whoever adds to a message is asked before the agent gets it. So the files are as they were.
-  v.add(PromptContext, async (chat) => {
+  // Whoever adds to a message is asked right before the agent gets it. The message does not wait: no agent is at the first file
+  // before git has looked, and whoever loads the page again in that moment would not hear that it was sent.
+  v.add(PromptContext, (chat) => {
     // What waits behind an answer begins with its end.
     if ((going.has(chat.id) && works(chat)) || !isOurs(chat)) return null;
     const before = snapshot(chat.folder);
     going.set(chat.id, { before, done: answers(chat).length });
-    await before;
     void keepGoing();
     return null;
   });

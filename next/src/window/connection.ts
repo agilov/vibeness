@@ -164,6 +164,25 @@ export class Connection {
       },
     };
     this.chats.set(id, found);
+    this.forgetGone();
     return found;
+  }
+
+  private listed = new Set<string>();
+  private isWatching = false;
+  /** One that was moved away may come back under its name with another beginning, so it is read anew. */
+  private forgetGone(): void {
+    if (this.isWatching) return;
+    this.isWatching = true;
+    const list = this.state<ChatSummary[]>('base.chats');
+    const look = () => {
+      const all = list.get();
+      if (!all) return;
+      const now = new Set(all.map((c) => c.id));
+      for (const id of this.listed) if (!now.has(id)) this.chats.delete(id);
+      this.listed = now;
+    };
+    look();
+    list.subscribe(look);
   }
 }

@@ -23,7 +23,7 @@ test('5. the same features run in a dev server on Node, with a chat', async () =
   const states = await panel.states();
   expect(states.hello.client).toEqual({ kind: 'project', folder: SITE, answers: false, askAt: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/$/) });
   expect(states['base.features'].filter((f: any) => f.error)).toEqual([]);
-  expect(states['base.features'].map((f: any) => f.id).sort()).toEqual(['changes', 'choices', 'composer', 'deck', 'feed', 'greeting', 'notes', 'page', 'panel']);
+  expect(states['base.features'].map((f: any) => f.id).sort()).toEqual(['changes', 'choices', 'composer', 'deck', 'feed', 'greeting', 'moves', 'notes', 'page', 'panel']);
   const chat = await panel.call<string>('chats.create', { folder: SITE, title: 'x' });
   await panel.call('chats.send', { chat, text: 'tool greeting_greet' });
   await until('the answer', () => textOf(chatOf(path.join(folder, 'home'), chat)) === 'Hello on Node');

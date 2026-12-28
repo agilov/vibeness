@@ -407,7 +407,7 @@ test('a page asks in a frame that its scripts cannot reach', async () => {
   await shot(page, 'panel-asks');
   // What a script of the page could try: to reach into it, to press for the user, to read the key.
   const inner = await page.evaluate(async () => {
-    const ask = document.querySelector('iframe')!.contentDocument!.querySelector('iframe')!;
+    const ask = document.querySelector('vibeness-devtools')!.shadowRoot!.querySelector('iframe')!.contentDocument!.querySelector('iframe')!;
     const read = await fetch(ask.src).then((r) => r.text(), () => 'blocked');
     return { document: ask.contentDocument, read };
   });

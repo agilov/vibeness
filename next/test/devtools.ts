@@ -1,15 +1,27 @@
+import { cpSync, existsSync, mkdirSync, mkdtempSync } from 'node:fs';
 import path from 'node:path';
 import { AGENT, freePort, until } from './help.ts';
 
 export const SITE = path.join(import.meta.dir, 'site');
 
-/** The site in its dev server, on Node; or another folder, with the config of the site. */
-export async function startSite(release: string, home: string, { project = SITE, env = {} }: { project?: string; env?: Record<string, string | undefined> } = {}) {
+/** For whoever changes its files, or must not see its server begin anew when others touch the config. Inside of here, where the packages are found. */
+export function copySite(): string {
+  const dist = path.join(import.meta.dir, '../dist');
+  mkdirSync(dist, { recursive: true });
+  const copy = mkdtempSync(path.join(dist, 'site-'));
+  cpSync(SITE, copy, { recursive: true });
+  return copy;
+}
+
+/** The site in its dev server, on Node. */
+export async function startSite(release: string, home: string, cwd = SITE, desktop = `${home}-desktop`, env: Record<string, string | undefined> = {}) {
   const port = await freePort();
   const vite = path.join(import.meta.dir, '../../node_modules/vite/bin/vite.js');
-  const child = Bun.spawn(['node', vite, project, '--config', path.join(SITE, 'vite.config.mjs')], {
-    cwd: SITE,
-    env: { ...process.env, NODE_ENV: undefined, RELEASE: release, DEVTOOLS_HOME: home, PORT: String(port), AGENT_FILE: AGENT.args[0]!, ...env },
+  // Another project has no config of its own.
+  const config = existsSync(path.join(cwd, 'vite.config.mjs')) ? [] : [cwd, '--config', path.join(SITE, 'vite.config.mjs')];
+  const child = Bun.spawn(['node', vite, ...config], {
+    cwd,
+    env: { ...process.env, NODE_ENV: undefined, RELEASE: release, DEVTOOLS_HOME: home, VIBENESS_NEXT_HOME: desktop, PORT: String(port), AGENT_FILE: AGENT.args[0]!, ...env },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   const url = `http://127.0.0.1:${port}`;

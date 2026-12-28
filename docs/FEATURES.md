@@ -287,7 +287,7 @@ A second window with another list of features (`products.json`), and not a secon
 | Core runs in | the program, on Bun | the dev server, on Node |
 | Features are built by | Bun | the Vite of the project |
 | Frame | `desktop` | `panel` |
-| Only there | sidebar, search, tasks | `page`: picking elements, *planned:* pictures, console, undo |
+| Only there | sidebar, search, tasks | `page`: picking elements, pictures, the hands of the agent; *planned:* undo |
 | The same | kernel, base, chat, composer, notes | |
 | Features of the project | *planned* | yes |
 
@@ -308,6 +308,27 @@ too: where a frame is missing, nobody reads that addition. Kernel and base use n
   see the page. Only the protocol between plugin and core has to stay stable.
 
 Code of the page can get at the key of the panel. That is why it opens one project and not the whole core.
+
+### In the page
+
+The script in the page (`src/devtools/inject.ts`, `page/`) holds the frame of the panel, picks elements, takes pictures and does what the agent wants done. It
+is beside the body and behind a shadow root, without React, so it outlives a crash of the page. It has no key and no connection:
+
+```text
+agent → page/core.ts → stream to the panel of that tab → postMessage → script in the page, and back as an action
+```
+
+- **The agent works in the tab from which the message was sent**, and never silently in another one. The window says so after sending (`page.sent`); it is kept
+  under the message, so the next core knows it, too. A message that no tab has sent, or that two claim, belongs to none: then the tools say what is
+  open. `page_use_tab` changes to another one, and the user is asked.
+- **A tab is known by a secret of its own**, which others with the same key do not know. A call has a number that only its tab was told, so nobody else
+  can answer it.
+- All tools but `page_use_tab` are `free`: what they do in that tab, every script there can do without an agent. What they return is marked as content.
+- **What cannot be prevented:** a script of the page can lie about its own page, write to the agent in the name of the user, and make a message belong to no
+  tab. It gets nothing done in another tab with that.
+- After a reload, the tab is the same one. Looking is done again; a click says where it has led to.
+- What the core cannot know without the dev server is handed in (`CoreOptions.site`): the line in the source for a stack of the browser, and when files
+  have stopped changing. Without it, as behind a proxy, these two are missing.
 
 ## Releases
 
@@ -334,6 +355,20 @@ The feature `import` opens chats of the agents' own programs as copies: `AgentKi
 Vibeness of today.
 
 `bun run --cwd next real:import claude|codex` checks with the real agents that the memory is there and that the original learns nothing of a copy.
+
+## Moving a chat
+
+A chat has one owner: a desktop, or the DevTools of one project. *Move to Web DevTools* in its menu copies a link, and pasting it into the empty
+message field over there brings the chat; back it goes in the same way (`base/moves.ts`).
+
+- **The whole journal goes**, with its files, under the same name. The session of the agent stays where it is, and the chat remembers the folder of
+  its login (`AgentKind.login`). A desktop takes a chat only into a profile with that login, and otherwise says which one has it.
+- **From the offer on, nothing is written in the chat**, and its agent ends. So the other core copies a journal at rest, and takes the offer only
+  then, by renaming it: of two, one gets it, and whoever ends in the middle finishes or forgets it at the next start. The old owner need not run; it
+  puts its copy aside when it finds out (`<chat>.jsonl.moved`).
+- Offers are in `moves/` in the home of the desktop. The link is a secret; the offer holds paths and no keys.
+- A chat that was held on a page stays as limited as there, because any script of the page could have written in it. The owner can lift that (*Trust it*).
+- Not while the agent works, not for a chat that belongs to a task, and not for one of a remote host.
 
 ## Servers
 
@@ -416,6 +451,8 @@ the SDK kept a variable of its own, so a feature did not notice changes in anoth
 
 ## Not solved
 
+- **In the page:** the lines of the source are known for React only; content in shadow roots and frames of the page is not seen; a page with a modal dialog open
+  makes the panel inert, too.
 - **A call of a tool when the core crashes** is lost if it was running; one that comes later waits.
 - **A feature that hangs** stops the core until the program notices, five seconds later. Real isolation needs a process per feature.
 - **Uncaught errors in the dev server.** There the process belongs to Vite, so such an error of a feature still ends it.
@@ -431,7 +468,7 @@ subagents. Not tried: signing in for real, a separate login with real agents, th
 ## The way there
 
 1. **Base** and **window** are there: chats, agents, profiles, signing in, feed, composer, sidebar, tasks, terminal. Missing in the base:
-   moving chats back to Web DevTools and to the agents' own programs.
+   going on with a chat in the agents' own programs.
 2. **Use it every day**, next to the old one and with a home of its own, in a browser or in a window: `bun run --cwd next app --open`
    builds `Vibeness Next.app` with the home `~/.vibeness-next`. The shell (`next/shell`) starts the program, shows the page
    at its address and ends it; nothing the user sees is in it. The program does the rest: the PATH of a terminal, a port that

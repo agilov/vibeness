@@ -8,7 +8,10 @@ export interface ShellState {
   dock: Dock;
   /** Only the crystal is to be seen. */
   folded: boolean;
-  /** Pixels that the buttons of the window take from the ends of the header, where the page fills the whole window. */
+  /**
+   * How far the buttons of the window reach over the header, from its edges in pixels. The feature `page` sets it on the root of
+   * the panel, too: `--window-controls-inset-left` and `-right`, as in any window whose buttons are over the page.
+   */
   clear?: { left: number; right: number };
 }
 
@@ -24,10 +27,12 @@ export interface Picked {
 
 /** From the panel. */
 export type ToPage =
-  | { shell: 'fold' | 'unfold' | 'hide' | { dock: Dock } }
-  /** The header was grabbed: from here on the page moves the frame. In pixels of the screen. */
+  | { shell: 'fold' | 'unfold' | 'hide' | 'toggle' | { dock: Dock } }
+  /** The header was grabbed: from here on the page moves the frame, and it knows by itself where the pointer is. */
   | { drag: { x: number; y: number } }
   | { pick: boolean }
+  /** What is to be seen at the crystal: an agent works, or waits for the user. */
+  | { badge: 'works' | 'asks' | null }
   | { picture: 'page' | 'area' }
   /** A tool of the agent, to be done in this page. */
   | { run: { id: string; tool: string; args: Record<string, unknown> } }
@@ -40,5 +45,5 @@ export type ToPanel =
   | { picked: Picked[] }
   | { taken: { name: string; type: string; data: string } | { error: string } }
   | { ran: { id: string; result?: unknown; error?: string } }
-  | { tab: { url: string; title: string; visible: boolean } }
+  | { tab: { url: string; title: string; visible: boolean; /** When this page was loaded; another one after a reload. */ born?: number } }
   | { key: 'chat' | 'tools' };

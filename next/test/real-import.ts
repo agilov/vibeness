@@ -12,7 +12,7 @@ const { one: release } = await releases(folder);
 const say = (what: string, ok: boolean, more = '') => console.log(`${ok ? 'ok  ' : 'FAIL'} ${what} ${more}`);
 const begin = async (name: string) => {
   const home = path.join(folder, name);
-  const { owner, stop } = await startCore({ release, home });
+  const { owner, stop } = await startCore({ release, home, moves: path.join(folder, 'moves') });
   const ask = async (chat: string, text: string) => {
     const before = chatOf(home, chat).messages.length;
     await owner.call('chats.send', { chat, text });
@@ -31,6 +31,12 @@ try {
   say('a copy remembers', /kestrel/i.test(await second.ask(copy, 'Which word did I ask you to remember? That word only. And from now on remember walrus, too.')), second.ways(copy).join());
   await second.stop();
   say('the original does not know the copy', !/walrus/i.test(await first.ask(made, 'Did I tell you about any animal of the sea? Name it, or say no.')), textOf(chatOf(first.home, made)));
+  // To another core with the same login, as from the desktop to DevTools.
+  const link = await first.owner.call<string>('chats.offer', { chat: made });
+  const third = await begin('third');
+  await third.owner.call('chats.receive', { link });
+  say('a chat that was moved remembers', /kestrel/i.test(await third.ask(made, 'Which word did I ask you to remember at the very beginning? That word only.')), third.ways(made).join());
+  await third.stop();
   await first.stop();
 } catch (error) {
   say(String(error), false);

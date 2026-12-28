@@ -26,30 +26,26 @@ afterAll(async () => {
 
 const PAGE = '<!doctype html><html lang="en"><head><title>A shop</title></head><body style="font: 16px sans-serif; padding: 40px"><h1>A shop</h1></body></html>\n';
 
-/** A project of its own, its dev server, and the panel. The page around it answers as its script does. */
-async function begin(name: string, { files = {}, env, size = [400, 560] as [number, number], scheme = 'dark' as 'dark' | 'light' } = {} as { files?: Record<string, string>; env?: Record<string, string | undefined>; size?: [number, number]; scheme?: 'dark' | 'light' }) {
+interface Begin {
+  files?: Record<string, string>;
+  env?: Record<string, string | undefined>;
+  scheme?: 'dark' | 'light';
+}
+/** A project of its own, its dev server, and the panel in the page. */
+async function begin(name: string, { files = {}, env, scheme = 'dark' }: Begin = {}) {
   const project = repository(path.join(folder, name), { 'index.html': PAGE, 'shop.ts': 'one\ntwo\nthree\n', ...files });
   const home = path.join(folder, `${name}-home`);
-  const site = await startSite(release, home, { project, env });
+  const site = await startSite(release, home, project, undefined, env);
   stops.push(site.stop);
   const page = await browser.newPage({ viewport: { width: 1100, height: 900 }, colorScheme: scheme });
   page.setDefaultTimeout(5_000);
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(e.message));
+  // As the user has left it: floating, of a size that is easy to compare.
   await page.addInitScript(() => {
-    if (window !== window.top) return;
-    const told: unknown[] = ((window as any).told = []);
-    const state = ((window as any).shell = { dock: 'float', folded: false });
-    window.addEventListener('message', ({ source, data }) => {
-      const message = data?.vibeness;
-      if (!message) return;
-      told.push(message);
-      if (typeof message.shell === 'object') state.dock = message.shell.dock;
-      if (message.hello || message.shell) (source as Window).postMessage({ vibeness: { shell: { ...state } } }, location.origin);
-    });
+    if (window === window.top && !sessionStorage.getItem('vibeness:shell')) sessionStorage.setItem('vibeness:shell', JSON.stringify({ dock: 'float', folded: false, hidden: false, wanted: { w: 400, h: 560, dockW: 420, x: 16, y: 16, fromRight: true, fromBottom: true } }));
   });
   await page.goto(site.url);
-  await page.locator('iframe[title=Vibeness]').evaluate((frame, [width, height]) => Object.assign((frame.parentElement as HTMLElement).style, { width: `${width}px`, height: `${height}px`, right: '16px', bottom: '16px', borderRadius: '12px' }), size);
   const panel = page.frameLocator('iframe[title=Vibeness]');
   const field = panel.getByLabel('Message', { exact: true });
   const send = async (text: string) => {
@@ -66,8 +62,9 @@ async function begin(name: string, { files = {}, env, size = [400, 560] as [numb
     await page.waitForTimeout(250);
     await page.locator('iframe[title=Vibeness]').screenshot({ path: path.join(SHOTS, `${what}.png`) });
   };
-  const told = () => page.evaluate(() => (window as any).told as Array<Record<string, any>>);
-  return { project, home, site, page, panel, field, problems, send, say, shot, told, end: () => page.close().then(() => site.stop()) };
+  /** The frame, or nothing while it is folded. */
+  const box = () => page.locator('iframe[title=Vibeness]').boundingBox();
+  return { project, home, site, page, panel, field, problems, send, say, shot, box, end: () => page.close().then(() => site.stop()) };
 }
 const TOOL = (text: string) => ({
   'ui.tsx': `import { Button } from '@vibeness/ui'; import { useState } from 'react'; import { feature } from '@vibeness/sdk/window'; import { Card, log } from '@features/panel';
@@ -82,7 +79,7 @@ export default feature((v) => {
 const local = (project: string) => path.join(project, '.vibeness/local/features');
 
 test('the header: chats with new, rename, remove and undo; the window around it', async () => {
-  const { panel, page, home, say, shot, told, problems, end } = await begin('header');
+  const { panel, page, home, say, shot, box, problems, end } = await begin('header');
   await panel.getByRole('heading', { name: 'What’s up next?' }).waitFor();
   await shot('empty');
   await say('first', 'first (1)');
@@ -115,22 +112,33 @@ test('the header: chats with new, rename, remove and undo; the window around it'
   await chats.click();
   await page.keyboard.press('Escape');
   await menu.waitFor({ state: 'detached' });
-  expect((await told()).filter((m) => m.shell)).toEqual([]);
+  expect(await box()).toMatchObject({ width: 398 });
   await page.keyboard.press('Escape');
-  await until('the end', async () => (await told()).some((m) => m.shell === 'fold'));
+  await until('the end', async () => (await box()) === null);
+  await page.getByRole('button', { name: 'Open Vibeness' }).click();
   await panel.getByRole('button', { name: 'Layout' }).click();
   await panel.getByRole('menuitemradio', { name: 'Dock right' }).click();
   // At the side it cannot be hidden or moved.
   await panel.getByRole('button', { name: 'Hide' }).waitFor({ state: 'detached' });
-  const head = (await panel.locator('.pan-space').boundingBox())!;
-  const grab = () => page.mouse.click(head.x + head.width / 2, head.y + 4);
-  await grab();
-  expect((await told()).some((m) => m.drag)).toBe(false);
+  expect(await box()).toMatchObject({ y: 0, height: 900 });
+  const pull = async () => {
+    const at = (await panel.locator('.pan-space').boundingBox())!;
+    await page.mouse.move(at.x + at.width / 2, at.y + 4);
+    await page.mouse.down();
+    await page.mouse.move(at.x + at.width / 2 - 200, at.y - 96, { steps: 5 });
+    await page.mouse.up();
+  };
+  const docked = await box();
+  await pull();
+  expect(await box()).toEqual(docked);
   await panel.getByRole('button', { name: 'Layout' }).click();
   await panel.getByRole('menuitemradio', { name: 'Floating window' }).click();
   await panel.getByRole('button', { name: 'Hide' }).waitFor();
-  await grab();
-  expect(await until('the grip', async () => (await told()).findLast((m) => m.drag))).toEqual({ drag: { x: expect.any(Number), y: expect.any(Number) } });
+  const before = (await box())!;
+  await pull();
+  await until('it to move', async () => Math.abs((await box())!.x - before.x + 200) < 8 && Math.abs((await box())!.y - before.y + 100) < 8);
+  await panel.locator('.pan-space').dblclick({ position: { x: 5, y: 0 }, force: true });
+  await until('the end', async () => (await box()) === null);
   expect(problems).toEqual([]);
   await end();
 }, 40_000);
@@ -199,7 +207,7 @@ test('a tool that is written into the project is there at once; a broken one say
     ['draws', 'broken', expect.stringContaining('no theme')],
     ['project-notes', 'broken', expect.stringContaining('notes already')],
     ['starts', 'broken', 'no database'],
-    ['syntax', 'broken', expect.stringMatching(/\[ ui\.tsx:1/)],
+    ['syntax', 'broken', expect.stringMatching(/ui\.tsx:1/)],
   ]);
   expect(JSON.stringify(heard)).not.toContain(site.token);
   expect(heard.tools[0].files).toBe('.vibeness/local/features/counter');
@@ -359,8 +367,8 @@ test('two dev servers of one project do not write in one home', async () => {
   const project = repository(path.join(folder, 'twice'), { 'index.html': PAGE });
   const vibeness = path.join(folder, 'twice-user');
   // Its home is then the usual one.
-  const one = await startSite(release, '', { project, env: { DEVTOOLS_HOME: undefined, VIBENESS_HOME: vibeness, CACHE: path.join(folder, 'c1') } });
-  const two = await startSite(release, '', { project, env: { DEVTOOLS_HOME: undefined, VIBENESS_HOME: vibeness, CACHE: path.join(folder, 'c2') } });
+  const one = await startSite(release, '', project, vibeness, { DEVTOOLS_HOME: undefined, CACHE: path.join(folder, 'c1') });
+  const two = await startSite(release, '', project, vibeness, { DEVTOOLS_HOME: undefined, CACHE: path.join(folder, 'c2') });
   const homes = readdirSync(path.join(vibeness, 'devtools')).sort();
   expect(homes).toEqual([expect.stringMatching(/^twice-[0-9a-f]{10}$/), expect.stringMatching(/^twice-[0-9a-f]{10}-2$/)]);
   const chat = await new Remote(one.core, one.token).call<string>('chats.create', { folder: project, title: 'x' });

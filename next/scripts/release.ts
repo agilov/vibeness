@@ -49,7 +49,9 @@ export async function buildRelease(out: string, version: string): Promise<string
   await bundle({ entrypoints: [path.join(src, 'program/core-main.ts')], outdir: path.join(out, 'core'), naming: 'main.js', target: 'bun' });
   await bundle({ entrypoints: [path.join(src, 'window/main.tsx')], outdir: path.join(out, 'window'), naming: 'main.js', target: 'browser', external: SHARED });
   await bundle({ entrypoints: [path.join(src, 'window/window.css')], outdir: path.join(out, 'window'), naming: 'window.css' });
-  await bundle({ entrypoints: [path.join(src, 'devtools/inject.ts')], outdir: path.join(out, 'window'), naming: 'inject.js', target: 'browser' });
+  // As a function: what a plain script declares would be in the way of the scripts of the page.
+  await bundle({ entrypoints: [path.join(src, 'devtools/inject.ts')], outdir: path.join(out, 'window'), naming: 'inject.js', target: 'browser', format: 'iife' });
+  await bundle({ entrypoints: [path.join(src, 'devtools/page/dock.ts')], outdir: path.join(out, 'window'), naming: 'dock.js', target: 'browser' });
   await bundle({ entrypoints: [path.join(src, 'devtools/ask.ts')], outdir: path.join(out, 'window'), naming: 'ask.js', target: 'browser' });
   for (const name of ['vite', 'cli']) await bundle({ entrypoints: [path.join(src, `devtools/${name}.ts`)], outdir: path.join(out, 'devtools'), naming: `${name}.js`, target: 'node', external: ['vite'] });
   cpSync(path.join(src, 'devtools/logo.svg'), path.join(out, 'window', 'logo.svg'));
