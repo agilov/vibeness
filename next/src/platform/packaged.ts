@@ -11,6 +11,8 @@ export function readShellPath(shell: string): string | null {
     encoding: 'utf8',
     // A shell that waits for something must not keep the window from opening.
     timeout: 2_500,
+    // Shells for people do not mind the usual signal.
+    killSignal: 'SIGKILL',
     stdio: ['ignore', 'pipe', 'ignore'],
   });
   // Other programs in the settings of the shell may print, too.

@@ -184,6 +184,8 @@ export interface Chat {
   session: string | null;
   /** The conversation to copy with the next session. */
   copyOf: string | null;
+  /** The session is a new one, and the agent has not been told yet what was said before. */
+  untold: boolean;
   messages: Message[];
   /** User messages that the agent has not got yet. */
   waiting: string[];
@@ -216,7 +218,7 @@ export interface Chat {
   };
 }
 
-export const EMPTY: Chat = { id: '', folder: '', title: '', at: 0, profile: 'default', from: null, agent: null, options: [], commands: [], wants: {}, session: null, copyOf: null, messages: [], waiting: [], asks: [], subagents: [], usage: null, run: null };
+export const EMPTY: Chat = { id: '', folder: '', title: '', at: 0, profile: 'default', from: null, agent: null, options: [], commands: [], wants: {}, session: null, copyOf: null, untold: false, messages: [], waiting: [], asks: [], subagents: [], usage: null, run: null };
 
 export function replay(chat: Chat, line: JournalLine): Chat {
   let next = chat;
@@ -340,13 +342,15 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
       if (e.what === 'answer') return { ...next, asks: chat.asks.filter((a) => a.rpc !== e.rpc) };
       if (e.what !== 'prompt') return next;
       // The answer belongs below the message it answers, also when others were waiting.
-      const message = chat.messages.find((m) => m.id === e.user)!;
-      const rest = chat.messages.filter((m) => m !== message);
+      const asked = chat.messages.find((m) => m.id === e.user)!;
+      const message = chat.untold ? { ...asked, anew: true } : asked;
+      const rest = chat.messages.filter((m) => m !== asked);
       const at = rest.findIndex((m) => chat.waiting.includes(m.id));
       return {
         ...next,
         messages: at === -1 ? [...rest, message] : [...rest.slice(0, at), message, ...rest.slice(at)],
         waiting: chat.waiting.filter((id) => id !== e.user),
+        untold: false,
         run: { ...next.run, working: true, asked: true },
       };
     }
@@ -359,7 +363,7 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
         session: e.id,
         copyOf: null,
         // A chat from elsewhere may have no session that could be gone on with.
-        messages: run.opening === 'new' && (chat.session || chat.messages.some((m) => m.role === 'agent' && m.parts.length > 0)) ? chat.messages.map((m) => (m.id === chat.waiting[0] ? { ...m, anew: true } : m)) : chat.messages,
+        untold: run.opening === 'new' ? Boolean(chat.session) || chat.messages.some((m) => m.role === 'agent' && m.parts.length > 0) : chat.untold,
         run: { ...run, session: e.id, opening: null },
       };
     case 'copy':

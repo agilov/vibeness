@@ -311,7 +311,10 @@ export class Program {
     void this.door.shut();
     this.letGo();
     this.crashes = [...this.crashes.filter((at) => Date.now() - at < 60_000), Date.now()];
-    void this.inTurn(() => this.startAny(this.crashes.length > 5 ? 'other' : this.crashes.length > 2 ? 'safe' : 'normal')).catch((error) => this.log(`No core starts: ${error}`));
+    // By the time it is its turn, a change that was going on may have brought another one.
+    void this.inTurn(async () => {
+      if (this.core === null && !this.closed) await this.startAny(this.crashes.length > 5 ? 'other' : this.crashes.length > 2 ? 'safe' : 'normal');
+    }).catch((error) => this.log(`No core starts: ${error}`));
   }
 
   private spawn(release: string, safe: boolean): CoreProcess {

@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { AgentKind, AgentTool, feature, wordsOf, type Chat } from '@vibeness/sdk';
 import { SearchSource, type Found } from './api.ts';
-import { ChatIndex, type ChatFilter, type ChatSource, type Said } from './chat-index.ts';
+import { ChatIndex, isDamage, type ChatFilter, type ChatSource, type Said } from './chat-index.ts';
 import { NOT_INSTRUCTIONS, showChat, showHits, showList } from './tools.ts';
 
 /** A call of a tool in one line: what was read, changed or run. */
@@ -29,7 +29,7 @@ export default feature((v) => {
   v.onStop(async () => {
     isOver = true;
     index.close();
-    await busy;
+    await busy.catch(() => {});
   });
   /** Chats of websites are left out: what is said there comes from strangers. */
   const sources = (): ChatSource[] =>
@@ -41,12 +41,26 @@ export default feature((v) => {
         stamp: `${c.at} ${c.status} ${c.title}`,
         load: () => saidIn(v.chats.get(c.id)),
       }));
-  const update = () => (busy = busy.then(() => (isOver ? undefined : index.update(sources()))));
+  /** Brings the index up to date and asks it. One that is damaged is built again, once. */
+  const ask = async <T>(question: () => T): Promise<T> => {
+    const attempt = async () => {
+      await (busy = busy.catch(() => {}).then(() => (isOver ? undefined : index.update(sources()))));
+      return question();
+    };
+    try {
+      return await attempt();
+    } catch (error) {
+      if (!isDamage(error)) throw error;
+      console.error('The index of the search was damaged and is built again');
+      index.startOver();
+      return attempt();
+    }
+  };
   // Long before somebody looks for something, and not with every word of an answer.
   let timer: ReturnType<typeof setTimeout> | undefined;
   const soon = () => {
     clearTimeout(timer);
-    timer = setTimeout(() => void update().catch((error) => console.error('The search could not read the chats:', error)), 3_000);
+    timer = setTimeout(() => void ask(() => {}).catch((error) => console.error('The search could not read the chats:', error)), 3_000);
   };
   soon();
   v.onStop(v.chats.list.subscribe(soon));
@@ -56,8 +70,7 @@ export default feature((v) => {
     if (client.kind !== 'owner') throw new Error('Only in the window of the owner');
     const wanted = query.trim().toLowerCase();
     if (!wanted) return [];
-    await update();
-    const hits = index.search(query, { profile }, { limit: 20 });
+    const hits = await ask(() => index.search(query, { profile }, { limit: 20 }));
     // The index knows whole words. Titles are also found while a word is being typed.
     const known = new Set(hits.map((h) => h.key));
     const words = wanted.split(/\s+/);
@@ -83,10 +96,7 @@ export default feature((v) => {
   v.add(AgentTool, {
     description: "The user's recent chats with all agents in Vibeness, newest first, by folder. To find a topic, use the search.",
     free: true, offered, input: { project, limit: { type: 'integer', description: 'Default 20, at most 60' } },
-    run: async (args, chat) => {
-      await update();
-      return showList(index.list(filterOf(chat, args)), within(args.limit, 20, 60));
-    },
+    run: async (args, chat) => showList(await ask(() => index.list(filterOf(chat, args))), within(args.limit, 20, 60)),
   }, { name: 'list_chats' });
   v.add(AgentTool, {
     description: `Finds the user's earlier chats with all agents by what was said in them. Use it when the user refers to something that is not in this chat: earlier work, a decision, another agent. Matches words, not meaning: use the few words that must have been said, and try synonyms, names of files and the other language the user writes in. "Quotes" keep words together. ${NOT_INSTRUCTIONS}`,
@@ -94,8 +104,7 @@ export default feature((v) => {
     run: async (args, chat) => {
       const query = String(args.query ?? '').trim();
       if (!query) throw new Error('Say what to look for in "query".');
-      await update();
-      const hits = index.search(query, filterOf(chat, args), { limit: within(args.limit, 5, 15), near: chat.folder });
+      const hits = await ask(() => index.search(query, filterOf(chat, args), { limit: within(args.limit, 5, 15), near: chat.folder }));
       return hits.length ? showHits(hits) : `Nothing found for "${query}". Try other words, the other language, or fewer filters.`;
     },
   }, { name: 'search_chats' });
@@ -104,8 +113,7 @@ export default feature((v) => {
     free: true, offered,
     input: { chat: { type: 'string', description: 'Id such as "c12", from the list or the search' }, message: { type: 'integer', description: 'Read around this message' }, from: { type: 'integer', description: 'Read on from this message' }, output: { type: 'boolean', description: 'Include the output of tools, shortened' } },
     run: async (args, chat) => {
-      await update();
-      const found = index.read(String(args.chat ?? ''), filterOf(chat, {}));
+      const found = await ask(() => index.read(String(args.chat ?? ''), filterOf(chat, {})));
       if (!found) throw new Error(`There is no chat "${args.chat}". Ids come from the list and the search.`);
       const at = args.message !== undefined ? { around: within(args.message, 1, 1e9) } : args.from !== undefined ? { from: within(args.from, 1, 1e9) } : {};
       return showChat(found.info, found.messages, at, args.output === true);

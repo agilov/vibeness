@@ -1,4 +1,4 @@
-import { Database } from 'bun:sqlite';
+import { Database, SQLiteError } from 'bun:sqlite';
 import { chmodSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { stemRussian, stemText } from './stem.ts';
@@ -69,11 +69,39 @@ interface Match {
   weight: number;
 }
 
+interface Piece {
+  message: number;
+  role: Role;
+  text: string;
+}
+
+function* textsOf(title: string, messages: Said[]): Generator<Piece> {
+  const piece = (message: number, role: Role, raw: string): Piece[] => {
+    const text = raw.trim().replaceAll('ё', 'е').replaceAll('Ё', 'Е');
+    return text ? [{ message, role, text }] : [];
+  };
+  yield* piece(0, 'title', title);
+  for (const [i, { role, parts }] of messages.entries()) {
+    const actions = new Set<string>();
+    for (const part of parts) {
+      if (part.type === 'text') yield* piece(i + 1, role, part.text);
+      // The output of tools is left out: long, and rarely what somebody remembers.
+      else actions.add(part.line);
+    }
+    yield* piece(i + 1, 'action', [...actions].join('\n'));
+  }
+}
+
+/** So long the core may be busy with one step. */
+const SLICE_MS = 12;
+const remove = (file: string) => ['', '-journal', '-wal', '-shm'].forEach((suffix) => rmSync(file + suffix, { force: true }));
+export const isDamage = (error: unknown): boolean => error instanceof SQLiteError && /malformed|not a database|corrupt/i.test(`${error.message} ${error.code}`);
+
 export class ChatIndex {
-  private readonly db: Database;
+  private db: Database;
   private sources = new Map<number, ChatSource & { messages: number }>();
 
-  constructor(file: string) {
+  constructor(private readonly file: string) {
     mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     this.db = this.open(file);
     // As private as the chats themselves.
@@ -102,9 +130,19 @@ export class ChatIndex {
       } catch (err) {
         db.close();
         if (attempt > 0) throw err;
-        for (const suffix of ['', '-journal', '-wal', '-shm']) rmSync(file + suffix, { force: true });
+        remove(file);
       }
     }
+  }
+
+  /** Damage further in shows only when it is read. */
+  startOver(): void {
+    if (this.isClosed) return;
+    this.db.close();
+    remove(this.file);
+    this.sources = new Map();
+    this.db = this.open(this.file);
+    chmodSync(this.file, 0o600);
   }
 
   private isClosed = false;
@@ -132,8 +170,11 @@ export class ChatIndex {
       await new Promise((r) => setTimeout(r, 0));
       if (this.isClosed) return;
       try {
-        rest(this.take(source, row), source);
+        const taken = await this.take(source, row);
+        if (!taken) return;
+        rest(taken, source);
       } catch (error) {
+        if (isDamage(error)) throw error;
         // One that cannot be read is not found; the others are.
         console.error(`${source.key} is not in the search: ${error}`);
       }
@@ -146,15 +187,29 @@ export class ChatIndex {
     this.sources = next;
   }
 
-  private take(source: ChatSource, before: ChatRow | undefined): ChatRow {
+  /** A long one in many small steps. Until the last, it has no stamp and would be read again. Null when it was closed in between. */
+  private async take(source: ChatSource, before: ChatRow | undefined): Promise<ChatRow | null> {
     const messages = source.load();
-    return this.db.transaction(() => {
-      const id = before?.id ?? Number(this.db.run('insert into chats (key, stamp, messages) values (?, ?, 0)', [source.key, '']).lastInsertRowid);
-      this.clear(id);
-      this.add(id, source.title, messages);
-      this.db.run('update chats set stamp = ?, messages = ? where id = ?', [source.stamp, messages.length, id]);
-      return { id, key: source.key, stamp: source.stamp, messages: messages.length };
+    const id = this.db.transaction(() => {
+      const own = before?.id ?? Number(this.db.run('insert into chats (key, stamp, messages) values (?, ?, 0)', [source.key, '']).lastInsertRowid);
+      this.db.run("update chats set stamp = '' where id = ?", [own]);
+      this.clear(own);
+      return own;
     })();
+    const texts = textsOf(source.title, messages);
+    for (let isDone = false; !isDone; ) {
+      this.db.transaction(() => {
+        for (const end = performance.now() + SLICE_MS; !isDone && performance.now() < end; ) {
+          const next = texts.next();
+          isDone = next.done === true;
+          if (!next.done) this.put(id, next.value);
+        }
+        if (isDone) this.db.run('update chats set stamp = ?, messages = ? where id = ?', [source.stamp, messages.length, id]);
+      })();
+      if (!isDone) await new Promise((r) => setTimeout(r, 0));
+      if (this.isClosed) return null;
+    }
+    return { id, key: source.key, stamp: source.stamp, messages: messages.length };
   }
 
   private clear(chat: number): void {
@@ -163,27 +218,10 @@ export class ChatIndex {
     this.db.run('delete from docs where chat = ?', [chat]);
   }
 
-  private add(chat: number, title: string, messages: Said[]): void {
-    const doc = this.db.prepare('insert into docs (chat, message, role) values (?, ?, ?)');
-    const words = this.db.prepare('insert into words (rowid, text, stems) values (?, ?, ?)');
-    const parts = this.db.prepare('insert into parts (rowid, text) values (?, ?)');
-    const put = (message: number, role: Role, raw: string) => {
-      const text = raw.trim().replaceAll('ё', 'е').replaceAll('Ё', 'Е');
-      if (!text) return;
-      const id = Number(doc.run(chat, message, role).lastInsertRowid);
-      words.run(id, text, stemText(text));
-      parts.run(id, text);
-    };
-    put(0, 'title', title);
-    messages.forEach((message, i) => {
-      const actions = new Set<string>();
-      for (const part of message.parts) {
-        if (part.type === 'text') put(i + 1, message.role, part.text);
-        // The output of tools is left out: long, and rarely what somebody remembers.
-        else actions.add(part.line);
-      }
-      put(i + 1, 'action', [...actions].join('\n'));
-    });
+  private put(chat: number, { message, role, text }: Piece): void {
+    const id = Number(this.db.query('insert into docs (chat, message, role) values (?, ?, ?)').run(chat, message, role).lastInsertRowid);
+    this.db.query('insert into words (rowid, text, stems) values (?, ?, ?)').run(id, text, stemText(text));
+    this.db.query('insert into parts (rowid, text) values (?, ?)').run(id, text);
   }
 
   private info(id: number): ChatInfo {
@@ -216,7 +254,8 @@ export class ChatIndex {
   search(query: string, filter: ChatFilter, options: { limit?: number; near?: string } = {}): SearchHit[] {
     const terms = parseQuery(query);
     if (terms.length === 0) return [];
-    const found = terms.map((term) => this.match(term).filter((m) => this.passes(m.chat, filter)));
+    const mine = JSON.stringify([...this.sources.keys()].filter((id) => this.passes(id, filter)));
+    const found = terms.map((term) => this.match(term, mine));
 
     // A term that is in every chat says little.
     const worth = found.map((matches) => Math.log(1 + this.sources.size / (1 + new Set(matches.map((m) => m.chat)).size)) + 0.1);
@@ -267,14 +306,15 @@ export class ChatIndex {
     return (this.db.query('select text from words where rowid = ?').get(doc) as { text: string }).text;
   }
 
-  private match(term: string): Match[] {
+  /** `chats`: those it may be in, as a JSON list. The newest come first, for words that are everywhere. */
+  private match(term: string, chats: string): Match[] {
     const best = new Map<number, Match>();
     const run = (table: 'words' | 'parts', expression: string, weight: number) => {
       const rows = this.db
         .query(
-          `select d.id as doc, d.chat, d.message, d.role from ${table} join docs d on d.id = ${table}.rowid where ${table} match ? limit 4000`,
+          `select d.id as doc, d.chat, d.message, d.role from ${table} join docs d on d.id = ${table}.rowid where ${table} match ? and d.chat in (select value from json_each(?)) order by d.id desc limit 4000`,
         )
-        .all(expression) as Array<Omit<Match, 'weight'>>;
+        .all(expression, chats) as Array<Omit<Match, 'weight'>>;
       for (const row of rows) if (!best.has(row.doc)) best.set(row.doc, { ...row, weight });
     };
     const quote = (text: string) => `"${text.replaceAll('"', '""')}"`;
