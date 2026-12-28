@@ -23,7 +23,7 @@ afterEach(async () => {
 
 async function begin(...options: string[]) {
   const agent = { ...AGENT, args: [...AGENT.args, '--memory', path.join(home, 'memory.json'), ...options] };
-  program = new Program({ home, release: one, port: await freePort(), agent });
+  program = new Program({ unsigned: true, home, release: one, port: await freePort(), agent });
   await program.start();
   core = new Remote(program.url, program.token);
 }

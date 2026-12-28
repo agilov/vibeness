@@ -30,7 +30,7 @@ const core = async (options: Partial<Parameters<typeof startCore>[0]> = {}) => {
   return running;
 };
 const program = async (options: Partial<ConstructorParameters<typeof Program>[0]> = {}) => {
-  const made = new Program({ home, release: one, port: await freePort(), agent: AGENT, ...options });
+  const made = new Program({ unsigned: true, home, release: one, port: await freePort(), agent: AGENT, ...options });
   await made.start();
   stops.push(() => made.stop());
   return { made, owner: new Remote(made.url, made.token) };
@@ -73,7 +73,7 @@ test('a new start of the dev server takes over the agent in the middle of its an
 
 test('two of us do not share a home', async () => {
   await program();
-  const other = new Program({ home, release: one, port: await freePort(), agent: AGENT });
+  const other = new Program({ unsigned: true, home, release: one, port: await freePort(), agent: AGENT });
   // From this process it would be the same number, so somebody else is needed.
   writeFileSync(path.join(home, 'lock'), JSON.stringify({ pid: process.ppid, at: Date.now() }));
   await expect(other.start()).rejects.toThrow('Another Vibeness');

@@ -9,6 +9,7 @@
     "app": "bun scripts/app.ts",
     "shot": "bun scripts/shot.ts",
     "release": "bun scripts/release.ts",
+    "pack": "bun scripts/pack.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun scripts/test.ts",
     "real": "bun test/real.ts",

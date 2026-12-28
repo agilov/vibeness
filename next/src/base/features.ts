@@ -344,6 +344,6 @@ export function writeBuilt(folder: string, { core, ui, css, sources }: Output, m
   if (ui !== undefined) writeFileSync(path.join(dir, 'ui.js'), ui);
   if (css !== undefined) writeFileSync(path.join(dir, 'ui.css'), css);
   // Last: a folder without it is not finished.
-  writeFileSync(path.join(dir, 'built.json'), JSON.stringify(built));
+  writeFileSync(path.join(dir, 'built.json'), JSON.stringify(as ? { ...built, dir: undefined } : built));
   return built;
 }

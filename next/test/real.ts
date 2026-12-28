@@ -15,7 +15,7 @@ const port = await freePort();
 let program!: Program;
 let core!: Remote;
 const begin = async () => {
-  program = new Program({ home, release: one, port, log: (t) => console.log('[program]', t) });
+  program = new Program({ unsigned: true, home, release: one, port, log: (t) => console.log('[program]', t) });
   await program.start();
   core = new Remote(program.url, program.token);
 };

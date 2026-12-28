@@ -80,7 +80,7 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwA
 
 test('a picture goes to the agent, stays out of the journal, and is there after a change of the core', async () => {
   const at = path.join(folder, 'pictures');
-  const program = new Program({ home: at, release: one, port: await freePort(), agent: AGENT });
+  const program = new Program({ unsigned: true, home: at, release: one, port: await freePort(), agent: AGENT });
   await program.start();
   const owner = new Remote(program.url, program.token);
   const id = await owner.call<string>('chats.create', { folder: at, title: 'x' });

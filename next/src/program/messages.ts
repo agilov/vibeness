@@ -6,6 +6,40 @@ import type { AgentCommand, AgentLine } from './agents.ts';
  */
 export const PROTOCOL = 1;
 
+/**
+ * The oldest Bun that a core of today runs with: it runs on the one that the program was made with. Terminals need this one.
+ */
+export const OLDEST_BUN = '1.3.5';
+
+/** What the program knows of releases. */
+export interface Releases {
+  current: Known;
+  /** The one to go back to. */
+  previous: Known | null;
+  /**
+   * Versions that are not taken by themselves: the user has gone back from them, or, with a reason, they did not start.
+   */
+  passed: Record<string, string>;
+}
+export interface Known {
+  version: string;
+  /** What is new in it, in Markdown. */
+  notes: string | null;
+}
+
+/** A release that somebody has, by its first line. */
+export interface Offer extends Known {
+  /** Than the one that runs. */
+  newer: boolean;
+  /** It is on this computer already. */
+  installed: boolean;
+  /** Why this program cannot run it: the application has to be replaced, which is to be had at `link`. */
+  unfit: string | null;
+  link: string | null;
+  /** In bytes, unpacked. */
+  size: number;
+}
+
 /** Between the program and its core. */
 export type ToCore =
   | { type: 'go' }
@@ -31,6 +65,13 @@ export type AgentCall =
   | { do: 'has'; run: string }
   | { do: 'list' }
   | { do: 'keep'; runs: string[] }
+  | { do: 'releases' }
+  /** Whether the first line of a release may be believed, and what it says. */
+  | { do: 'look'; head: string }
+  /** From a file, into the home. It does not run yet. */
+  | { do: 'install'; file: string }
+  /** Answers only if the core stays, with the reason. */
+  | { do: 'use'; version: string }
   | { do: 'follow'; run: string; after: number };
 
 export interface CoreConfig {

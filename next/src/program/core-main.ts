@@ -46,6 +46,12 @@ const core = new Core({
   agents,
   build: bunBuild,
   useRelease: async (folder) => tell({ type: 'use-release', folder }),
+  releases: {
+    known: () => call({ do: 'releases' }),
+    look: (head) => call({ do: 'look', head }),
+    install: (file) => call({ do: 'install', file }),
+    use: (version) => call({ do: 'use', version }),
+  },
 });
 
 const server = http.createServer(async (req, res) => {

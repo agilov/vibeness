@@ -1,10 +1,10 @@
 /** Builds a release: `bun scripts/release.ts [--out <folder>] [--version <version>]`. */
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { writeBuilt } from '../src/base/features.ts';
 import { REACT, SHARED, hashOf } from '../src/platform/builder.ts';
 import { bunBuild } from '../src/platform/bun-build.ts';
-import { PROTOCOL } from '../src/program/messages.ts';
+import { OLDEST_BUN, PROTOCOL } from '../src/program/messages.ts';
 
 const ROOT = path.join(import.meta.dir, '..');
 const define = { 'process.env.NODE_ENV': '"production"' };
@@ -68,14 +68,17 @@ export async function buildRelease(out: string, version: string): Promise<string
   const products = JSON.parse(readFileSync(path.join(ROOT, 'products.json'), 'utf8')) as Record<string, string[]>;
   const feature = (id: string) => path.join(out, 'features', id);
   const of = (name: string) => path.join(out, 'sdk', `${name}.js`);
+  // Bun names the files in comments, by the way from here to there. The same code has to be the same release, wherever it is built.
+  const here = [out, realpathSync(out)].map((folder) => `${path.relative(process.cwd(), folder)}${path.sep}`);
+  const anywhere = (text?: string) => here.reduce((all, way) => all?.replaceAll(way, ''), text);
   for (const id of new Set(Object.values(products).flat())) {
     const built = await bunBuild(feature(id), {
       sdk: { core: of('core'), window: of('window') },
       feature: (other) => (existsSync(path.join(feature(other), 'api.ts')) ? feature(other) : null),
     });
-    writeBuilt(path.join(out, 'built'), built, readFileSync(path.join(feature(id), 'feature.json'), 'utf8'), id);
+    writeBuilt(path.join(out, 'built'), { ...built, core: anywhere(built.core), ui: anywhere(built.ui), css: anywhere(built.css) }, readFileSync(path.join(feature(id), 'feature.json'), 'utf8'), id);
   }
-  writeFileSync(path.join(out, 'release.json'), JSON.stringify({ version, protocol: PROTOCOL }));
+  writeFileSync(path.join(out, 'release.json'), JSON.stringify({ version, protocol: PROTOCOL, bun: OLDEST_BUN }));
   return out;
 }
 

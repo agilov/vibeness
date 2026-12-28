@@ -31,7 +31,7 @@ afterAll(async () => {
 beforeEach(async () => {
   port = await freePort();
   home = path.join(folder, `home-${++count}`);
-  program = new Program({ home, release: one, port, agent: AGENT });
+  program = new Program({ unsigned: true, home, release: one, port, agent: AGENT });
   await program.start();
   owner = new Remote(program.url, program.token);
 });
@@ -252,7 +252,7 @@ test('after loading the window again everything is there, and old questions are 
 
   // Shells end with the program, and their tabs with them.
   await program.stop();
-  program = new Program({ home, release: one, port, agent: AGENT });
+  program = new Program({ unsigned: true, home, release: one, port, agent: AGENT });
   await program.start();
   owner = new Remote(program.url, program.token);
   const { page: later } = await open();

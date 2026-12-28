@@ -1,0 +1,147 @@
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { open } from 'node:fs/promises';
+import path from 'node:path';
+import { feature } from '@vibeness/sdk';
+import type { Now } from './state.ts';
+
+const DAY = 24 * 60 * 60_000;
+const HOUR = 60 * 60_000;
+const SILENT_MS = 30_000;
+const HEAD_BYTES = 5_000_000;
+
+/** Only over a connection that nobody can read along, except on this computer. */
+function addressOf(server: string, name: string): string {
+  let url: URL;
+  try {
+    url = new URL(name, server.trim().replace(/\/*$/, '/'));
+  } catch {
+    throw new Error('The address of the update server is not an address');
+  }
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) throw new Error('The address of the update server has to begin with https://');
+  return url.href;
+}
+
+export default feature((v) => {
+  const now = v.state<Now>('now', { doing: null, part: null, error: null, offer: null, checkedAt: null, releases: null });
+  const set = (some: Partial<Now>) => now.set({ ...now.get(), ...some });
+  const { releases } = v;
+  // The core before may have ended in the middle of something.
+  set({ doing: null, part: null, error: null, offer: null, releases: null });
+  if (!releases) return set({ error: 'There is no program here that could change to another version.' });
+
+  const headFile = path.join(v.folder, 'latest.json');
+  const file = path.join(v.folder, 'next.release');
+  rmSync(file, { force: true });
+  const end = new AbortController();
+  v.onStop(() => end.abort());
+  const settings = v.settings();
+  const server = () => String(settings.get().server ?? '');
+
+  /** What is there, seen from the version that runs now. */
+  const look = async () => {
+    const known = await releases.known();
+    const offer = existsSync(headFile) ? await releases.look(readFileSync(headFile, 'utf8')).catch(() => null) : null;
+    set({ releases: known, offer: offer?.newer ? offer : null });
+  };
+
+  /** Hands on what the server sends, bit by bit. Says nothing about the user: neither the version nor the system. */
+  async function read(name: string, most: number, on: (bytes: Uint8Array, all: number | null) => unknown): Promise<void> {
+    const silent = new AbortController();
+    let timer = setTimeout(() => silent.abort(), SILENT_MS);
+    try {
+      const response = await fetch(addressOf(server(), name), { headers: { 'user-agent': 'Vibeness' }, credentials: 'omit', cache: 'no-store', signal: AbortSignal.any([end.signal, silent.signal]) });
+      if (!response.ok) throw new Error(`The update server answers with ${response.status}`);
+      const all = response.headers.has('content-encoding') ? null : Number(response.headers.get('content-length')) || null;
+      let had = 0;
+      for await (const bytes of response.body as unknown as AsyncIterable<Uint8Array>) {
+        clearTimeout(timer);
+        timer = setTimeout(() => silent.abort(), SILENT_MS);
+        if ((had += bytes.length) > most) throw new Error('The update server sends more than belongs to a release');
+        await on(bytes, all);
+      }
+    } catch (error) {
+      if (silent.signal.aborted) throw new Error('The update server does not answer');
+      if ((error as { code?: string }).code === 'ConnectionRefused' || (error as { code?: string }).code === 'FailedToOpenSocket') throw new Error('The update server cannot be reached');
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** One thing at a time. What goes wrong is shown on the page. */
+  async function during(doing: Now['doing'], work: () => Promise<void>): Promise<void> {
+    if (now.get().doing) throw new Error('Something is being done already');
+    set({ doing, part: null, error: null });
+    try {
+      await work();
+      set({ doing: null, part: null });
+    } catch (error) {
+      set({ doing: null, part: null, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  let triedAt = 0;
+  const check = () => {
+    triedAt = Date.now();
+    return during('checking', async () => {
+      const parts: Uint8Array[] = [];
+      await read('latest.json', HEAD_BYTES, (bytes) => parts.push(bytes));
+      const head = Buffer.concat(parts).toString('utf8');
+      await releases.look(head);
+      writeFileSync(headFile, head);
+      await look();
+      set({ checkedAt: Date.now() });
+    });
+  };
+
+  const load = () =>
+    during('loading', async () => {
+      const { offer } = now.get();
+      if (!offer || offer.unfit) throw new Error('There is nothing to download');
+      const out = await open(file, 'w');
+      try {
+        let had = 0;
+        // Packed, it is smaller than unpacked; the first line is not.
+        await read(`vibeness-${encodeURIComponent(offer.version)}.release`, offer.size + HEAD_BYTES, async (bytes, all) => {
+          await out.write(bytes);
+          had += bytes.length;
+          const part = all && Math.min(100, Math.floor((had / all) * 20) * 5);
+          if (part !== now.get().part) set({ part });
+        });
+        await out.close();
+        await releases.install(file);
+        await look();
+      } finally {
+        await out.close().catch(() => {});
+        rmSync(file, { force: true });
+      }
+    });
+
+  const use = (version: string) =>
+    during('changing', async () => {
+      // The answer to the window leaves first: this core will be gone.
+      await new Promise((r) => setTimeout(r, 50));
+      try {
+        await releases.use(version);
+      } catch (error) {
+        await look();
+        // Then the page says it where it offers this version.
+        if (!now.get().releases?.passed[version]) throw error;
+      }
+    });
+
+  const by = () => {
+    const { doing, checkedAt } = now.get();
+    // A clock may have been wrong, so a time to come counts as long ago.
+    const isDue = checkedAt === null || Math.abs(Date.now() - checkedAt) > DAY;
+    if (settings.get().auto && server() && !doing && isDue && Date.now() - triedAt > HOUR) void check();
+  };
+  v.action('check', () => void check());
+  v.action('load', () => void load());
+  v.action('use', ({ version }: { version: string }) => void use(String(version)));
+
+  // Not waited for: the program answers in its own time, and this core has to start.
+  void look().then(by, (error: Error) => set({ error: error.message }));
+  settings.subscribe(by);
+  v.every(60_000, by);
+});

@@ -13,7 +13,7 @@ const [, , agent = 'claude', model] = process.argv;
 const folder = temp();
 const home = path.join(folder, 'home');
 const { one } = await releases(folder);
-const program = new Program({ home, release: one, port: await freePort(), log: (t) => console.log('[program]', t) });
+const program = new Program({ unsigned: true, home, release: one, port: await freePort(), log: (t) => console.log('[program]', t) });
 await program.start();
 const core = new Remote(program.url, program.token);
 const say = (what: string, ok: boolean, more = '') => console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}: ${more}`);

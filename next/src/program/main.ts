@@ -1,12 +1,16 @@
 /**
- * `vibeness-next --release <folder> [--home <folder>] [--port <n>] [--agent "<command>"] [--for-window]`
+ * `vibeness-next --release <folder> [--home <folder>] [--port <n>] [--agent "<command>"] [--for-window] [--unsigned]`
  *
  * `--for-window`: started by the shell of the desktop. Ends with it, and does for itself what a terminal does.
+ * `--unsigned`: also runs releases that nobody has signed, for development.
  */
 import os from 'node:os';
 import path from 'node:path';
 import { keptPort, likeInTerminal } from '../platform/packaged.ts';
 import { Program } from './program.ts';
+
+/** The public key of whoever makes releases. The build of the application puts it in; without one, no other release runs. */
+declare const RELEASE_KEY: string | undefined;
 
 const option = (name: string) => {
   const at = process.argv.indexOf(`--${name}`);
@@ -16,7 +20,7 @@ const release = option('release');
 const agent = option('agent')?.split(' ');
 const forWindow = process.argv.includes('--for-window');
 if (!release) {
-  console.error('Usage: vibeness-next --release <folder> [--agent "<command>"] [--home <folder>] [--port <n>] [--for-window]');
+  console.error('Usage: vibeness-next --release <folder> [--agent "<command>"] [--home <folder>] [--port <n>] [--for-window] [--unsigned]');
   process.exit(1);
 }
 if (forWindow) likeInTerminal(process.env);
@@ -27,6 +31,8 @@ const program = new Program({
   port: Number(option('port') ?? (forWindow ? await keptPort(home) : 1520)),
   agent: agent && { command: agent[0]!, args: agent.slice(1) },
   token: process.env.VIBENESS_NEXT_TOKEN,
+  key: typeof RELEASE_KEY === 'string' ? RELEASE_KEY : undefined,
+  unsigned: process.argv.includes('--unsigned'),
   log: (text) => console.error(`[program] ${text}`),
 });
 // Agents inherit the environment, and this key is not for them.

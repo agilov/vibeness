@@ -42,6 +42,8 @@ export interface CoreOptions {
   startWithinMs?: number;
   /** Asks the program to change to another release. */
   useRelease?(folder: string): Promise<void>;
+  /** Without a program there are none to change to. */
+  releases?: NonNullable<CoreApi['releases']>;
 }
 
 /** An agent as the window shows it. */
@@ -505,6 +507,7 @@ export class Core {
         scope.onStop(() => this.streams.delete(full));
       },
       terminals: this.terminals,
+      releases: this.options.releases ?? null,
       every: (ms, run) => {
         const timer = setInterval(() => void Promise.resolve().then(run).catch(failed), ms);
         scope.onStop(() => clearInterval(timer));

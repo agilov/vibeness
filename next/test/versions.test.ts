@@ -3,7 +3,7 @@ import { cpSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { buildRelease } from '../scripts/release.ts';
 import { supports } from '../src/base/features.ts';
-import { PROTOCOL } from '../src/program/messages.ts';
+import { OLDEST_BUN, PROTOCOL } from '../src/program/messages.ts';
 import { Program } from '../src/program/program.ts';
 import { AGENT, drop, freePort, temp } from './help.ts';
 
@@ -19,12 +19,12 @@ test('features of the last version of the API still run', () => {
 test('a release that needs a newer program is refused, and nothing changes', async () => {
   const release = await buildRelease(path.join(folder, '1'), '1');
   const about = JSON.parse(readFileSync(path.join(release, 'release.json'), 'utf8'));
-  expect(about).toEqual({ version: '1', protocol: PROTOCOL });
+  expect(about).toEqual({ version: '1', protocol: PROTOCOL, bun: OLDEST_BUN });
   const newer = path.join(folder, '2');
   cpSync(release, newer, { recursive: true });
   writeFileSync(path.join(newer, 'release.json'), JSON.stringify({ version: '2', protocol: PROTOCOL + 1 }));
   const log: string[] = [];
-  const program = new Program({ home: path.join(folder, 'home'), release, port: await freePort(), agent: AGENT, log: (t) => log.push(t) });
+  const program = new Program({ unsigned: true, home: path.join(folder, 'home'), release, port: await freePort(), agent: AGENT, log: (t) => log.push(t) });
   await program.start();
   const { pid } = program.running!;
   expect(await program.use(newer)).toBe(false);
@@ -38,7 +38,7 @@ test('a release that needs a newer program is refused, and nothing changes', asy
 });
 
 async function startsAgain(release: string, log: string[]) {
-  const program = new Program({ home: path.join(folder, 'home'), release, port: await freePort(), agent: AGENT, log: (t) => log.push(t) });
+  const program = new Program({ unsigned: true, home: path.join(folder, 'home'), release, port: await freePort(), agent: AGENT, log: (t) => log.push(t) });
   await program.start();
   expect(program.running).toMatchObject({ release, safe: false });
   await program.stop();

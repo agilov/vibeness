@@ -1,0 +1,26 @@
+.upd { display: flex; flex-direction: column; gap: 20px; max-width: 780px; margin: 0 auto; font-size: var(--font-size-md); line-height: var(--leading-md); }
+.upd h1 { margin: 0 0 4px; font-size: var(--font-size-2xl); line-height: var(--leading-2xl); font-weight: 600; letter-spacing: -0.02em; }
+.upd h2 { margin: 0; color: var(--text-primary); font-size: var(--font-size-md); line-height: var(--leading-md); font-weight: 600; }
+.upd p { margin: 0; color: var(--text-muted); }
+.upd p.upd-trouble { color: var(--warning); overflow-wrap: anywhere; }
+
+.upd-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.upd-row > div { flex: 1; min-width: 200px; }
+.upd-card { display: flex; flex-direction: column; gap: 12px; }
+.upd-card[data-new='true'] { border-color: var(--accent-border); }
+.upd-notes { color: var(--text-secondary); overflow-wrap: anywhere; }
+.upd-notes > :first-child { margin-top: 0; }
+.upd-notes > :last-child { margin-bottom: 0; }
+.upd-notes :is(h1, h2, h3) { margin: 12px 0 4px; color: var(--text-primary); font-size: var(--font-size-md); line-height: var(--leading-md); font-weight: 600; letter-spacing: 0; }
+.upd-notes ul { margin: 0; padding-left: 20px; }
+.upd summary { width: fit-content; color: var(--text-secondary); cursor: pointer; }
+.upd details[open] > summary { margin-bottom: 8px; }
+
+.upd-settings { display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+.upd-settings > .upd-row { padding: 12px 0; border-bottom: 1px solid var(--border); }
+.upd-settings small { display: block; color: var(--text-muted); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.upd-settings form { display: flex; flex: 1; gap: 6px; min-width: 260px; }
+
+/* ─── In the top bar, only while there is something new ─── */
+.upd-top { display: inline-flex; align-items: center; justify-content: center; width: var(--control-sm); height: var(--control-sm); padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--accent-text); cursor: pointer; }
+.upd-top:hover { background: var(--bg-hover); }
