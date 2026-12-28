@@ -76,7 +76,7 @@ async function team(sessionId, write) {
 async function turn(sessionId, prompt) {
   prompts++;
   cancelled = false;
-  const contexts = prompt.filter((p) => p.type === 'text' && p.text.startsWith('<context'));
+  const contexts = prompt.filter((p) => p.type === 'text' && /^<(context|earlier)/.test(p.text));
   const text = prompt.filter((p) => p.type === 'text' && !contexts.includes(p)).map((p) => p.text).join('').trim();
   known[sessionId].push(text);
   sessions[sessionId] = known[sessionId];

@@ -122,7 +122,7 @@ export default feature((v) => {
           )}
           {messages.slice(hidden).map((m) => (
             <Fragment key={m.id}>
-              {m.anew && <p className="feed-anew">The agent has started anew and does not know what was said before.</p>}
+              {m.anew && <p className="feed-anew">The agent has started anew. It was told the end of what was said before.</p>}
               <MessageView message={m} waits={chat.waiting.includes(m.id)} going={m === going} looks={looks} addressOf={addressOf} onOpenPicture={setPicture} onOpenSubagent={openSubagent} />
               {footers.length > 0 && <All entries={footers} props={{ chat, message: m }} />}
             </Fragment>

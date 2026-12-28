@@ -158,7 +158,7 @@ test('an agent that begins anew says so in the window', async () => {
   await again.say('more', id);
   const { page } = await open(`${again.url}/#owner`);
   await page.getByRole('button', { name: 'idle hello' }).click();
-  await page.getByRole('log').getByText('does not know what was said before').waitFor();
+  await page.getByRole('log').getByText('The agent has started anew').waitFor();
   await page.close();
   await again.stop();
 }, 20_000);

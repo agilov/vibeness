@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { CHIP, type AskOption, type Chat, type ChatEvent, type Diff, type Message, type Opening, type Option, type PlanEntry, type Rpc, type SubagentState } from './chat.ts';
+import { CHIP, type AskOption, type Chat, type ChatEvent, type Diff, type Message, type Opening, type Option, type PlanEntry, type Rpc, type SubagentState, wordsOf } from './chat.ts';
 
 type Row = Record<string, any>;
 
@@ -44,6 +44,7 @@ export function nextStep(chat: Chat, newRun: () => string, session: (run: string
   if (run.working || waiting.length === 0) return null;
   const message = chat.messages.find((m) => m.id === waiting[0])!;
   const prompt = [
+    ...(message.anew ? earlier(chat.messages.slice(0, chat.messages.indexOf(message))) : []),
     ...(message.context ?? []).map((c) => words(`<context from="${c.feature}">\n${c.text}\n</context>`)),
     ...promptOf(message, chat.folder),
   ];
@@ -56,6 +57,19 @@ export function nextStep(chat: Chat, newRun: () => string, session: (run: string
 }
 
 const words = (text: string) => ({ type: 'text', text });
+
+const MOST_EARLIER = 14;
+const MOST_OF_ONE = 1_600;
+
+/** The end of what was said, for an agent that has lost its session. */
+function earlier(messages: Message[]): object[] {
+  const said = messages.slice(-MOST_EARLIER).flatMap((m) => {
+    const text = wordsOf(m).trim();
+    return text ? [`${m.role === 'user' ? 'User' : 'You'}: ${text.length > MOST_OF_ONE ? `${text.slice(0, MOST_OF_ONE)}…` : text}`] : [];
+  });
+  if (said.length === 0) return [];
+  return [words(`<earlier note="This conversation goes on in a new session. This is the end of what was said in it before, for you to know.">\n${said.join('\n\n').replace(/<(\/?)earlier/gi, '‹$1earlier')}\n</earlier>`)];
+}
 
 /** The text with everything in it where the user has put it. What is described at length comes at the end. */
 function promptOf({ parts, chips = [] }: Message, folder: string): object[] {
