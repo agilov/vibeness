@@ -313,6 +313,13 @@ test('what an answer has changed is shown, taken back and brought back', async (
   writeFileSync(path.join(project, 'shop.ts'), 'of the user\n');
   await card.getByRole('button', { name: 'Undo' }).click();
   await card.getByText('Nothing was changed').waitFor();
+  // At the end of the chat, where the user is.
+  await until('the reason to be seen', () => card.getByRole('alert').evaluate((p) => {
+    const at = p.getBoundingClientRect();
+    const seen = p.closest('[role=log]')!.getBoundingClientRect();
+    return at.top >= seen.top && at.bottom <= seen.bottom;
+  }));
+  await shot('changes-refused');
   expect(read('shop.ts')).toBe('of the user\n');
 
   // Two in a row: each has its own.
@@ -324,7 +331,56 @@ test('what an answer has changed is shown, taken back and brought back', async (
   // Nothing of it is in the repository of the user.
   expect(git(project, 'log', '--oneline').split('\n')).toHaveLength(1);
   expect(git(project, 'diff', '--cached', '--name-only')).toBe('');
-  expect(readdirSync(path.join(home, 'files/changes')).filter((f) => f !== 'going.json')).toHaveLength(1);
+  expect(readdirSync(path.join(home, 'files/changes/kept'))).toHaveLength(1);
+  expect(problems).toEqual([]);
+  await end();
+}, 40_000);
+
+test('what somebody else has changed meanwhile is not taken back with it, unless the user says so', async () => {
+  const { panel, page, project, home, say, send, shot, problems, end } = await begin('meanwhile', { files: { 'b.ts': 'b\n', 'c.ts': 'c\n' } });
+  const read = (name: string) => readFileSync(path.join(project, name), 'utf8');
+  const card = panel.getByRole('region', { name: 'Changes of this answer' });
+  await say('hello', 'hello (1)');
+  // The user saves two files while the agent writes one.
+  await send('write shop.ts agent');
+  await until('it to begin', () => panel.getByRole('button', { name: 'Stop' }).isVisible());
+  await page.waitForTimeout(150);
+  for (const name of ['b.ts', 'c.ts']) writeFileSync(path.join(project, name), 'user\n');
+  await card.getByText('shop.ts changed').waitFor();
+  await card.getByText('2 more meanwhile').waitFor();
+  await card.getByRole('button', { name: /shop\.ts changed/ }).click();
+  await card.getByText('You may have changed them, or another chat.').waitFor();
+  await shot('meanwhile');
+  await card.getByRole('button', { name: 'Undo' }).click();
+  await card.getByText('shop.ts undone').waitFor();
+  expect(['shop.ts', 'b.ts', 'c.ts'].map(read)).toEqual(['one\ntwo\nthree\n', 'user\n', 'user\n']);
+  await card.getByRole('button', { name: 'Redo' }).click();
+  await card.getByText('shop.ts changed').waitFor();
+  await card.getByLabel('Take b.ts back, too').check();
+  await card.getByRole('button', { name: 'Undo' }).click();
+  await card.getByText('2 files undone').waitFor();
+  expect(['shop.ts', 'b.ts', 'c.ts'].map(read)).toEqual(['one\ntwo\nthree\n', 'b\n', 'user\n']);
+  await shot('meanwhile-undone');
+  // Only those come back.
+  writeFileSync(path.join(project, 'c.ts'), 'user again\n');
+  await card.getByRole('button', { name: 'Redo' }).click();
+  await card.getByText('shop.ts changed').waitFor();
+  expect(['shop.ts', 'b.ts', 'c.ts'].map(read)).toEqual(['agent\n', 'user\n', 'user again\n']);
+
+  // A command says nothing of files. So nothing is taken back before the user has looked.
+  await panel.getByRole('button', { name: 'New chat' }).click();
+  await say('shell c.ts command', 'Wrote c.ts');
+  await card.getByText('c.ts changed meanwhile').waitFor();
+  await card.getByRole('button', { name: 'Undo' }).click();
+  await card.getByText('choose what to take back').waitFor();
+  await card.getByText('One of its commands may have changed them').waitFor();
+  await shot('meanwhile-command');
+  expect(read('c.ts')).toBe('command\n');
+  await card.getByLabel('Take c.ts back, too').check();
+  await card.getByRole('button', { name: 'Undo' }).click();
+  await card.getByText('c.ts undone').waitFor();
+  expect(read('c.ts')).toBe('user again\n');
+  expect(existsSync(path.join(home, 'files/changes/repos'))).toBe(true);
   expect(problems).toEqual([]);
   await end();
 }, 40_000);

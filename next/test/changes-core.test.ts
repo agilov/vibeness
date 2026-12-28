@@ -1,0 +1,71 @@
+import { afterEach, beforeAll, beforeEach, expect, test } from 'bun:test';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { buildRelease } from '../scripts/release.ts';
+import { AGENT, chatOf, drop, Remote, repository, startCore, statusIn, temp, textOf, until } from './help.ts';
+
+const folder = temp();
+let release: string;
+let home: string;
+let project: string;
+let running: Awaited<ReturnType<typeof startCore>>;
+const start = async () => void (running = await startCore({ release, home, agent: { ...AGENT, args: [...AGENT.args, '--offers', 'config'], careful: { mode: 'ask' } } }));
+beforeAll(async () => void (release = await buildRelease(path.join(folder, 'r'), '1')));
+beforeEach(async () => {
+  home = temp();
+  project = repository(path.join(home, 'mono'), { 'web/a.ts': 'one\n', 'backend/keys.txt': 'old\n' });
+  await start();
+});
+afterEach(async () => {
+  await running.stop();
+  drop(home);
+});
+process.on('exit', () => drop(folder));
+
+const kept = () => path.join(home, 'files/changes/kept');
+const ask = async (client: Remote, chat: string, text: string, meanwhile = () => {}) => {
+  const before = chatOf(home, chat).messages.length;
+  await client.call('chats.send', { chat, text });
+  await Bun.sleep(180);
+  meanwhile();
+  await until('the answer', () => chatOf(home, chat).messages.length >= before + 2 && statusIn(home, chat) === 'idle');
+  return chatOf(home, chat).messages.at(-1)!.id;
+};
+const changed = (chat: string, answer: string) => until('the changes', () => JSON.parse(readFileSync(path.join(kept(), chat, answer, 'changes.json'), 'utf8')) as { files: Array<{ path: string; named: boolean }>; undone: string[] });
+
+test('a page reads and takes back nothing outside of its folder', async () => {
+  const web = path.join(project, 'web');
+  const page = new Remote(running.url, running.core.admit({ kind: 'project', folder: web }));
+  const chat = await page.call<string>('chats.create', { folder: web, title: 'x' });
+  const answer = await ask(page, chat, 'write a.ts two', () => writeFileSync(path.join(project, 'backend/keys.txt'), 'DB_PASSWORD=hunter2\n'));
+  expect((await changed(chat, answer)).files.map((f) => [f.path, f.named])).toEqual([['a.ts', true]]);
+  for (const file of ['../backend/keys.txt', 'backend/keys.txt']) await expect(page.call('changes.diff', { chat, answer, file })).rejects.toThrow('not changed');
+  await page.call('changes.toggle', { chat, answer, also: ['../backend/keys.txt'] });
+  expect([readFileSync(path.join(web, 'a.ts'), 'utf8'), readFileSync(path.join(project, 'backend/keys.txt'), 'utf8')]).toEqual(['one\n', 'DB_PASSWORD=hunter2\n']);
+  expect(await page.call('changes.diff', { chat, answer, file: 'a.ts' })).toBe('@@ -1 +1 @@\n-one\n+two');
+});
+
+test('two chats at once: each takes back its own', async () => {
+  const [one, two] = await Promise.all(['one', 'two'].map((title) => running.owner.call<string>('chats.create', { folder: project, title }))) as [string, string];
+  const [first, second] = await Promise.all([ask(running.owner, one, 'write one.ts x'), ask(running.owner, two, 'write two.ts x')]);
+  const of = async (chat: string, answer: string) => (await changed(chat, answer)).files.filter((f) => f.named).map((f) => f.path);
+  expect([await of(one, first), await of(two, second)]).toEqual([['one.ts'], ['two.ts']]);
+  await running.owner.call('changes.toggle', { chat: one, answer: first });
+  expect(readdirSync(project).filter((f) => f.endsWith('.ts'))).toEqual(['two.ts']);
+});
+
+test('what is kept is there for the next core, and goes with its chat', async () => {
+  const chat = await running.owner.call<string>('chats.create', { folder: project, title: 'x' });
+  const answer = await ask(running.owner, chat, 'write web/a.ts two');
+  await changed(chat, answer);
+  await running.stop();
+  // A chat that was taken away long ago, and what an earlier version has left.
+  mkdirSync(path.join(kept(), 'gone', 'a1'), { recursive: true });
+  writeFileSync(path.join(home, 'files/changes/old-chat.json'), '{}');
+  await start();
+  await until('the old to go', () => !readdirSync(kept()).includes('gone') && !readdirSync(path.join(home, 'files/changes')).includes('old-chat.json'));
+  await running.owner.call('changes.toggle', { chat, answer });
+  expect(readFileSync(path.join(project, 'web/a.ts'), 'utf8')).toBe('one\n');
+  expect((await changed(chat, answer)).undone).toEqual(['web/a.ts']);
+  expect(textOf(chatOf(home, chat))).toBe('Wrote web/a.ts');
+});
