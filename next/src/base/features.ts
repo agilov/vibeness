@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { cell, type Cell } from '../kernel/cell.ts';
 import type { Choices } from '../kernel/point.ts';
@@ -26,6 +26,11 @@ export interface Manifest {
 }
 
 export type Origin = 'release' | 'user' | 'project';
+
+/** Where a project keeps features. What is in `local` belongs to one person, and git does not see it. The first place wins. */
+const PLACES = { local: '.vibeness/local/features', shared: '.vibeness/features' } as const;
+export type Place = keyof typeof PLACES;
+const REMOVED = '.vibeness/local/removed';
 
 export interface FeatureInfo {
   id: string;
@@ -55,6 +60,8 @@ export interface FeatureInfo {
   /** What can be set at the version that runs. */
   settings: Setting[];
   hosts: 'there' | 'both' | null;
+  /** Of a feature of the project: its folder, as seen from there. */
+  at: string | null;
 }
 
 interface Settings {
@@ -149,8 +156,27 @@ export class Features {
     return path.join(this.options.home, 'user-features');
   }
 
-  get projectFolder(): string | null {
-    return this.options.project && path.join(this.options.project, '.vibeness', 'features');
+  /** What to follow for features of the project. They are made here, or nobody would notice the first one. */
+  openProject(): string | null {
+    const { project } = this.options;
+    if (!project) return null;
+    try {
+      for (const place of Object.values(PLACES)) mkdirSync(path.join(project, place), { recursive: true });
+      const ignore = path.join(project, '.vibeness/local/.gitignore');
+      if (!existsSync(ignore)) writeFileSync(ignore, '# Of one person. Git does not see this folder, nor this file.\n*\n');
+    } catch {
+      // It can only be read. What is there works all the same.
+    }
+    const folder = path.join(project, '.vibeness');
+    return existsSync(folder) ? folder : null;
+  }
+
+  /** Folders with features of the project, as seen from there. */
+  private inProject(): Map<string, string> {
+    const found = new Map<string, string>();
+    for (const place of Object.values(PLACES))
+      for (const id of this.idsIn(this.options.project && path.join(this.options.project, place))) if (!found.has(id)) found.set(id, `${place}/${id}`);
+    return found;
   }
 
   private save(change: Partial<Settings>): void {
@@ -171,7 +197,6 @@ export class Features {
   async resolve(): Promise<Map<string, Resolved>> {
     const { product, trustProject } = this.options;
     const user = this.idsIn(this.userFolder);
-    const project = this.idsIn(this.projectFolder);
     const found = new Map<string, Resolved>();
     for (const id of product) {
       const original = await this.examine(id, 'release', this.inRelease(id), true);
@@ -185,16 +210,24 @@ export class Features {
       found.set(id, copy.built ? { ...copy, info } : { built: original.built, info: { ...original.info, ...pick(info), hash: original.info.hash } });
     }
     for (const id of user) if (!found.has(id)) found.set(id, await this.examine(id, 'user', path.join(this.userFolder, id), false));
-    for (const id of project)
-      if (!found.has(id)) found.set(id, await this.examine(id, 'project', path.join(this.projectFolder!, id), trustProject));
+    for (const [id, at] of this.inProject()) {
+      const own = await this.examine(id, 'project', path.join(this.options.project!, at), trustProject);
+      Object.assign(own.info, { at });
+      // It would never run, and nobody would know why.
+      const taken = { ...own.info, id: `project-${id}`, needs: 'broken' as const, error: `There is a feature ${id} already. Give this one another id, and its folder the same name`, hash: null, ui: null, css: null };
+      if (found.has(id)) found.set(taken.id, { built: null, info: taken });
+      else found.set(id, own);
+    }
     return new Map([...found].map(([id, r]) => [id, r.info.on ? r : { built: null, info: { ...r.info, hash: null, ui: null, css: null, settings: [] } }]));
   }
 
   private async examine(id: string, origin: Origin, folder: string, trusted: boolean): Promise<Resolved> {
     const info: FeatureInfo = {
       id, origin, name: id, description: '', required: false, customized: false, on: false,
-      needs: null, error: null, paused: this.options.safe && origin !== 'release', offered: null, hash: null, ui: null, css: null, clients: ['owner'], settings: [], hosts: null,
+      needs: null, error: null, paused: this.options.safe && origin !== 'release', offered: null, hash: null, ui: null, css: null, clients: ['owner'], settings: [], hosts: null, at: null,
     };
+    // Nobody else could use it there. If its feature.json cannot be read, the panel has to say so.
+    if (origin === 'project' && trusted) info.clients = ['owner', 'project'];
     let built: Built | null = null;
     try {
       const text = readFileSync(path.join(folder, 'feature.json'), 'utf8');
@@ -203,7 +236,7 @@ export class Features {
         name: manifest.name ?? id,
         description: manifest.description ?? '',
         required: origin === 'release' && manifest.required === true,
-        ...(trusted && { clients: clientsOf(manifest) }),
+        ...(trusted && (origin !== 'project' || manifest.clients) && { clients: clientsOf(manifest) }),
       });
       const wants = this.settings.on[id] ?? (trusted && manifest.on !== false);
       info.on = info.required || wants;
@@ -288,7 +321,9 @@ export class Features {
   }
 
   private async sourceOf(id: string, origin: Origin): Promise<string> {
-    const folder = origin === 'project' ? path.join(this.projectFolder!, id) : path.join(this.userFolder, id);
+    const at = this.inProject().get(id);
+    if (origin === 'project' && !at) throw new Error(`There is no feature ${id} in the project`);
+    const folder = origin === 'project' ? path.join(this.options.project!, at!) : path.join(this.userFolder, id);
     return (await this.build(id, origin, folder, readFileSync(path.join(folder, 'feature.json'), 'utf8'))).source;
   }
 
@@ -315,6 +350,44 @@ export class Features {
     renameSync(copy, kept);
     const { [id]: _, ...approved } = this.settings.approved;
     this.save({ approved });
+  }
+
+  // ── Features of the project ──
+
+  /** Ids come from a page, so only what was found counts, and nothing leads elsewhere. */
+  private own(id: string): string {
+    const at = this.inProject().get(String(id)) ?? this.inProject().get(String(id).replace(/^project-/, ''));
+    if (!at || lstatSync(path.join(this.options.project!, at)).isSymbolicLink()) throw new Error('There is no such feature in the project');
+    return at;
+  }
+
+  private moveInProject(from: string, to: string): void {
+    const [source, target] = [from, to].map((at) => path.join(this.options.project!, at)) as [string, string];
+    if (existsSync(target)) throw new Error(`${to} is there already`);
+    mkdirSync(path.dirname(target), { recursive: true });
+    renameSync(source, target);
+  }
+
+  place(id: string, place: Place): void {
+    const at = this.own(id);
+    if (!Object.hasOwn(PLACES, place)) throw new Error('There is no such place');
+    const to = `${PLACES[place]}/${path.basename(at)}`;
+    if (to !== at) this.moveInProject(at, to);
+  }
+
+  /** Returns the name under which it can be brought back. */
+  putAside(id: string): string {
+    const at = this.own(id);
+    const place = at.startsWith(PLACES.local) ? 'local' : 'shared';
+    const name = `${Date.now()}.${place}.${path.basename(at)}`;
+    this.moveInProject(at, `${REMOVED}/${name}`);
+    return name;
+  }
+
+  bringBack(name: string): void {
+    const [, place, id] = /^\d+\.(local|shared)\.([\w-]+)$/.exec(String(name)) ?? [];
+    if (!id || !existsSync(path.join(this.options.project ?? '', REMOVED, name))) throw new Error('This feature cannot be brought back');
+    this.moveInProject(`${REMOVED}/${name}`, `${PLACES[place as Place]}/${id}`);
   }
 
   choose(choices: Choices): void {

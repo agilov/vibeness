@@ -28,7 +28,7 @@ export default feature((v) => {
       for (const [option, value] of Object.entries(picked)) void v.base.call('chats.configure', { chat: chat.id, option, value });
     };
     const chooseAgent = (id: string) => v.app.start.set({ agent: id, wants: kept?.[id] ?? {} });
-    return { agents, client, agent, model: of('model'), effort: of('effort'), mode: of('mode'), valueOf, choose, chooseAgent };
+    return { agents, agent, model: of('model'), effort: of('effort'), mode: of('mode'), valueOf, choose, chooseAgent };
   }
 
   function AgentPicker({ agents, agent, onChoose }: { agents: AgentInfo[]; agent: AgentInfo; onChoose(id: string): void }) {
@@ -56,7 +56,7 @@ export default feature((v) => {
   }
 
   function View({ chat }: { chat: Chat | null }) {
-    const { agents, client, agent, model, effort, mode, valueOf, choose, chooseAgent } = useChoices(chat);
+    const { agents, agent, model, effort, mode, valueOf, choose, chooseAgent } = useChoices(chat);
     const { ref, isOpen, setOpen, close } = usePopover();
     const [, redraw] = useState(0);
     const [error, setError] = useState<string | null>(null);
@@ -81,13 +81,13 @@ export default feature((v) => {
     // An agent that has never been used has not said yet what there is.
     const isUnknown = agent !== undefined && agent.options.length === 0 && agent.commands.length === 0 && !agent.missing;
     useEffect(() => {
-      if (isOpen && isUnknown && client === 'owner') ask(id!);
+      if (isOpen && isUnknown) ask(id!);
       if (!isOpen) {
         setShowOld(false);
         setShowModes(false);
         setEfforts(null);
       }
-    }, [isOpen, isUnknown, id, client]);
+    }, [isOpen, isUnknown, id]);
 
     // Shift+Tab in the field goes on to the next mode.
     const next = mode && mode.choices[(mode.choices.findIndex((c) => c.id === valueOf(mode)) + 1) % mode.choices.length];
@@ -150,7 +150,7 @@ export default feature((v) => {
             <div ref={keepInView} className="vn-hm-popover vn-model-menu" data-dir="up" role="menu" aria-label="Model">
               <div className="vn-md-header">
                 <span>Model</span>
-                {client === 'owner' && <button type="button" className="vn-md-refresh-btn" aria-label="Ask again" title="Ask again" disabled={isAsking} onClick={() => ask(id!)}><RotateCw size={12} className={isAsking ? 'vn-hm-spin' : undefined} /></button>}
+                <button type="button" className="vn-md-refresh-btn" aria-label="Ask again" title="Ask again" disabled={isAsking} onClick={() => ask(id!)}><RotateCw size={12} className={isAsking ? 'vn-hm-spin' : undefined} /></button>
               </div>
               {error && <div className="choices-error" role="alert">{error}</div>}
               {isAsking && models.length === 0 && <div className="vn-hm-skeleton-wrap"><div className="vn-hm-skeleton-label"><Loader2 size={11} className="vn-hm-spin" /><span>Asking {agent.title}…</span></div></div>}

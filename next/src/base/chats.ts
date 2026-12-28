@@ -503,6 +503,18 @@ export class Chats {
     this.append(live, [{ type: 'trusted' }]);
   }
 
+  /** What a chat was that was removed, or null. */
+  removed(id: string): Chat | null {
+    const file = path.join(this.options.folder, `${id}.jsonl.removed`);
+    if (!/^[\w-]+$/.test(id) || !existsSync(file)) return null;
+    const text = readFileSync(file, 'utf8');
+    try {
+      return replay(EMPTY, JSON.parse(text.slice(0, text.indexOf('\n'))) as JournalLine);
+    } catch {
+      return null;
+    }
+  }
+
   /** Brings back a chat that was removed. Its agent has ended. */
   restore(id: string): void {
     const file = path.join(this.options.folder, `${id}.jsonl`);

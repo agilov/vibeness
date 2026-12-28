@@ -106,6 +106,7 @@ export const chatFile = (home: string, id: string) => path.join(home, 'data', 'c
 export const linesOf = (home: string, id: string) =>
   readFileSync(chatFile(home, id), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as JournalLine);
 export const chatOf = (home: string, id: string): Chat => linesOf(home, id).reduce(replay, EMPTY);
+export const statusIn = (home: string, id: string) => statusOf(chatOf(home, id));
 export const textOf = (chat: Chat, at = -1) => (chat.messages.at(at)?.parts ?? []).map((p) => (p.type === 'text' ? p.text : '')).join('');
 
 export function writeFeature(folder: string, id: string, files: Record<string, string>, manifest: object = {}): string {

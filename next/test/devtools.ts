@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync } from 'node:fs';
 import path from 'node:path';
 import { AGENT, freePort, until } from './help.ts';
 
@@ -14,12 +14,14 @@ export function copySite(): string {
 }
 
 /** The site in its dev server, on Node. */
-export async function startSite(release: string, home: string, cwd = SITE, desktop = `${home}-desktop`) {
+export async function startSite(release: string, home: string, cwd = SITE, desktop = `${home}-desktop`, env: Record<string, string | undefined> = {}) {
   const port = await freePort();
   const vite = path.join(import.meta.dir, '../../node_modules/vite/bin/vite.js');
-  const child = Bun.spawn(['node', vite], {
+  // Another project has no config of its own.
+  const config = existsSync(path.join(cwd, 'vite.config.mjs')) ? [] : [cwd, '--config', path.join(SITE, 'vite.config.mjs')];
+  const child = Bun.spawn(['node', vite, ...config], {
     cwd,
-    env: { ...process.env, NODE_ENV: undefined, RELEASE: release, DEVTOOLS_HOME: home, VIBENESS_NEXT_HOME: desktop, PORT: String(port), AGENT_FILE: AGENT.args[0]! },
+    env: { ...process.env, NODE_ENV: undefined, RELEASE: release, DEVTOOLS_HOME: home, VIBENESS_NEXT_HOME: desktop, PORT: String(port), AGENT_FILE: AGENT.args[0]!, ...env },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   const url = `http://127.0.0.1:${port}`;

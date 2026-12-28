@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -6,7 +6,7 @@ import { SHARED, Sources, TEXT, type Build } from './builder.ts';
 
 /** On Node, in a dev server: features of the project are built by the Vite that is there anyway. */
 export const viteBuild = (project: string): Build => async (folder, aliases) => {
-  const found = createRequire(path.join(project, 'package.json')).resolve('vite');
+  const found = findVite(project);
   const vite = (await import(pathToFileURL(found).href)) as typeof import('vite');
   const sources = new Sources(folder, aliases);
   const half = async (file: string, browser: boolean) => {
@@ -18,6 +18,8 @@ export const viteBuild = (project: string): Build => async (folder, aliases) => 
       root: folder,
       publicDir: false,
       logLevel: 'silent',
+      // Whatever the project does with JSX.
+      ...(Number.parseInt(vite.version, 10) >= 8 ? { oxc: { jsx: { runtime: 'automatic' as const, development: false } } } : { esbuild: { jsx: 'automatic', jsxDev: false } as object }),
       // Otherwise it runs a config that it finds in the folder, and that is before the user has approved anything.
       css: { postcss: { plugins: [] } },
       define: { 'process.env.NODE_ENV': '"production"' },
@@ -49,9 +51,29 @@ export const viteBuild = (project: string): Build => async (folder, aliases) => 
       css: files.find((f) => f.fileName.endsWith('.css'))?.source?.toString() as string | undefined,
     };
   };
-  const [core, ui] = await Promise.all([half('core.ts', false), half('ui.tsx', true)]);
+  const [core, ui] = await Promise.all([half('core.ts', false), half('ui.tsx', true)]).catch((error) => {
+    throw new Error(readable(error instanceof Error ? error.message : String(error), folder));
+  });
   return { core: core.js, ui: ui.js, css: ui.css, sources: sources.files };
 };
+
+/** Without the colours of a terminal, and with files as they are called in the feature. */
+function readable(message: string, folder: string): string {
+  const asPattern = (text: string) => text.replace(/^\//, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return [realpathSync(folder), folder].reduce((text, at) => text.replace(new RegExp(`[^\\s[(]*${asPattern(at)}[\\\\/]`, 'g'), ''), message.replace(/\u001b\[[\d;]*m/g, ''));
+}
+
+/** That of the project, the one that is running, or the one that came with DevTools: there may be a server without Vite. */
+function findVite(project: string): string {
+  for (const from of [path.join(project, 'package.json'), process.argv[1] ?? '', import.meta.url]) {
+    try {
+      return createRequire(from).resolve('vite');
+    } catch {
+      // Not there.
+    }
+  }
+  throw new Error('Features of a project are built by Vite, and it is not installed');
+}
 
 /** What styles import, Vite reads by itself and tells nobody. */
 function readStyles(file: string, sources: Sources, seen = new Set<string>()): string {

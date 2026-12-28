@@ -17,6 +17,8 @@ export { isMac, isShortcut, shortcut } from './keys.ts';
 export { FolderField } from './folder.tsx';
 export { AgentMark } from './mark.tsx';
 export { keepInView, usePopover } from './popover.ts';
+/** What the panel of Web DevTools and the script in the page say to each other. */
+export type { Dock, Picked, ShellState, ToPage, ToPanel } from '../devtools/messages.ts';
 export type { Account, AddOptions, AgentCommand, AgentInfo, Ask, Cell, Chat, ChatStatus, ChatSummary, Choices, Client, Chip, Entry, FeatureInfo, HostInfo, NewChip, Message, Option, Part, PlanEntry, Point, Profile, Readable, Rpc, Setting, Settings, Subagent, SubagentSummary, Value, Verdict };
 
 /** A message that is being written: `CHIP` in the text stands for the next of the chips. */
@@ -29,7 +31,8 @@ export interface Draft {
 
 export interface WindowApi {
   readonly id: string;
-  add<V, R>(point: Point<V, R>, value: V, options?: AddOptions): void;
+  /** It goes with the feature, or earlier with what is returned. */
+  add<V, R>(point: Point<V, R>, value: V, options?: AddOptions): () => void;
   read<V, R>(point: Point<V, R>): Readable<R>;
   /** The state `name` of the half in the core, for the profile of the window if there is one for each. Undefined until it has arrived. */
   live<T>(name: string): Readable<T | undefined>;
@@ -129,6 +132,16 @@ export const DRAWING_FAILED = 'vibeness:drawing-failed';
 export interface DrawingFailed {
   feature: string;
   error: string;
+}
+
+/** After every action that a feature has asked its half in the core for, for whoever keeps account. */
+export const CALLED = 'vibeness:called';
+export interface Called {
+  feature: string;
+  action: string;
+  args: unknown;
+  result?: unknown;
+  error?: string;
 }
 
 /** One entry of a point. If it fails, it shows that, and the rest of the window goes on. */

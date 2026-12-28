@@ -5,7 +5,7 @@ import { cell, derived, type Cell } from '../kernel/cell.ts';
 import { Loader, type Wanted } from '../kernel/loader.ts';
 import { Points, type Choices } from '../kernel/point.ts';
 import type { Scope } from '../kernel/scope.ts';
-import { DRAWING_FAILED, Guard, One, Root, type Draft, type DrawingFailed, type WindowApi } from '../sdk/window.tsx';
+import { CALLED, DRAWING_FAILED, Guard, One, Root, type Called, type Draft, type DrawingFailed, type WindowApi } from '../sdk/window.tsx';
 import { startAppearance } from '@vibeness/ui';
 import type { Profile, Settings } from '../base/profiles.ts';
 import type { HostInfo } from '../hosts/hosts.ts';
@@ -123,12 +123,21 @@ const isThere = (action: string) => ['chats.create', 'agents.ask', 'agents.accou
 
 const api = (id: string, scope: Scope): WindowApi => ({
   id,
-  add: (point, value, options) => scope.onStop(points.add(id, point, value, options)),
+  add: (point, value, options) => {
+    const remove = points.add(id, point, value, options);
+    scope.onStop(remove);
+    return remove;
+  },
   read: (point) => points.read(point),
   live: (name) => connection.own(`${id}.${name}`, () => hereFor(id)),
   kept: (name, initial, { own = false } = {}) => kept(`vibeness-next:feature:${id}:${name}`, initial, own ? sessionStorage : localStorage),
   settings: derived(() => settings.get()[id] ?? NONE),
-  call: (action, args, at = hereFor(id)) => connection.call(`${id}.${action}`, args, at),
+  call: (action, args, at = hereFor(id)) => {
+    const call = connection.call<any>(`${id}.${action}`, args, at);
+    const tell = (end: Pick<Called, 'result' | 'error'>) => void window.dispatchEvent(new CustomEvent<Called>(CALLED, { detail: { feature: id, action, args, ...end } }));
+    call.then((result) => tell({ result }), (error) => tell({ error: error instanceof Error ? error.message : String(error) }));
+    return call;
+  },
   follow: (name, args, on) => {
     const end = connection.follow(`${id}.${name}`, args, on, hereFor(id));
     scope.onStop(end);

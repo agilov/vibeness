@@ -20,6 +20,8 @@ const make = <K extends keyof HTMLElementTagNameMap>(tag: K, css: string, text =
 const answer = (rpc: string | number, option: string) =>
   fetch('/call', { method: 'POST', headers: { 'x-token': token }, body: JSON.stringify({ action: 'chats.answer', args: { chat: id, rpc, option } }) });
 
+// As the panel around it.
+document.documentElement.dataset.mode = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
 document.documentElement.style.height = document.body.style.height = 'auto';
 
 function draw(): void {

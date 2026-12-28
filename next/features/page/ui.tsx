@@ -104,14 +104,8 @@ export default feature((v) => {
     }
   };
 
-  // ── Keys, and the sign at the crystal ──
+  // ── The sign at the crystal ──
 
-  const onKey = (e: KeyboardEvent) => {
-    if (e.code === 'Period' && !e.altKey && !e.shiftKey && (isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) {
-      e.preventDefault();
-      say({ shell: 'fold' });
-    } else if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && !document.querySelector('[role=menu], [role=listbox], [role=dialog], [role=alertdialog]')) say({ shell: 'fold' });
-  };
   const badge = derived(() => {
     const all = v.base.chats.get().map((c) => c.status);
     return all.includes('asks') ? 'asks' : all.includes('working') ? 'works' : null;
@@ -119,14 +113,12 @@ export default feature((v) => {
   const tellBadge = () => say({ badge: badge.get() });
 
   window.addEventListener('message', onMessage);
-  window.addEventListener('keydown', onKey);
   const stopBadge = v.base.chats.subscribe(tellBadge);
   v.onStop(() => {
     leaveKey();
     stopSent();
     stopBadge();
     window.removeEventListener('message', onMessage);
-    window.removeEventListener('keydown', onKey);
     window.removeEventListener('pagehide', leaveKey);
     window.removeEventListener('pageshow', takeKey);
   });
