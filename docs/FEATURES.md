@@ -212,7 +212,9 @@ decides, and every window follows its list with its own `sync`.
   data/secrets.json       secrets, readable only for the user
   data/profiles/<id>/     features/ (states of this profile)  private/<feature>/ (its login)
   cache/<hash>/           features that were built here
-<project>/.vibeness/features/<id>/
+<project>/.vibeness/features/<id>/          of the project, committed
+<project>/.vibeness/local/features/<id>/    of one person: git does not see `local/`, by a file in it
+<home>/devtools/<project>-<hash>/           a home as above, for the dev server of a project
 ```
 
 ## Changing the core
@@ -287,8 +289,8 @@ A second window with another list of features (`products.json`), and not a secon
 | Core runs in | the program, on Bun | the dev server, on Node |
 | Features are built by | Bun | the Vite of the project |
 | Frame | `desktop` | `panel` |
-| Only there | sidebar, search, tasks | `page`: picking elements, pictures, the hands of the agent; *planned:* undo |
-| The same | kernel, base, chat, composer, notes | |
+| Only there | sidebar, search, tasks | `page`: picking elements, pictures, the hands of the agent; `deck`: tools of the project |
+| The same | kernel, base, chat, composer, `changes` (what an answer has changed, with undo), notes | |
 | Features of the project | *planned* | yes |
 
 **The feed is that of today's desktop**: plan, thoughts and tools in one line, diffs, Markdown, pictures, subagents. It is an ordinary
@@ -308,6 +310,28 @@ too: where a frame is missing, nobody reads that addition. Kernel and base use n
   see the page. Only the protocol between plugin and core has to stay stable.
 
 Code of the page can get at the key of the panel. That is why it opens one project and not the whole core.
+
+### The panel and its tools
+
+- **A tool is a feature of the project** with a `Card`. Its files are enough: no build, no question, no reload. The deck shows it, says why it does not work, and
+  has it moved, shared, deleted (into `local/removed`, with a way back) and put beside the message. One in `local/` wins over a shared one with its id.
+- **The agent learns it when it needs to** (`features/deck`): one sentence with the first message, `deck_guide` with an example, and `deck_tools`: what there
+  is, what is wrong, and what tools did lately. Actions of tools are noted by themselves, the rest with `log`.
+- **What a page may do with files is what cannot do harm:** `project.place`, `remove` and `restore` take the id of a feature that is there and never a path.
+  It renames and removes only chats that a page has begun, and brings back only those.
+- **An error that nobody catches** in a tool is shown at the tool, and the dev server goes on (`Core.blame`). Every other error ends it as it would without us.
+- **A page is not told who is signed in.** Before the first chat the panel says how to install an agent and what to type to sign in.
+
+### Around it
+
+`start.ts` is what the plugin (`vite.ts`) and the proxy (`proxy.ts`, `cli.ts`) have in common.
+
+- **Only this computer:** the panel comes with a key, so it is given only to a browser here (address of the connection), under a name of this computer (`Host`),
+  and not to another website (`Sec-Fetch-Site`, `Origin`). The proxy goes only in front of a server on this computer.
+- **The home is not in the project.** A dev server gives away what lies there, and journals are nobody's business. A second dev server of the same project gets a
+  home of its own, with other chats.
+- **Agents reach the core at an address beside the dev server**, which also has the questions. It stays when Vite begins anew, and so do the keys.
+- **The package** (`bun run --cwd next devtools`) is the part of a release that the panel needs, with types for tools. Vite 6 to 8.
 
 ### In the page
 
@@ -455,7 +479,6 @@ the SDK kept a variable of its own, so a feature did not notice changes in anoth
   makes the panel inert, too.
 - **A call of a tool when the core crashes** is lost if it was running; one that comes later waits.
 - **A feature that hangs** stops the core until the program notices, five seconds later. Real isolation needs a process per feature.
-- **Uncaught errors in the dev server.** There the process belongs to Vite, so such an error of a feature still ends it.
 - **Old journals** only grow. A chat with 1,500 questions (12 MB) opens in one to two seconds; much longer ones need a beginning that was
   put together before.
 - **In the window:** text selected in an answer that is still being

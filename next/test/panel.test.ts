@@ -4,7 +4,7 @@ import path from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { buildRelease } from '../scripts/release.ts';
 import { startSite } from './devtools.ts';
-import { chatOf, drop, git, Remote, repository, statusIn, temp, textOf, until, writeFeature } from './help.ts';
+import { AGENT, chatOf, drop, git, Remote, repository, startCore, statusIn, temp, textOf, until, writeFeature } from './help.ts';
 
 /** Pictures go here when it is set. */
 const SHOTS = process.env.SHOTS;
@@ -360,6 +360,71 @@ test('the page may do only what the panel can: its own chats, tools of its proje
   expect(await status(`/__vibeness/events?token=${site.token}`, { headers: { origin: 'https://evil.example' } })).toBe(403);
   expect(await status('/__vibeness/events')).toBe(403);
   for (const at of ['/__vibeness/assets/..%2f..%2frelease.json', '/__vibeness/nothing']) expect(await status(at)).toBe(404);
+  await end();
+}, 40_000);
+
+test('a chat goes to the desktop from the list, and one that has come from there is like the others', async () => {
+  const { panel, project, home, site, say, problems, end } = await begin('moving');
+  const desktop = await startCore({ release, home: `${home}-desktop`, moves: path.join(`${home}-desktop`, 'moves'), agent: { ...AGENT, args: [...AGENT.args, '--offers', 'config'], careful: { mode: 'ask' } } });
+  stops.push(() => void desktop.stop());
+  await say('hello', 'hello (1)');
+  const menu = panel.getByRole('menu', { name: 'Chats' });
+  const more = async (title: string, what: string) => {
+    await panel.getByRole('button', { name: /^Chats: / }).click();
+    await menu.getByRole('button', { name: `More for ${title}` }).click();
+    await menu.getByRole('menuitem', { name: what }).click();
+  };
+  await more('hello', 'Move to Vibeness');
+  await panel.getByRole('button', { name: 'Keep it here' }).waitFor();
+  // It stands still now, and the panel says why.
+  await more('hello', 'Rename');
+  await menu.getByLabel('Name of the chat').fill('Other');
+  await menu.getByLabel('Name of the chat').press('Enter');
+  await panel.getByRole('alert').getByText('is being moved').waitFor();
+  await panel.getByRole('alert').getByRole('button', { name: 'OK' }).click();
+  const page = new Remote(site.core, site.token);
+  const [{ id }] = (await page.states())['base.chats'];
+  const link = await page.call<string>('chats.offer', { chat: id });
+  await desktop.owner.call('chats.receive', { link });
+  // It is not here any more: there is room for the next one.
+  await panel.getByRole('heading', { name: 'What’s up next?' }).waitFor();
+  expect(await panel.getByRole('button', { name: /^Chats: / }).count()).toBe(0);
+  // What went away cannot be brought back behind the back of the one that has it.
+  await expect(page.call('chats.restore', { chat: id })).rejects.toThrow('cannot be brought back');
+
+  const own = await desktop.owner.call<string>('chats.create', { folder: project, title: 'From the desktop' });
+  await desktop.say('hi', own);
+  await page.call('chats.receive', { link: await desktop.owner.call('chats.offer', { chat: own }) });
+  await more('From the desktop', 'Rename');
+  await menu.getByLabel('Name of the chat').fill('Mine now');
+  await menu.getByLabel('Name of the chat').press('Enter');
+  await menu.getByRole('menuitemradio', { name: /Mine now/ }).click();
+  await panel.getByRole('log').getByText('hi (1)').waitFor();
+  await more('Mine now', 'Remove');
+  await menu.getByRole('button', { name: 'Remove', exact: true }).click();
+  await panel.getByRole('button', { name: 'Undo' }).click();
+  await panel.getByRole('log').getByText('hi (1)').waitFor();
+  expect(problems).toEqual([]);
+  await end();
+}, 40_000);
+
+test('a tool that throws where nobody catches does not end the dev server, and a new config keeps the panel and its agent', async () => {
+  const { panel, page, project, home, site, field, send, problems, end } = await begin('restart', { files: { 'vite.config.mjs': readFileSync(path.join(import.meta.dir, 'site/vite.config.mjs'), 'utf8') } });
+  writeFeature(local(project), 'late', { 'core.ts': "import { feature } from '@vibeness/sdk'; export default feature(() => { setTimeout(() => { throw new Error('too late'); }, 50); void Promise.reject(new Error('and alone')); });" }, { name: 'Late' });
+  await panel.getByRole('button', { name: /^Tools/ }).click();
+  await panel.getByRole('region', { name: 'Late' }).getByText(/too late|and alone/).waitFor();
+  await page.keyboard.press('Escape');
+  await send('count 150 20');
+  await panel.getByRole('log').getByText('1 2 3').waitFor();
+  writeFileSync(path.join(project, 'vite.config.mjs'), `${readFileSync(path.join(project, 'vite.config.mjs'), 'utf8')}\n// changed\n`);
+  await panel.getByRole('log').getByText('149 150').waitFor({ timeout: 15_000 });
+  const [chat] = readdirSync(path.join(home, 'data/chats')).filter((f) => f.endsWith('.jsonl'));
+  // The same process has said all of it.
+  expect(textOf(chatOf(home, chat!.replace('.jsonl', ''))).trim()).toBe(Array.from({ length: 150 }, (_, i) => i + 1).join(' '));
+  await field.waitFor();
+  // The key is the same, so whoever had the panel open goes on.
+  expect(await (await fetch(`${site.url}/__vibeness/panel`)).text()).toContain(site.token);
+  expect(problems).toEqual([]);
   await end();
 }, 40_000);
 

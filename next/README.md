@@ -8,6 +8,7 @@ bun run dev          # on http://127.0.0.1:1520/#dev
 bun run app --open   # Vibeness Next.app in dist/app, with the home ~/.vibeness-next (or VIBENESS_NEXT_HOME)
 bun run shot         # pictures of every screen, in a home of its own: `bun run shot welcome tasks --light`
 bun run pack --version 1.2.0 --dev   # a release as one signed file, with latest.json, in dist/pack
+bun run devtools   # the package of Web DevTools in dist/devtools-package. Nothing is published
 bun run typecheck
 bun run test
 bun run real claude haiku        # with the real agent: uses your login and a little of your limit
