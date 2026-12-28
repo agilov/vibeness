@@ -31,6 +31,7 @@ export interface Agents {
   write(run: string, nth: number, line: string): Promise<void>;
   /** Only for terminals. */
   resize(run: string, cols: number, rows: number): Promise<void>;
+  /** Resolves when the process is over. */
   stop(run: string): Promise<void>;
   has(run: string): Promise<boolean>;
   /** All there are, terminals among them. */
@@ -95,11 +96,14 @@ export class AgentProcesses implements Agents {
     this.runs.delete(id);
     if (!run || run.isOver) return;
     run.kill();
-    setTimeout(() => run.isOver || run.kill('SIGKILL'), 2_000).unref();
+    const late = setTimeout(() => run.isOver || run.kill('SIGKILL'), 2_000);
+    late.unref();
+    for (const end = Date.now() + 3_000; !run.isOver && Date.now() < end; ) await new Promise((r) => setTimeout(r, 10));
+    clearTimeout(late);
   }
 
   async keep(runs: string[]): Promise<void> {
-    for (const [id, run] of this.runs) if (!run.isTerminal && !runs.includes(id)) await this.stop(id);
+    await Promise.all([...this.runs].map(([id, run]) => (run.isTerminal || runs.includes(id) ? null : this.stop(id))));
   }
 
   async list(): Promise<string[]> {

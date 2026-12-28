@@ -46,14 +46,15 @@ export default feature((v) => {
 
   // One that was offered and is gone has arrived.
   let offered: string[] = [];
-  const titles = new Map<string, string>();
+  const known = new Map<string, { title: string; profile: string }>();
   const follow = () => {
     const now = v.base.offered.get();
     const chats = v.base.chats.get();
     if (!v.base.connected.get()) return;
-    for (const id of offered) if (!chats.some((c) => c.id === id) && titles.has(id)) said.set({ chat: null, text: `“${titles.get(id)}” is in ${there()} now` });
-    for (const { id, title } of chats) if (now.includes(id)) titles.set(id, title);
-    offered = now.filter((id) => chats.some((c) => c.id === id));
+    for (const id of offered) if (!now.includes(id) && !chats.some((c) => c.id === id) && known.get(id)?.profile === v.app.profile.get()) said.set({ chat: null, text: `“${known.get(id)!.title}” is in ${there()} now` });
+    for (const { id, title, profile } of chats) if (now.includes(id)) known.set(id, { title, profile });
+    // Either of the two may arrive first. One of another profile is only out of sight.
+    offered = [...new Set([...offered.filter((id) => now.includes(id)), ...now.filter((id) => chats.some((c) => c.id === id))])];
   };
   follow();
   v.onStop(v.base.offered.subscribe(follow));

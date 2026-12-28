@@ -1,11 +1,11 @@
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { buildRelease } from '../scripts/release.ts';
 import type { CoreOptions } from '../src/base/core.ts';
 import { startSite, SITE } from './devtools.ts';
-import { accept, AGENT, chatOf, drop, linesOf, Remote, startCore, temp, textOf, until, writeFeature } from './help.ts';
+import { accept, AGENT, chatOf, drop, linesOf, pickProfile, Remote, startCore, temp, textOf, until, writeFeature } from './help.ts';
 
 const SHOTS = process.env.SHOTS;
 let folder: string;
@@ -182,6 +182,100 @@ test('what cannot be moved says why, and stays', async () => {
   expect(await desktop.say(owner, mine, 'remember')).toContain('one');
 }, 30_000);
 
+test('trusted and moved again, it can be used on the page, and is limited anew', async () => {
+  const { desktop, tools, page, project } = await pair();
+  const { owner } = desktop;
+  const chat = await page.call<string>('chats.create', { folder: project, title: 'x' });
+  await tools.say(page, chat, 'hello');
+  await owner.call('chats.receive', { link: await page.call('chats.offer', { chat }) });
+  await owner.call('chats.trust', { chat });
+  // At once, before the other one has looked.
+  await page.call('chats.receive', { link: await owner.call('chats.offer', { chat }) });
+  expect(chatOf(tools.home, chat).from).toEqual({ kind: 'page' });
+  expect(await tools.say(page, chat, 'settings')).toContain('ask');
+  await page.call('chats.offer', { chat });
+}, 30_000);
+
+test('what cannot be read here stays where it is; an old move is known for ever', async () => {
+  const { desktop, tools, page, project, moves, begin } = await pair();
+  const { owner } = desktop;
+  const [chat, second] = await Promise.all(['a', 'b'].map((title) => owner.call<string>('chats.create', { folder: project, title })));
+  const link = await owner.call<string>('chats.offer', { chat });
+  const file = path.join(desktop.home, 'data/chats', `${chat}.jsonl`);
+  const text = readFileSync(file, 'utf8');
+  writeFileSync(file, text.replace(/"v":\d+/, '"v":99'));
+  await expect(page.call('chats.receive', { link })).rejects.toThrow('newer Vibeness');
+  writeFileSync(file, `${text}{"n":7,"events":[]}\n`);
+  await expect(page.call('chats.receive', { link })).rejects.toThrow('cannot be read');
+  writeFileSync(file, text);
+  const old = await owner.call<string>('chats.offer', { chat: second });
+  await desktop.stop();
+  await page.call('chats.receive', { link: old });
+  for (const name of readdirSync(moves)) utimesSync(path.join(moves, name), new Date(0), new Date(0));
+  await tools.stop();
+  await begin('tools');
+  const again = await begin('desktop');
+  expect(await again.ids(again.owner)).toEqual([chat!]);
+}, 30_000);
+
+test('an offer that failed leaves the chat as it was, and a lost one is laid out again', async () => {
+  const { desktop, page, project, moves } = await pair();
+  const { owner } = desktop;
+  const chat = await owner.call<string>('chats.create', { folder: project, title: 'a' });
+  writeFileSync(moves, '');
+  await expect(owner.call('chats.offer', { chat })).rejects.toThrow();
+  await owner.call('chats.rename', { chat, title: 'b' });
+  drop(moves);
+  const link = await owner.call<string>('chats.offer', { chat });
+  for (const name of readdirSync(moves)) drop(path.join(moves, name));
+  expect(await owner.call<string>('chats.offer', { chat })).toBe(link);
+  expect(await page.call<string>('chats.receive', { link })).toBe(chat);
+  // One that goes with its profile is not offered any more.
+  const work = await owner.call<string>('profiles.add', { name: 'Work', folder: project });
+  const other = await owner.call<string>('chats.create', { folder: project, title: 'c' }, work);
+  const gone = await owner.call<string>('chats.offer', { chat: other }, work);
+  await owner.call('profiles.remove', { id: work, sure: true });
+  await expect(page.call('chats.receive', { link: gone })).rejects.toThrow('not offered any more');
+}, 30_000);
+
+test('the agent has ended before the link is there, and subagents at work are not cut off', async () => {
+  const { desktop, page, project } = await pair({ agent: { ...AGENT, args: [...AGENT.args, '--offers', 'config'], careful: { mode: 'ask' } } });
+  const { owner } = desktop;
+  const team = await owner.call<string>('chats.create', { folder: project, title: 'team', agent: 'base.custom' });
+  await owner.call('chats.send', { chat: team, text: 'team' });
+  await until('a subagent', () => chatOf(desktop.home, team).subagents.length > 0);
+  await expect(owner.call('chats.offer', { chat: team })).rejects.toThrow('at work');
+  // One that does not want to end.
+  const stubborn = path.join(desktop.home, 'stubborn.sh');
+  const mark = path.join(desktop.home, 'pid');
+  writeFileSync(stubborn, `trap '' TERM\necho $$ > ${mark}\n${[AGENT.command, ...AGENT.args].map((a) => `'${a}'`).join(' ')}\nsleep 30\n`);
+  writeFeature(path.join(desktop.home, 'user-features'), 'slow', { 'core.ts': `import { AgentKind, feature } from '@vibeness/sdk'; export default feature((v) => v.add(AgentKind, { title: 'Slow', careful: { mode: 'ask' }, command: () => ({ command: 'sh', args: ['${stubborn}'] }) }, { name: 'agent' }));` });
+  await accept(owner, 'slow');
+  const chat = await owner.call<string>('chats.create', { folder: project, title: 'slow', agent: 'slow.agent' });
+  await desktop.say(owner, chat, 'hello');
+  await owner.call('chats.offer', { chat });
+  expect(() => process.kill(Number(readFileSync(mark, 'utf8')), 0)).toThrow();
+  expect(await desktop.ids(page)).toEqual([]);
+}, 30_000);
+
+test('a journal from elsewhere leads to no other file, and its limits are its own', async () => {
+  const { desktop, page, project, moves } = await pair();
+  const { owner } = desktop;
+  const from = path.join(moves, '../evil');
+  mkdirSync(from, { recursive: true });
+  mkdirSync(moves, { recursive: true });
+  writeFileSync(path.join(from, 'secret.txt'), 'SECRET');
+  const evil = (folder: string) => writeFileSync(path.join(from, 'evil.jsonl'), `${JSON.stringify({ n: 1, v: 1, at: 1, events: [{ type: 'created', id: 'evil', folder, title: 'x', login: '/somewhere' }, { type: 'user', id: 'u', text: '\uFFFC', context: [], chips: [{ kind: 'file', id: '../../../../../evil/secret.txt', name: 'x', type: 'text/plain' }] }] })}\n`);
+  const token = 'e'.repeat(22);
+  writeFileSync(path.join(moves, `${token}.offer`), JSON.stringify({ v: 1, chat: 'evil', title: 'x', folder: project, agent: null, login: null, profile: 'x', from }));
+  evil('/');
+  await expect(page.call('chats.receive', { link: `vibeness://move/${token}` })).rejects.toThrow('not in this project');
+  evil(project);
+  await owner.call('chats.receive', { link: `vibeness://move/${token}` });
+  expect(chatOf(desktop.home, 'evil').login).toBeNull();
+  expect((await fetch(`${desktop.url}/file?chat=evil&id=${encodeURIComponent('../../../../../evil/secret.txt')}&token=owner`)).status).toBe(404);
+}, 30_000);
+
 test('in both windows: a link is copied, pasted, and the chat is there', async () => {
   const home = path.join(folder, 'windows');
   const [desktop, site] = await Promise.all([
@@ -213,6 +307,14 @@ test('in both windows: a link is copied, pasted, and the chat is there', async (
   await window.getByRole('button', { name: 'idle Fix the title' }).click({ button: 'right' });
   await shot(window, 'menu');
   await window.getByRole('menuitem', { name: 'Move to Web DevTools' }).click();
+  await window.getByText('The link is copied.').waitFor();
+  // Out of sight is not gone.
+  await desktop.owner.call('profiles.add', { name: 'Work', folder: SITE });
+  await pickProfile(window, 'Work');
+  await Bun.sleep(300);
+  expect(await window.getByText('is in Web DevTools now').count()).toBe(0);
+  await pickProfile(window, 'Personal');
+  await window.getByRole('button', { name: 'idle Fix the title' }).click();
   await window.getByText('The link is copied.').waitFor();
   await shot(window, 'offered');
 

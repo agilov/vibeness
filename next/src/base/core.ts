@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -316,7 +316,7 @@ export class Core {
     return ({ title, folder, agent, login, profile: name, from }) => {
       if (!seesFolder(client, folder)) throw new Refused(403, `“${title}” works in ${folder}, which is not in this project`);
       if (agent !== null && !this.points.read(AgentKind).get().has(agent)) throw new Refused(409, `The agent of this chat (${agent}) is not here. Turn it on first`);
-      const has = (id: string) => this.loginFolder(agent, id) === login;
+      const has = (id: string) => isSameFolder(this.loginFolder(agent, id), login);
       const isSame = login === null || has(profile);
       // What a page has begun may have been written by anybody, and in a page anybody may go on with it.
       if (client.kind === 'project') return { profile, from: client.answers ? from : { kind: 'page' }, ...(!isSame && { login: login! }) };
@@ -839,7 +839,10 @@ export class Core {
       if (denied.length > 0) return { removed: false, reasons: ['Something in it has to be finished first.', ...denied], denied: true };
       const goes = [chats.length === 1 ? '1 chat' : chats.length > 1 ? `${chats.length} chats` : null, 'the logins kept in it'].filter(Boolean).join(' and ');
       if (!sure) return { removed: false, reasons: [`${name} is removed with ${goes}. This cannot be undone.`] };
-      for (const { id: chat } of chats) await this.chats.remove(chat);
+      for (const { id: chat } of chats) {
+        this.moves.keep(chat);
+        await this.chats.remove(chat);
+      }
       await this.terminals.closeAll(id);
       await this.hosts?.leave(id);
       this.profiles.remove(id);
@@ -1243,6 +1246,7 @@ export class Core {
   private shown(line: JournalLine, client: Client): object {
     const events = line.events.flatMap((event): Array<Partial<ChatEvent>> => {
       if (event.type === 'out') return [{ ...event, line: undefined }];
+      if (event.type === 'created' && client.kind !== 'owner') return [{ ...event, login: undefined }];
       if (event.type === 'user') return [{ ...event, context: event.context.filter((c) => client.kind === 'owner' || this.mayUse(client, c.feature)) }];
       return [event];
     });
@@ -1278,6 +1282,11 @@ export class Core {
     return json(res, 200, { jsonrpc: '2.0', id, error: { code: -32601, message: 'Not supported' } });
   }
 }
+
+const isSameFolder = (a: string | null, b: string | null): boolean => {
+  const real = (at: string) => (existsSync(at) ? realpathSync(at) : path.resolve(at));
+  return a === b || (a !== null && b !== null && real(a) === real(b));
+};
 
 /** A login whose folder is not chosen yet is not the one. */
 const attempt = (question: () => boolean): boolean => {

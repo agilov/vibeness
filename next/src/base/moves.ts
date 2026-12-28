@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { cell, type Cell } from '../kernel/cell.ts';
-import type { Chat, JournalLine, Origin } from './chat.ts';
+import { EMPTY, FORMAT, isActive, replay, type Chat, type JournalLine, type Origin } from './chat.ts';
 import type { Chats } from './chats.ts';
 
 /** An offer lies in a folder that all cores of the user on this computer know. Whoever renames it has the chat. */
@@ -10,8 +10,6 @@ interface Offer {
   v: 1;
   chat: string;
   title: string;
-  folder: string;
-  agent: string | null;
   /** Where the agent keeps the login and the session, if its login is a folder. */
   login: string | null;
   /** For a message only. */
@@ -43,8 +41,6 @@ export type Settle = (offer: { title: string; folder: string; agent: string | nu
 const LINK = /^vibeness:\/\/move\/([\w-]{22})$/;
 const NAME = /^[\w-]{1,100}$/;
 const LOOK_EVERY_MS = 1_000;
-/** So long a link says that it was used. */
-const KEEP_MS = 90 * 24 * 60 * 60_000;
 const GONE = 'This chat was moved already. Get a new link where it is now';
 
 /**
@@ -80,7 +76,6 @@ export class Moves {
       else rmSync(at, { force: true });
     }
     for (const [chat, token] of Object.entries(this.offered.get())) if (existsSync(this.takenOf(token))) this.putAside(chat);
-    this.prune();
     this.timer = setInterval(() => this.look(), LOOK_EVERY_MS);
     this.timer.unref?.();
   }
@@ -117,23 +112,15 @@ export class Moves {
     }
   }
 
-  private prune(): void {
-    if (!existsSync(this.options.folder!)) return;
-    for (const name of readdirSync(this.options.folder!)) {
-      const file = path.join(this.options.folder!, name);
-      if (name.endsWith('.taken') && Date.now() - (statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > KEEP_MS) rmSync(file, { force: true });
-    }
-  }
-
   /** Returns the link. The same one as long as it is offered. */
   async offer(id: string): Promise<string> {
     const { folder, chats, chatsFolder } = this.options;
     if (!folder) throw new Error('Chats cannot be moved from here');
     const known = this.offered.get()[id];
-    if (known) return `vibeness://move/${known}`;
+    if (known) return this.post(id, known);
     const isBusy = () => {
-      const { run, waiting, asks } = chats.get(id);
-      return Boolean(run?.working || waiting.length > 0 || asks.length > 0);
+      const { run, waiting, asks, subagents } = chats.get(id);
+      return Boolean(run?.working || waiting.length > 0 || asks.length > 0 || subagents.some(isActive));
     };
     if (isBusy()) throw new Error('The agent is at work. Wait until it is done, or stop it');
     const reason = await this.options.mustStay(chats.get(id));
@@ -141,16 +128,27 @@ export class Moves {
     // Two agents in one session would not know of each other.
     await chats.leave(id);
     if (isBusy()) throw new Error('The agent is at work. Wait until it is done, or stop it');
-    const again = this.offered.get()[id];
-    if (again) return `vibeness://move/${again}`;
-    const chat = chats.get(id);
-    const token = randomBytes(16).toString('base64url');
-    const offer: Offer = { v: 1, chat: id, title: chat.title, folder: chat.folder, agent: chat.agent, login: this.options.loginOf(chat), profile: this.options.nameOf(chat.profile), from: chatsFolder };
+    const token = this.offered.get()[id] ?? randomBytes(16).toString('base64url');
     // First it stands still, then others hear of it.
     this.save({ ...this.offered.get(), [id]: token });
-    mkdirSync(folder, { recursive: true, mode: 0o700 });
-    writeFileSync(`${this.offerOf(token)}.tmp`, JSON.stringify(offer), { mode: 0o600 });
-    renameSync(`${this.offerOf(token)}.tmp`, this.offerOf(token));
+    try {
+      return this.post(id, token);
+    } catch (error) {
+      this.forget(id);
+      throw error;
+    }
+  }
+
+  /** Lays the offer out, also again if we had ended before it was there. */
+  private post(id: string, token: string): string {
+    const { folder, chats, chatsFolder } = this.options;
+    if (!existsSync(this.offerOf(token)) && !existsSync(this.takenOf(token))) {
+      const chat = chats.get(id);
+      const offer: Offer = { v: 1, chat: id, title: chat.title, login: this.options.loginOf(chat), profile: this.options.nameOf(chat.profile), from: chatsFolder };
+      mkdirSync(folder!, { recursive: true, mode: 0o700 });
+      writeFileSync(`${this.offerOf(token)}.tmp`, JSON.stringify(offer), { mode: 0o600 });
+      renameSync(`${this.offerOf(token)}.tmp`, this.offerOf(token));
+    }
     return `vibeness://move/${token}`;
   }
 
@@ -190,11 +188,19 @@ export class Moves {
     }
     const { chat, from } = offer;
     if (offer.v !== 1 || !NAME.test(chat) || !path.isAbsolute(from)) throw new Error('This chat was offered by another version of Vibeness');
+    // It may be one of ours that has just gone, and comes back.
+    this.look();
     if (chats.has(chat)) throw new Error('This chat is here already');
     const lines = readFileSync(this.journalOf(from, chat), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as JournalLine);
+    if (lines.some((l, i) => l.n !== i + 1 || !Array.isArray(l.events))) throw new Error('This chat cannot be read');
+    // It would be shown nowhere: not here, and not there any more.
+    if (lines.some((l) => (l.v ?? 0) > FORMAT)) throw new Error('A newer Vibeness has written this chat. Bring this one up to date first');
     const [created] = lines[0]?.events ?? [];
     if (created?.type !== 'created' || created.id !== chat) throw new Error('This chat cannot be read');
-    Object.assign(created, { login: undefined }, settle({ ...offer, from: created.from ?? null }));
+    // What it is now, and not what the offer says of it. Its limits begin anew with it.
+    const { title, folder: works, agent, from: origin } = lines.reduce(replay, EMPTY);
+    Object.assign(created, { login: undefined }, settle({ title, folder: works, agent, login: offer.login, profile: offer.profile, from: origin }));
+    for (const line of lines) line.events = line.events.filter((e) => e.type !== 'trusted');
     // What was sent to agents that are gone holds keys that open nothing any more.
     for (const { events } of lines) for (const event of events) if (event.type === 'out') event.line = '';
 
@@ -207,6 +213,7 @@ export class Moves {
       renameSync(this.offerOf(token), this.takenOf(token));
     } catch {
       rmSync(coming, { force: true });
+      if (!chats.has(chat)) rmSync(path.join(chatsFolder, 'files', chat), { recursive: true, force: true });
       throw new Error(existsSync(this.takenOf(token)) ? GONE : 'This chat is not offered any more');
     }
     // From here on it is ours, also if we end now: see `open`.
