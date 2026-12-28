@@ -259,6 +259,8 @@ export class Hosts {
 
   /** Which agents it has. Right after it was added they are on their way. */
   async agentsAt(id: string, profile: string): Promise<AgentThere[]> {
+    // They may have been installed since it looked the last time.
+    await this.call(id, 'base.look', {}, profile).catch(() => {});
     const listed = () => (this.heard.get()[id]?.states[`base.agents@${profile}`] ?? []) as ReturnType<typeof readAgents>;
     for (let n = 0; n < 50 && listed().length === 0; n++) await new Promise((r) => setTimeout(r, 100));
     return Promise.all(

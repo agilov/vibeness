@@ -55,6 +55,8 @@ export interface Seen {
   /** Of a service of the user: it also runs while they are not signed in. */
   stays: boolean;
   freeKb: number;
+  /** Those of `PROGRAMS` that are there. */
+  programs: string[];
   /** How to call the Vibeness that is there. */
   program: string | null;
   isRunning: boolean;
@@ -70,6 +72,9 @@ export interface AgentThere {
 const HOME = '$HOME/.vibeness-next';
 /** Finds it wherever it was put, and says nothing if it is not there. */
 const PROGRAM = `for p in "${HOME}/program/vibeness-next" "$(command -v vibeness-next 2>/dev/null)" /usr/local/bin/vibeness-next; do if [ -n "$p" ] && [ -x "$p" ]; then printf '%s' "$p"; break; fi; done`;
+
+/** Agents, and what some of them need. */
+const PROGRAMS = ['claude', 'codex', 'agy', 'pi', 'gemini', 'opencode', 'goose', 'node', 'npx', 'curl'];
 
 const LOOK = `
 say() { printf '%s=%s\\n' "$1" "$2"; }
@@ -89,6 +94,8 @@ if [ -d /run/systemd/system ]; then
     say stays "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)"
   fi
 fi
+own="$( ("\${SHELL:-/bin/sh}" -lc 'printf "\nPATH=%s\n" "$PATH"' 2>/dev/null) </dev/null | sed -n 's/^PATH=//p' | tail -n 1)"
+say programs "$(PATH="$HOME/.local/bin:$own:$PATH"; for one in ${PROGRAMS.join(' ')}; do if command -v "$one" >/dev/null 2>&1; then printf '%s ' "$one"; fi; done)"
 p="$(${PROGRAM})"
 say program "$p"
 if [ -n "$p" ] && [ -f "${HOME}/server.json" ] && "$p" devices >/dev/null 2>&1; then say running 1; fi
@@ -121,7 +128,7 @@ export class ServerSetup {
       hostname: said.hostname && !/^localhost\b/.test(said.hostname) ? said.hostname.split('.')[0]! : null,
       system: said.system, name: said.name || said.system, arch: said.arch ?? '', isMusl: said.musl === '1', hasAvx2: said.avx2 === '1', isRoot: said.uid === '0', home: said.home ?? '',
       service: said.service === 'system' || said.service === 'user' ? said.service : 'none', stays: said.service !== 'user' || said.stays === 'yes',
-      freeKb: Number(said.free) || 0, program: said.program || null, isRunning: said.running === '1',
+      freeKb: Number(said.free) || 0, programs: (said.programs ?? '').split(' ').filter(Boolean), program: said.program || null, isRunning: said.running === '1',
     };
   }
 
@@ -221,6 +228,8 @@ const plain = (name: string) => name.replace(/[^\p{L}\p{N} ._-]/gu, '').trim().s
 /** Everything that is run there at every start. */
 const starting = (options: string, cloud: string | undefined) => `#!/bin/sh
 ${cloud === undefined ? '' : `export VIBENESS_CLOUD_URL=${quoted(cloud)}\n`}here="$HOME/.vibeness-next/program"
+# Where agents put themselves. Not every shell looks there.
+export PATH="$HOME/.local/bin:$PATH"
 folder="$HOME"
 if [ -d "$HOME/projects" ]; then folder="$HOME/projects"; fi
 cd /

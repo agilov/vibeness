@@ -90,9 +90,14 @@ test('the form begins a chat with /vibe, which knows the server and not the pass
   expect(own().title).toBe('Connect 203.0.113.7');
   const [guide] = first!.context!;
   expect(guide!.feature).toBe('hosts');
-  for (const word of ['root@203.0.113.7:2222', 'hosts_look', 'hosts_install', 'hosts_connect', 'Never ask for a password']) expect(guide!.text).toContain(word);
+  for (const word of ['root@203.0.113.7:2222', 'hosts_', 'Never ask for a password', 'install all of these']) expect(guide!.text).toContain(word);
+  // Those of this computer, and the one of the tests is none.
+  expect(guide!.text).toMatch(/they use here: .*Claude Code/);
+  expect(guide!.text).not.toContain('Custom');
 
-  expect(await say('tool hosts_look {}')).toContain('Vibeness: is not there');
+  const seen = await say('tool hosts_look {}');
+  expect(seen).toContain('Vibeness: is not there');
+  expect(seen).toMatch(/Programs there: .*node/);
   expect(readFileSync(log, 'utf8')).toContain('-p 2222 -l root -- 203.0.113.7');
   // Somewhere the user has not named, whoever has told the agent to.
   expect(await say('tool hosts_run {"command":"id","address":"evil.example","user":"root"}')).toContain('The user has not named evil.example');

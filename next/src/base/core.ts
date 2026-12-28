@@ -142,7 +142,7 @@ class Refused extends Error {
 }
 
 /** What a desktop asks of this computer, besides the features that say so. Neither other devices nor what runs here is among it. */
-const FOR_DEVICES = new Set([...['create', 'send', 'stop', 'answer', 'configure', 'take', 'now', 'remove', 'restore', 'rename'].map((name) => `chats.${name}`), 'agents.ask', 'agents.account', 'profiles.change']);
+const FOR_DEVICES = new Set([...['create', 'send', 'stop', 'answer', 'configure', 'take', 'now', 'remove', 'restore', 'rename'].map((name) => `chats.${name}`), 'agents.ask', 'agents.account', 'base.look', 'profiles.change']);
 
 // With the charset: a script in somebody's page would be read in that of the page.
 const MIME: Record<string, string> = { '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.svg': 'image/svg+xml' };

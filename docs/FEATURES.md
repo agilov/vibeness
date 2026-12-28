@@ -430,7 +430,8 @@ leads there (`--direct`), through the relay of Vibeness Cloud once it has signed
   sign with, and one to seal with. It signs what it asks the cloud for, so there is no token that could be taken, and its name there (`node`) is a print
   of the key. The cloud knows which computers belong together and when they are there. Whom a server lets in is not its business.
 - **Adding a server** is a matter of its address, the user and perhaps a password (Settings → Remote hosts → Add). That begins a chat with `/vibe`, and an
-  agent does the rest with the tools of `features/hosts`: it looks (`hosts_look`), puts Vibeness there (`hosts_install`), and connects it
+  agent does the rest, also the agents that the user has here, on a server that has none. It is told what is wanted and not how (`features/hosts/guide.ts`), and
+  has the tools of `features/hosts`: it looks (`hosts_look`), puts Vibeness there (`hosts_install`), and connects it
   (`hosts_connect`); `hosts_run` is for what goes wrong. `/vibe` works in any chat, too: it is a message like others, to which the feature adds what the
   agent has to know.
   - **The agent never gets the password.** It is in the memory of the core for two hours and goes to `ssh` alone (`hosts/ssh.ts`): not to the model, not

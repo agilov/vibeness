@@ -1,4 +1,4 @@
-import { AgentTool, feature, PromptContext, quoted, readTarget, ssh, wordsOf, type Chat, type Seen, type Target } from '@vibeness/sdk';
+import { AgentKind, AgentTool, feature, PromptContext, quoted, readTarget, ssh, wordsOf, type Chat, type Seen, type Target } from '@vibeness/sdk';
 import { ask, guide } from './guide.ts';
 
 /** Which server a chat is about. That it has a password is known here, and the password only in the memory of this core. */
@@ -44,10 +44,20 @@ export default feature((v) => {
     return chat;
   });
 
+  /** Those that work on this computer, so the user is at home with them. */
+  const agentsHere = () =>
+    [...v.read(AgentKind).get().values()].flatMap(({ key, value }) => {
+      try {
+        return key === 'base.custom' || 'missing' in value.command() ? [] : [value.title];
+      } catch {
+        return [];
+      }
+    });
+
   v.add(PromptContext, (chat, message) => {
     if (chat.from || !isVibe(message)) return null;
     const job = jobs.get()[chat.id];
-    return guide(job ? { name: nameOf(job), hasPassword: job.hasPassword } : null);
+    return guide(job ? { name: nameOf(job), hasPassword: job.hasPassword } : null, agentsHere());
   });
 
   /**
@@ -152,11 +162,12 @@ export default feature((v) => {
   }, { name: 'run' });
 });
 
-function describe({ name, arch, isRoot, service, stays, freeKb, program, isRunning }: Seen): string {
+function describe({ programs, name, arch, isRoot, service, stays, freeKb, program, isRunning }: Seen): string {
   return [
     `System: ${name}, ${arch}`,
     `The user there ${isRoot ? 'is root' : 'is not root'}. Services: ${service === 'system' ? 'systemd' : service === 'user' ? 'systemd, for this user' : 'no systemd for this user, so it is started with cron'}`,
     `Room in the home folder: ${Math.round(freeKb / 1024)} MB`,
+    `Programs there: ${programs.join(', ') || 'none of those that matter here'}`,
     `Vibeness: ${isRunning ? `runs (${program})` : program ? `is there (${program}), and does not run` : 'is not there'}`,
     ...(isRunning && !stays ? ['It ends when the user there signs out, and does not start with the server. For that, somebody with root has to run once: loginctl enable-linger <user>'] : []),
   ].join('\n');

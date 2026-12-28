@@ -80,6 +80,11 @@ await Promise.all(
         const said = await tool('tool hosts_run {"command":"id -u","sudo":true}');
         say(`${kind}: sudo with the password`, /^0$/m.test(said));
       }
+      // One that is installed afterwards is found, also one that is no part of the usual ones.
+      await tool('tool hosts_run {"command":"mkdir -p ~/.local/bin; for one in agy pi npx; do printf \'#!/bin/sh\\n\' > ~/.local/bin/$one; chmod 755 ~/.local/bin/$one; done"}');
+      await Bun.sleep(11_000);
+      const found = await tool('tool hosts_connect {}');
+      say(`${kind}: agents that came later are found`, /Antigravity: installed/.test(found) && /Pi: installed/.test(found), found.split('\n').slice(2).join(' '));
       const service = await tool('tool hosts_run {"command":"cat ~/.vibeness-next/program/start; systemctl is-enabled vibeness-next 2>&1 || systemctl --user is-enabled vibeness-next 2>&1 || crontab -l"}');
       say(`${kind}: comes back after a new start`, /\nenabled|@reboot/.test(service), service.split('\n').at(-1));
       const journal = await Bun.file(path.join(home, 'data/chats', `${chat}.jsonl`)).text();

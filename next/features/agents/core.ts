@@ -25,6 +25,10 @@ export default feature((v) => {
   };
   for (const one of added.get()) begin(one);
 
+  // On a server nobody opens the page where they are added: what is installed there is meant to be used.
+  const isServer = v.hosts.setup === null;
+  if (isServer) v.every(10_000, () => KNOWN.filter((k) => !there.has(k.id) && findProgram(k.program)).forEach((k) => begin(k.id)));
+
   const idOf = (one: string | Own) => (typeof one === 'string' ? one : one.id);
   const owner = (client: Client) => {
     if (client.kind !== 'owner') throw new Error('Only the owner adds agents');
