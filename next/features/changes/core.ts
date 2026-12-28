@@ -65,7 +65,8 @@ export default feature((v) => {
   v.add(PromptContext, (chat) => {
     // What waits behind an answer begins with its end.
     if ((going.has(chat.id) && works(chat)) || !isOurs(chat)) return null;
-    const before = snapshot(chat.folder);
+    // Even starting git takes a moment, and the message goes first.
+    const before = new Promise((r) => setTimeout(r)).then(() => snapshot(chat.folder));
     going.set(chat.id, { before, done: answers(chat).length });
     void keepGoing();
     return null;
