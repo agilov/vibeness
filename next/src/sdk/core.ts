@@ -63,6 +63,8 @@ export interface CoreApi {
     /** Changes the core, and this feature ends with it. Fails if the core stays. */
     use(version: string): Promise<void>;
   } | null;
+  /** Null without a dev server around, as in the desktop. */
+  site: Site | null;
   chats: {
     /** Of this computer. */
     list: Readable<ChatSummary[]>;
@@ -102,6 +104,17 @@ export interface McpServer {
   name: string;
   url: string;
   headers: Array<{ name: string; value: string }>;
+}
+
+/** What only the dev server knows that the core runs in. */
+export interface Site {
+  /** The line of the project that a stack from the browser leads to. */
+  locate(stack: string): Promise<{ file: string; line?: number } | null>;
+  /**
+   * Resolves when no file has changed for a moment. `since`: the first change since somebody has asked before. `trouble`: what
+   * else did not go well, such as a server that did not start again.
+   */
+  settled(): Promise<{ since: number; trouble: string | null }>;
 }
 
 export interface LoginOf {
@@ -203,7 +216,12 @@ export interface Tool {
   free?: boolean;
   /** Whether this chat has it; every chat by default. */
   offered?(chat: Chat): boolean;
+  /** Whatever it returns is told to the agent as text, except `ToolContent`. */
   run(args: any, chat: Chat): unknown;
+}
+/** For more than text, such as a picture: the parts of the answer, as MCP has them. */
+export interface ToolContent {
+  mcp: Array<{ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }>;
 }
 export const AgentTool = point.map<Tool>('base.tool');
 

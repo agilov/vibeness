@@ -10,6 +10,7 @@ import { Core, type CoreOptions } from '../base/core.ts';
 import { lockHome } from '../platform/lock.ts';
 import { viteBuild } from '../platform/vite-build.ts';
 import { AgentProcesses } from '../program/agents.ts';
+import { siteOf } from './site.ts';
 
 const BASE = '/__vibeness';
 
@@ -60,6 +61,7 @@ export function vibeness({ agent, trustPage = false, home, release = fileURLToPa
         agents,
         agent,
         build: viteBuild(project),
+        site: siteOf(server, home),
       });
       let left: Promise<void> | null = null;
       const own: Running = {
