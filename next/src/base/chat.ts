@@ -342,7 +342,9 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
       if (e.what === 'answer') return { ...next, asks: chat.asks.filter((a) => a.rpc !== e.rpc) };
       if (e.what !== 'prompt') return next;
       // The answer belongs below the message it answers, also when others were waiting.
-      const asked = chat.messages.find((m) => m.id === e.user)!;
+      const asked = chat.messages.find((m) => m.id === e.user);
+      // Said by a host, perhaps, that is not what it was.
+      if (!asked) return next;
       const message = chat.untold ? { ...asked, anew: true } : asked;
       const rest = chat.messages.filter((m) => m !== asked);
       const at = rest.findIndex((m) => chat.waiting.includes(m.id));

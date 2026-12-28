@@ -5,16 +5,18 @@ import type { Client } from '../base/clients.ts';
 import type { AgentInfo } from '../base/core.ts';
 import type { NewChip } from '../base/chats.ts';
 import type { FeatureInfo } from '../base/features.ts';
+import type { HostInfo } from '../hosts/hosts.ts';
+import { hostOf } from '../hosts/ids.ts';
 import type { Account } from './core.ts';
 import type { Profile, Setting, Settings, Value } from '../base/profiles.ts';
 import { cell, derived, type Cell, type Readable } from '../kernel/cell.ts';
 import { point, type AddOptions, type Choices, type Entry, type Point, type Verdict } from '../kernel/point.ts';
 
-export { cell, CHIP, derived, EMPTY as NO_CHAT, isActive, point, statusOf, wordsOf };
+export { cell, CHIP, derived, EMPTY as NO_CHAT, hostOf, isActive, point, statusOf, wordsOf };
 export { isMac, isShortcut, shortcut } from './keys.ts';
 export { AgentMark } from './mark.tsx';
 export { keepInView, usePopover } from './popover.ts';
-export type { Account, AddOptions, AgentCommand, AgentInfo, Ask, Cell, Chat, ChatStatus, ChatSummary, Choices, Client, Chip, Entry, FeatureInfo, NewChip, Message, Option, Part, PlanEntry, Point, Profile, Readable, Rpc, Setting, Settings, Subagent, SubagentSummary, Value, Verdict };
+export type { Account, AddOptions, AgentCommand, AgentInfo, Ask, Cell, Chat, ChatStatus, ChatSummary, Choices, Client, Chip, Entry, FeatureInfo, HostInfo, NewChip, Message, Option, Part, PlanEntry, Point, Profile, Readable, Rpc, Setting, Settings, Subagent, SubagentSummary, Value, Verdict };
 
 /** A message that is being written: `CHIP` in the text stands for the next of the chips. */
 export interface Draft {
@@ -40,8 +42,11 @@ export interface WindowApi {
    * two use the same. With `own`, every window has its own.
    */
   kept<T>(name: string, initial: T, options?: { own?: boolean }): Cell<T>;
-  /** An action of the half in the core. */
-  call<R = unknown>(action: string, args?: unknown): Promise<R>;
+  /**
+   * An action of the half in the core. With `"hosts": "there"` in `feature.json`, that is the one where the window is (`v.app.here`);
+   * the same holds for `live` and `follow`. `at` is for what goes on after the window has moved on.
+   */
+  call<R = unknown>(action: string, args?: unknown, at?: string | null): Promise<R>;
   /** What the user has set at this feature, in the profile of the window. Of a secret, only whether there is one. */
   readonly settings: Readable<Settings>;
   onStop(end: () => unknown): void;
@@ -54,8 +59,12 @@ export interface WindowApi {
     profiles: Readable<Profile[]>;
     /** By feature, in the profile of the window. */
     settings: Readable<Record<string, Settings>>;
+    /** Where the window is. */
     agents: Readable<AgentInfo[]>;
-    /** Those of the profile of the window. */
+    agentsAt(host: string | null): Readable<AgentInfo[]>;
+    /** Other computers whose chats are here, too. */
+    hosts: Readable<HostInfo[]>;
+    /** Those of the profile of the window, of this computer and of all hosts. `hostOf(id)` says where one is. */
     chats: Readable<ChatSummary[]>;
     chat(id: string): Readable<Chat>;
     /** The address of a picture that was sent in a chat. */
@@ -64,13 +73,17 @@ export interface WindowApi {
     /** Of the window: features that failed here. */
     failed: Readable<Record<string, string>>;
     choices: Readable<Choices>;
-    call<R = unknown>(action: string, args?: unknown): Promise<R>;
+    call<R = unknown>(action: string, args?: unknown, at?: string | null): Promise<R>;
   };
   /** What the user looks at. Every feature may read and change it. */
   app: {
     /** Each window has its own; the core knows only that of a chat. */
     profile: Cell<string>;
     chat: Cell<string | null>;
+    /** Where the next new chat starts: a host, or null for this computer. */
+    host: Cell<string | null>;
+    /** Where the window is: at the host of the chat on screen, or of the next one. Pages are always about this computer. */
+    here: Readable<string | null>;
     /** One of this chat that is shown in its place. */
     subagent: Cell<{ chat: string; id: string } | null>;
     /** A message that the user wants to see, counted from 1. Whoever draws the chat goes there and empties it. */

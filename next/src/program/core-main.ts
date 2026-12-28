@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
+import { WebSocketServer } from 'ws';
 import { Core } from '../base/core.ts';
+import { DIRECT_PATH } from '../hosts/dial.ts';
 import { bunBuild } from '../platform/bun-build.ts';
 import type { AgentLine, Agents } from './agents.ts';
 import type { AgentCall, CoreConfig, ToCore, ToProgram } from './messages.ts';
@@ -38,10 +40,11 @@ const agents: Agents = {
   seen: (run, seq) => tell({ type: 'seen', run, seq }),
 };
 
-const { desktop } = JSON.parse(readFileSync(path.join(config.release, 'products.json'), 'utf8')) as { desktop: string[] };
+const products = JSON.parse(readFileSync(path.join(config.release, 'products.json'), 'utf8')) as { desktop: string[]; server: string[] };
 const core = new Core({
   ...config,
-  product: desktop,
+  product: config.serve ? products.server : products.desktop,
+  hosts: !config.serve,
   address: `http://127.0.0.1:${config.port}`,
   agents,
   build: bunBuild,
@@ -56,10 +59,22 @@ const core = new Core({
 
 const server = http.createServer(async (req, res) => {
   if (await core.handle(req, res)) return;
-  const isPage = req.url === '/' || req.url?.startsWith('/?');
+  const isPage = !config.serve && (req.url === '/' || req.url?.startsWith('/?'));
   res.writeHead(isPage ? 200 : 404, { 'content-type': 'text/html' });
   res.end(isPage ? readFileSync(path.join(config.release, 'window', 'index.html')) : 'Not found');
 });
+
+if (config.serve) {
+  // A frame of ours is much smaller.
+  const sockets = new WebSocketServer({ noServer: true, maxPayload: 1_048_576 });
+  server.on('upgrade', (req, socket, head) => {
+    if (req.url !== DIRECT_PATH) return void socket.destroy();
+    sockets.handleUpgrade(req, socket, head, (ws) => {
+      ws.on('error', () => ws.terminate());
+      core.takeDevice({ send: (text) => ws.send(text), close: () => ws.close(), onText: (on) => void ws.on('message', (data) => on(String(data))), onClose: (on) => void ws.on('close', on) }, req.headers.origin);
+    });
+  });
+}
 
 const listen = () =>
   new Promise<number>((resolve, reject) => {

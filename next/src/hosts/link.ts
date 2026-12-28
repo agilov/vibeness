@@ -1,0 +1,326 @@
+import type { SerializedKeyPair } from '../../../packages/protocol/src/relay-protocol.ts';
+import { isNewer } from '../program/releases.ts';
+import { dial, type Address } from './dial.ts';
+import { newNonce, Session, type ReleaseCall, type StableMessage } from './stable.ts';
+import { isRecord } from './untrusted.ts';
+
+/**
+ * What a desktop and a server say to each other once they are of the same kind. Another number, and only the release goes over.
+ *
+ *   device   {begin: profiles}  {id, call, action, args, profile}  {id, file}  {follow, name, args, profile}  {unfollow}  {ping}  {leave}
+ *   host     {ready}  {state, value}  {gone}  {part, data}  {id, ok}  {id, error}  {pong}
+ */
+export const TALK = 1;
+
+export interface LinkState {
+  /** `outdated`: it is there, and speaks in another way. */
+  state: 'connecting' | 'online' | 'offline' | 'refused' | 'outdated';
+  why: string | null;
+  version: string | null;
+  platform: string | null;
+  /** What runs there is newer than this. */
+  newer: boolean;
+  /** This version on its way there: how much of it, in percent, or why not. */
+  update: { part: number } | { error: string } | null;
+}
+
+export interface LinkOptions {
+  address: Address;
+  keys: SerializedKeyPair;
+  /** Of the pairing link, until the host has let us in once. */
+  secret(): string | undefined;
+  /** How this computer calls itself. */
+  name: string;
+  version: string;
+  profiles(): unknown;
+  /** This release as one file: its first line and the whole. */
+  release(): Promise<{ head: string; file: Buffer }>;
+  on: {
+    change(): void;
+    /** It greets, and says again all that it has. */
+    fresh(): void;
+    /** It has let us in. */
+    met(name: string): void;
+    said(value: Record<string, unknown>): void;
+    begun(): void;
+  };
+}
+
+interface Call {
+  value: Record<string, unknown>;
+  sent: boolean;
+  resolve(value: unknown): void;
+  reject(error: Error): void;
+  timer?: ReturnType<typeof setTimeout>;
+}
+interface Followed {
+  name: string;
+  args: unknown;
+  profile: string;
+  on(data: unknown): void;
+  again(): void;
+}
+
+const RETRY_MS = { first: 500, most: 30_000 };
+/** So long a call waits for a host that is not there, and for the answer when the host was lost before it. */
+const WAITS_MS = 8_000;
+/** Less than a host remembers what it has answered. */
+const LOST_MS = 25_000;
+const SILENT_MS = 10_000;
+const IDLE_MS = 5 * 60_000;
+const PART = 1_000_000;
+/** So much a host may say in ten seconds. The longest journals are far smaller. */
+const MOST_LETTERS = { count: 256 * 1024 * 1024, in: 10_000 };
+
+/** The connection to one host. It comes back by itself, and what was asked in between is asked again, under the same number. */
+export class Link {
+  now: LinkState = { state: 'connecting', why: null, version: null, platform: null, newer: false, update: null };
+  private way: ReturnType<typeof dial> | null = null;
+  private session: Session | null = null;
+  private retryMs = RETRY_MS.first;
+  private retry: ReturnType<typeof setTimeout> | undefined;
+  private readonly timer: ReturnType<typeof setInterval>;
+  private heardAt = 0;
+  private count = 0;
+  private readonly calls = new Map<number, Call>();
+  private readonly releaseCalls = new Map<number, Call>();
+  private readonly followed = new Map<number, Followed>();
+  private isClosed = false;
+
+  constructor(private readonly options: LinkOptions) {
+    this.timer = setInterval(() => this.look(), 5_000);
+    this.timer.unref?.();
+  }
+
+  private set(change: Partial<LinkState>): void {
+    this.now = { ...this.now, ...change };
+    this.options.on.change();
+  }
+
+  connect(): void {
+    clearTimeout(this.retry);
+    if (this.isClosed || this.way) return;
+    const nonce = newNonce();
+    const { address, keys, name } = this.options;
+    try {
+      const way = dial(address, keys, {
+        ready: () => way.send({ t: 'hello', v: 1, nonce, name, secret: this.options.secret() }),
+        message: (message) => this.way === way && this.hear(message, nonce),
+        waits: () => this.set({ state: 'offline', why: 'The server is not connected to its relay' }),
+        end: (why) => this.way === way && this.ended(why),
+      });
+      this.way = way;
+    } catch (error) {
+      this.ended(messageOf(error));
+    }
+  }
+
+  /** At once, because somebody wants something, and also after a refusal. */
+  hurry(): void {
+    this.retryMs = RETRY_MS.first;
+    if (this.now.state === 'refused') this.set({ state: 'connecting', why: null });
+    if (this.now.update && 'error' in this.now.update) {
+      this.changes = 0;
+      this.set({ update: null });
+      if (this.session) return void this.bring(true);
+    }
+    this.connect();
+  }
+
+  private hear(message: StableMessage, nonce: string): void {
+    if (message.t === 'refused') {
+      if (message.to !== nonce) return;
+      const why = String(message.reason).slice(0, 300);
+      this.drop();
+      this.set({ state: 'refused', why });
+      for (const id of [...this.calls.keys()]) this.settle(this.calls, id, new Error(why));
+      return;
+    }
+    if (message.t !== 'welcome') {
+      if (this.session?.hear(message)) this.heardAt = Date.now();
+      return;
+    }
+    if (message.to !== nonce || this.session) return;
+    const { way } = this;
+    const session: Session = new Session(`${nonce}.${message.nonce}`, 'device', (m) => way!.send(m), {
+      text: (text) => this.session === session && this.said(JSON.parse(this.counted(text))),
+      lost: () => this.session === session && this.ended('The connection was disturbed'),
+    });
+    this.session = session;
+    this.heardAt = Date.now();
+    const [version, talk] = [String(message.version).slice(0, 100), Number(message.talk)];
+    const newer = isNewer(version, this.options.version);
+    const isOlder = isNewer(this.options.version, version);
+    if (!isOlder || version !== this.now.version) this.changes = 0;
+    this.set({ version, platform: String(message.platform).slice(0, 50), newer, ...((!isOlder || version !== this.now.version) && { update: null }) });
+    this.options.on.fresh();
+    if (talk === TALK) session.say({ begin: this.options.profiles() });
+    else {
+      // It has to hear something to know that we are not somebody who repeats an old greeting.
+      session.say({ ping: 0 });
+      this.set({ state: 'outdated', why: newer ? 'It runs a newer version. Update Vibeness on this computer' : 'It runs an older version' });
+      this.options.on.met(message.name);
+      this.retryMs = RETRY_MS.first;
+    }
+    this.met = () => this.options.on.met(message.name);
+    if (isOlder) void this.bring();
+  }
+  private met = () => {};
+
+  private lately = { letters: 0, since: 0 };
+  private counted(text: string): string {
+    if (Date.now() - this.lately.since > MOST_LETTERS.in) this.lately = { letters: 0, since: Date.now() };
+    if ((this.lately.letters += text.length) > MOST_LETTERS.count) throw new Error('too much at once');
+    return text;
+  }
+
+  private said(value: unknown): void {
+    if (!isRecord(value)) throw new Error('not a message');
+    if (typeof value.id === 'number') {
+      const answer = 'error' in value ? new Error(String(value.error).slice(0, 2_000)) : { ok: value.ok };
+      if (!this.settle(this.releaseCalls, value.id, answer)) this.settle(this.calls, value.id, answer);
+    } else if (value.part !== undefined) this.followed.get(Number(value.part))?.on(value.data);
+    else if (value.ready === true) this.begin();
+    else this.options.on.said(value);
+  }
+
+  private begin(): void {
+    this.retryMs = RETRY_MS.first;
+    this.met();
+    this.set({ state: 'online', why: null });
+    this.options.on.begun();
+    for (const [, call] of this.calls) this.send(call);
+    for (const [, part] of this.followed) part.again();
+  }
+
+  private settle(calls: Map<number, Call>, id: number, answer: Error | { ok: unknown }): boolean {
+    const call = calls.get(id);
+    if (!call) return false;
+    calls.delete(id);
+    clearTimeout(call.timer);
+    if (answer instanceof Error) call.reject(answer);
+    else call.resolve(answer.ok);
+    return true;
+  }
+
+  private drop(): void {
+    const { way, session } = this;
+    this.way = null;
+    this.session = null;
+    session?.close();
+    way?.close();
+    for (const id of [...this.releaseCalls.keys()]) this.settle(this.releaseCalls, id, new Error('The connection was lost'));
+    for (const [id, call] of this.calls) {
+      if (!call.sent || call.timer) continue;
+      call.timer = setTimeout(() => this.settle(this.calls, id, new Error('The host was lost before it could answer. Look whether it has arrived there before you do it again')), LOST_MS);
+    }
+  }
+
+  private ended(why: string): void {
+    const wasThere = this.now.state === 'online';
+    this.drop();
+    if (this.isClosed) return;
+    // The first try after a loss is quick: a core that is being changed is back at once.
+    this.set(wasThere ? { state: 'connecting', why } : { state: 'offline', why });
+    clearTimeout(this.retry);
+    this.retry = setTimeout(() => this.connect(), wasThere ? 100 : this.retryMs);
+    if (!wasThere) this.retryMs = Math.min(RETRY_MS.most, this.retryMs * 1.7);
+  }
+
+  /** What was dropped on the way shows with the next message, so there has to be one. */
+  private look(): void {
+    if (!this.session) return;
+    const silent = Date.now() - this.heardAt;
+    const waits = this.calls.size > 0 || this.releaseCalls.size > 0;
+    if (silent > (waits ? 3 * SILENT_MS : IDLE_MS + 3 * SILENT_MS)) this.ended('It does not answer any more');
+    else if (silent > (waits ? SILENT_MS : IDLE_MS)) this.session.say({ ping: 1 });
+  }
+
+  private send(call: Call): void {
+    clearTimeout(call.timer);
+    call.timer = undefined;
+    call.sent = true;
+    this.session?.say(call.value);
+  }
+
+  /** `value` has a number of its own for the host, so it is done once however often it is sent. */
+  ask(value: Record<string, unknown>, name: string): Promise<unknown> {
+    if (this.now.state === 'refused' || this.now.state === 'outdated') return Promise.reject(new Error(`${name} cannot be used now: ${this.now.why}`));
+    return new Promise((resolve, reject) => {
+      const id = ++this.count;
+      const call: Call = { value: { ...value, id }, sent: false, resolve, reject };
+      this.calls.set(id, call);
+      if (this.now.state === 'online') return this.send(call);
+      call.timer = setTimeout(() => this.settle(this.calls, id, new Error(`${name} is not connected${this.now.why ? `: ${this.now.why}` : ''}`)), WAITS_MS);
+      this.hurry();
+    });
+  }
+
+  /** `again`: the connection is another one, and whoever follows says from where. */
+  follow(name: string, args: unknown, profile: string, on: (data: unknown) => void, again: () => void): () => void {
+    const part = ++this.count;
+    this.followed.set(part, { name, args, profile, on, again });
+    if (this.now.state === 'online') this.session?.say({ follow: part, name, args, profile });
+    return () => {
+      this.followed.delete(part);
+      if (this.now.state === 'online') this.session?.say({ unfollow: part });
+    };
+  }
+
+  // ── Bringing it to this version ──
+
+  private release(call: Record<string, unknown>): Promise<any> {
+    return new Promise((resolve, reject) => {
+      if (!this.session) return reject(new Error('The connection was lost'));
+      const id = ++this.count;
+      this.releaseCalls.set(id, { value: call, sent: true, resolve, reject });
+      this.session.say({ ...call, id } as unknown as ReleaseCall);
+    });
+  }
+
+  private isBringing = false;
+  /** How often it was told to change and came back as it was. */
+  private changes = 0;
+  private async bring(again?: true): Promise<void> {
+    if (this.isBringing || (this.now.update && 'error' in this.now.update)) return;
+    const { session } = this;
+    this.isBringing = true;
+    try {
+      this.set({ update: { part: 0 } });
+      const { head, file } = await this.options.release();
+      const { need } = await this.release({ release: 'offer', head, again });
+      for (let at = 0; need && at < file.length; at += PART) {
+        await this.release({ release: 'part', data: file.subarray(at, at + PART).toString('base64') });
+        this.set({ update: { part: Math.min(100, Math.floor(((at + PART) / file.length) * 100)) } });
+      }
+      if (++this.changes > 2) throw new Error('It was told to change to this version and came back with its own');
+      // It answers only if it stays as it is.
+      await this.release({ release: 'use' }).catch((error) => {
+        throw new Error(this.session === session ? `It did not start there: ${messageOf(error)}` : messageOf(error));
+      });
+    } catch (error) {
+      // Lost: perhaps because it is changing. The next greeting says which version it is.
+      this.set({ update: this.session === session && session ? { error: messageOf(error) } : null });
+    } finally {
+      this.isBringing = false;
+      if (this.session !== session && this.session && this.now.version && isNewer(this.options.version, this.now.version)) void this.bring();
+    }
+  }
+
+  leave(): void {
+    if (this.now.state === 'online') this.session?.say({ leave: true });
+  }
+
+  /** `quietly`: without a word to whoever waits for an answer. */
+  close(quietly = false): void {
+    this.isClosed = true;
+    clearInterval(this.timer);
+    clearTimeout(this.retry);
+    this.drop();
+    if (quietly) for (const { timer } of this.calls.values()) clearTimeout(timer);
+    else for (const id of [...this.calls.keys()]) this.settle(this.calls, id, new Error('The host was removed'));
+    this.followed.clear();
+  }
+}
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));

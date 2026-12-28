@@ -1,7 +1,7 @@
 import { Button } from '@vibeness/ui';
 import { Plus, RotateCw, SquareTerminal, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { cell, Command, derived, feature, useLive } from '@vibeness/sdk/window';
+import { cell, Command, derived, feature, hostOf, useLive } from '@vibeness/sdk/window';
 import { openScreen } from '@vibeness/terminal';
 import { Panel } from '@features/desktop';
 import { Shell } from './api.ts';
@@ -14,9 +14,15 @@ export default feature((v) => {
   const OWN = 'terminal.panel';
   const isOpen = () => v.app.panel.get() === OWN;
   const hide = () => isOpen() && v.app.panel.set(null);
-  /** The shell that is shown, by profile. */
+  /** The shell that is shown, by profile and host. */
   const front = v.kept<Record<string, string>>('front', {}, { own: true });
-  const shells = v.live<OpenShell[]>('shells');
+  const told = v.live<OpenShell[]>('shells');
+  // They may be those of another computer, and only texts can be shown.
+  const shells = derived(() => {
+    const all: unknown = told.get();
+    return Array.isArray(all) ? all.filter((s): s is OpenShell => [s?.id, s?.folder, s?.command ?? '', s?.ended ?? ''].every((text) => typeof text === 'string')) : undefined;
+  });
+  const placeOf = (profile: string, host: string | null) => (host === null ? profile : `${host}/${profile}`);
   let size = { cols: 100, rows: 16 };
 
   /** The next screen takes the keyboard, because the user has asked for it and not only loaded the window again. */
@@ -44,18 +50,21 @@ export default feature((v) => {
   }));
 
   const place = (): Place => {
-    const chat = v.base.chats.get().find((c) => c.id === v.app.chat.get());
+    const here = v.app.here.get();
+    // On a page, the window is at this computer, whatever the chat behind it.
+    const chat = v.base.chats.get().find((c) => c.id === v.app.chat.get() && hostOf(c.id) === here);
+    if (here !== null) return { folder: chat?.folder ?? v.app.folder.get(), ...size };
     const profile = v.base.profiles.get().find((p) => p.id === v.app.profile.get());
     return { folder: chat?.folder ?? profile?.folder ?? v.app.folder.get(), ...size };
   };
   const show = (id: string) => {
-    front.set({ ...front.get(), [v.app.profile.get()]: id });
+    front.set({ ...front.get(), [placeOf(v.app.profile.get(), v.app.here.get())]: id });
     takeKeys();
   };
 
   let nth = 0;
   /** One request at a time: two at once may overtake each other and swap the letters. */
-  const typing = (id: string) => {
+  const typing = (id: string, at: string | null) => {
     let waiting = '';
     let busy = false;
     return async (text: string) => {
@@ -68,7 +77,7 @@ export default feature((v) => {
         nth = Math.max(nth + 1, Date.now() * 1000);
         // The core may be on its way back. It may also have written this already, and the number keeps it from doing so twice.
         for (let tries = 0; tries < 20; tries++) {
-          if (await v.call('write', { id, text: next, nth }).then(() => true, () => false)) break;
+          if (await v.call('write', { id, text: next, nth }, at).then(() => true, () => false)) break;
           await new Promise((r) => setTimeout(r, 200));
         }
       }
@@ -84,17 +93,19 @@ export default feature((v) => {
       let seen = Infinity;
       // A program may have asked the terminal something. What was answered once must not be typed into the shell again.
       let answers = false;
-      const type = typing(id);
+      const at = v.app.here.get();
+      const type = typing(id, at);
       const screen = openScreen(host.current!, {
         onText: (text) => void (answers && type(text)),
         onSize: (cols, rows) => {
           size = { cols, rows };
-          void v.call('resize', { id, cols, rows }).catch(() => {});
+          void v.call('resize', { id, cols, rows }, at).catch(() => {});
         },
       });
       const stop = v.follow<Said>('said', () => ({ id, after: last }), (said) => {
-        if ('seen' in said) seen = said.seen;
-        else if (said.seq > last) {
+        if (typeof said !== 'object' || said === null) return;
+        if ('seen' in said) seen = Number(said.seen);
+        else if (said.seq > last && ['string', 'undefined'].includes(typeof said.line)) {
           last = said.seq;
           screen.write(said.line ?? `\r\n\x1b[90m[${said.gone}]\x1b[0m\x1b[?25l`);
         }
@@ -115,8 +126,11 @@ export default feature((v) => {
   }
 
   function View() {
-    const at = useLive(v.app.profile);
-    const connected = useLive(v.base.connected);
+    const profile = useLive(v.app.profile);
+    const here = useLive(v.app.here);
+    const at = placeOf(profile, here);
+    const host = useLive(v.base.hosts).find((h) => h.id === here);
+    const connected = useLive(v.base.connected) && (here === null || host?.state === 'online');
     const all = useLive(shells) ?? [];
     const chosen = useLive(front)[at];
     const [error, setError] = useState<string | null>(null);
@@ -155,6 +169,7 @@ export default feature((v) => {
           <Button size="icon" variant="ghost" aria-label="Hide the terminal" onClick={hide}><X size={13} /></Button>
         </header>
         {error && <p role="alert">{error}</p>}
+        {here !== null && !connected && <p role="status">{host?.name ?? 'The host'} is not connected. Its shells go on, and come back with it.</p>}
         {current && <Screen key={current.id} id={current.id} />}
       </div>
     );

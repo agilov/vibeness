@@ -1,6 +1,6 @@
 import { MessageSquare, Search, SquareChevronRight } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AgentMark, cell, Command, feature, isShortcut, shortcut, useLive } from '@vibeness/sdk/window';
+import { AgentMark, cell, Command, feature, hostOf, isShortcut, shortcut, useLive } from '@vibeness/sdk/window';
 import { Over, TopAction } from '@features/desktop';
 import type { Found } from './api.ts';
 import './search.css';
@@ -37,6 +37,7 @@ export default feature((v) => {
     const wanted = query.trim();
     const chats = useLive(v.base.chats);
     const agents = useLive(v.base.agents);
+    const hosts = useLive(v.base.hosts);
     const commands = [...useLive(v.read(Command)).values()];
     const list = useRef<HTMLDivElement>(null);
     // Taken while drawing: afterwards the field has the keyboard already.
@@ -64,7 +65,7 @@ export default feature((v) => {
     const ofChat = (id: string, title: string, excerpt?: string, message?: number): Item => {
       const chat = chats.find((c) => c.id === id);
       const agent = agents.find((a) => a.id === chat?.agent);
-      const meta = chat && [chat.folder.split(/[\\/]/).filter(Boolean).at(-1), new Date(chat.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })].filter(Boolean).join(' · ');
+      const meta = chat && [hosts.find((h) => h.id === hostOf(id))?.name, chat.folder.split(/[\\/]/).filter(Boolean).at(-1), new Date(chat.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })].filter(Boolean).join(' · ');
       return { key: `chat ${id}`, title, excerpt, meta, icon: agent ? <AgentMark agent={agent} size={14} /> : <MessageSquare size={14} />, run: open(id, message) };
     };
     const sections: Array<{ title: string; items: Item[] }> = [];

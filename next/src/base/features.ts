@@ -18,6 +18,11 @@ export interface Manifest {
   /** Who gets the window half and may call the core half. The owner always does. */
   clients?: Array<Client['kind']>;
   settings?: Setting[];
+  /**
+   * Its core half also works on other computers. `there`: the window asks the one of the host that it is at. `both`: always the one
+   * here, which may ask those of the hosts (`v.hosts.ask`).
+   */
+  hosts?: 'there' | 'both';
 }
 
 export type Origin = 'release' | 'user' | 'project';
@@ -49,6 +54,7 @@ export interface FeatureInfo {
   clients: Array<Client['kind']>;
   /** What can be set at the version that runs. */
   settings: Setting[];
+  hosts: 'there' | 'both' | null;
 }
 
 interface Settings {
@@ -187,7 +193,7 @@ export class Features {
   private async examine(id: string, origin: Origin, folder: string, trusted: boolean): Promise<Resolved> {
     const info: FeatureInfo = {
       id, origin, name: id, description: '', required: false, customized: false, on: false,
-      needs: null, error: null, paused: this.options.safe && origin !== 'release', offered: null, hash: null, ui: null, css: null, clients: ['owner'], settings: [],
+      needs: null, error: null, paused: this.options.safe && origin !== 'release', offered: null, hash: null, ui: null, css: null, clients: ['owner'], settings: [], hosts: null,
     };
     let built: Built | null = null;
     try {
@@ -222,7 +228,7 @@ export class Features {
       // Rights are approved together with the code.
       if (built) info.clients = built.clients as FeatureInfo['clients'];
     }
-    if (built) Object.assign(info, { hash: built.hash, ui: built.ui ?? null, css: built.css ?? null, settings: built.settings });
+    if (built) Object.assign(info, { hash: built.hash, ui: built.ui ?? null, css: built.css ?? null, settings: built.settings, hosts: built.hosts ?? null });
     return { info, built };
   }
 
@@ -321,6 +327,8 @@ const pick = ({ origin, customized, on, needs, error, paused, offered }: Feature
 
 const clientsOf = ({ clients = [] }: Manifest): FeatureInfo['clients'] => [...new Set(['owner' as const, ...clients])];
 
+const hostsOf = ({ hosts }: Manifest): FeatureInfo['hosts'] => (hosts === 'there' || hosts === 'both' ? hosts : null);
+
 /** The manifest is part of what is approved. `as`: a folder with a name of its own, for a release. */
 export function writeBuilt(folder: string, { core, ui, css, sources }: Output, manifest: string, as?: string): Built {
   const all = { ...sources, 'feature.json': hashOf(manifest) };
@@ -333,6 +341,7 @@ export function writeBuilt(folder: string, { core, ui, css, sources }: Output, m
     dir,
     clients: clientsOf(JSON.parse(manifest) as Manifest),
     settings: settingsOf(JSON.parse(manifest)),
+    hosts: hostsOf(JSON.parse(manifest) as Manifest),
     ...(core !== undefined && { core: 'core.mjs' }),
     ...(ui !== undefined && { ui: 'ui.js' }),
     ...(css !== undefined && { css: 'ui.css' }),

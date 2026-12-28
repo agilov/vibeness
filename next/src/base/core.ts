@@ -6,7 +6,12 @@ import { pathToFileURL } from 'node:url';
 import { cell, derived, type Cell, type Readable } from '../kernel/cell.ts';
 import { Loader, type Wanted } from '../kernel/loader.ts';
 import { Points, within, type Entry } from '../kernel/point.ts';
-import type { Scope } from '../kernel/scope.ts';
+import { Scope } from '../kernel/scope.ts';
+import { Devices, type Device, type Host, type ServeOptions } from '../hosts/devices.ts';
+import type { Socket } from '../hosts/direct.ts';
+import { Hosts } from '../hosts/hosts.ts';
+import { hostOf, idThere } from '../hosts/ids.ts';
+import { TALK } from '../hosts/link.ts';
 import type { Build } from '../platform/builder.ts';
 import type { AgentCommand, Agents } from '../program/agents.ts';
 import { AgentKind, AgentTool, CanRemoveChat, ChatTools, PromptContext, type Confined, type CoreApi, type LoginOf, type Mark, type McpServer, type StateOptions, type Tool } from '../sdk/core.ts';
@@ -45,6 +50,10 @@ export interface CoreOptions {
   useRelease?(folder: string): Promise<void>;
   /** Without a program there are none to change to. */
   releases?: NonNullable<CoreApi['releases']>;
+  /** Shows chats of other computers, too. */
+  hosts?: boolean;
+  /** Without a window: desktops of the owner come from outside. `folder`: where new chats start in a profile that they bring along. */
+  serve?: ServeOptions & { folder?: string };
 }
 
 /** An agent as the window shows it. */
@@ -74,6 +83,8 @@ interface State {
   /** Only for clients of this profile. */
   profile?: string;
   view(value: any, client: Client): unknown;
+  /** Of the owner at this computer. */
+  onlyWindow?: true;
 }
 interface Action {
   feature: string | null;
@@ -85,6 +96,8 @@ interface Asked {
   action: string;
   args: unknown;
   profile?: string;
+  /** Where, if not here. A chat says it with its id. */
+  host?: string | null;
 }
 interface Answer {
   status: number;
@@ -115,6 +128,9 @@ class Refused extends Error {
   }
 }
 
+/** What a desktop asks of this computer, besides the features that say so. Neither other devices nor what runs here is among it. */
+const FOR_DEVICES = new Set([...['create', 'send', 'stop', 'answer', 'configure', 'take', 'now', 'remove', 'restore', 'rename'].map((name) => `chats.${name}`), 'agents.ask', 'agents.account', 'profiles.change']);
+
 const MIME: Record<string, string> = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.svg': 'image/svg+xml' };
 
 export class Core {
@@ -136,6 +152,10 @@ export class Core {
   private readonly actions = new Map<string, Action>();
   private readonly streams = new Map<string, Stream>();
   private readonly terminals: Terminals;
+  private readonly hosts: Hosts | null;
+  private readonly devices: Devices | null;
+  /** Chats of this computer and of the hosts, the newest first. */
+  private readonly everywhere: Readable<ChatSummary[]>;
   /** Open windows that must hear of new and vanished states. */
   private readonly windows = new Set<() => void>();
   /** By the name that a window has given itself. All it follows comes through one connection: a browser allows six for all windows. */
@@ -168,7 +188,7 @@ export class Core {
     this.features = new Features({ ...options, project: options.project ?? null, trustProject: options.trustProject ?? false, safe: options.safe ?? false });
     this.points.choices.set(this.features.choices.get());
     this.features.choices.subscribe(() => this.points.choices.set(this.features.choices.get()));
-    this.profiles = new Profiles(options.home);
+    this.profiles = new Profiles(options.home, options.serve?.folder);
     this.chats = new Chats({
       folder: path.join(options.home, 'data', 'chats'),
       agents: options.agents,
@@ -179,6 +199,15 @@ export class Core {
       judge: (chat, call) => this.judge(chat, call),
     });
     this.terminals = new Terminals(options.agents, (profile) => this.loginsOf(profile));
+    this.hosts = options.hosts
+      ? new Hosts({ home: options.home, release: options.release, version: options.version, profiles: () => this.profiles.list.get(), isWanted: (feature) => this.worksThere(feature), onState: (host, name, value) => this.showState(`${host}/${name}`, value) })
+      : null;
+    this.devices = options.serve ? new Devices(path.join(options.home, 'data'), { ...options.serve, address: options.address }, { version: options.version, talk: TALK, releases: options.releases ?? null, open: (device, say) => this.openDevice(device, say) }) : null;
+    this.everywhere = derived(() => {
+      const there = this.hosts?.chats.get() ?? [];
+      const here = this.chats.summaries.get();
+      return there.length === 0 ? here : [...here, ...there].sort((a, b) => b.at - a.at);
+    });
     this.offersFile = path.join(options.home, 'data', 'agents.json');
     if (options.agent) this.points.add('base', AgentKind, { title: 'Custom', command: () => options.agent!, careful: options.agent.careful }, { name: 'custom', order: -100 });
     this.own();
@@ -415,10 +444,13 @@ export class Core {
     this.chats.open();
     this.points.read(AgentKind).subscribe(() => this.lookAtAgents());
     this.lookAtAgents();
+    // Before the features: whoever has an order of the chats needs those of the hosts, too.
+    this.hosts?.open();
     if (this.features.reread()) this.resolved = await this.features.resolve();
     await this.run();
     await this.chats.resume();
     await this.options.agents.keep(this.chats.runs);
+    await this.devices?.open();
     for (const folder of [this.features.userFolder, this.features.projectFolder]) if (folder && existsSync(folder)) this.watch(folder);
     // Watching begins a moment after it was asked for, and nobody tells of what changes until then.
     this.secondLook = setTimeout(() => void this.refresh(), 1_000);
@@ -449,9 +481,11 @@ export class Core {
     clearTimeout(this.secondLook);
     for (const watcher of this.watchers) watcher.close();
     this.chats.release();
+    this.hosts?.close();
     await this.loader.sync(new Map());
     this.keepAnswers();
     for (const response of this.open) response.end();
+    await this.devices?.close();
   }
 
   /**
@@ -555,6 +589,7 @@ export class Core {
       onStop: (end) => scope.onStop(end),
       chats: {
         list: followed(chats.summaries),
+        everywhere: followed(this.everywhere),
         get: (chat) => chats.get(chat),
         has: (chat) => chats.has(chat),
         create: (chat) => this.create(chat, OWNER),
@@ -585,6 +620,9 @@ export class Core {
           this.profiles.get(chat.profile);
           return chats.bring(chat);
         },
+      },
+      hosts: {
+        ask: async (action, args, profile) => (await this.hosts?.askAll(`${id}.${action}`, args, profile)) ?? [],
       },
       profiles: {
         list: followed(this.profiles.list),
@@ -668,8 +706,9 @@ export class Core {
       );
       own('base.settings', settings, (all: Record<string, Settings>, client) => Object.fromEntries(Object.entries(all).filter(([id]) => client.kind !== 'guest' && this.mayUse(client, id))));
     });
-    share('base.chats', this.chats.summaries, (all: ChatSummary[], client) =>
-      all.filter((c) => seesChat(client, c)).map((c) => (client.kind === 'guest' ? { ...c, folder: '', agent: null, session: null, subagents: [], error: c.error && 'This chat cannot be read' } : c)),
+    // Where a host has a folder of the same name, it is another one: nobody but the window of the owner sees those chats.
+    share('base.chats', this.everywhere, (all: ChatSummary[], client) =>
+      all.filter((c) => (hostOf(c.id) === null || isWindow(client)) && seesChat(client, c)).map((c) => (client.kind === 'guest' ? { ...c, folder: '', agent: null, session: null, subagents: [], error: c.error && 'This chat cannot be read' } : c)),
     );
     const chat = <A extends { chat: string }>(name: string, run: (args: A, client: Client, call?: string) => unknown) =>
       this.offer(null, `chats.${name}`, {
@@ -707,11 +746,12 @@ export class Core {
     });
     this.offer(null, 'base.follow', {
       feature: null,
-      run: async ({ window, part, name, args }: { window: string; part: number; name: string; args: unknown }, client, profile) => {
+      run: async ({ window, part, name, args, host }: { window: string; part: number; name: string; args: unknown; host?: string | null }, client, profile) => {
         const line = this.lines.get(window);
         if (line?.client !== client) throw new Refused(410, 'This window has no connection');
+        const there = this.hostFor(client, name, args, host);
         const stream = this.streams.get(name);
-        if (!stream || !this.mayUse(client, stream.feature)) throw new Refused(404, `There is no stream ${name}`);
+        if (there === null && (!stream || !this.mayUse(client, stream.feature))) throw new Refused(404, `There is no stream ${name}`);
         line.parts.get(part)?.();
         let over = false;
         let stop = () => {};
@@ -720,7 +760,9 @@ export class Core {
           over = true;
           stop();
         });
-        stop = await stream.start(args ?? {}, (data) => void (over || line.write({ type: 'part', part, data })), client, profile);
+        const send = (data: unknown) => void (over || line.write({ type: 'part', part, data }));
+        // The window knows how far it has come. After a new connection to the host, it is asked for that.
+        stop = there !== null ? this.hosts!.follow(there, name, withoutHost(name, args), profile, send, () => void (over || line.write({ type: 'again', part }))) : await stream!.start(args ?? {}, send, client, profile);
         if (over) stop();
       },
     });
@@ -799,6 +841,7 @@ export class Core {
       if (!sure) return { removed: false, reasons: [`${name} is removed with ${goes}. This cannot be undone.`] };
       for (const { id: chat } of chats) await this.chats.remove(chat);
       await this.terminals.closeAll(id);
+      await this.hosts?.leave(id);
       this.profiles.remove(id);
       return { removed: true, reasons: [] };
     });
@@ -808,6 +851,109 @@ export class Core {
     owner<{ id: string }>('features.adds', ({ id }) => this.points.of(id));
     owner('core.restart', () => this.change(this.options.release));
     owner<{ folder: string }>('release.use', ({ folder }) => this.change(folder));
+    const { hosts, devices } = this;
+    if (hosts) {
+      this.share(null, 'base.hosts', { cell: hosts.list as Cell<any>, feature: null, onlyWindow: true, view: (value) => value });
+      owner<{ link: string; name?: string }>('hosts.add', ({ link, name }, profile) => hosts.add(String(link), profile, name));
+      owner<{ id: string; name: string }>('hosts.rename', ({ id, name }) => hosts.rename(id, name));
+      owner<{ id: string; profiles: string[] }>('hosts.assign', ({ id, profiles }) => hosts.assign(id, profiles));
+      owner<{ id: string }>('hosts.retry', ({ id }) => hosts.retry(id));
+      owner<{ id: string }>('hosts.remove', ({ id }) => hosts.remove(id));
+    }
+    if (devices) {
+      owner<{ by?: 'direct' | 'relay' }>('devices.link', ({ by }) => devices.link(by));
+      owner('devices.list', () => devices.list());
+      owner<{ id: string }>('devices.revoke', ({ id }) => devices.revoke(id));
+    }
+  }
+
+  // ── Other computers ──
+
+  private worksThere = (feature: string): boolean => this.resolved.get(feature)?.info.hosts === 'there';
+
+  /** The host that this is for, or null for this computer. Only a window of the owner gets there, and only with what is meant for it. */
+  private hostFor(client: Client, name: string, args: unknown, asked?: string | null): string | null {
+    const chat = name.startsWith('chats.') ? (args as { chat?: unknown } | null)?.chat : undefined;
+    const host = typeof chat === 'string' ? hostOf(chat) : (asked ?? null);
+    if (host === null) return null;
+    if (!this.hosts || !isWindow(client)) throw new Refused(404, 'There is no such chat');
+    if (!FOR_DEVICES.has(name) && name !== 'chats.journal' && !this.worksThere(name.split('.')[0]!)) throw new Refused(403, 'This works only on this computer');
+    return host;
+  }
+
+  private readonly thereStates = new Map<string, { cell: Cell<any>; scope: Scope }>();
+  /** A state of a host, under its name there with the host in front. */
+  private showState(name: string, value: unknown): void {
+    const known = this.thereStates.get(name);
+    if (value === undefined) {
+      this.thereStates.delete(name);
+      return void known?.scope.stop();
+    }
+    if (known) return known.cell.set(value);
+    const made = { cell: cell<any>(value), scope: new Scope() };
+    this.thereStates.set(name, made);
+    this.share(made.scope, name, { cell: made.cell, feature: null, onlyWindow: true, view: (now) => now });
+  }
+
+  /** A desktop that `devices` has let in. */
+  private openDevice({ id }: Device, say: (value: unknown) => void): ReturnType<Host['open']> {
+    const client: Client = { kind: 'owner', device: id };
+    const parts = new Map<number, () => void>();
+    let stop: (() => void) | null = null;
+    const follow = async (part: number, name: string, args: unknown, profile: string) => {
+      const stream = this.streams.get(name);
+      if (!stream || !this.isForDevices(name, stream.feature)) return;
+      parts.get(part)?.();
+      let over = false;
+      let end = () => {};
+      parts.set(part, () => {
+        over = true;
+        end();
+      });
+      end = await stream.start(args ?? {}, (data) => void (over || say({ part, data })), client, this.profiles.get(profile).id);
+      if (over) end();
+    };
+    const file = async ({ chat, id: name }: { chat: string; id: string }) => {
+      const found = this.chats.has(chat) ? this.chats.file(chat, String(name)) : null;
+      if (!found) throw new Refused(404, 'There is no such file');
+      return { type: found.type, data: found.bytes.toString('base64') };
+    };
+    const answer = (call: number, work: Promise<unknown>) => void work.then((ok) => say({ id: call, ok }), (error) => say({ id: call, error: error instanceof Error ? error.message : String(error) }));
+    return {
+      hear: (value) => {
+        // It asks the next core, and that one answers.
+        if (this.stopped) return;
+        if (value?.begin && !stop) {
+          for (const profile of value.begin) this.profiles.join(profile);
+          stop = this.tellStates(client, (m) => say(m.type === 'state' ? { state: m.name, value: m.value } : { gone: m.name }));
+          say({ ready: true });
+        } else if (value?.ping !== undefined) say({ pong: value.ping });
+        else if (value?.leave) this.devices!.revoke(id);
+        else if (value?.follow !== undefined) void follow(value.follow, value.name, value.args, value.profile).catch((error) => console.error('For a device:', error));
+        else if (value?.unfollow !== undefined) {
+          parts.get(value.unfollow)?.();
+          parts.delete(value.unfollow);
+        } else if (value?.file) answer(value.id, file(value.file));
+        else if (typeof value?.call === 'string')
+          answer(value.id, this.once(`${id} ${value.call}`, (call) => this.act(client, value as Asked, call)).then(({ status, answer: said }) => {
+            if (status !== 200) throw new Error((said as { error: string }).error);
+            return (said as { result: unknown }).result;
+          }));
+      },
+      close: () => {
+        stop?.();
+        for (const end of parts.values()) end();
+      },
+    };
+  }
+
+  private isForDevices = (name: string, feature: string | null): boolean =>
+    feature === null ? FOR_DEVICES.has(name) || /^(chats\.journal|base\.chats|base\.profiles|base\.agents@.+)$/.test(name) : Boolean(this.resolved.get(feature)?.info.hosts);
+
+  /** Straight to this computer. `origin`: of the website, if it comes from one. */
+  takeDevice(socket: Socket, origin: string | undefined): void {
+    if (this.devices && !this.stopped) this.devices.take(socket, origin);
+    else socket.close();
   }
 
   private change(folder: string): void {
@@ -860,7 +1006,9 @@ export class Core {
     return this.chats.has(client.chat) ? this.chats.get(client.chat).profile : FIRST;
   }
 
-  private maySee(client: Client, { feature, profile }: State): boolean {
+  private maySee(client: Client, name: string, { feature, profile, onlyWindow }: State): boolean {
+    if (onlyWindow && !isWindow(client)) return false;
+    if (client.kind === 'owner' && client.device && !this.isForDevices(name, feature)) return false;
     return this.mayUse(client, feature) && (profile === undefined || client.kind === 'owner' || profile === this.profileOf(client));
   }
 
@@ -868,8 +1016,16 @@ export class Core {
     return feature === null || (this.resolved.get(feature)?.info.clients.includes(client.kind) ?? false);
   }
 
-  private async act(client: Client, { action, args, profile }: Asked, call?: string): Promise<unknown> {
+  private async act(client: Client, { action, args, profile, host }: Asked, call?: string): Promise<unknown> {
+    const there = this.hostFor(client, action, args, host);
+    if (there !== null) return this.hosts!.call(there, action, withoutHost(action, args), this.profiles.get(profile ?? FIRST).id, call);
     const found = this.actions.get(action);
+    if (client.kind === 'owner' && client.device) {
+      if (!found) throw new Refused(404, `There is no ${action} on this server`);
+      if (!this.isForDevices(action, found.feature)) throw new Refused(403, 'Not from another computer');
+      // What a profile here is called and where it works is a matter of this computer.
+      if (action === 'profiles.change') args = { id: (args as any)?.id, agent: (args as any)?.agent, wants: (args as any)?.wants };
+    }
     if (!found || !this.mayUse(client, found.feature)) throw new Refused(404, `There is no action ${action}`);
     return found.run(args ?? {}, client, this.profileOf(client) ?? this.profiles.get(profile ?? FIRST).id, call);
   }
@@ -878,15 +1034,14 @@ export class Core {
    * A browser asks by itself a second time when the connection ends before the answer, as at a change of the core. By the
    * number of the call it gets the same answer, and nothing is done twice.
    */
-  private once(req: IncomingMessage, work: (call?: string) => Promise<unknown>): Promise<Answer> {
+  private once(name: string | null, work: (call?: string) => Promise<unknown>): Promise<Answer> {
     const answer = (call?: string) =>
       work(call).then(
         (result): Answer => ({ status: 200, answer: { result: result ?? null } }),
         (error): Answer => ({ status: error instanceof Refused ? error.status : 500, answer: { error: error instanceof Error ? error.message : String(error) } }),
       );
-    const name = req.headers['x-call'];
-    if (!name) return answer();
-    const key = createHash('sha256').update(`${req.headers['x-token']} ${name}`).digest('hex');
+    if (name === null) return answer();
+    const key = createHash('sha256').update(name).digest('hex');
     for (const [old, { at }] of this.answered) {
       if (Date.now() - at < REPEATS_WITHIN_MS) break;
       this.answered.delete(old);
@@ -933,6 +1088,8 @@ export class Core {
     if (base && !url.pathname.startsWith(`${base}/`)) return false;
     const at = url.pathname.slice(base.length);
     try {
+      // A server has no window. From outside, there is only the way for devices.
+      if (this.options.serve && at !== '/call' && !at.startsWith('/mcp/')) return false;
       if (at.startsWith('/assets/')) return this.sendFile(res, path.join(this.options.release, 'window'), at.slice('/assets/'.length));
       if (at.startsWith('/mcp/')) {
         // Every call finds the core that is there; an open connection would lead to the one before.
@@ -948,7 +1105,12 @@ export class Core {
           return true;
         }
         const client = this.clientOf(req, url);
-        const { status, answer } = await this.once(req, async (call) => this.act(client, (await body(req)) as Asked, call));
+        const number = req.headers['x-call'];
+        const { status, answer } = await this.once(number ? `${req.headers['x-token']} ${number}` : null, async (call) => {
+          const asked = (await body(req)) as Asked;
+          if (this.options.serve && !asked.action?.startsWith('devices.')) throw new Refused(404, 'This is a server. Pair a desktop with it');
+          return this.act(client, asked, call);
+        });
         return json(res, status, answer);
       }
       if (at === '/events') return this.follow(req, res, this.clientOf(req, url), url.searchParams.get('window'));
@@ -956,9 +1118,11 @@ export class Core {
       if (at === '/file') {
         const client = this.clientOf(req, url);
         const id = url.searchParams.get('chat') ?? '';
-        const file = this.chats.has(id) && seesChat(client, this.chats.get(id)) ? this.chats.file(id, url.searchParams.get('id') ?? '') : null;
+        const there = hostOf(id);
+        if (there !== null && !(this.hosts && isWindow(client))) throw new Refused(404, 'There is no such file');
+        const file = there !== null ? await this.hosts!.fileIn(there, idThere(id), url.searchParams.get('id') ?? '') : this.chats.has(id) && seesChat(client, this.chats.get(id)) ? this.chats.file(id, url.searchParams.get('id') ?? '') : null;
         if (!file) throw new Refused(404, 'There is no such file');
-        res.writeHead(200, { 'content-type': file.type, 'x-content-type-options': 'nosniff', 'cache-control': 'private, max-age=31536000, immutable' });
+        res.writeHead(200, { 'content-type': file.type, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'cache-control': 'private, max-age=31536000, immutable' });
         res.end(file.bytes);
         return true;
       }
@@ -1023,6 +1187,13 @@ export class Core {
       });
     }
     stream.write({ type: 'hello', version: this.options.version, window: this.windowHash, safe: this.options.safe ?? false, client, profile: this.profileOf(client) });
+    const stop = this.tellStates(client, stream.write);
+    stream.write({ type: 'ready' });
+    stream.onEnd(stop);
+    return true;
+  }
+
+  private tellStates(client: Client, write: (message: { type: 'state' | 'gone'; name: string; value?: unknown }) => void): () => void {
     const followed = new Map<string, { state: State; stop(): void }>();
     const last = new Map<string, string>();
     const tell = (name: string, state: State) => {
@@ -1032,32 +1203,30 @@ export class Core {
       const text = JSON.stringify(value);
       if (last.get(name) === text) return;
       last.set(name, text);
-      stream.write({ type: 'state', name, value });
+      write({ type: 'state', name, value });
     };
     const check = () => {
       // What ends with this core comes back with the next one, and the window need not notice.
       if (this.stopped) return;
       for (const [name, { state, stop }] of followed) {
-        if (this.states.get(name) === state && this.maySee(client, state)) continue;
+        if (this.states.get(name) === state && this.maySee(client, name, state)) continue;
         stop();
         followed.delete(name);
         last.delete(name);
-        stream.write({ type: 'gone', name });
+        write({ type: 'gone', name });
       }
       for (const [name, state] of this.states) {
-        if (followed.has(name) || !this.maySee(client, state)) continue;
+        if (followed.has(name) || !this.maySee(client, name, state)) continue;
         followed.set(name, { state, stop: state.cell.subscribe(() => tell(name, state)) });
         tell(name, state);
       }
     };
     check();
-    stream.write({ type: 'ready' });
     this.windows.add(check);
-    stream.onEnd(() => {
+    return () => {
       this.windows.delete(check);
       for (const { stop } of followed.values()) stop();
-    });
-    return true;
+    };
   }
 
   /** The browser says by itself, in `Last-Event-ID`, how far it has read. */
@@ -1128,6 +1297,12 @@ export class Core {
     return json(res, 200, { jsonrpc: '2.0', id, error: { code: -32601, message: 'Not supported' } });
   }
 }
+
+/** The owner at this computer, and not one of their others. */
+const isWindow = (client: Client): boolean => client.kind === 'owner' && client.device === undefined;
+
+/** As the host calls it. */
+const withoutHost = (name: string, args: unknown): unknown => (name.startsWith('chats.') && typeof (args as any)?.chat === 'string' ? { ...(args as object), chat: idThere((args as any).chat) } : args);
 
 /** What a website may see: what was said, and that something is being done, but not what. */
 function forWebsite(event: ChatEvent): Array<Partial<ChatEvent>> {

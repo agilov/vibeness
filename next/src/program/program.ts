@@ -4,7 +4,7 @@ import path from 'node:path';
 import { lockHome } from '../platform/lock.ts';
 import { AgentProcesses } from './agents.ts';
 import { Door } from './door.ts';
-import { PROTOCOL, type AgentCall, type CoreConfig, type Known, type Offer, type Releases, type ToCore, type ToProgram } from './messages.ts';
+import { PROTOCOL, type AgentCall, type CoreConfig, type Known, type Offer, type Releases, type Serve, type ToCore, type ToProgram } from './messages.ts';
 import { aboutOf, checkFolder, clean, folderOf, install, isNewer, readHead, sealedOf, sizeOf, unfit, type Manifest, type Trust } from './releases.ts';
 
 export interface ProgramOptions {
@@ -14,6 +14,8 @@ export interface ProgramOptions {
   port: number;
   /** One more than features bring, and the first. */
   agent?: { command: string; args: string[] };
+  /** Without a window. */
+  serve?: Serve;
   token?: string;
   /** The public key of whoever makes releases. Without it, only the release that the program came with runs. */
   key?: string;
@@ -322,7 +324,7 @@ export class Program {
     const { version } = about;
     const reason = unfit(about);
     if (reason) throw new Error(reason);
-    const config: CoreConfig = { protocol: PROTOCOL, release, version, safe, home: this.options.home, port: this.options.port, token: this.token, agent: this.options.agent };
+    const config: CoreConfig = { protocol: PROTOCOL, release, version, safe, home: this.options.home, port: this.options.port, token: this.token, agent: this.options.agent, serve: this.options.serve };
     const prepared = Promise.withResolvers<void>();
     const live = Promise.withResolvers<number>();
     const child = Bun.spawn({

@@ -50,6 +50,26 @@ const websites = async (core: Remote) => {
   }
   await core.call('chats.create', { folder: path.join(folder, 'acme-shop'), title: 'editor.example.com', from: { kind: 'guest', site: 'https://editor.example.com' } });
 };
+const servers: Program[] = [];
+/** A server with a chat, and one that is gone. */
+const hosts = async (core: Remote) => {
+  if (servers.length > 0) return;
+  for (const name of ['build-box', 'cellar']) {
+    const project = repository(path.join(folder, name, 'acme-api'), { 'src/server.ts': 'export {};\n' });
+    const server = new Program({ home: path.join(folder, name, 'home'), key: publicOf(key), release, port: await freePort(), agent: { ...AGENT, args: [...AGENT.args, '--offers', 'config'] }, serve: { name, folder: project } });
+    servers.push(server);
+    await server.start();
+    const { link } = await new Remote(server.url, server.token).call('devices.link');
+    const host = await core.call('hosts.add', { link });
+    const there = (action: string, args: object) => fetch(`${core.url}/call`, { method: 'POST', headers: { 'x-token': core.token }, body: JSON.stringify({ action, args, host }) }).then(async (r) => ((await r.json()) as { result: string }).result);
+    const id = await there('chats.create', { folder: project, title: name === 'cellar' ? 'Tidy the backups' : 'Speed up the build' });
+    if (name === 'cellar') continue;
+    await core.call('chats.send', { chat: id, text: 'edit src/server.ts' });
+    await until(name, async () => ((await core.states())['base.chats'] as Array<{ id: string; status: string }>).some((c) => c.id === id && c.status === 'idle'));
+  }
+  await servers[1]!.stop();
+  await new Promise((r) => setTimeout(r, 2_500));
+};
 const menu = (page: Page, name: RegExp) => page.locator('.choices').getByRole('button', { name }).click();
 
 const SCREENS: Record<string, (page: Page, core: Remote) => Promise<unknown>> = {
@@ -68,6 +88,39 @@ const SCREENS: Record<string, (page: Page, core: Remote) => Promise<unknown>> = 
     await page.getByRole('button', { name: 'Show the panels' }).click();
   },
   asks: (page) => page.getByRole('button', { name: 'asks Run the tests' }).click(),
+  hosts: async (page, core) => {
+    await hosts(core);
+    await settings(page, 'Remote hosts');
+    await page.waitForTimeout(800);
+  },
+  'hosts-add': async (page) => {
+    await settings(page, 'Remote hosts');
+    await page.getByRole('button', { name: 'Add host' }).click();
+  },
+  'hosts-new': async (page, core) => {
+    await hosts(core);
+    await page.getByRole('button', { name: /^Computer:/ }).click();
+    await page.getByRole('menuitemradio', { name: /build-box/ }).click();
+    await page.getByRole('button', { name: /^Computer:/ }).click();
+  },
+  'hosts-chat': async (page, core) => {
+    await hosts(core);
+    await openChat(page, 'Speed up the build');
+    await page.keyboard.press('ControlOrMeta+j');
+    await page.locator('.xterm').waitFor();
+    await page.waitForTimeout(600);
+  },
+  'hosts-tasks': async (page, core) => {
+    await hosts(core);
+    await openChat(page, 'Speed up the build');
+    await page.getByRole('button', { name: /^Show the panels/ }).click();
+    await page.getByRole('region', { name: 'Panels' }).getByRole('button', { name: /^Tasks/ }).click();
+  },
+  'hosts-away': async (page, core) => {
+    await hosts(core);
+    await openChat(page, 'Tidy the backups');
+    await page.waitForTimeout(1_800);
+  },
   terminal: async (page) => {
     await openChat(page, 'Explain the cart');
     await page.keyboard.press('ControlOrMeta+j');
@@ -172,6 +225,7 @@ for (const [name, go] of Object.entries(SCREENS)) {
 }
 await browser.close();
 await program.stop();
+for (const server of servers.slice(0, 1)) await server.stop();
 void updates.stop(true);
 for (const end of ends) await end();
 rmSync(folder, { recursive: true, force: true });

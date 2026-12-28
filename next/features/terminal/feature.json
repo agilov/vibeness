@@ -1,1 +1,1 @@
-{ "id": "terminal", "name": "Terminal", "description": "Shells beside the chat, with the logins of the profile (⌘J)", "api": 1 }
+{ "id": "terminal", "name": "Terminal", "description": "Shells beside the chat, with the logins of the profile (⌘J)", "api": 1, "hosts": "there" }

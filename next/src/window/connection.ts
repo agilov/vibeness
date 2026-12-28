@@ -12,11 +12,13 @@ export class Connection {
   /** Of this window; goes along with every call. */
   readonly profile = cell('default');
   readonly safe = cell(false);
+  /** The host that the window is at, or null for this computer. */
+  here: Readable<string | null> = cell(null);
   private readonly states = new Map<string, Cell<any>>();
   private readonly chats = new Map<string, Readable<Chat>>();
   /** Everything this window follows comes through one connection, under this name. */
   private readonly window = `${Date.now()}-${Math.random()}`;
-  private readonly parts = new Map<number, { name: string; args(): unknown; on(data: any): void; asked: Promise<unknown> }>();
+  private readonly parts = new Map<number, { name: string; args(): unknown; host: string | null; on(data: any): void; asked: Promise<unknown> }>();
   private count = 0;
 
   /** `outdated`: the core has come with another window than this one. */
@@ -38,6 +40,8 @@ export class Connection {
       } else if (message.type === 'state') this.state(message.name).set(message.value);
       else if (message.type === 'gone') this.state(message.name).set(undefined);
       else if (message.type === 'part') this.parts.get(message.part)?.on(message.data);
+      // Its host is another one, or the same one again.
+      else if (message.type === 'again') this.parts.has(message.part) && this.ask(message.part);
       else if (message.type === 'ready') {
         this.connected.set(true);
         // This core has not heard of them.
@@ -69,26 +73,31 @@ export class Connection {
   }
 
   /** In the profile of the window, or the same for all of them. */
-  own<T>(name: string): Readable<T | undefined> {
-    return derived(() => this.state<T>(`${name}@${this.profile.get()}`).get() ?? this.state<T>(name).get());
+  own<T>(name: string, host: () => string | null = () => null): Readable<T | undefined> {
+    return derived(() => {
+      const at = host() === null ? name : `${host()}/${name}`;
+      return this.state<T>(`${at}@${this.profile.get()}`).get() ?? this.state<T>(at).get();
+    });
   }
 
   private calls = 0;
 
-  async call<R>(action: string, args: unknown = {}): Promise<R> {
+  /** `host`: where, if not on this computer. A chat says it by itself. */
+  async call<R>(action: string, args: unknown = {}, host: string | null = null): Promise<R> {
     const request: RequestInit = {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-token': this.token, 'x-call': `${this.window} ${++this.calls}` },
-      body: JSON.stringify({ action, args, profile: this.profile.get() }),
+      body: JSON.stringify({ action, args, profile: this.profile.get(), ...(host !== null && { host }) }),
     };
     let response: Response;
-    for (const end = Date.now() + 8_000; ; ) {
+    for (let end = Infinity; ; ) {
       try {
         response = await fetch(`${this.base}/call`, request);
         break;
       } catch (error) {
         // The core is being changed, perhaps. With its number, the call is done once however often it is asked.
-        if (Date.now() > end) throw error;
+        end = Math.min(end, Date.now() + 8_000);
+        if (Date.now() >= end) throw error;
         await new Promise((r) => setTimeout(r, 200));
       }
     }
@@ -98,9 +107,9 @@ export class Connection {
   }
 
   /** From now on and after every new connection, until the end that is returned. */
-  follow<T>(name: string, args: () => unknown, on: (data: T) => void): () => void {
+  follow<T>(name: string, args: () => unknown, on: (data: T) => void, host: string | null = null): () => void {
     const part = ++this.count;
-    this.parts.set(part, { name, args, on, asked: Promise.resolve() });
+    this.parts.set(part, { name, args, host, on, asked: Promise.resolve() });
     if (this.connected.get()) this.ask(part);
     return () => {
       const known = this.parts.get(part);
@@ -114,7 +123,7 @@ export class Connection {
   /** What cannot be followed now is asked for again with the next connection. */
   private ask(part: number): void {
     const known = this.parts.get(part)!;
-    known.asked = this.call('base.follow', { window: this.window, part, name: known.name, args: known.args() }).catch(() => {});
+    known.asked = this.call('base.follow', { window: this.window, part, name: known.name, args: known.args(), host: known.host }).catch(() => {});
   }
 
   /** Followed only while somebody looks at it. */

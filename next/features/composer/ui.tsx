@@ -1,7 +1,7 @@
 import { ArrowUp, Paperclip, Plus, SlashSquare, Square, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
-import { All, cell, CHIP, Composer, feature, isMac, isShortcut, keepInView, shortcut, statusOf, useLive, usePopover, wordsOf, type AgentCommand, type Chat, type Draft, type NewChip } from '@vibeness/sdk/window';
-import { AboveComposer, BeforeSend, ComposerAction, ComposerFooter, ComposerMenu } from './api.ts';
+import { All, cell, CHIP, Composer, feature, hostOf, isMac, isShortcut, keepInView, shortcut, statusOf, useLive, usePopover, wordsOf, type AgentCommand, type Chat, type Draft, type NewChip } from '@vibeness/sdk/window';
+import { AboveComposer, BeforeSend, ComposerAction, ComposerFooter, ComposerMenu, ComposerPlace } from './api.ts';
 import { Editor, type Word } from './editor.ts';
 import { asBase64, readFiles } from './files.ts';
 import { Branch, FolderPicker, type Listing } from './folder.tsx';
@@ -33,6 +33,7 @@ export default feature((v) => {
   let beginning: Promise<string> | null = null;
   const begin = async ({ text, chips }: Draft): Promise<string> => {
     const profile = v.app.profile.get();
+    if (!v.app.folder.get() && v.app.here.get() !== null) throw new Error('Nothing is known of this host yet. Wait until it is connected');
     const title = wordsOf({ parts: [{ type: 'text', text }], chips: chips.map((c) => (c.kind === 'file' ? { ...c, id: '' } : c)) });
     const own = v.app.draftOf(null);
     const id = await v.base.call<string>('chats.create', { folder: v.app.folder.get(), title: title.replace(/\s+/g, ' ').trim().slice(0, 60), ...settings() });
@@ -70,8 +71,13 @@ export default feature((v) => {
     return turn as Promise<void>;
   };
 
-  const branchOf = (folder: string) => v.call<string | null>('branch', { folder });
-  const listFolders = (at: string) => v.call<Listing>('folders', { at });
+  // The answers may come from another computer, and only texts can be shown.
+  const texts = (value: unknown) => (Array.isArray(value) ? value.filter((t): t is string => typeof t === 'string').slice(0, 500) : []);
+  const branchOf = (folder: string) => v.call('branch', { folder }).then((branch) => (typeof branch === 'string' ? branch : null));
+  const listFolders = async (at: string): Promise<Listing> => {
+    const { folder, parent, folders } = await v.call<Listing>('folders', { at });
+    return { folder: String(folder), parent: parent && String(parent), folders: texts(folders) };
+  };
 
   function useCommands(chat: Chat | null): AgentCommand[] {
     const agents = useLive(v.base.agents);
@@ -80,17 +86,17 @@ export default feature((v) => {
     return (agents.find((a) => a.id === (chat ? chat.agent : agent)) ?? agents[0])?.commands ?? [];
   }
 
-  function useFiles(folder: string, query: string | null): string[] {
+  function useFiles(folder: string, here: string | null, query: string | null): string[] {
     const [found, setFound] = useState<string[]>([]);
     useEffect(() => {
       if (query === null) return;
       let late = false;
-      const timer = setTimeout(() => void v.call<string[]>('files', { folder, query }).then((files) => late || setFound(files), () => late || setFound([])), 60);
+      const timer = setTimeout(() => void v.call('files', { folder, query }).then((files) => late || setFound(texts(files)), () => late || setFound([])), 60);
       return () => {
         late = true;
         clearTimeout(timer);
       };
-    }, [folder, query]);
+    }, [folder, here, query]);
     return query === null ? [] : found;
   }
 
@@ -190,6 +196,8 @@ export default feature((v) => {
     const above = useLive(v.read(AboveComposer));
     const actions = useLive(v.read(ComposerAction));
     const footer = useLive(v.read(ComposerFooter));
+    const place = useLive(v.read(ComposerPlace));
+    const here = useLive(v.app.here);
     const chats = useLive(v.base.chats);
     const kind = useLive(v.base.client).kind;
     const startFolder = useLive(v.app.folder);
@@ -275,7 +283,7 @@ export default feature((v) => {
     // Whoever opens a chat wants to write in it.
     useEffect(() => editor.current?.focus(), [chat?.id]);
 
-    const files = useFiles(folder, word?.sign === '@' ? word.text : null);
+    const files = useFiles(folder, here, word?.sign === '@' ? word.text : null);
     const suggestions = useMemo<Suggestion[]>(() => {
       if (word?.sign === '@') return files.map((path) => ({ key: path, label: path.split('/').at(-1)!, detail: path.split('/').slice(0, -1).join('/'), isFile: true }));
       if (word?.sign !== '/') return [];
@@ -415,8 +423,9 @@ export default feature((v) => {
           <div className="dt-footer-bar">
             <div className="dt-footer-left">
               <div className="vn-env-breadcrumb">
-                {kind !== 'guest' && <FolderPicker folder={folder} recent={[...new Set([startFolder, ...chats.map((c) => c.folder)])].filter(Boolean).slice(0, 5)} onChoose={isWelcome ? (path) => v.app.folder.set(path) : null} list={listFolders} />}
-                {kind !== 'guest' && <Branch folder={folder} news={`${works} ${chat?.messages.length}`} ask={branchOf} />}
+                <All entries={place} props={{ chat }} />
+                {kind !== 'guest' && <FolderPicker key={`folder ${here}`} folder={folder} recent={[...new Set([startFolder, ...chats.filter((c) => hostOf(c.id) === here).map((c) => c.folder)])].filter(Boolean).slice(0, 5)} onChoose={isWelcome ? (path) => v.app.folder.set(path) : null} list={listFolders} />}
+                {kind !== 'guest' && <Branch key={`branch ${here}`} folder={folder} news={`${works} ${chat?.messages.length}`} ask={branchOf} />}
               </div>
             </div>
             <div className="dt-footer-right">
