@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "test": "bun scripts/test.ts",
     "real": "bun test/real.ts",
-    "real:work": "bun test/real-work.ts"
+    "real:work": "bun test/real-work.ts",
+    "real:import": "bun test/real-import.ts"
   }
 }
