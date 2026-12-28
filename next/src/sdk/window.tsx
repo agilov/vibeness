@@ -1,6 +1,6 @@
 /** What the window half of a feature may import. Built into every feature; only React exists once. */
 import { Component, useMemo, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
-import { EMPTY, isActive, statusOf, type Ask, type Chat, type ChatStatus, type ChatSummary, type Command as AgentCommand, type FileRef, type Message, type Option, type Part, type PlanEntry, type Rpc, type Subagent } from '../base/chat.ts';
+import { EMPTY, isActive, statusOf, type Ask, type Chat, type ChatStatus, type ChatSummary, type Command as AgentCommand, type FileRef, type Message, type Option, type Part, type PlanEntry, type Rpc, type Subagent, type SubagentSummary } from '../base/chat.ts';
 import type { Client } from '../base/clients.ts';
 import type { AgentInfo } from '../base/core.ts';
 import type { FeatureInfo } from '../base/features.ts';
@@ -9,7 +9,7 @@ import { cell, derived, type Cell, type Readable } from '../kernel/cell.ts';
 import { point, type AddOptions, type Choices, type Entry, type Point, type Verdict } from '../kernel/point.ts';
 
 export { cell, derived, EMPTY as NO_CHAT, isActive, point, statusOf };
-export type { AddOptions, AgentCommand, AgentInfo, Ask, Cell, Chat, ChatStatus, ChatSummary, Choices, Client, Entry, FeatureInfo, FileRef, Message, Option, Part, PlanEntry, Point, Profile, Readable, Rpc, Setting, Settings, Subagent, Value, Verdict };
+export type { AddOptions, AgentCommand, AgentInfo, Ask, Cell, Chat, ChatStatus, ChatSummary, Choices, Client, Entry, FeatureInfo, FileRef, Message, Option, Part, PlanEntry, Point, Profile, Readable, Rpc, Setting, Settings, Subagent, SubagentSummary, Value, Verdict };
 
 export interface WindowApi {
   readonly id: string;
@@ -53,6 +53,8 @@ export interface WindowApi {
     /** Each window has its own; the core knows only that of a chat. */
     profile: Cell<string>;
     chat: Cell<string | null>;
+    /** One of this chat that is shown in its place. */
+    subagent: Cell<{ chat: string; id: string } | null>;
     /** The key of a page, or null for the chat. */
     page: Cell<string | null>;
     /** Text in the composer. */

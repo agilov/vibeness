@@ -530,7 +530,7 @@ export class Core {
       own('base.settings', settings, (all: Record<string, Settings>, client) => Object.fromEntries(Object.entries(all).filter(([id]) => client.kind !== 'guest' && this.mayUse(client, id))));
     });
     share('base.chats', this.chats.summaries, (all: ChatSummary[], client) =>
-      all.filter((c) => seesChat(client, c)).map((c) => (client.kind === 'guest' ? { ...c, folder: '', error: c.error && 'This chat cannot be read' } : c)),
+      all.filter((c) => seesChat(client, c)).map((c) => (client.kind === 'guest' ? { ...c, folder: '', agent: null, subagents: [], error: c.error && 'This chat cannot be read' } : c)),
     );
     const chat = <A extends { chat: string }>(name: string, run: (args: A, client: Client) => unknown) =>
       this.offer(null, `chats.${name}`, {

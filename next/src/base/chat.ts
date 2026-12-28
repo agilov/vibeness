@@ -269,7 +269,7 @@ function endTurn(chat: Chat, line: JournalLine, error?: string): Chat {
   return { ...chat, messages, asks: [], run: { ...chat.run, working: false } };
 }
 
-export const isActive = ({ state }: Subagent): boolean => state === 'running' || state === 'waiting';
+export const isActive = ({ state }: Pick<Subagent, 'state'>): boolean => state === 'running' || state === 'waiting';
 const done = (messages: Message[], at: number) => messages.map((m) => (m.role === 'agent' && m.doneAt === undefined ? { ...m, doneAt: at } : m));
 
 function changeSubagent(chat: Chat, id: string, change: (agent: Subagent) => Partial<Subagent>): Chat {
@@ -447,7 +447,11 @@ export interface ChatSummary {
   status: ChatStatus;
   /** Why the journal cannot be read to its end. Nothing is written to it any more. */
   error: string | null;
+  agent: string | null;
+  /** Without what they have said. */
+  subagents: SubagentSummary[];
 }
+export type SubagentSummary = Pick<Subagent, 'id' | 'parent' | 'number' | 'title' | 'state'>;
 
 export const summaryOf = (chat: Chat, error: string | null = null): ChatSummary => ({
   id: chat.id,
@@ -458,4 +462,6 @@ export const summaryOf = (chat: Chat, error: string | null = null): ChatSummary 
   at: chat.at,
   status: error === null ? statusOf(chat) : 'broken',
   error,
+  agent: chat.agent,
+  subagents: chat.subagents.map(({ id, parent, number, title, state }) => ({ id, parent, number, title, state: chat.asks.some((a) => a.of === id) ? 'waiting' : state })),
 });

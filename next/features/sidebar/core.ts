@@ -1,0 +1,29 @@
+import { feature } from '@vibeness/sdk';
+import { EMPTY_LAYOUT, placeNew, readLayout, type Kept } from './layout.ts';
+
+/** Keeps the user's order of the chats of each profile, gives a place to new ones and drops those that are gone. */
+export default feature((v) => {
+  const layouts = v.stateOf<Kept>('layout', { rev: 0, ...EMPTY_LAYOUT });
+
+  const keep = (profile: string, wanted: unknown): number => {
+    const state = layouts(profile);
+    const all = v.chats.list.get();
+    // A damaged chat may not know its profile any more. It keeps its place until it can be read again.
+    const here = new Set(all.filter((c) => c.profile === profile || c.error !== null).map((c) => c.id));
+    const layout = placeNew(readLayout(wanted, (id) => !here.has(id)), all.filter((c) => c.profile === profile).map((c) => c.id));
+    const { rev, ...before } = state.get();
+    if (JSON.stringify(layout) !== JSON.stringify(before)) state.set({ rev: rev + 1, ...layout });
+    return state.get().rev;
+  };
+  // Of two windows, the last change wins. The window names the profile: it may have gone on to another one.
+  v.action('arrange', ({ profile, layout }: { profile: string; layout: unknown }) => keep(profile, layout));
+
+  /** Also those whose last chat is gone. */
+  const profiles = new Set<string>();
+  const follow = () => {
+    for (const { profile } of v.chats.list.get()) profiles.add(profile);
+    for (const profile of profiles) keep(profile, layouts(profile).get());
+  };
+  follow();
+  v.chats.list.subscribe(follow);
+});
