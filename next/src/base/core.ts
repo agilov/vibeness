@@ -13,6 +13,7 @@ import { Hosts } from '../hosts/hosts.ts';
 import { hostOf, idThere } from '../hosts/ids.ts';
 import { TALK } from '../hosts/link.ts';
 import type { Build } from '../platform/builder.ts';
+import { closeDialog, pickFolder } from '../platform/pick-folder.ts';
 import type { AgentCommand, Agents } from '../program/agents.ts';
 import { AgentKind, AgentTool, CanRemoveChat, ChatTools, PromptContext, type Confined, type CoreApi, type LoginOf, type Mark, type McpServer, type StateOptions, type Tool } from '../sdk/core.ts';
 import type { Judgement } from './acp.ts';
@@ -479,6 +480,7 @@ export class Core {
   async stop(): Promise<void> {
     this.stopped = true;
     clearTimeout(this.secondLook);
+    closeDialog();
     for (const watcher of this.watchers) watcher.close();
     this.chats.release();
     this.hosts?.close();
@@ -626,9 +628,6 @@ export class Core {
       },
       profiles: {
         list: followed(this.profiles.list),
-        add: (profile) => this.profiles.add(profile),
-        change: (profile, change) => this.profiles.change(profile, change),
-        set: (profile, feature, name, value) => this.set(profile, feature, name, value),
         loginOf: (profile, feature) => {
           const secrets = this.resolved.get(feature)?.info.settings.filter((s) => s.type === 'secret').map((s) => s.id) ?? [];
           const login = this.loginOf(feature, profile);
@@ -828,6 +827,7 @@ export class Core {
     change<{ id: string }>('customize', ({ id }) => this.features.customize(id));
     change<{ id: string }>('restore', ({ id }) => this.features.restore(id));
     change<Parameters<Features['choose']>[0]>('choose', (choices) => this.features.choose(choices));
+    owner<{ at?: string }>('folders.pick', ({ at }) => pickFolder(at));
     owner<Parameters<Profiles['add']>[0]>('profiles.add', (profile) => this.profiles.add(profile));
     owner<{ id: string; sure?: boolean }>('profiles.remove', async ({ id, sure }) => {
       const { name } = this.profiles.get(id);

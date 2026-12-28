@@ -1,7 +1,7 @@
 import { Button, Input, setProfileColor } from '@vibeness/ui';
 import { Check, Pencil, Plus, UsersRound } from 'lucide-react';
 import { useEffect, useState, type CSSProperties } from 'react';
-import { cell, feature, useLive, usePopover, type Profile } from '@vibeness/sdk/window';
+import { cell, feature, FolderField, useLive, usePopover, type Profile } from '@vibeness/sdk/window';
 import { Page, Top } from '@features/desktop';
 import './profiles.css';
 
@@ -72,11 +72,8 @@ export default feature((v) => {
   }
 
   function Editor({ p, count }: { p: Profile | null; count: number }) {
-    const at = useLive(v.app.profile);
     const all = useLive(v.base.profiles);
-    const usual = all.find((one) => one.id === at);
-    const [draft, setDraft] = useState({ name: p?.name ?? '', color: p?.color ?? COLORS[count % COLORS.length]!, icon: p?.icon ?? '', folder: p?.folder ?? usual?.folder ?? '' });
-    const [like, setLike] = useState(false);
+    const [draft, setDraft] = useState({ name: p?.name ?? '', color: p?.color ?? COLORS[count % COLORS.length]!, icon: p?.icon ?? '', folder: p?.folder ?? '' });
     const [said, setSaid] = useState<{ error: boolean; text: string } | null>(null);
     /** What goes with it, before it is removed. */
     const [asks, setAsks] = useState<{ text: string; denied?: boolean } | null>(null);
@@ -84,7 +81,7 @@ export default feature((v) => {
     const failed = (e: Error) => setSaid({ error: true, text: e.message });
     const save = async () => {
       if (p) return v.base.call('profiles.change', { id: p.id, ...draft }).then(() => setSaid({ error: false, text: 'Saved' }));
-      const id = await v.base.call<string>('profiles.add', { ...draft, like: like ? at : undefined });
+      const id = await v.base.call<string>('profiles.add', draft);
       v.app.profile.set(id);
       edited.set(id);
     };
@@ -99,7 +96,7 @@ export default feature((v) => {
         <label className="prof-field">
           <span>Profile name</span>
           <Input autoFocus={!p} value={draft.name} placeholder="Work, Personal, Client…" onChange={(e) => patch({ name: e.target.value })} />
-          <small>Chats, tasks and logins of a profile stay in it. Which login an agent uses is set in Features. Switch with <kbd>{KEYS}</kbd>.</small>
+          <small>Chats, tasks and logins of a profile stay in it. {p ? 'Which login an agent uses is set in Features.' : 'Agents are signed in and set up anew in it, in Features.'} Switch with <kbd>{KEYS}</kbd>.</small>
         </label>
         <div className="prof-field" role="group" aria-label="Colour">
           <span>Accent color</span>
@@ -119,14 +116,11 @@ export default feature((v) => {
             <Input aria-label="Another emoji" placeholder="Emoji…" value={ICONS.includes(draft.icon) ? '' : draft.icon} onChange={(e) => patch({ icon: e.target.value })} />
           </div>
         </div>
-        <label className="prof-field">
+        <div className="prof-field">
           <span>Default folder</span>
-          <Input className="prof-folder" spellCheck={false} value={draft.folder} onChange={(e) => patch({ folder: e.target.value })} />
+          <FolderField label="Default folder" value={draft.folder} call={v.base.call} onChange={(folder) => patch({ folder })} />
           <small>Where new chats start. Any chat can start in another folder.</small>
-        </label>
-        {!p && usual && (
-          <label className="prof-like"><input type="checkbox" checked={like} onChange={(e) => setLike(e.target.checked)} /><span>With the settings of {usual.name}<small>Models and settings of features. Logins and secrets are never copied.</small></span></label>
-        )}
+        </div>
         {asks ? (
           <footer role="alertdialog" aria-label={`Remove ${p?.name}`}>
             <p>{asks.text}</p>
@@ -137,7 +131,7 @@ export default feature((v) => {
           <footer>
             {p && all.length > 1 && p.id !== 'default' && <Button type="button" variant="ghost" onClick={() => remove(false)}>Remove…</Button>}
             {said && <p role={said.error ? 'alert' : 'status'}>{said.text}</p>}
-            <Button type="submit" variant="primary" disabled={!draft.name.trim()}>{p ? 'Save' : 'Create'}</Button>
+            <Button type="submit" variant="primary" disabled={!draft.name.trim() || !draft.folder}>{p ? 'Save' : 'Create'}</Button>
           </footer>
         )}
       </form>

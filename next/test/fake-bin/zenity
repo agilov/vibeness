@@ -1,0 +1,7 @@
+#!/bin/sh
+# The dialog for folders: `willPick` of the tests says what the user chooses in it.
+case "$(cat "$FAKE_PICK" 2>/dev/null)" in
+  '') exit 1 ;;
+  none) exit 5 ;;
+  *) cat "$FAKE_PICK"; echo ;;
+esac

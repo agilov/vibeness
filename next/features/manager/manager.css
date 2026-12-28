@@ -17,7 +17,6 @@
 .mgr th:first-child { padding-left: 12px; }
 .mgr-col-mark { width: 36px; }
 .mgr-col-name { width: 30%; }
-.mgr-col-status { width: 144px; }
 .mgr-col-on { width: 54px; }
 .mgr-col-chevron { width: 34px; }
 .mgr-row { cursor: pointer; }
@@ -28,12 +27,9 @@
 .mgr-title { display: flex; align-items: center; gap: 8px; }
 .mgr-title > button { min-width: 0; padding: 0; overflow: hidden; border: 0; background: none; color: var(--text-primary); font: inherit; font-weight: 500; text-overflow: ellipsis; cursor: pointer; }
 .mgr-title > .ds-badge { flex: none; }
-.mgr-status { color: var(--text-muted); }
-.mgr-status::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 8px; border-radius: 50%; background: currentColor; vertical-align: middle; }
-.mgr-status[data-tone='ready'] { color: var(--text-secondary); }
-.mgr-status[data-tone='ready']::before { background: var(--success); }
-.mgr-status[data-tone='warn'] { color: var(--warning); }
 .mgr-row > .mgr-about { color: var(--text-muted); }
+.mgr-row > .mgr-about[data-trouble='true'] { color: var(--warning); }
+.mgr-folder { display: flex; flex: 1; flex-direction: column; gap: 6px; min-width: 200px; }
 .mgr-on .ds-switch { display: flex; }
 .mgr-chevron svg { color: var(--text-muted); transition: transform 0.12s ease; }
 .mgr-row[data-open='true'] .mgr-chevron svg { transform: rotate(90deg); }
@@ -58,9 +54,9 @@
   .mgr-name { width: 100%; }
   .mgr-login small, .mgr-field small, .mgr-login p, .mgr-field p { padding-left: 0; }
 }
-/* The smallest window. What needs the user is open by itself, so the line can do without its state. */
+/* The smallest window. What needs the user is open by itself, so the line can do without the rest. */
 @container (max-width: 420px) {
   .mgr-col-name { width: auto; }
-  .mgr-col-status, .mgr-col-about { width: 0; }
-  .mgr th:nth-child(2), .mgr th:nth-child(3), .mgr-row > td:nth-child(3), .mgr-row > td:nth-child(4) { padding: 0; overflow: hidden; white-space: nowrap; }
+  .mgr-col-about { width: 0; }
+  .mgr th:nth-child(2), .mgr-row > td:nth-child(3) { padding: 0; overflow: hidden; white-space: nowrap; }
 }

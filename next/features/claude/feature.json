@@ -1,7 +1,7 @@
 {
   "id": "claude", "name": "Claude Code", "description": "The agent of Anthropic, with your own login", "api": 1,
   "settings": [
-    {"id": "login", "name": "Login", "type": "choice", "per": "profile", "default": "computer", "choices": [{"id": "computer", "name": "Of this computer"}, {"id": "own", "name": "Of this profile alone"}, {"id": "folder", "name": "In a folder I choose"}], "about": "A login of its own has its own settings, skills and history, too."},
+    {"id": "login", "name": "Login", "type": "choice", "per": "profile", "default": "computer", "added": "own", "choices": [{"id": "computer", "name": "Of this computer"}, {"id": "own", "name": "Of this profile alone"}, {"id": "folder", "name": "In a folder I choose"}], "about": "A login of its own has its own settings, skills and history, too."},
     {"id": "path", "name": "Folder", "type": "folder", "per": "profile", "about": "What ~/.claude is for the login of this computer.", "when": {"id": "login", "is": "folder"}}
   ]
 }

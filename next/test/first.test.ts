@@ -3,7 +3,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { chromium, type Browser } from 'playwright';
 import { Program } from '../src/program/program.ts';
-import { drop, freePort, releases, Remote, temp } from './help.ts';
+import { drop, freePort, releases, Remote, temp, willPick } from './help.ts';
 
 const SHOTS = process.env.SHOTS;
 let folder: string;
@@ -59,12 +59,18 @@ test('the first start: an agent, signing in, a folder, and it is over', async ()
   await page.reload();
   await claude.getByText('Ready').waitFor();
   await claude.click();
-  const field = page.getByLabel('Folder');
-  await field.fill('~/not/there');
-  await page.getByRole('button', { name: 'Start', exact: true }).click();
-  await page.getByRole('alert').getByText('There is no folder').waitFor();
+  await expect(owner.call('first.folder', { folder: '~/not/there' })).rejects.toThrow('There is no folder');
   expect(existsSync(path.join(user, 'not'))).toBe(false);
-  await field.fill('~/Vibeness');
+  // The dialog is closed without a choice; then there is none, and the path can be written.
+  const field = page.getByRole('button', { name: /^Folder:/ });
+  willPick('');
+  await field.click();
+  await page.getByRole('button', { name: 'Folder: ~/Vibeness' }).waitFor();
+  expect(await page.getByRole('alert').count()).toBe(0);
+  willPick('none');
+  await field.click();
+  await page.getByRole('alert').getByText('Write the path').waitFor();
+  await page.getByRole('textbox', { name: 'Folder', exact: true }).fill('~/Vibeness');
   await shot('folder');
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   await page.getByLabel('Message', { exact: true }).waitFor();

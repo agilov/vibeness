@@ -58,17 +58,17 @@ test('agents of two profiles run side by side, each with its login', async () =>
   expect(mine.answer).toBe('- of the computer of the computer too');
   // The agent is another one than Claude, but it might start it.
   const own = file(`profiles/${work}/private/claude`);
-  expect(works.answer).toBe(`${own} - of the computer too`);
+  expect(works.answer).toBe(`${own} - -`);
   expect(statSync(own).mode & 0o777).toBe(0o700);
   // A folder the user has chosen. The usual one is the same as no variable at all.
   await owner.call('settings.set', { feature: 'claude', name: 'login', value: 'folder' }, work);
   expect((await say(owner, asked, { profile: work })).error).toContain('Claude Code: The folder of the login is not chosen yet');
   await owner.call('settings.set', { feature: 'claude', name: 'path', value: home }, work);
-  expect((await say(owner, asked, { profile: work })).answer).toBe(`${home} - of the computer too`);
+  expect((await say(owner, asked, { profile: work })).answer).toBe(`${home} - -`);
   const usual = path.join(process.env.HOME!, '.claude');
   if (!existsSync(usual)) return;
   await owner.call('settings.set', { feature: 'claude', name: 'path', value: '~/.claude' }, work);
-  expect((await say(owner, asked, { profile: work })).answer).toBe('- - of the computer too');
+  expect((await say(owner, asked, { profile: work })).answer).toBe('- - -');
 }, 20_000);
 
 const MINE = {
@@ -112,9 +112,12 @@ test('settings: declared by the feature, kept by profile, secrets only in the co
   const project = new Remote(url, core.admit({ kind: 'project', folder: home }));
   await expect(project.call('settings.set', { feature: 'mine', name: 'loud', value: false })).rejects.toThrow('owner');
 
-  // A copy has the settings, and neither the secrets nor the folder of a login.
-  const copy = await owner.call<string>('profiles.add', { name: 'Copy', like: work });
-  expect((await owner.states())[`base.settings@${copy}`].mine).toEqual({ login: 'two', key: false, loud: true });
+  // A new one takes over nothing, and its agents have logins of their own.
+  const next = await owner.call<string>('profiles.add', { name: 'Next' });
+  const now = await owner.states();
+  expect(now[`base.settings@${next}`]).toMatchObject({ mine: { login: 'one', key: false }, claude: { login: 'own' }, codex: { login: 'own' } });
+  expect(now['base.settings'].claude.login).toBe('computer');
+  await expect(project.call('folders.pick', {})).rejects.toThrow();
 
   // They outlive the core, and the feature being off.
   const again = await begin();

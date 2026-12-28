@@ -1,7 +1,7 @@
-import { Button, Input } from '@vibeness/ui';
+import { Button } from '@vibeness/ui';
 import { ArrowLeft, ArrowRight, Check } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { AgentMark, derived, feature, useLive, type Account, type AgentInfo } from '@vibeness/sdk/window';
+import { AgentMark, derived, feature, FolderField, useLive, type Account, type AgentInfo } from '@vibeness/sdk/window';
 import { First } from '@features/desktop';
 import { Shell } from '@features/terminal';
 import './first.css';
@@ -112,7 +112,7 @@ export default feature((v) => {
             <h1>Where do you work?</h1>
             <p>New chats start in this folder: a project, or a place for all of them. Each chat can have another one.</p>
             <form onSubmit={(e) => { e.preventDefault(); void finish(); }}>
-              <Input autoFocus aria-label="Folder" spellCheck={false} value={folder} onChange={(e) => { setFolder(e.target.value); setError(null); }} />
+              <FolderField label="Folder" value={folder} call={v.base.call} onChange={(chosen) => { setFolder(chosen); setError(null); }} />
               {error && <p role="alert">{error}</p>}
               <footer>
                 <Button type="button" variant="ghost" onClick={() => go(0)}><ArrowLeft size={13} /> Back</Button>

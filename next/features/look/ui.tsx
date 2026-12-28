@@ -3,6 +3,7 @@ import { Moon, Palette, RotateCcw, Sun } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { feature } from '@vibeness/sdk/window';
 import { Page } from '@features/desktop';
+import { Catalog } from './catalog.tsx';
 import './look.css';
 
 type Choice<T> = [id: T, label: string, icon?: ReactNode];
@@ -75,6 +76,7 @@ export default feature((v) => {
             )}
           </div>
         </Card>
+        <Catalog />
       </div>
     );
   }

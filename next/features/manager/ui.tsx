@@ -1,7 +1,7 @@
 import { Badge, Button, Input, Select, Switch } from '@vibeness/ui';
 import { Blocks, ChevronRight } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { AgentMark, feature, useLive, type Account, type AgentInfo, type FeatureInfo, type Setting, type Value } from '@vibeness/sdk/window';
+import { AgentMark, feature, FolderField, useLive, type Account, type AgentInfo, type FeatureInfo, type Setting, type Value } from '@vibeness/sdk/window';
 import { Page } from '@features/desktop';
 import { Shell } from '@features/terminal';
 import './manager.css';
@@ -27,6 +27,8 @@ export default feature((v) => {
           <div role="group" aria-label={s.name}>
             <Select value={String(value)} options={s.choices!.map((c) => ({ value: c.id, label: c.name }))} onValueChange={set} />
           </div>
+        ) : s.type === 'folder' ? (
+          <div className="mgr-folder"><FolderField label={s.name} value={text} call={v.base.call} onChange={(folder) => { setText(folder); set(folder); }} /></div>
         ) : (
           <form onSubmit={(e) => { e.preventDefault(); set(text); if (s.type === 'secret') setText(''); }}>
             <Input aria-label={s.name} type={s.type === 'secret' ? 'password' : 'text'} placeholder={s.type === 'secret' && value ? 'Is set' : ''} value={text} onChange={(e) => setText(e.target.value)} />
@@ -109,17 +111,16 @@ export default feature((v) => {
     );
   }
 
-  /** What its line says, the most urgent first. */
-  function statusOf(f: FeatureInfo, error: string | null, agent: AgentInfo | undefined, account: Account | null | undefined): { tone: 'ready' | 'warn' | 'quiet'; text: string } {
-    if (f.needs === 'new') return { tone: 'warn', text: 'Waits for you' };
-    if (f.needs === 'broken') return { tone: 'warn', text: 'Does not build' };
-    if (error) return { tone: 'warn', text: 'Does not work' };
-    if (f.needs === 'changed') return { tone: 'warn', text: 'Has changed' };
-    if (f.paused) return { tone: 'warn', text: 'Paused' };
-    if (!f.on) return { tone: 'quiet', text: 'Off' };
-    if (agent?.missing) return { tone: 'quiet', text: 'Not installed' };
-    if (account?.signedIn === false) return { tone: 'warn', text: 'Not signed in' };
-    return { tone: 'ready', text: agent && account ? 'Connected' : 'On' };
+  /** What the user has to do about it, or null. The switch says whether it is on. */
+  function troubleOf(f: FeatureInfo, error: string | null, agent: AgentInfo | undefined, account: Account | null | undefined): string | null {
+    if (f.needs === 'new') return 'Waits for you to look at it';
+    if (f.needs === 'broken') return 'Does not build';
+    if (error) return 'Does not work';
+    if (f.needs === 'changed') return 'Has changed; the approved version runs';
+    if (f.paused) return 'Not running in safe mode';
+    if (!f.on) return null;
+    if (agent?.missing) return 'Not installed';
+    return account?.signedIn === false ? 'Not signed in' : null;
   }
 
   function Row({ f, error }: { f: FeatureInfo; error: string | null }) {
@@ -132,10 +133,10 @@ export default feature((v) => {
     const [refused, setRefused] = useState<string | null>(null);
     const [ended, setEnded] = useState(0);
     const account = useAccount(agents[0], `${settings} ${open} ${ended}`);
-    const status = statusOf(f, error, agents[0], account);
+    const trouble = troubleOf(f, error, agents[0], account);
     const act = (name: string, args = {}) =>
       void v.base.call(`features.${name}`, { id: f.id, ...args }).then(() => setRefused(null), (e: Error) => setRefused(e.message));
-    const about = agents.length > 0 ? (account?.name ?? '') : f.description;
+    const about = [f.description, account?.name].filter(Boolean).join(' · ');
     return (
       <tbody data-feature={f.id}>
         <tr className="mgr-row" data-open={open} onClick={() => setOpen(!open)}>
@@ -146,16 +147,15 @@ export default feature((v) => {
               {f.origin !== 'release' && <Badge variant="accent">{f.customized ? 'Your copy' : f.origin === 'project' ? 'Project' : 'Yours'}</Badge>}
             </span>
           </td>
-          <td><span className="mgr-status" data-tone={status.tone}>{status.text}</span></td>
-          <td className="mgr-about" title={about}>{about}</td>
+          <td className="mgr-about" data-trouble={trouble !== null} title={trouble ?? about}>{trouble ?? about}</td>
           <td className="mgr-on" onClick={(e) => e.stopPropagation()}>{!f.required && f.needs !== 'new' && <Switch aria-label={f.name} checked={f.on} onCheckedChange={(on) => act('set', { on })} />}</td>
           <td className="mgr-chevron"><ChevronRight size={14} aria-hidden="true" /></td>
         </tr>
-        {refused && <tr><td /><td colSpan={5}><p role="alert" className="mgr-needs">{refused}</p></td></tr>}
+        {refused && <tr><td /><td colSpan={4}><p role="alert" className="mgr-needs">{refused}</p></td></tr>}
         {open && (
           <tr className="mgr-more">
             <td />
-            <td colSpan={5}>
+            <td colSpan={4}>
               <div className="mgr-inside">
                 <p>{f.description}</p>
                 {f.paused && <p className="mgr-needs">Not running in safe mode</p>}
@@ -199,8 +199,8 @@ export default feature((v) => {
     const list = (title: string, features: FeatureInfo[]) =>
       features.length > 0 && (
         <table aria-label={title}>
-          <colgroup><col className="mgr-col-mark" /><col className="mgr-col-name" /><col className="mgr-col-status" /><col className="mgr-col-about" /><col className="mgr-col-on" /><col className="mgr-col-chevron" /></colgroup>
-          <thead><tr><th colSpan={2}>{title}</th><th>Status</th><th>{title === 'Agents' ? 'Account' : ''}</th><th>{title === 'Parts of the window' ? '' : 'On'}</th><th /></tr></thead>
+          <colgroup><col className="mgr-col-mark" /><col className="mgr-col-name" /><col className="mgr-col-about" /><col className="mgr-col-on" /><col className="mgr-col-chevron" /></colgroup>
+          <thead><tr><th colSpan={2}>{title}</th><th /><th>{title === 'Parts of the window' ? '' : 'On'}</th><th /></tr></thead>
           {features.map((f) => <Row key={f.id} f={f} error={troubles(f, failed)} />)}
         </table>
       );

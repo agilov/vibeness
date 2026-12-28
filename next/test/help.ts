@@ -19,7 +19,10 @@ export const AGENT = { command: 'node', args: [path.join(import.meta.dir, 'fake-
 const FAKES = path.join(import.meta.dir, 'fake-bin');
 if (process.env.NODE_ENV === 'test') process.env.PATH = `${FAKES}${path.delimiter}${process.env.PATH}`;
 // The same for the older Vibeness, which could be imported.
-if (process.env.NODE_ENV === 'test') process.env.VIBENESS_HOME = path.join(os.tmpdir(), 'no-older-vibeness');
+const PICK = (process.env.FAKE_PICK = path.join(os.tmpdir(), `vibeness-pick-${process.pid}`));
+/** What the user chooses in the dialog for folders. '' closes it, and 'none' stands for a computer without one. */
+export const willPick = (folder: string): void => writeFileSync(PICK, folder);
+process.on('exit', () => rmSync(PICK, { force: true }));
 /** For tests that look at what a shell says. */
 export const PLAIN_SHELL = path.join(FAKES, 'plain-shell');
 

@@ -127,7 +127,8 @@ that makes the new one of the old one, and never changes a step that was there.
 
 A feature **declares** in `feature.json` what can be set: a switch, a text, a choice, a folder or a secret. The base keeps the
 values, the page of features draws them in the row of the feature, and the feature reads them with `v.settings`. It needs no window
-half for that. With `"per": "profile"`, each profile has a value of its own.
+half for that. With `"per": "profile"`, each profile has a value of its own. A folder is chosen in the dialog of the system (`folders.pick`, only in the
+window of the owner); where there is none, its path can be written.
 
 - They stay when the feature is off, updated or replaced by a copy. A value that is not allowed any more counts as not set.
 - A **secret** goes to the core half of its feature and nowhere else. A window learns only whether there is one. Secrets are in a
@@ -165,8 +166,9 @@ Features are the same everywhere, because habits belong to the person, and the p
 - **Another login begins with the next process.** The session is then unknown there; the agent begins anew, and the window says so.
 - What new chats begin with (agent, model, effort) is kept in the profile and holds for tasks, too. The mode of the profile
   is only for chats that the owner starts, and not for those of a page.
-- There are no values that a profile inherits from another: *Copy this one* takes the settings over once, without secrets and
-  without what is in the private folder of a login.
+- **A new profile takes over nothing.** Its agents are signed in and set up anew: `"added"` in the declaration of a setting is what it is
+  in profiles other than the first, and for Claude Code and Codex that is a login of the profile alone. Whoever wants the same login chooses the
+  same folder, or signs in to the same account.
 - One login for each agent in a profile. A second account is a second profile.
 - A panel sees one profile, and cannot ask for another.
 
@@ -341,9 +343,8 @@ built. The program has the public key, and nobody else needs to check. Developme
 not at all, and the same key never makes a second one. `copy` says that the conversation belongs to somebody else: the agent goes on in a copy of it
 (`session/fork`), or begins anew.
 
-The feature `import` brings profiles, chats, groups and pins of the older Vibeness (`~/.vibeness`, or `VIBENESS_HOME`), which it only reads. Logins stay
-where they are and are only named, so that folder has to stay. A second time brings what is new; what has gone on there since is named and not
-overwritten. Chats of the agents' own programs are opened as copies: `AgentKind.sessions` finds and reads them.
+The feature `import` opens chats of the agents' own programs as copies: `AgentKind.sessions` finds and reads them. Nothing is taken over from the
+Vibeness of today.
 
 `bun run --cwd next real:import claude|codex` checks with the real agents that the memory is there and that the original learns nothing of a copy.
 

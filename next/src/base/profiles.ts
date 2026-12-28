@@ -28,6 +28,8 @@ export interface Setting {
   type: 'switch' | 'text' | 'choice' | 'folder' | 'secret';
   choices?: Array<{ id: string; name: string }>;
   default?: string | boolean;
+  /** What it is in the profiles that the user has added, if not the same. */
+  added?: string | boolean;
   /** Each profile has a value of its own. Otherwise there is one for all. */
   per?: 'profile';
   /** Shown only while another one has this value. */
@@ -71,7 +73,8 @@ export function settingsOf({ settings = [] }: { settings?: unknown }): Setting[]
 const fits = ({ type, choices }: Setting, value: unknown): value is Value =>
   type === 'switch' ? typeof value === 'boolean' : typeof value === 'string' && (type !== 'choice' || choices!.some((c) => c.id === value));
 
-const usual = (s: Setting): Value => (fits(s, s.default) ? s.default : s.type === 'switch' ? false : s.type === 'choice' ? s.choices![0]!.id : '');
+/** The first profile is the user at this computer. Another one begins with nothing of it. */
+const usual = (s: Setting, profile: string): Value => (profile !== FIRST && fits(s, s.added) ? s.added : fits(s, s.default) ? s.default : s.type === 'switch' ? false : s.type === 'choice' ? s.choices![0]!.id : '');
 
 /** The profiles, and what the user has set for each. What the settings mean is known only to their features. */
 export class Profiles {
@@ -138,16 +141,14 @@ export class Profiles {
     return found;
   }
 
-  /** With `like`, it begins with the settings of another one. Logins and secrets are never copied. */
-  add({ name, like, ...own }: { name: string; like?: string } & Partial<Pick<Profile, 'color' | 'icon' | 'folder'>>): string {
+  /** It takes over nothing from another one: agents are signed in and set up anew. */
+  add({ name, ...own }: { name: string } & Partial<Pick<Profile, 'color' | 'icon' | 'folder'>>): string {
     if (!name?.trim()) throw new Error('The profile needs a name');
-    const from = like === undefined ? null : this.get(like);
     // Never one that was used before: chats of a lost profile would wake up with this login.
     const id = `p-${randomUUID().slice(0, 13)}`;
     const looks = looksOf(own);
-    const profile: Profile = { id, name: name.trim(), color: COLORS[this.list.get().length % COLORS.length]!, folder: from?.folder ?? this.folder, ...looks, agent: from?.agent, wants: from?.wants ?? {} };
-    const settings = this.settings.get();
-    this.save({ profiles: [...this.list.get(), profile], settings: from ? { ...settings, [id]: settings[from.id] ?? {} } : settings });
+    const profile: Profile = { id, name: name.trim(), color: COLORS[this.list.get().length % COLORS.length]!, folder: this.folder, wants: {}, ...looks };
+    this.save({ profiles: [...this.list.get(), profile] });
     return id;
   }
 
@@ -189,7 +190,7 @@ export class Profiles {
       settings.map((s) => {
         const values = (s.type === 'secret' ? this.secrets : this.settings).get();
         const value = values[s.per ? profile : ALL]?.[feature]?.[s.id];
-        return [s.id, fits(s, value) ? value : usual(s)];
+        return [s.id, fits(s, value) ? value : usual(s, s.per ? profile : FIRST)];
       }),
     );
   }

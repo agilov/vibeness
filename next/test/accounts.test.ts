@@ -129,8 +129,7 @@ test('signing in from the page of features, in the login of the profile', async 
   await page.keyboard.type('ann@work.example');
   await page.keyboard.press('Enter');
   await claude.getByText('Signed in: ann@work.example · max').waitFor();
-  await line(page, 'claude').getByText('Connected').waitFor();
-  await line(page, 'claude').getByTitle('ann@work.example · max').waitFor({ state: 'attached' });
+  await line(page, 'claude').getByText('with your own login · ann@work.example · max').waitFor();
   expect(readFileSync(loginOf('claude'), 'utf8')).toBe('ann@work.example');
   await shot(page, 'signed-in');
   // Another profile, another login.

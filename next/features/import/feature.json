@@ -1,1 +1,1 @@
-{ "id": "import", "name": "Import", "description": "Brings chats and profiles of the older Vibeness, and chats of the programs of the agents", "api": 1 }
+{ "id": "import", "name": "Import", "description": "Chats you had in the programs of the agents, such as Claude Code in a terminal", "api": 1 }

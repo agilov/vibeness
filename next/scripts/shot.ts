@@ -148,7 +148,7 @@ const SCREENS: Record<string, (page: Page, core: Remote) => Promise<unknown>> = 
   },
   import: async (page) => {
     await settings(page, 'Import chats');
-    await page.getByRole('list', { name: 'Profiles' }).waitFor();
+    await page.getByLabel('Search chats').waitFor();
   },
   websites: async (page, core) => {
     await websites(core);
@@ -174,19 +174,8 @@ const program = new Program({ home: path.join(folder, 'home'), key: publicOf(key
 // The shell of whoever takes the pictures is their own matter.
 writeFileSync(path.join(folder, '.bash_profile'), "PS1='acme-shop $ '\n");
 // Nothing of theirs is to be seen on the pictures either.
-for (const name of ['VIBENESS_HOME', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME']) delete process.env[name];
+for (const name of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME']) delete process.env[name];
 Object.assign(process.env, { SHELL: '/bin/bash', HOME: folder, BASH_SILENCE_DEPRECATION_WARNING: '1' });
-// An older Vibeness, to be imported.
-const older = (id: string, providerId: string) => ({ id, createdAt: Date.now(), customTitle: id, session: { providerId, sessionId: id, messages: [{ id: 'u', role: 'user', createdAt: Date.now(), parts: [{ type: 'text', text: id }] }] } });
-const files = {
-  'profiles.json': { profiles: [{ id: 'default', name: 'Personal', color: '#8b5cf6' }, { id: 'work', name: 'Work', icon: '💼' }] },
-  'threads/default.json': { version: 1, threads: [older('Plan the garden', 'claude'), older('Fix the lamp', 'codex')] },
-  'threads/work.json': { version: 1, threads: [older('Write the offer', 'pi')] },
-};
-for (const [name, value] of Object.entries(files)) {
-  mkdirSync(path.dirname(path.join(folder, '.vibeness', name)), { recursive: true });
-  writeFileSync(path.join(folder, '.vibeness', name), JSON.stringify(value));
-}
 await program.start();
 const core = new Remote(program.url, program.token);
 await core.call('profiles.change', { id: 'default', folder: project });

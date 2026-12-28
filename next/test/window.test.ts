@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node
 import path from 'node:path';
 import { Program } from '../src/program/program.ts';
 import { startSite, SITE } from './devtools.ts';
-import { AGENT, drop, freePort, releases, Remote, repository, startCore, temp, writeFeature, openSettings, openPanel, pickProfile } from './help.ts';
+import { AGENT, drop, freePort, releases, Remote, repository, startCore, temp, writeFeature, openSettings, openPanel, pickProfile, willPick } from './help.ts';
 
 /** Pictures go here when it is set. */
 const SHOTS = process.env.SHOTS;
@@ -251,6 +251,11 @@ test('two profiles in the window, and another window beside it', async () => {
   await openSettings(page, 'Profiles');
   await page.getByRole('button', { name: 'New profile' }).click();
   await page.getByLabel('Profile name').fill('Work');
+  // Nothing is taken over, the folder neither.
+  expect(await page.getByRole('button', { name: 'Create', exact: true }).isDisabled()).toBe(true);
+  willPick(home);
+  await page.getByRole('button', { name: 'Default folder: not chosen' }).click();
+  await page.getByRole('button', { name: `Default folder: ${home}` }).waitFor();
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await page.getByRole('form', { name: 'Work' }).waitFor();
   await shot(page, 'profiles');
@@ -264,12 +269,8 @@ test('two profiles in the window, and another window beside it', async () => {
   await claude.getByText('In the profile Work').waitFor();
   expect(await claude.getByLabel('Folder').count()).toBe(0);
   await pick('Login', 'In a folder I choose');
-  await claude.getByLabel('Folder').fill('/not/there');
-  await claude.getByRole('button', { name: 'Save' }).click();
-  await claude.getByText('There is no folder /not/there').waitFor();
-  await claude.getByLabel('Folder').fill(home);
-  await claude.getByRole('button', { name: 'Save' }).click();
-  await claude.getByRole('alert').waitFor({ state: 'detached' });
+  await claude.getByRole('button', { name: 'Folder: not chosen' }).click();
+  await claude.getByRole('button', { name: `Folder: ${home}` }).waitFor();
   await shot(page, 'feature-settings');
 
   await page.getByRole('button', { name: 'New chat' }).click();
@@ -295,8 +296,7 @@ test('two profiles in the window, and another window beside it', async () => {
   await model('SMALL').waitFor();
   await pick('Profile', 'Work');
   await model('BIG').waitFor();
-  // The folder that is not there.
-  expect(problems).toEqual([expect.stringContaining('500')]);
+  expect(problems).toEqual([]);
   await page.close();
   await running.stop();
 }, 30_000);

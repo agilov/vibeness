@@ -14,6 +14,7 @@ import { point, type AddOptions, type Choices, type Entry, type Point, type Verd
 
 export { cell, CHIP, derived, EMPTY as NO_CHAT, hostOf, isActive, point, statusOf, wordsOf };
 export { isMac, isShortcut, shortcut } from './keys.ts';
+export { FolderField } from './folder.tsx';
 export { AgentMark } from './mark.tsx';
 export { keepInView, usePopover } from './popover.ts';
 export type { Account, AddOptions, AgentCommand, AgentInfo, Ask, Cell, Chat, ChatStatus, ChatSummary, Choices, Client, Chip, Entry, FeatureInfo, HostInfo, NewChip, Message, Option, Part, PlanEntry, Point, Profile, Readable, Rpc, Setting, Settings, Subagent, SubagentSummary, Value, Verdict };

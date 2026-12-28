@@ -144,27 +144,6 @@ export function chatsIn(items: SidebarItem[]): string[] {
   return items.flatMap((item) => (isGroup(item) ? chatsIn(item.items) : [item.chat]));
 }
 
-/** Puts chats where `from` has them, with their groups, and each behind the one before it there. What has a place keeps it. */
-export function adopt(layout: SidebarLayout, from: SidebarLayout): SidebarLayout {
-  const put = (area: Area, group: string | null, items: SidebarItem[]): void =>
-    items.forEach((item, i) => {
-      if (isGroup(item) && chatsIn(item.items).length === 0) return;
-      if (!find(layout, idOf(item))) {
-        const at = group === null ? { area } : find(layout, group)!;
-        const list = listOf(layout, { area: at.area, group });
-        const placeOf = (other: SidebarItem | undefined) => (other ? list.findIndex((known) => idOf(known) === idOf(other)) : -1);
-        const before = items.slice(0, i).findLast((other) => placeOf(other) !== -1);
-        const after = items.slice(i + 1).find((other) => placeOf(other) !== -1);
-        const index = before ? placeOf(before) + 1 : after ? placeOf(after) : area === 'pinned' ? list.length : 0;
-        layout = change(layout, at.area, group, (all) => insert(all, index, isGroup(item) ? { ...item, items: [] } : item));
-      }
-      if (isGroup(item)) put(area, item.group, item.items);
-    });
-  put('pinned', null, from.pinned);
-  put('items', null, from.items);
-  return layout;
-}
-
 /** Gives a place to the chats that have none. `chats`: the newest first. */
 export function placeNew(layout: SidebarLayout, chats: string[]): SidebarLayout {
   const known = new Set(chatsIn([...layout.pinned, ...layout.items]));
