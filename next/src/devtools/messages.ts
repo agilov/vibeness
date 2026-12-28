@@ -8,6 +8,8 @@ export interface ShellState {
   dock: Dock;
   /** Only the crystal is to be seen. */
   folded: boolean;
+  /** Pixels that the buttons of the window take from the ends of the header, where the page fills the whole window. */
+  clear?: { left: number; right: number };
 }
 
 export interface Picked {

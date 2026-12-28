@@ -184,7 +184,7 @@ test('everybody sees only what is theirs', async () => {
   const seen = await project.states();
   expect(seen['base.chats'].map((c: any) => c.id)).toEqual([mine]);
   expect(Object.keys(seen)).not.toContain('tasks.all');
-  expect(seen['base.features'].map((f: any) => f.id).sort()).toEqual(['choices', 'composer', 'feed', 'notes']);
+  expect(seen['base.features'].map((f: any) => f.id).sort()).toEqual(['changes', 'choices', 'composer', 'feed', 'notes']);
 
   for (const [client, action, args] of [
     [project, 'chats.send', { chat: other, text: 'x' }],

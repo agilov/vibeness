@@ -1,0 +1,28 @@
+.chg { flex: none; box-sizing: border-box; width: 100%; margin: 2px 0 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-surface); overflow: hidden; }
+.chg button { font-family: inherit; cursor: pointer; }
+.chg button:disabled { cursor: default; }
+.chg > header { display: flex; align-items: center; gap: 4px; padding: 2px 4px 2px 2px; }
+.chg > header > button:first-child { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; padding: 6px 8px; border: 0; background: none; color: var(--text-secondary); font-size: var(--font-size-sm); line-height: var(--leading-sm); text-align: left; }
+.chg > header > button:first-child:hover { color: var(--text-primary); }
+.chg > header > button:first-child > span:first-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chg > header svg { flex: none; }
+.chg > header [aria-expanded='true'] > svg { transform: rotate(90deg); }
+.chg[data-undone='true'] > header > button:first-child { color: var(--text-muted); }
+.chg[data-undone='true'] > header > button:first-child > span:first-of-type { text-decoration: line-through; }
+.chg-count { flex: none; font-family: var(--font-mono); font-size: var(--font-size-xs); line-height: var(--leading-xs); color: var(--text-muted); }
+.chg-count ins { color: var(--success); text-decoration: none; }
+.chg-count del { color: var(--danger); text-decoration: none; }
+.chg-undo { display: inline-flex; flex: none; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border: 1px solid transparent; border-radius: var(--radius-sm); background: none; color: var(--text-secondary); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.chg-undo:hover:not(:disabled) { border-color: var(--border); background: var(--bg-hover); color: var(--text-primary); }
+.chg-undo:disabled { opacity: 0.5; }
+.chg > p { margin: 0; padding: 4px 10px 8px; color: var(--danger); font-size: var(--font-size-sm); line-height: var(--leading-sm); overflow-wrap: anywhere; }
+.chg ul { margin: 0; padding: 0; border-top: 1px solid var(--border); list-style: none; }
+.chg li > button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 10px; border: 0; background: none; color: var(--text-primary); font-size: var(--font-size-sm); line-height: var(--leading-sm); text-align: left; }
+.chg li > button:hover:not(:disabled) { background: var(--bg-hover); }
+/* The end of a path says more than its beginning. */
+.chg li > button > span:first-child { flex: 1; min-width: 0; overflow: hidden; direction: rtl; text-align: left; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: plaintext; }
+.chg pre { max-height: 320px; margin: 0; padding: 6px 0; overflow: auto; border-block: 1px solid var(--border); background: var(--bg-code); font-family: var(--font-mono); font-size: var(--font-size-xs); line-height: var(--leading-xs); }
+.chg pre span { display: block; width: max-content; min-width: 100%; box-sizing: border-box; padding: 0 10px; white-space: pre; }
+.chg pre [data-kind='add'] { background: var(--success-bg); color: var(--success); }
+.chg pre [data-kind='remove'] { background: var(--danger-bg); color: var(--danger); }
+.chg pre [data-kind='place'] { color: var(--text-muted); }

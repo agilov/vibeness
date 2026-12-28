@@ -728,7 +728,8 @@ export class Core {
     this.offer(null, 'agents.ask', {
       feature: null,
       run: ({ agent }: { agent: string }, client, profile) => {
-        if (client.kind !== 'owner') throw new Refused(403, 'Only in the window of the owner');
+        // A page may begin chats with it, and nothing is said here.
+        if (client.kind !== 'owner' && !this.kindOf(agent).value.careful) throw new Refused(403, 'Not for a page');
         return this.askAgent(agent, profile);
       },
     });

@@ -17,6 +17,8 @@ export { isMac, isShortcut, shortcut } from './keys.ts';
 export { FolderField } from './folder.tsx';
 export { AgentMark } from './mark.tsx';
 export { keepInView, usePopover } from './popover.ts';
+/** What the panel of Web DevTools and the script in the page say to each other. */
+export type { Dock, Picked, ShellState, ToPage, ToPanel } from '../devtools/messages.ts';
 export type { Account, AddOptions, AgentCommand, AgentInfo, Ask, Cell, Chat, ChatStatus, ChatSummary, Choices, Client, Chip, Entry, FeatureInfo, HostInfo, NewChip, Message, Option, Part, PlanEntry, Point, Profile, Readable, Rpc, Setting, Settings, Subagent, SubagentSummary, Value, Verdict };
 
 /** A message that is being written: `CHIP` in the text stands for the next of the chips. */

@@ -212,8 +212,8 @@ export interface Tool {
 }
 export const AgentTool = point.map<Tool>('base.tool');
 
-/** Something to tell the agent with a message. Features add to a message; none can change it. */
-export const PromptContext = point.list<(chat: Chat) => string | null | undefined>('base.context');
+/** Something to tell the agent with a message. Features add to a message; none can change it. One that takes longer than a second is not waited for. */
+export const PromptContext = point.list<(chat: Chat) => string | null | undefined | Promise<string | null | undefined>>('base.context');
 
 /** May this chat be removed? */
 export const CanRemoveChat = point.decision<ChatSummary>('base.can-remove-chat');
