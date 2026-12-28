@@ -1,0 +1,15 @@
+.otp-fill, .otp-page { display: grid; gap: 8px; font-size: var(--font-size-sm); line-height: var(--leading-sm); color: var(--text-primary); }
+.otp-fill { margin-bottom: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-surface); justify-items: start; }
+.otp-fill header { display: flex; align-items: center; justify-content: space-between; width: 100%; }
+.otp-fill p, .otp-page p { margin: 0; color: var(--text-secondary); }
+.otp-fill label, .otp-edit label { display: grid; gap: 4px; width: 100%; }
+.otp-choices, .otp-bar, .otp-edit footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.otp-page { gap: 16px; }
+.otp-page h1 { margin: 0; font-size: var(--font-size-2xl); line-height: var(--leading-2xl); }
+.otp-page ul { display: grid; margin: 0; padding: 0; list-style: none; }
+.otp-page li { border-top: 1px solid var(--border); }
+.otp-row { display: flex; align-items: center; gap: 8px; padding: 10px 0; }
+.otp-row > span { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--text-secondary); }
+.otp-row b { font-weight: 500; color: var(--text-primary); }
+.otp-edit { display: grid; gap: 10px; padding: 12px 0; }
+.otp-edit small, .otp-row code { color: var(--text-muted); font-size: var(--font-size-xs); line-height: var(--leading-xs); }

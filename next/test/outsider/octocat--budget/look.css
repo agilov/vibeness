@@ -1,0 +1,7 @@
+.obu-banner { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--warning-border); background: var(--warning-bg); color: var(--text-primary); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.obu-banner > svg { flex: none; color: var(--warning); }
+.obu-banner > span { flex: 1; min-width: 0; }
+.obu-banner small, .obu-look small { color: var(--text-secondary); font-size: var(--font-size-xs); line-height: var(--leading-xs); }
+.obu-mark { display: inline-flex; color: var(--text-muted); }
+.obu-mark[data-over='true'] { color: var(--warning); }
+.obu-look { display: grid; gap: 10px; padding: 8px 0; font-size: var(--font-size-sm); line-height: var(--leading-sm); }

@@ -1,0 +1,9 @@
+{
+  "id": "octocat--budget", "name": "Budget", "version": "1.0.0", "api": 1,
+  "description": "Counts messages and tokens, and says when a chat or a day has had enough",
+  "author": "Octo Cat", "license": "MIT", "repository": "https://github.com/octocat/budget", "keywords": ["tokens", "limit"],
+  "settings": [
+    { "id": "chat_messages", "name": "Messages in a chat", "about": "A number. Nothing or 0 is no limit", "type": "text", "default": "50" },
+    { "id": "day_tokens", "name": "Tokens in a day, about", "about": "A number. They are estimated from the length of what was said", "type": "text", "default": "0", "per": "profile" }
+  ]
+}

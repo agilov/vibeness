@@ -228,7 +228,7 @@ test('a removed chat does not come back, and a feature may write in one while it
   }
   const { id } = await (await core()).say('kept').catch(() => ({ id: '' }));
   void first;
-  writeFeature(user(), 'greets', { 'core.ts': `import { feature } from '@vibeness/sdk'; export default feature((v) => { const n = v.state('n', 0); n.set(n.get() + 1); return v.chats.has('${id}') && v.chats.send('${id}', 'start ' + n.get()); });` });
+  writeFeature(user(), 'greets', { 'core.ts': `import { feature } from '@vibeness/sdk'; export default feature((v) => { const n = v.state('n', 0); n.set(n.get() + 1); return v.chats.list.get().some((c) => c.id === '${id}') && v.chats.send('${id}', 'start ' + n.get()); });` });
   await accept(owner, 'greets');
   for (const stop of stops.splice(0)) await stop();
   const again = await core();

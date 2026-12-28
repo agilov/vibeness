@@ -177,7 +177,9 @@ declared. The build on the computer of the user from sources that can be read. A
 1. ~~Before the release: the table in section 1, the public types as a file, the first features of the museum.~~ Done.
 2. **With the release:** `api --released`, `@vibeness/sdk` on npm, the template.
 3. **After it:** the repository of the hub, the check, the site, *Find more*. First with two or three features that we make ourselves *outside* of our
-   repository. If one of them needs something internal, the API is not finished, and we learn it before others do. **At least one of them is best made before the release**, while everything can still be changed.
+   repository. If one of them needs something internal, the API is not finished, and we learn it before others do. Three were made that way on Dec 28, 2026, by an agent that knew
+   only the documents (`next/test/outsider`: git status, prompt templates, a budget). They work, and what they lacked is in the API now, or can be added: search results that run a command,
+   tokens of a message, a point for an answer that is done, opening the settings of a feature.
 4. **When there is a need:** a process for each feature, permissions that hold, search on a server.
 
 ## 7. For you to decide

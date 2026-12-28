@@ -21,7 +21,7 @@ afterAll(async () => {
 });
 /** An agent that says which tool it asks for. */
 const SITE_AGENT = {
-  'core.ts': `import { AgentKind, AgentTool, feature } from '@vibeness/sdk';
+  'core.ts': `import { AgentKind, AgentTool, feature } from '@vibeness/sdk/internal';
     export default feature((v) => {
       const about = { title: 'Named', careful: { mode: 'ask' }, command: () => (${JSON.stringify({ command: AGENT.command, args: [...AGENT.args, '--offers', 'config'] })}) };
       v.add(AgentKind, { ...about, toolOf: (call) => /^mcp__vibeness__(.+)$/.exec(call._meta?.claudeCode?.toolName ?? '')?.[1] ?? null }, { name: 'agent' });

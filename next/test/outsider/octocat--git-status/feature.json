@@ -1,0 +1,10 @@
+{
+  "id": "octocat--git-status", "name": "Git status", "version": "1.0.0", "api": 1,
+  "description": "The branch and the changed files of the folder of the chat",
+  "author": "Octo Cat", "license": "MIT", "repository": "https://github.com/octocat/git-status", "keywords": ["git"],
+  "uses": { "programs": ["git"] },
+  "settings": [
+    { "id": "ask", "name": "What the agent is told to commit", "type": "text", "default": "Commit the changes in this folder. Look at them first, and write a short message that says why." },
+    { "id": "untracked", "name": "Show new files", "about": "Files that git does not know yet", "type": "switch", "default": true }
+  ]
+}

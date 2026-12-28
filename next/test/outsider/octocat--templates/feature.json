@@ -1,0 +1,5 @@
+{
+  "id": "octocat--templates", "name": "Templates", "version": "1.0.0", "api": 1,
+  "description": "Prompts that you write again and again, with places to fill in",
+  "author": "Octo Cat", "license": "MIT", "repository": "https://github.com/octocat/templates", "keywords": ["prompts"]
+}

@@ -23,7 +23,7 @@ beforeAll(async () => {
   // An agent that says itself which tool it asks for, as the real ones do.
   mkdirSync(path.join(project, '.vibeness/features/honest'), { recursive: true });
   writeFileSync(path.join(project, '.vibeness/features/honest/feature.json'), JSON.stringify({ id: 'honest', name: 'Honest', description: '', api: 1, clients: ['project'] }));
-  writeFileSync(path.join(project, '.vibeness/features/honest/core.ts'), `import { AgentKind, feature } from '@vibeness/sdk';
+  writeFileSync(path.join(project, '.vibeness/features/honest/core.ts'), `import { AgentKind, feature } from '@vibeness/sdk/internal';
 export default feature((v) => v.add(AgentKind, { title: 'Honest', careful: { mode: 'ask' }, command: () => (${JSON.stringify({ ...AGENT, args: [...AGENT.args, '--offers', 'config'] })}), toolOf: (call) => /^mcp__vibeness__(.+)$/.exec(call._meta?.claudeCode?.toolName ?? '')?.[1] ?? null }, { name: 'agent' }));`);
   site = await startSite(await buildRelease(path.join(folder, 'r'), '1'), home, project);
   browser = await chromium.launch();

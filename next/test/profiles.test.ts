@@ -212,7 +212,7 @@ test('nothing starts with a login that is in doubt', async () => {
   const work = await owner.call<string>('profiles.add', { name: 'Work' });
   const { id } = await say(owner, 'hello', { profile: work });
   writeFeature(path.join(home, 'user-features'), 'mine', {
-    'core.ts': "import { AgentKind, feature } from '@vibeness/sdk'; export default feature((v) => v.add(AgentKind, { title: 'Mine', command: () => ({ missing: 'x' }), env: () => { throw new Error('no idea'); } }));",
+    'core.ts': "import { AgentKind, feature } from '@vibeness/sdk'; export default feature((v) => v.add(AgentKind, { title: 'Mine', command: () => ({ missing: 'x' }), env: () => { throw new Error('no idea'); } }, { name: 'agent' }));",
   });
   await accept(owner, 'mine');
   expect((await say(owner, 'hello', {})).error).toBe('Mine: no idea');
