@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "bun scripts/dev.ts",
     "app": "bun scripts/app.ts",
+    "server": "bun scripts/server.ts",
     "shot": "bun scripts/shot.ts",
     "release": "bun scripts/release.ts",
     "pack": "bun scripts/pack.ts",
