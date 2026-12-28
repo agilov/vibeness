@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { BroughtChat } from '../base/bring.ts';
 import type { Chat, ChatSummary, JournalLine, Origin } from '../base/chat.ts';
 import type { Client } from '../base/clients.ts';
+import type { FeatureInfo } from '../base/features.ts';
 import type { Profile, Settings } from '../base/profiles.ts';
 import type { Terminals } from '../base/terminals.ts';
 import type { Cell, Readable } from '../kernel/cell.ts';
@@ -18,7 +19,7 @@ export type { BroughtChat, BroughtSubagent, BroughtTurn } from '../base/bring.ts
 export type { Part } from '../base/chat.ts';
 export type { NewChip } from '../base/chats.ts';
 export { point };
-export type { AddOptions, Cell, Chat, ChatSummary, Client, JournalLine, Offer, Point, Profile, Readable, Releases, Settings };
+export type { AddOptions, Cell, Chat, ChatSummary, Client, FeatureInfo, JournalLine, Offer, Point, Profile, Readable, Releases, Settings };
 
 export interface StateOptions<T> {
   /** What a client other than the owner gets to see. */
@@ -63,6 +64,8 @@ export interface CoreApi {
     /** Changes the core, and this feature ends with it. Fails if the core stays. */
     use(version: string): Promise<void>;
   } | null;
+  /** All there are, and what is wrong with them. */
+  features: Readable<FeatureInfo[]>;
   chats: {
     /** Of this computer. */
     list: Readable<ChatSummary[]>;
@@ -70,6 +73,8 @@ export interface CoreApi {
     everywhere: Readable<ChatSummary[]>;
     get(id: string): Chat;
     has(id: string): boolean;
+    /** What a client may do with a chat. A page only reads those of the owner. */
+    may(client: Client, id: string, what: 'read' | 'write'): boolean;
     /** Without an agent or wants, those of the profile. `from`: it is for somebody else, and its agent is limited. */
     create(chat: { profile: string; folder: string; title: string; agent?: string; wants?: Record<string, string>; from?: Origin }): string;
     send(id: string, text: string): Promise<string>;

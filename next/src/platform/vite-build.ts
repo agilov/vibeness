@@ -6,7 +6,7 @@ import { SHARED, Sources, TEXT, type Build } from './builder.ts';
 
 /** On Node, in a dev server: features of the project are built by the Vite that is there anyway. */
 export const viteBuild = (project: string): Build => async (folder, aliases) => {
-  const found = createRequire(path.join(project, 'package.json')).resolve('vite');
+  const found = findVite(project);
   const vite = (await import(pathToFileURL(found).href)) as typeof import('vite');
   const sources = new Sources(folder, aliases);
   const half = async (file: string, browser: boolean) => {
@@ -52,6 +52,18 @@ export const viteBuild = (project: string): Build => async (folder, aliases) => 
   const [core, ui] = await Promise.all([half('core.ts', false), half('ui.tsx', true)]);
   return { core: core.js, ui: ui.js, css: ui.css, sources: sources.files };
 };
+
+/** That of the project, or the one that came with DevTools: there may be a server without Vite. */
+function findVite(project: string): string {
+  for (const from of [path.join(project, 'package.json'), import.meta.url]) {
+    try {
+      return createRequire(from).resolve('vite');
+    } catch {
+      // Not there.
+    }
+  }
+  throw new Error('Features of a project are built by Vite, and it is not installed');
+}
 
 /** What styles import, Vite reads by itself and tells nobody. */
 function readStyles(file: string, sources: Sources, seen = new Set<string>()): string {

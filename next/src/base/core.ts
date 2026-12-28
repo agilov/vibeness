@@ -20,8 +20,8 @@ import type { Judgement } from './acp.ts';
 import { summaryOf, type Chat, type ChatEvent, type ChatSummary, type Command, type JournalLine, type Option, type Rpc } from './chat.ts';
 import { Chats, type NewChat, type NewChip } from './chats.ts';
 import { readData, writeData } from './data.ts';
-import { OWNER, seesChat, seesFolder, startsIn, type Client } from './clients.ts';
-import { Features, type FeatureInfo, type Origin, type Resolved } from './features.ts';
+import { mayWrite, OWNER, seesChat, seesFolder, startsIn, type Client } from './clients.ts';
+import { Features, type FeatureInfo, type Origin, type Place, type Resolved } from './features.ts';
 import { Terminals } from './terminals.ts';
 import { probe } from './probe.ts';
 import { FIRST, Profiles, type Profile, type Settings } from './profiles.ts';
@@ -419,7 +419,7 @@ export class Core {
     await this.chats.resume();
     await this.options.agents.keep(this.chats.runs);
     await this.devices?.open();
-    for (const folder of [this.features.userFolder, this.features.projectFolder]) if (folder && existsSync(folder)) this.watch(folder);
+    for (const folder of [this.features.userFolder, this.options.trustProject ? this.features.openProject() : null]) if (folder) this.watch(folder);
     // Watching begins a moment after it was asked for, and nobody tells of what changes until then.
     this.secondLook = setTimeout(() => void this.refresh(), 1_000);
   }
@@ -549,6 +549,7 @@ export class Core {
       },
       terminals: this.terminals,
       releases: this.options.releases ?? null,
+      features: followed(this.infos),
       every: (ms, run) => {
         const timer = setInterval(() => void Promise.resolve().then(run).catch(failed), ms);
         scope.onStop(() => clearInterval(timer));
@@ -559,6 +560,7 @@ export class Core {
         everywhere: followed(this.everywhere),
         get: (chat) => chats.get(chat),
         has: (chat) => chats.has(chat),
+        may: (client, chat, what) => chats.has(chat) && seesChat(client, chats.get(chat)) && (what === 'read' || mayWrite(client, chats.get(chat))),
         create: (chat) => this.create(chat, OWNER),
         send: (chat, text) =>
           this.send(chat, text).catch((error: object) => {
@@ -658,13 +660,13 @@ export class Core {
     share('base.chats', this.everywhere, (all: ChatSummary[], client) =>
       all.filter((c) => (hostOf(c.id) === null || isWindow(client)) && seesChat(client, c)),
     );
+    const readOnly = () => new Refused(403, 'This is a chat of the owner. Here it can only be read');
     const chat = <A extends { chat: string }>(name: string, run: (args: A, client: Client, call?: string) => unknown) =>
       this.offer(null, `chats.${name}`, {
         feature: null,
         run: (args: A, client, _, call) => {
           if (!this.chats.has(args.chat) || !seesChat(client, this.chats.get(args.chat))) throw new Refused(404, 'There is no such chat');
-          // Its agent may do what the owner has allowed for themself.
-          if (client.kind === 'project' && !client.answers && !this.chats.get(args.chat).from) throw new Refused(403, 'This is a chat of the owner. Here it can only be read');
+          if (!mayWrite(client, this.chats.get(args.chat))) throw readOnly();
           return run(args, client, call);
         },
       });
@@ -730,6 +732,8 @@ export class Core {
         return this.askAgent(agent, profile);
       },
     });
+    /** Whoever installs an agent looks again. It says nothing that is not in the list anyway. */
+    this.offer(null, 'base.look', { feature: null, run: () => this.lookAtAgents() });
     this.offer(null, 'agents.account', {
       feature: null,
       run: ({ agent }: { agent: string }, client, profile) => {
@@ -754,13 +758,20 @@ export class Core {
           return run(args, profile);
         },
       });
-    owner<{ chat: string; sure?: boolean }>('chats.remove', async ({ chat, sure }) => {
+    chat<{ chat: string; sure?: boolean }>('remove', async ({ chat, sure }) => {
       const { verdict, reasons } = await this.points.read(CanRemoveChat).get()(summaryOf(this.chats.get(chat)));
       if (verdict === 'allow' || (verdict === 'ask' && sure)) await this.chats.remove(chat);
       return { removed: !this.chats.has(chat), verdict, reasons };
     });
-    owner<{ chat: string }>('chats.restore', ({ chat }) => this.chats.restore(chat));
-    owner<{ chat: string; title: string }>('chats.rename', ({ chat, title }) => this.chats.rename(chat, title));
+    this.offer(null, 'chats.restore', {
+      feature: null,
+      run: ({ chat }: { chat: string }, client) => {
+        const was = this.chats.removed(chat);
+        if (client.kind !== 'owner' && !(was && seesChat(client, was) && mayWrite(client, was))) throw new Refused(404, 'This chat cannot be brought back');
+        this.chats.restore(chat);
+      },
+    });
+    chat<{ chat: string; title: string }>('rename', ({ chat, title }) => this.chats.rename(chat, String(title).slice(0, 200)));
     const change = <A>(name: string, run: (args: A) => unknown) =>
       owner<A>(`features.${name}`, async (args) => {
         try {
@@ -776,6 +787,21 @@ export class Core {
     change<{ id: string }>('customize', ({ id }) => this.features.customize(id));
     change<{ id: string }>('restore', ({ id }) => this.features.restore(id));
     change<Parameters<Features['choose']>[0]>('choose', (choices) => this.features.choose(choices));
+    /** They run without a question here, and git or `removed` knows what was before. So this harms nothing that the page could not. */
+    const inProject = <A>(name: string, run: (args: A) => unknown) =>
+      this.offer(null, `project.${name}`, {
+        feature: null,
+        run: async (args: A, client) => {
+          const { project, trustProject } = this.options;
+          if (!trustProject || !project || !seesFolder(client, project)) throw new Refused(403, 'Only in the dev server of the project');
+          const done = await run(args);
+          await this.refresh();
+          return done;
+        },
+      });
+    inProject<{ id: string; at: Place }>('place', ({ id, at }) => this.features.place(id, at));
+    inProject<{ id: string }>('remove', ({ id }) => this.features.putAside(id));
+    inProject<{ name: string }>('restore', ({ name }) => this.features.bringBack(name));
     owner<{ at?: string }>('folders.pick', ({ at }) => pickFolder(at));
     owner<Parameters<Profiles['add']>[0]>('profiles.add', (profile) => this.profiles.add(profile));
     owner<{ id: string; sure?: boolean }>('profiles.remove', async ({ id, sure }) => {
@@ -927,9 +953,8 @@ export class Core {
 
   // ── Connections ──
 
-  /** A key for somebody other than the owner. */
-  admit(client: Client): string {
-    const token = randomBytes(24).toString('hex');
+  /** A key for somebody other than the owner. `token`: the one that they had from the core before. */
+  admit(client: Client, token = randomBytes(24).toString('hex')): string {
     this.clients.set(token, client);
     return token;
   }
@@ -942,8 +967,8 @@ export class Core {
   private clientOf(req: IncomingMessage, url: URL): Client {
     const client = this.clients.get(String(req.headers['x-token'] ?? url.searchParams.get('token')));
     if (!client) throw new Refused(403, 'Unknown client');
-    const origin = req.headers.origin;
-    if (origin && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) throw new Refused(403, 'Not from this website');
+    const { origin, 'sec-fetch-site': site } = req.headers;
+    if (site === 'cross-site' || (origin && !/^https?:\/\/(([\w-]+\.)*localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))) throw new Refused(403, 'Not from this website');
     return client;
   }
 

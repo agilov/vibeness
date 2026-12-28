@@ -29,7 +29,8 @@ export interface Draft {
 
 export interface WindowApi {
   readonly id: string;
-  add<V, R>(point: Point<V, R>, value: V, options?: AddOptions): void;
+  /** It goes with the feature, or earlier with what is returned. */
+  add<V, R>(point: Point<V, R>, value: V, options?: AddOptions): () => void;
   read<V, R>(point: Point<V, R>): Readable<R>;
   /** The state `name` of the half in the core, for the profile of the window if there is one for each. Undefined until it has arrived. */
   live<T>(name: string): Readable<T | undefined>;
@@ -115,6 +116,8 @@ export const Feed = point.one<ComponentType<{ chat: Chat }>>('window.feed');
 export const Composer = point.one<ComponentType<{ chat: Chat | null }>>('window.composer');
 /** Something the user can do, by name. */
 export const Command = point.map<{ title: string; keys?: string; run(): void }>('window.command');
+/** What else can be done with a chat. Whoever lists chats shows it in their menu. */
+export const ChatAction = point.map<{ title: string; about?: string; icon: ComponentType<{ size?: number; className?: string }>; isFor(chat: ChatSummary): boolean; run(chat: string): void }>('window.chat-action');
 
 export function useLive<T>(source: Readable<T>): T {
   return useSyncExternalStore(source.subscribe, source.get, source.get);
@@ -125,6 +128,16 @@ export const DRAWING_FAILED = 'vibeness:drawing-failed';
 export interface DrawingFailed {
   feature: string;
   error: string;
+}
+
+/** After every action that a feature has asked its half in the core for, for whoever keeps account. */
+export const CALLED = 'vibeness:called';
+export interface Called {
+  feature: string;
+  action: string;
+  args: unknown;
+  result?: unknown;
+  error?: string;
 }
 
 /** One entry of a point. If it fails, it shows that, and the rest of the window goes on. */

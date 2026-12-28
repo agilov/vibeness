@@ -41,6 +41,12 @@ export function seesFolder(client: Client, folder: string): boolean {
 export const startsIn = (client: Client, folder: string): boolean =>
   client.kind === 'owner' || (seesFolder(client, folder) && (statSync(folder, { throwIfNoEntry: false })?.isDirectory() ?? false));
 
+/**
+ * A page only reads the chats of the owner: their agents may do what the owner has allowed for themself. Unless the owner has said
+ * that the page may do whatever they can.
+ */
+export const mayWrite = (client: Client, chat: { from: object | null }): boolean => client.kind === 'owner' || client.answers === true || chat.from !== null;
+
 export function seesChat(client: Client, chat: { id: string; folder: string; profile: string }): boolean {
   return client.kind === 'owner' || ((client.profile ?? FIRST) === chat.profile && seesFolder(client, chat.folder));
 }
