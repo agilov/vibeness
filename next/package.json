@@ -15,6 +15,7 @@
     "api": "bun scripts/api.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun scripts/test.ts",
+    "user": "bun test/user/run.ts",
     "real": "bun test/real.ts",
     "real:work": "bun test/real-work.ts",
     "real:devtools": "bun test/real-devtools.ts",
