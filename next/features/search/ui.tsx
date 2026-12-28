@@ -7,20 +7,13 @@ import './search.css';
 
 const RECENT = 8;
 
-/** Marks what was looked for. */
+/** Marks the words that were looked for, in any form: the end of a longer word may differ. */
 function Marked({ text, query }: { text: string; query: string }) {
-  const wanted = query.trim();
-  if (!wanted) return text;
-  const parts: ReactNode[] = [];
-  const [all, low] = [text.toLowerCase(), wanted.toLowerCase()];
-  // Some letters are longer in lower case, and the places would not be the same.
-  if (all.length !== text.length) return text;
-  let from = 0;
-  for (let at = all.indexOf(low); at !== -1; at = all.indexOf(low, from)) {
-    parts.push(text.slice(from, at), <mark key={at}>{text.slice(at, at + low.length)}</mark>);
-    from = at + low.length;
-  }
-  return [...parts, text.slice(from)];
+  const words = (query.match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length > 1);
+  if (words.length === 0) return text;
+  const stems = words.map((w) => (w.length > 5 ? w.slice(0, -2) : w).replace(/[её]/gi, '[её]'));
+  const pattern = new RegExp(`((?<![\\p{L}\\p{N}])(?:${stems.join('|')})[\\p{L}\\p{N}]*)`, 'giu');
+  return text.split(pattern).map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part));
 }
 
 interface Item {
@@ -82,7 +75,7 @@ export default feature((v) => {
           title: 'Commands',
           items: commands.filter((c) => c.value.title.toLowerCase().includes(wanted.toLowerCase())).map((c) => ({ key: c.key, title: c.value.title, meta: c.value.keys, icon: <SquareChevronRight size={14} />, run: () => { close(); v.app.page.set(null); c.value.run(); } })),
         },
-        { title: 'Chats', items: found.filter((f) => f.chat).map((f) => ofChat(f.chat!, f.title, f.detail === 'Chat' ? undefined : f.detail)) },
+        { title: 'Chats', items: found.filter((f) => f.chat).map((f) => ofChat(f.chat!, f.title, f.detail || undefined)) },
         { title: 'More', items: found.filter((f) => !f.chat).map((f, i) => ({ key: `more ${i}`, title: f.title, meta: f.detail, icon: <Search size={14} />, run: null })) },
       );
     }

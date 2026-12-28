@@ -6,5 +6,5 @@ export interface Found {
   /** Opens this chat. */
   chat?: string;
 }
-/** Lives in the core. The query comes in lower case; what belongs to a profile is found only there. */
+/** Lives in the core, for what is not a chat. The query comes in lower case; what belongs to a profile is found only there. */
 export const SearchSource = point.list<(query: string, profile: string) => Found[] | Promise<Found[]>>('search.source');

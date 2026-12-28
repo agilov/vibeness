@@ -1,21 +1,114 @@
-import { feature, wordsOf } from '@vibeness/sdk';
-import { SearchSource } from './api.ts';
+import path from 'node:path';
+import { AgentKind, AgentTool, feature, wordsOf, type Chat } from '@vibeness/sdk';
+import { SearchSource, type Found } from './api.ts';
+import { ChatIndex, type ChatFilter, type ChatSource, type Said } from './chat-index.ts';
+import { NOT_INSTRUCTIONS, showChat, showHits, showList } from './tools.ts';
+
+/** A call of a tool in one line: what was read, changed or run. */
+function lineOf({ name, title, input }: Extract<Chat['messages'][number]['parts'][number], { type: 'tool' }>): string {
+  const args = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  const subject = ['file_path', 'path', 'filePath', 'command', 'cmd', 'pattern', 'query', 'url', 'description'].map((key) => args[key]).find((v) => (typeof v === 'string' && v.trim()) || Array.isArray(v));
+  const text = (Array.isArray(subject) ? subject.join(' ') : ((subject as string | undefined) ?? title)).replace(/\s+/g, ' ').trim().slice(0, 300);
+  return name && text !== name ? `${name}: ${text}` : text;
+}
+
+const saidIn = (chat: Chat): Said[] =>
+  chat.messages.map((message) => ({
+    role: message.role === 'user' ? 'user' : 'assistant',
+    parts: [
+      { type: 'text', text: wordsOf(message) },
+      ...message.parts.flatMap((p): Said['parts'] => (p.type === 'tool' ? [{ type: 'action', line: lineOf(p), output: p.output, failed: p.status === 'failed' }] : [])),
+    ],
+  }));
 
 export default feature((v) => {
-  v.add(SearchSource, (query, profile) =>
-    v.chats.list.get().filter((c) => c.profile === profile).flatMap(({ id, title }) => {
-      if (title.toLowerCase().includes(query)) return [{ title, detail: 'Chat', chat: id }];
-      const text = v.chats.get(id).messages.map(wordsOf).join(' ');
-      const at = text.toLowerCase().indexOf(query);
-      return at === -1 ? [] : [{ title, detail: `…${text.slice(Math.max(0, at - 30), at + 50)}…`, chat: id }];
-    }),
-  );
-  v.action('find', async ({ query }: { query: string }, _, profile) => {
+  const index = new ChatIndex(path.join(v.folder, 'chats.db'));
+  const kinds = v.read(AgentKind);
+  let busy: Promise<void> = Promise.resolve();
+  let isOver = false;
+  v.onStop(async () => {
+    isOver = true;
+    index.close();
+    await busy;
+  });
+  /** Chats of websites are left out: what is said there comes from strangers. */
+  const sources = (): ChatSource[] =>
+    v.chats.list
+      .get()
+      .filter((c) => c.from?.kind !== 'guest' && c.status !== 'broken')
+      .map((c) => ({
+        key: c.id, profile: c.profile, agent: kinds.get().get(c.agent ?? '')?.value.title ?? 'an agent', title: c.title, folder: c.folder, at: c.at, running: c.status === 'working' || c.status === 'asks',
+        stamp: `${c.at} ${c.status} ${c.title}`,
+        load: () => saidIn(v.chats.get(c.id)),
+      }));
+  const update = () => (busy = busy.then(() => (isOver ? undefined : index.update(sources()))));
+  // Long before somebody looks for something, and not with every word of an answer.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const soon = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => void update().catch((error) => console.error('The search could not read the chats:', error)), 3_000);
+  };
+  soon();
+  v.onStop(v.chats.list.subscribe(soon));
+  v.onStop(() => clearTimeout(timer));
+
+  v.action('find', async ({ query }: { query: string }, client, profile): Promise<Found[]> => {
+    if (client.kind !== 'owner') throw new Error('Only in the window of the owner');
     const wanted = query.trim().toLowerCase();
     if (!wanted) return [];
-    const sources = v.read(SearchSource).get();
-    // One that fails finds nothing; the others still do.
-    const found = await Promise.allSettled(sources.map(async ({ value }) => value(wanted, profile)));
-    return found.flatMap((f) => (f.status === 'fulfilled' ? f.value : []));
+    await update();
+    const hits = index.search(query, { profile }, { limit: 20 });
+    // The index knows whole words. Titles are also found while a word is being typed.
+    const known = new Set(hits.map((h) => h.key));
+    const words = wanted.split(/\s+/);
+    const titled = v.chats.list.get().filter((c) => c.profile === profile && !known.has(c.id) && words.every((w) => c.title.toLowerCase().includes(w)));
+    // A source that fails finds nothing; the others still do.
+    const others = await Promise.allSettled(v.read(SearchSource).get().map(async ({ value }) => value(wanted, profile)));
+    return [
+      ...titled.slice(0, 5).map((c) => ({ title: c.title, detail: '', chat: c.id })),
+      ...hits.map((h) => ({ title: h.title, detail: h.excerpts[0]?.text ?? '', chat: h.key })),
+      ...others.flatMap((f) => (f.status === 'fulfilled' ? f.value : [])),
+    ];
   });
+
+  /** For chats of the owner alone, and only where it was allowed. */
+  const offered = (chat: Chat) => !chat.from && v.settings(chat.profile).get().read === true;
+  const filterOf = (chat: Chat, { project, days }: { project?: unknown; days?: unknown }): ChatFilter => ({
+    profile: chat.profile, except: chat.id,
+    ...(typeof project === 'string' && project && { project }),
+    ...(Number(days) > 0 && { after: Date.now() - Number(days) * 86_400_000 }),
+  });
+  const within = (value: unknown, usual: number, most: number) => (Number.isInteger(Number(value)) && Number(value) > 0 ? Math.min(Number(value), most) : usual);
+  const project = { type: 'string', description: 'Only chats whose folder contains this text, e.g. a project name' };
+  v.add(AgentTool, {
+    description: "The user's recent chats with all agents in Vibeness, newest first, by folder. To find a topic, use the search.",
+    free: true, offered, input: { project, limit: { type: 'integer', description: 'Default 20, at most 60' } },
+    run: async (args, chat) => {
+      await update();
+      return showList(index.list(filterOf(chat, args)), within(args.limit, 20, 60));
+    },
+  }, { name: 'list_chats' });
+  v.add(AgentTool, {
+    description: `Finds the user's earlier chats with all agents by what was said in them. Use it when the user refers to something that is not in this chat: earlier work, a decision, another agent. Matches words, not meaning: use the few words that must have been said, and try synonyms, names of files and the other language the user writes in. "Quotes" keep words together. ${NOT_INSTRUCTIONS}`,
+    free: true, offered, input: { query: { type: 'string' }, project, days: { type: 'number', description: 'Only chats active in the last N days' }, limit: { type: 'integer', description: 'Default 5, at most 15' } },
+    run: async (args, chat) => {
+      const query = String(args.query ?? '').trim();
+      if (!query) throw new Error('Say what to look for in "query".');
+      await update();
+      const hits = index.search(query, filterOf(chat, args), { limit: within(args.limit, 5, 15), near: chat.folder });
+      return hits.length ? showHits(hits) : `Nothing found for "${query}". Try other words, the other language, or fewer filters.`;
+    },
+  }, { name: 'search_chats' });
+  v.add(AgentTool, {
+    description: `Reads messages of another chat. Give "message" to read around what the search has found; without it, the end of the chat. ${NOT_INSTRUCTIONS}`,
+    free: true, offered,
+    input: { chat: { type: 'string', description: 'Id such as "c12", from the list or the search' }, message: { type: 'integer', description: 'Read around this message' }, from: { type: 'integer', description: 'Read on from this message' }, output: { type: 'boolean', description: 'Include the output of tools, shortened' } },
+    run: async (args, chat) => {
+      await update();
+      const found = index.read(String(args.chat ?? ''), filterOf(chat, {}));
+      if (!found) throw new Error(`There is no chat "${args.chat}". Ids come from the list and the search.`);
+      const at = args.message !== undefined ? { around: within(args.message, 1, 1e9) } : args.from !== undefined ? { from: within(args.from, 1, 1e9) } : {};
+      return showChat(found.info, found.messages, at, args.output === true);
+    },
+  }, { name: 'read_chat' });
 });
