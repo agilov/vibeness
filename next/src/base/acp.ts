@@ -154,7 +154,11 @@ export function readLine(chat: Chat, raw: string, isFree: (toolCall: Row) => boo
   const session = msg.params?.sessionId;
   const of: string | undefined = chat.subagents.some((a) => a.id === session) ? session : undefined;
   if (msg.method === 'session/request_permission') {
-    const call: Row = msg.params?.toolCall ?? {};
+    // What has not changed since the call was announced need not be said again: Codex names only its id.
+    const said: Row = msg.params?.toolCall ?? {};
+    const parts = (of ? chat.subagents.find((a) => a.id === of)!.messages : chat.messages).flatMap((m) => m.parts);
+    const known = parts.findLast((p) => p.type === 'tool' && p.id === said.toolCallId);
+    const call: Row = { ...(known?.type === 'tool' && { title: known.title, kind: known.kind, rawInput: known.input }), ...said, _meta: { ...said._meta, ...msg.params?._meta } };
     const options: AskOption[] = rows(msg.params?.options)
       .map((o) => ({ id: String(o.optionId), name: String(o.name ?? o.optionId), kind: o.kind }))
       // What is allowed once and for all would hold for whatever a website asks for later.

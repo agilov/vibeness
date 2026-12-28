@@ -66,6 +66,7 @@ const SCREENS: Record<string, (page: Page, core: Remote) => Promise<unknown>> = 
     await page.getByRole('button', { name: 'Claude Code' }).click();
   },
   design: (page) => settings(page, 'Design System'),
+  more: (page) => settings(page, 'More agents'),
   profile: (page) => settings(page, 'Profiles'),
 };
 

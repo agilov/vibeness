@@ -1,0 +1,14 @@
+.agents { display: flex; flex-direction: column; gap: 20px; max-width: 780px; margin: 0 auto; font-size: var(--font-size-md); line-height: var(--leading-md); }
+.agents > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.agents h1 { margin: 0 0 4px; font-size: var(--font-size-2xl); line-height: var(--leading-2xl); font-weight: 600; letter-spacing: -0.02em; }
+.agents p { margin: 0; color: var(--text-muted); }
+.agents [role='alert'] { color: var(--danger); }
+.agents ul { margin: 0; padding: 0; list-style: none; }
+.agents li { display: flex; align-items: center; gap: 8px; min-height: var(--control-lg); padding: 8px 12px; border-top: 1px solid var(--border); }
+.agents li > span { display: flex; flex: 1; flex-direction: column; min-width: 0; padding-left: 4px; }
+.agents b { font-weight: 500; }
+.agents small { overflow: hidden; color: var(--text-muted); font-size: var(--font-size-sm); line-height: var(--leading-sm); text-overflow: ellipsis; white-space: nowrap; }
+.agents small.agents-missing { color: var(--warning); white-space: normal; overflow-wrap: anywhere; }
+.agents form { display: flex; align-items: flex-end; gap: 8px; }
+.agents label { display: flex; flex: 1; flex-direction: column; gap: 4px; color: var(--text-secondary); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.agents label + label { flex: 2; }

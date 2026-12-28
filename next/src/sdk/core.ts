@@ -26,7 +26,8 @@ export interface StateOptions<T> {
 export interface CoreApi {
   /** The id of the feature. */
   readonly id: string;
-  add<V, R>(point: Point<V, R>, value: V, options?: AddOptions): void;
+  /** It goes with the feature, or earlier with what is returned. */
+  add<V, R>(point: Point<V, R>, value: V, options?: AddOptions): () => void;
   read<V, R>(point: Point<V, R>): Readable<R>;
   /** State that belongs to this feature: kept on the disk, followed by its half in the window as `live(name)`. */
   state<T>(name: string, initial: T, options?: StateOptions<T>): Cell<T>;

@@ -23,6 +23,8 @@ export default feature((v) =>
     signIn: 'codex login',
     account,
     careful: { mode: 'read-only' },
+    // The mark is of the adapter, and not of the model.
+    toolOf: ({ rawInput, _meta }) => (_meta?.is_mcp_tool_approval === true && rawInput?.server === 'vibeness' ? String(rawInput.tool) : null),
     command: () => {
       if (!findProgram('codex')) return { missing: 'Codex is not installed: https://developers.openai.com/codex/cli' };
       const adapter = findProgram('codex-acp');

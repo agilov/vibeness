@@ -35,7 +35,10 @@ async function chat(text: string, { from, chips, answer = 'allow_once', wants = 
       return !['working', 'asks'].includes(statusOf(now));
     },
     120_000,
-  );
+  ).catch((error) => {
+    const last = linesOf(home, id).flatMap((l) => l.events).slice(-6);
+    throw new Error(`${error.message}\n${last.map((e) => JSON.stringify(e).slice(0, 900)).join('\n')}`);
+  });
   const now = chatOf(home, id);
   const calls = now.messages.flatMap((m) => m.parts.filter((p) => p.type === 'tool'));
   const mode = now.options.find((o) => o.kind === 'mode')?.current;

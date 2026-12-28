@@ -2,6 +2,7 @@
  * An agent that speaks ACP and does what the message says:
  * `count <n> <ms>`, `ask`, `tool <name> <json>`, `context`, `remember`,
  * `storm <n>`, `env <name>…`, `crash`, `wants <tool>` (asks for a tool of Vibeness), `plan`, `edit <path>`, `run <command>`,
+  * `codex <server> <tool>` (asks as Codex does),
  * `look` (at the picture that was sent), `team` (two subagents, the second asks), `args`; anything else is repeated.
  *
  * `--memory <file>` keeps sessions, `--memory-in <variable>` in the folder it names, as a login does, `--can resume,load` says how to go on with one, `--breaks resume,load` fails at it,
@@ -121,6 +122,16 @@ async function turn(sessionId, prompt) {
   else if (word === 'args') write(process.argv.slice(3).join(' '));
   else if (word === 'wants') {
     const outcome = await askFor(sessionId, { toolCallId: `t${prompts}`, title: rest[0], _meta: { claudeCode: { toolName: `mcp__vibeness__${rest[0]}` } } });
+    write(`You said ${outcome.optionId ?? 'nothing'}`);
+  } else if (word === 'codex') {
+    // As Codex does it: the question names a call that was announced before, and nothing else.
+    const [server, tool] = rest;
+    const toolCallId = `t${prompts}`;
+    update(sessionId, { sessionUpdate: 'tool_call', toolCallId, title: `${server}: ${tool}`, kind: 'execute', status: 'in_progress', rawInput: { server, tool, arguments: { text: 'x' } } });
+    const id = `ask-${prompts}`;
+    const options = [{ optionId: 'yes', name: 'Allow', kind: 'allow_once' }, { optionId: 'no', name: 'Cancel', kind: 'reject_once' }];
+    say({ id, method: 'session/request_permission', params: { sessionId, toolCall: { toolCallId, kind: 'execute', status: 'pending' }, _meta: { is_mcp_tool_approval: rest[2] !== 'lies' }, options } });
+    const { outcome } = await new Promise((r) => answers.set(id, r));
     write(`You said ${outcome.optionId ?? 'nothing'}`);
   } else if (word === 'plan') {
     for (const at of [0, 1, 2]) {

@@ -484,7 +484,11 @@ export class Core {
         mkdirSync(folder, { recursive: true, mode: 0o700 });
         return folder;
       },
-      add: (point, value, options) => scope.onStop(this.points.add(id, point, value, options)),
+      add: (point, value, options) => {
+        const remove = this.points.add(id, point, value, options);
+        scope.onStop(remove);
+        return remove;
+      },
       read: (point) => followed(this.points.read(point)),
       state: (name, initial, options) => followed(this.keep(scope, id, name, null, initial, options)),
       stateOf: (name, initial, options) => this.forProfiles(scope, (profile) => followed(this.keep(scope, id, name, profile, initial, options))),
