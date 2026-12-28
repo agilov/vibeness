@@ -96,7 +96,7 @@ export default feature((v) => {
     const count = (provider: string) => chats.filter((c) => (c.provider ?? 'agy') === provider).length;
     const others = [...new Set(chats.map((c) => c.provider ?? 'agy'))].filter((id) => !agents.has(agentOf(id)));
     return [
-      ...others.map((id) => `${NAMES[id] ?? id} is not here. Its chats can be read, but not go on (${count(id)}).`),
+      ...others.map((id) => `${NAMES[id] ?? id} is not here${agentOf(id).startsWith('agents.') ? ' yet. Add it under More agents, and its chats go on' : '. Its chats can be read, but not go on'} (${count(id)}).`),
       ...(profile.ownAntigravity && count('agy') > 0 ? ['Antigravity has one login for all profiles here. Its chats begin anew where that is another one.'] : []),
     ];
   }

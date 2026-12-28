@@ -45,6 +45,8 @@ export interface OldProfile {
 /** Agents by the names they had. Others keep theirs, for the day when there is such a feature. */
 export const agentOf = (old: unknown): string => {
   const id = isId(old) ? old : 'agy';
+  // Those are added by hand (`features/agents`), also after their chats have come.
+  if (['pi', 'gemini', 'opencode', 'goose'].includes(id)) return `agents.${id}`;
   return `${id === 'agy' ? 'antigravity' : id}.agent`;
 };
 

@@ -527,7 +527,7 @@ describe('in the window', () => {
     const { page, problems, shot } = await open(owner);
     await page.getByRole('heading', { name: 'Take your chats with you' }).waitFor();
     await page.getByText('2 chats', { exact: true }).waitFor();
-    await page.getByText('Pi is not here. Its chats can be read, but not go on (1).').waitFor();
+    await page.getByText('Pi is not here yet. Add it under More agents, and its chats go on (1).').waitFor();
     await shot('first');
     await click(page, 'Bring everything');
     await page.getByRole('heading', { name: 'Your chats are here' }).waitFor();

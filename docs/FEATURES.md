@@ -172,8 +172,7 @@ Features are the same everywhere, because habits belong to the person, and the p
 
 What an agent keeps in its own folder (skills, MCP servers, `CLAUDE.md`) is its own; Vibeness does not write there.
 
-Removing a profile takes its chats, shells, settings and the logins kept in it; a task in progress forbids it, and the first profile stays. *Planned:* on a server, a profile is the same one, but
-logins and secrets are not copied there.
+Removing a profile takes its chats, shells, settings and the logins kept in it; a task in progress forbids it, and the first profile stays.
 
 ## Loading
 
@@ -348,16 +347,28 @@ overwritten. Chats of the agents' own programs are opened as copies: `AgentKind.
 
 `bun run --cwd next real:import claude|codex` checks with the real agents that the memory is there and that the original learns nothing of a copy.
 
-## Servers (*planned*)
+## Servers
 
-The same program without a window. **The desktop brings a server to its own version**: after connecting, it sends its release
-and the features the user has approved, already built.
+The same program without a window: `--serve`. It listens only on its own computer. From outside it is reached at an address with a certificate that
+leads there (`--direct`), through the relay (`--relay`), or through a tunnel.
 
-- Only upwards. If the server is newer, the desktop updates itself. Two desktops cannot pull it back and forth.
-- Asking for the version, sending a release and switching to it must never change, or an old server could not be updated.
-- The program itself depends on the platform. A release names the oldest one it runs with; replacing it takes a click,
-  because that does end the agents.
-- Only devices of the owner may do this. Builds from development are not signed and need a switch on the server.
+- **Letting a desktop in:** the server shows a link that works once, for ten minutes. From then on it knows the desktop by its key. `devices` lists them, and
+  `revoke` ends one at once. A device may do what a desktop needs there, and nothing about other devices, features or settings.
+- **The core of the desktop is the way to the hosts**, not the window: a window keeps one connection, no page or feature API gets a key, and what a host
+  says is looked at in one place (`hosts/untrusted.ts`). Only text and numbers get through; no address, path or code from there is followed.
+- **Whoever carries the messages can only disturb them.** They are sealed with the keys of both, and carry the nonces of this connection, the side and a
+  number. What is not the next one ends the connection, and what has no answer is asked again under its old number.
+- **`hosts/stable.ts` never changes:** greeting, sealing and bringing a release over. Everything else is the talk, with a number (`TALK`). If that differs, only
+  the release goes over. `test/hosts-old.ts` stands for the versions that are out there and never changes either.
+- **The desktop brings a server to its own version**, only upwards, under running agents. The program there checks the signature; development builds need
+  `--unsigned` on the server. If it does not start there, the server stays as it was and the page says why.
+- **Where the window is** (`v.app.here`): at the host of the chat on screen, or of the next one; pages are about this computer. A feature with
+  `"hosts": "there"` asks its core half at that host, one with `"both"` asks all of them (`v.hosts.ask`), such as the search.
+- A host belongs to profiles. The same profile is there under the same id, with its name and looks. Logins and secrets never go over: agents are signed in
+  there, in its terminal.
+- Not there: tasks, websites, importing and the user's own features on a host; relays with an access token; forward secrecy.
+
+`bun run --cwd next real:host claude|codex` checks with real agents that the server is changed under an answer and that the memory stays.
 
 ## Safety
 
@@ -404,6 +415,8 @@ feature, a session that goes on after a new start, a chosen model, and stopping.
 **Two independent reviews** (Dec 28, 2026), one of the core and one by using the window for a day, have found 14 and 12 defects. Each has
 a test now: `review.test.ts`, and `daily.test.ts` in Chromium and in WebKit, which the window of the desktop is.
 
+A **third review** (Dec 28, 2026) of releases, import, search and the new window has found 13 more, in `review2.test.ts`.
+
 **What it does and may not do**, also by hand (`bun run real:work`, Dec 28, 2026): a diff, a picture, a subagent; for a page it asks before
 a command, for a website it has no tools.
 
@@ -418,7 +431,6 @@ the SDK kept a variable of its own, so a feature did not notice changes in anoth
 - **A call of a tool when the core crashes** is lost if it was running; one that comes later waits.
 - **Websites:** the real Antigravity knows the names and places of the user's skills, though it cannot read them; a website could ask for them.
 - **A feature that hangs** stops the core until the program notices, five seconds later. Real isolation needs a process per feature.
-- **Which feature is on, on which server.** Proposal: every core keeps its own list; a new server gets a copy of the desktop's.
 - **Uncaught errors in the dev server.** There the process belongs to Vite, so such an error of a feature still ends it.
 - **Old journals** only grow. A chat with 1,500 questions (12 MB) opens in one to two seconds; much longer ones need a beginning that was
   put together before.
@@ -440,7 +452,7 @@ subagents. Not tried: signing in for real, a separate login with real agents, th
    the system. Not there: a real certificate, and an application that replaces itself.
    It looks like the desktop of today; `bun run --cwd next shot` takes pictures of every screen to compare. The first start asks for an
    agent, a login and a folder.
-3. **Features:** hosts.
+3. **On hosts:** tasks and the user's own features.
 4. **Web DevTools** with its own core, then connected.
 5. **Releases:** a key, a place to have them. Then the old app, tools, extensions and the update through git go.
 
