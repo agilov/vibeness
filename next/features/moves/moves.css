@@ -1,0 +1,6 @@
+.move { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding: 8px 8px 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-surface); color: var(--text-secondary); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.move svg { flex: none; color: var(--accent-text); }
+.move > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.move .ds-btn { flex: none; }
+.move[role='alert'] { border-color: var(--danger-border); }
+.move[role='alert'] svg { color: var(--danger); }

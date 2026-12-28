@@ -1,0 +1,1 @@
+{ "id": "moves", "name": "Moving chats", "description": "Takes a chat from here to Web DevTools and back, with a link", "api": 1, "clients": ["project"] }

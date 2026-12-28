@@ -1,15 +1,7 @@
-import os from 'node:os';
-import path from 'node:path';
 import { AgentKind, askProgram, feature, findProgram, loginIn, type Account, type LoginOf } from '@vibeness/sdk';
 import { listSessions, readSession } from './sessions.ts';
 
-const env = loginIn('CLAUDE_CONFIG_DIR', '.claude', ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN']);
-/** Where its program keeps everything for this login. */
-const folderOf = (profile: LoginOf): string => {
-  const own = env(profile).CLAUDE_CONFIG_DIR;
-  return own ?? (own === undefined ? process.env.CLAUDE_CONFIG_DIR : undefined) ?? path.join(os.homedir(), '.claude');
-};
-
+const { env, login } = loginIn('CLAUDE_CONFIG_DIR', '.claude', ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN']);
 async function account(profile: LoginOf): Promise<Account | null> {
   const claude = findProgram('claude');
   const own = env(profile);
@@ -29,9 +21,10 @@ export default feature((v) =>
     title: 'Claude Code',
     mark: { color: 'var(--harness-claude)', lines: 'M8 1.5v13M1.5 8h13M3.4 3.4l9.2 9.2M12.6 3.4l-9.2 9.2' },
     env,
+    login,
     signIn: 'claude auth login',
     account,
-    sessions: { list: async (profile) => listSessions(folderOf(profile)), read: async (profile, id) => readSession(folderOf(profile), id) },
+    sessions: { list: async (profile) => listSessions(login.folder(profile)), read: async (profile, id) => readSession(login.folder(profile), id) },
     // The rules of the user and of the project may allow commands, and a page could then have them run.
     careful: { mode: 'default', meta: { claudeCode: { options: { settingSources: [] } } } },
     toolOf: (call) => /^mcp__vibeness__(.+)$/.exec(call._meta?.claudeCode?.toolName ?? '')?.[1] ?? null,

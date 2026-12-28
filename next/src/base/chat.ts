@@ -57,7 +57,10 @@ export type SubagentState = 'running' | 'waiting' | 'done' | 'failed' | 'stopped
 type Of = { of?: string };
 
 export type ChatEvent =
-  | { type: 'created'; id: string; folder: string; title: string; agent?: string; profile?: string; from?: Origin }
+  /** `login`: the folder its agent keeps the login in, for a chat that was moved here from a core with another one. */
+  | { type: 'created'; id: string; folder: string; title: string; agent?: string; profile?: string; from?: Origin | null; login?: string }
+  /** The owner has said that its agent may work as in any other chat. An older core goes on asking. */
+  | { type: 'trusted' }
   | { type: 'renamed'; title: string }
   | { type: 'user'; id: string; text: string; context: Array<{ feature: string; text: string }>; chips?: Chip[]; call?: string }
   /** An agent process was started. `run` is its name at the one who holds it. `mode`: the only one it may work in. */
@@ -172,6 +175,8 @@ export interface Chat {
   at: number;
   profile: string;
   from: Origin | null;
+  /** Where its agent keeps the login, if that is not the one of the profile: the chat has come from another core. */
+  login: string | null;
   /** Key in the point `AgentKind`; null for the first one there is, in chats from before there was any. */
   agent: string | null;
   options: Option[];
@@ -215,7 +220,7 @@ export interface Chat {
   };
 }
 
-export const EMPTY: Chat = { id: '', folder: '', title: '', at: 0, profile: 'default', from: null, agent: null, options: [], commands: [], wants: {}, session: null, copyOf: null, untold: false, messages: [], waiting: [], asks: [], subagents: [], usage: null, run: null };
+export const EMPTY: Chat = { id: '', folder: '', title: '', at: 0, profile: 'default', from: null, login: null, agent: null, options: [], commands: [], wants: {}, session: null, copyOf: null, untold: false, messages: [], waiting: [], asks: [], subagents: [], usage: null, run: null };
 
 export function replay(chat: Chat, line: JournalLine): Chat {
   let next = chat;
@@ -317,7 +322,9 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
   const { run } = chat;
   switch (e.type) {
     case 'created':
-      return { ...EMPTY, id: e.id, folder: e.folder, title: e.title, agent: e.agent ?? null, profile: e.profile ?? EMPTY.profile, from: e.from ?? null, at: line.at };
+      return { ...EMPTY, id: e.id, folder: e.folder, title: e.title, agent: e.agent ?? null, profile: e.profile ?? EMPTY.profile, from: e.from ?? null, login: e.login ?? null, at: line.at };
+    case 'trusted':
+      return { ...chat, from: null };
     case 'renamed':
       return { ...chat, title: e.title };
     case 'user':

@@ -143,6 +143,11 @@ export interface AgentKind {
    * login, and the window says so. Every agent of a profile gets the variables of all: one may start another.
    */
   env?(profile: LoginOf): Record<string, string | null>;
+  /**
+   * For one that keeps the login and the sessions in a folder: where that is in a profile, and what makes the agent use another
+   * one. A chat that is moved to another core goes on with the login it had.
+   */
+  login?: { folder(profile: LoginOf): string; env(folder: string): Record<string, string | null> };
   /** How to sign in, as the user would type it in a terminal of the profile. */
   signIn?: string;
   /** Whether somebody is signed in, and who. Null if it cannot be found out. Without it, nobody knows before the first message. */
@@ -182,14 +187,20 @@ export const askProgram = (command: string, args: string[], env: Record<string, 
  * `folder`) and `path`. The login of the computer is the variable as it is, and not the path of the usual folder:
  * Claude Code looks for its login elsewhere as soon as the variable is set.
  */
-export function loginIn(variable: string, usual: string, keys: string[]): (profile: LoginOf) => Record<string, string | null> {
-  return (profile) => {
+export function loginIn(variable: string, usual: string, keys: string[]): { env: NonNullable<AgentKind['env']>; login: NonNullable<AgentKind['login']> } {
+  const home = path.join(os.homedir(), usual);
+  const use = (at: string) => ({ ...Object.fromEntries(keys.map((key) => [key, null])), [variable]: at === home ? null : at });
+  const env = (profile: LoginOf): Record<string, string | null> => {
     const { settings } = profile;
     if (settings.login === 'computer') return {};
     if (settings.login === 'folder' && !settings.path) throw new Error('The folder of the login is not chosen yet');
-    const at = settings.login === 'own' ? profile.folder : String(settings.path);
-    return { ...Object.fromEntries(keys.map((key) => [key, null])), [variable]: at === path.join(os.homedir(), usual) ? null : at };
+    return use(settings.login === 'own' ? profile.folder : String(settings.path));
   };
+  const folder = (profile: LoginOf) => {
+    const own = env(profile)[variable];
+    return own ?? (own === undefined ? process.env[variable] : undefined) ?? home;
+  };
+  return { env, login: { folder, env: use } };
 }
 
 /** A tool for agents. Its name is `<feature>.<name>`. */

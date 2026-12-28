@@ -59,6 +59,8 @@ export interface ChatsOptions {
   startWithinMs: number;
   /** An agent has said what can be chosen. */
   offered(chat: Chat): void;
+  /** It is on its way to another core, and nothing may be written in it. */
+  isLeaving(chat: string): boolean;
 }
 
 /** A chat at rest: what the list shows of it, as long as nobody has touched its journal. */
@@ -246,6 +248,7 @@ export class Chats {
   private writable(id: string): Live {
     const live = this.find(id);
     if (live.broken !== null) throw new Error(`This chat cannot be read. ${live.broken}`);
+    if (this.options.isLeaving(id)) throw new Error('This chat is being moved. Keep it here to go on with it');
     return live;
   }
 
@@ -468,6 +471,34 @@ export class Chats {
     if (live.chat.run) await this.options.agents.stop(live.chat.run.id);
     if (existsSync(live.file)) renameSync(live.file, `${live.file}.removed`);
     this.summarize();
+  }
+
+  /** Another core has it now. What becomes of the journal is not our matter. */
+  letGo(id: string): void {
+    const live = this.live.get(id);
+    if (live) {
+      live.removed = true;
+      live.unfollow?.();
+      clearTimeout(live.patience?.timer);
+    }
+    this.live.delete(id);
+    this.resting.delete(id);
+    this.summarize();
+  }
+
+  /** Its journal has just come from another core. */
+  welcome(id: string): void {
+    this.load(path.join(this.options.folder, `${id}.jsonl`));
+    this.summarize();
+  }
+
+  /** The owner does without the limits of a chat that a page has begun. The agent hears of it with its next process. */
+  async trust(id: string): Promise<void> {
+    const live = this.writable(id);
+    if (!live.chat.from) return;
+    if (live.chat.run?.working || live.chat.waiting.length > 0) throw new Error('The agent is at work. Wait until it is done, or stop it');
+    await this.leave(id);
+    this.append(live, [{ type: 'trusted' }]);
   }
 
   /** Brings back a chat that was removed. Its agent has ended. */

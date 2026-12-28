@@ -68,6 +68,8 @@ export interface WindowApi {
     /** Those of the profile of the window, of this computer and of all hosts. `hostOf(id)` says where one is. */
     chats: Readable<ChatSummary[]>;
     chat(id: string): Readable<Chat>;
+    /** Chats that are being moved to another core. They take no messages. */
+    offered: Readable<string[]>;
     /** The address of a picture that was sent in a chat. */
     file(chat: string, id: string): string;
     features: Readable<FeatureInfo[]>;
@@ -113,6 +115,8 @@ export const Root = point.one<ComponentType>('window.root');
 /** The messages of a chat, and the field to write in. Whoever draws a chat puts them where it likes. */
 export const Feed = point.one<ComponentType<{ chat: Chat }>>('window.feed');
 export const Composer = point.one<ComponentType<{ chat: Chat | null }>>('window.composer');
+/** What else can be done with a chat. Whoever lists chats shows it in their menu. */
+export const ChatAction = point.map<{ title: string; about?: string; icon: ComponentType<{ size?: number; className?: string }>; isFor(chat: ChatSummary): boolean; run(chat: string): void }>('window.chat-action');
 /** Something the user can do, by name. */
 export const Command = point.map<{ title: string; keys?: string; run(): void }>('window.command');
 

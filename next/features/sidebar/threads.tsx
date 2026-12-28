@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, FolderPlus, ListFilter, MoreHorizontal, Trash2 } from 'lucide-react';
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type KeyboardEvent, type MouseEvent } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type KeyboardEvent, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { All, type AgentInfo, type ChatSummary, type Entry } from '@vibeness/sdk/window';
 import { INDENT, useDrag } from './drag.ts';
@@ -53,10 +53,11 @@ interface Props {
   subagent: string | null;
   onOpen(chat: string, subagent?: string): void;
   onRename(chat: string, title: string): void;
+  more: ComponentProps<typeof Menu>['more'];
   onRemove(chat: string): void;
 }
 
-export function Threads({ chats, agents, marks, layout, change, chat: active, subagent, onOpen, onRename, onRemove }: Props) {
+export function Threads({ chats, agents, marks, layout, change, chat: active, subagent, onOpen, onRename, onRemove, more }: Props) {
   const [shown, setShown] = useState<Shown>(loadShown);
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; draft: string } | null>(null);
@@ -298,7 +299,7 @@ export function Threads({ chats, agents, marks, layout, change, chat: active, su
           document.body,
         )}
       {menu && (
-        <Menu menu={menu} setMenu={setMenu} layout={layout} change={change} shown={shown} setShown={setShown} onRename={rename} onNewGroup={newGroup} onRemoveChat={onRemove} onClosed={refocus} />
+        <Menu menu={menu} setMenu={setMenu} layout={layout} change={change} shown={shown} setShown={setShown} onRename={rename} onNewGroup={newGroup} onRemoveChat={onRemove} more={more} onClosed={refocus} />
       )}
     </div>
   );

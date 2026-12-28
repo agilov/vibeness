@@ -76,6 +76,8 @@ const agentsAt = (at: string | null): Agents => {
   return found;
 };
 const agents = derived(() => agentsAt(here.get()).get());
+const NOBODY: string[] = [];
+const offered = connection.state<string[]>('base.offered');
 const ownSettings = connection.own<Record<string, Settings>>('base.settings');
 const settings = derived(() => ownSettings.get() ?? {});
 const NONE: Settings = {};
@@ -144,6 +146,7 @@ const api = (id: string, scope: Scope): WindowApi => ({
     hosts,
     chats,
     chat: (chat) => connection.chat(chat),
+    offered: derived(() => offered.get() ?? NOBODY),
     file: (chat, file) => connection.address(`/file?chat=${chat}&id=${file}`),
     features,
     failed,

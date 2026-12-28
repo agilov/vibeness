@@ -45,6 +45,8 @@ const core = new Core({
   ...config,
   product: config.serve ? products.server : products.desktop,
   hosts: !config.serve,
+  // Web DevTools look there, too (`devtools/vite.ts`).
+  moves: config.serve ? undefined : path.join(config.home, 'moves'),
   address: `http://127.0.0.1:${config.port}`,
   agents,
   build: bunBuild,

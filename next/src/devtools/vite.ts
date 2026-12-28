@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vite';
@@ -59,6 +60,7 @@ export function vibeness({ agent, trustPage = false, home, release = fileURLToPa
         address: `http://127.0.0.1:${server.config.server.port}${BASE}`,
         agents,
         agent,
+        moves: path.join(process.env.VIBENESS_NEXT_HOME ?? path.join(os.homedir(), '.vibeness-next'), 'moves'),
         build: viteBuild(project),
       });
       let left: Promise<void> | null = null;

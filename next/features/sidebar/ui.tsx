@@ -1,5 +1,5 @@
 import { Button } from '@vibeness/ui';
-import { All, cell, feature, useLive, type Verdict } from '@vibeness/sdk/window';
+import { All, cell, ChatAction, feature, useLive, type Verdict } from '@vibeness/sdk/window';
 import { Sidebar } from '@features/desktop';
 import { ChatMark, SidebarTop } from './api.ts';
 import { orderOf } from './order.ts';
@@ -72,6 +72,7 @@ export default feature((v) => {
     const subagent = useLive(v.app.subagent);
     const top = useLive(v.read(SidebarTop));
     const marks = useLive(v.read(ChatMark));
+    const actions = [...useLive(v.read(ChatAction)).values()];
     const layout = useLive(order.layout);
     const chats = useLive(v.base.chats);
     const agents = useLive(v.base.agents);
@@ -94,6 +95,7 @@ export default feature((v) => {
             onOpen={open}
             onRename={rename}
             onRemove={(id) => void remove(id)}
+            more={(id) => { const one = chats.find((c) => c.id === id); return one ? actions.filter(({ value }) => value.isFor(one)).map(({ key, value }) => ({ ...value, key })) : []; }}
           />
         )}
       </div>

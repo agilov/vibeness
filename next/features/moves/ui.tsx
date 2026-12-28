@@ -1,0 +1,92 @@
+import { Button } from '@vibeness/ui';
+import { ArrowRightLeft, CircleAlert, ShieldCheck } from 'lucide-react';
+import { cell, ChatAction, feature, hostOf, useLive, type Chat, type ChatSummary } from '@vibeness/sdk/window';
+import { AboveComposer, Pasted } from '@features/composer';
+import './moves.css';
+
+const LINK = /^\s*vibeness:\/\/move\/[\w-]{22}\s*$/;
+
+/** The base hands chats over (`base/moves.ts`). Here the user asks for it, on both sides. */
+export default feature((v) => {
+  /** `chat`: the one it is about; null for whichever is on screen. */
+  const said = cell<{ chat: string | null; text: string; isError?: true } | null>(null);
+  const failed = (chat: string | null) => (error: Error) => said.set({ chat, text: error.message, isError: true });
+  const isPanel = () => v.base.client.get().kind === 'project';
+  const there = () => (isPanel() ? 'Vibeness' : 'Web DevTools');
+
+  const offer = async (chat: string) => {
+    v.app.page.set(null);
+    v.app.chat.set(chat);
+    said.set(null);
+    try {
+      const link = await v.base.call<string>('chats.offer', { chat });
+      // A window without the keyboard may not write there.
+      await navigator.clipboard.writeText(link).catch(() => said.set({ chat, text: `Paste this into ${there()}: ${link}` }));
+    } catch (error) {
+      failed(chat)(error as Error);
+    }
+  };
+  const receive = async (link: string) => {
+    said.set(null);
+    try {
+      const chat = await v.base.call<string>('chats.receive', { link: link.trim() });
+      v.app.chat.set(chat);
+    } catch (error) {
+      failed(null)(error as Error);
+    }
+  };
+
+  const isHere = (chat: ChatSummary) => hostOf(chat.id) === null && !(isPanel() && !chat.from && !(v.base.client.get() as { answers?: boolean }).answers);
+  v.add(ChatAction, { title: `Move to ${there()}`, about: `Copies a link. Paste it into the message field of ${there()}, and the chat goes there`, icon: ArrowRightLeft, isFor: isHere, run: (chat) => void offer(chat) }, { name: 'move' });
+  v.add(Pasted, (text) => {
+    if (!LINK.test(text)) return false;
+    void receive(text);
+    return true;
+  });
+
+  // One that was offered and is gone has arrived.
+  let offered: string[] = [];
+  const titles = new Map<string, string>();
+  const follow = () => {
+    const now = v.base.offered.get();
+    const chats = v.base.chats.get();
+    if (!v.base.connected.get()) return;
+    for (const id of offered) if (!chats.some((c) => c.id === id) && titles.has(id)) said.set({ chat: null, text: `“${titles.get(id)}” is in ${there()} now` });
+    for (const { id, title } of chats) if (now.includes(id)) titles.set(id, title);
+    offered = now.filter((id) => chats.some((c) => c.id === id));
+  };
+  follow();
+  v.onStop(v.base.offered.subscribe(follow));
+  v.onStop(v.base.chats.subscribe(follow));
+
+  function Note({ chat }: { chat: Chat | null }) {
+    const isOffered = useLive(v.base.offered).includes(chat?.id ?? '');
+    const now = useLive(said);
+    const isOwner = useLive(v.base.client).kind === 'owner';
+    const news = now && (now.chat === null || now.chat === chat?.id) ? now : null;
+    return (
+      <>
+        {news && (
+          <div className="move" role={news.isError ? 'alert' : 'status'}>
+            {news.isError ? <CircleAlert size={14} /> : <ArrowRightLeft size={14} />}<span>{news.text}</span>
+            <Button size="sm" variant="ghost" onClick={() => said.set(null)}>OK</Button>
+          </div>
+        )}
+        {chat && isOffered && (
+          <div className="move" role="status">
+            <ArrowRightLeft size={14} /><span>{news ? 'This chat waits to be moved.' : `The link is copied. Paste it into the message field of ${there()}, and this chat goes there.`}</span>
+            <Button size="sm" variant="ghost" onClick={() => void offer(chat.id)}>Copy again</Button>
+            <Button size="sm" variant="outline" onClick={() => void v.base.call('chats.keep', { chat: chat.id }).then(() => said.set(null), failed(chat.id))}>Keep it here</Button>
+          </div>
+        )}
+        {chat?.from && isOwner && !isOffered && hostOf(chat.id) === null && (
+          <div className="move">
+            <ShieldCheck size={14} /><span>This chat was held on a page, where scripts could write in it. So its agent asks before everything it does.</span>
+            <Button size="sm" variant="outline" onClick={() => void v.base.call('chats.trust', { chat: chat.id }).catch(failed(chat.id))}>Trust it</Button>
+          </div>
+        )}
+      </>
+    );
+  }
+  v.add(AboveComposer, Note, { order: 5 });
+});
