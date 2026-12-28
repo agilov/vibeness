@@ -15,7 +15,7 @@ import { TALK } from '../hosts/link.ts';
 import type { Build } from '../platform/builder.ts';
 import { closeDialog, pickFolder } from '../platform/pick-folder.ts';
 import type { AgentCommand, Agents } from '../program/agents.ts';
-import { AgentKind, AgentTool, CanRemoveChat, PromptContext, type CoreApi, type LoginOf, type Mark, type McpServer, type StateOptions, type Tool } from '../sdk/core.ts';
+import { AgentKind, AgentTool, CanRemoveChat, PromptContext, type CoreApi, type LoginOf, type Mark, type McpServer, type Site, type StateOptions, type Tool, type ToolContent } from '../sdk/core.ts';
 import type { Judgement } from './acp.ts';
 import { summaryOf, type Chat, type ChatEvent, type ChatSummary, type Command, type JournalLine, type Option, type Rpc } from './chat.ts';
 import { Moves, type Settle } from './moves.ts';
@@ -54,6 +54,8 @@ export interface CoreOptions {
   releases?: NonNullable<CoreApi['releases']>;
   /** Where cores of this user meet to hand over a chat. */
   moves?: string;
+  /** Of the dev server that this core runs in. */
+  site?: Site;
   /** Shows chats of other computers, too. */
   hosts?: boolean;
   /** Without a window: desktops of the owner come from outside. `folder`: where new chats start in a profile that they bring along. */
@@ -135,7 +137,8 @@ class Refused extends Error {
 /** What a desktop asks of this computer, besides the features that say so. Neither other devices nor what runs here is among it. */
 const FOR_DEVICES = new Set([...['create', 'send', 'stop', 'answer', 'configure', 'take', 'now', 'remove', 'restore', 'rename'].map((name) => `chats.${name}`), 'agents.ask', 'agents.account', 'profiles.change']);
 
-const MIME: Record<string, string> = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.svg': 'image/svg+xml' };
+// With the charset: a script in somebody's page would be read in that of the page.
+const MIME: Record<string, string> = { '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.svg': 'image/svg+xml' };
 
 export class Core {
   readonly points = new Points();
@@ -589,6 +592,7 @@ export class Core {
       },
       terminals: this.terminals,
       releases: this.options.releases ?? null,
+      site: this.options.site ?? null,
       every: (ms, run) => {
         const timer = setInterval(() => void Promise.resolve().then(run).catch(failed), ms);
         scope.onStop(() => clearInterval(timer));
@@ -1274,7 +1278,8 @@ export class Core {
         const tool = tools.get(params?.name);
         if (!tool) throw new Error(`There is no tool ${params?.name}`);
         const result = await tool.value.run(params.arguments ?? {}, chat);
-        return answer({ content: [{ type: 'text', text: typeof result === 'string' ? result : JSON.stringify(result ?? 'Done') }] });
+        const parts = (result as Partial<ToolContent> | null | undefined)?.mcp;
+        return answer({ content: Array.isArray(parts) ? parts : [{ type: 'text', text: typeof result === 'string' ? result : JSON.stringify(result ?? 'Done') }] });
       } catch (error) {
         return answer({ isError: true, content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }] });
       }

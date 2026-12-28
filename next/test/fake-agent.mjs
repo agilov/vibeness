@@ -107,7 +107,7 @@ async function turn(sessionId, prompt) {
       update(sessionId, { sessionUpdate: 'tool_call', toolCallId: `t${prompts}`, title: rest[0], status: 'pending' });
       const { content } = await call('tools/call', { name: rest[0], arguments: JSON.parse(rest.slice(1).join(' ') || '{}') });
       update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: `t${prompts}`, status: 'completed', content: [{ type: 'content', content: content[0] }] });
-      write(content[0].text);
+      write(content.map((c) => (c.type === 'image' ? `${c.mimeType}, ${Buffer.from(c.data, 'base64').length} bytes. ` : c.text)).join(''));
     }
   } else if (word === 'storm') {
     let failed = 0;

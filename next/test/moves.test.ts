@@ -280,7 +280,7 @@ test('in both windows: a link is copied, pasted, and the chat is there', async (
   const home = path.join(folder, 'windows');
   const [desktop, site] = await Promise.all([
     startCore({ release, home, moves: path.join(home, 'moves'), agent: { ...AGENT, args: [...AGENT.args, '--offers', 'config'], careful: { mode: 'ask' } } }),
-    startSite(release, path.join(folder, 'windows-tools'), home),
+    startSite(release, path.join(folder, 'windows-tools'), SITE, home),
   ]);
   stops.push(desktop.stop, site.stop);
   const context = await browser.newContext({ viewport: { width: 1200, height: 800 } });

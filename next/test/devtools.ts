@@ -1,14 +1,24 @@
+import { cpSync, mkdirSync, mkdtempSync } from 'node:fs';
 import path from 'node:path';
 import { AGENT, freePort, until } from './help.ts';
 
 export const SITE = path.join(import.meta.dir, 'site');
 
+/** For whoever changes its files, or must not see its server begin anew when others touch the config. Inside of here, where the packages are found. */
+export function copySite(): string {
+  const dist = path.join(import.meta.dir, '../dist');
+  mkdirSync(dist, { recursive: true });
+  const copy = mkdtempSync(path.join(dist, 'site-'));
+  cpSync(SITE, copy, { recursive: true });
+  return copy;
+}
+
 /** The site in its dev server, on Node. */
-export async function startSite(release: string, home: string, desktop = `${home}-desktop`) {
+export async function startSite(release: string, home: string, cwd = SITE, desktop = `${home}-desktop`) {
   const port = await freePort();
   const vite = path.join(import.meta.dir, '../../node_modules/vite/bin/vite.js');
   const child = Bun.spawn(['node', vite], {
-    cwd: SITE,
+    cwd,
     env: { ...process.env, NODE_ENV: undefined, RELEASE: release, DEVTOOLS_HOME: home, VIBENESS_NEXT_HOME: desktop, PORT: String(port), AGENT_FILE: AGENT.args[0]! },
     stdio: ['ignore', 'pipe', 'inherit'],
   });

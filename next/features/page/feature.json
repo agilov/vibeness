@@ -1,1 +1,1 @@
-{ "id": "page", "name": "Page", "description": "Picks elements of the page for the agent", "api": 1, "clients": ["project"] }
+{ "id": "page", "name": "Page", "description": "Picks elements and takes pictures of the page, and lets the agent look at it, click and type", "api": 1, "clients": ["project"] }
