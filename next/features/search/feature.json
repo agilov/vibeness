@@ -1,1 +1,6 @@
-{ "id": "search", "name": "Search", "description": "Finds chats, commands and whatever other features add (⌘K)", "api": 1 }
+{
+  "id": "search", "name": "Search", "description": "Finds chats by what was said, commands and whatever other features add (⌘K)", "api": 1,
+  "settings": [
+    {"id": "read", "name": "Agents may read other chats", "type": "switch", "per": "profile", "default": false, "about": "They find and quote what you have discussed with others in this profile. What an agent reads goes to its provider."}
+  ]
+}

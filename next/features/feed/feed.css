@@ -938,3 +938,9 @@ button.dt-image-chip:hover {
 
 @keyframes dt-spin { to { transform: rotate(360deg); } }
 @keyframes dt-pulse { 0%, 80%, 100% { opacity: 0.3; } 40% { opacity: 1; } }
+
+/* The message a search has led to. */
+.feed-found { border-radius: var(--radius-md); animation: feed-found 2.4s ease-out; }
+@keyframes feed-found {
+  0%, 40% { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+}

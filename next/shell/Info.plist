@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Without these two, macOS ends the app as soon as somebody dictates. -->
+  <key>NSMicrophoneUsageDescription</key>
+  <string>To write down what you dictate into a message.</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>To write down what you dictate into a message.</string>
+</dict>
+</plist>

@@ -73,6 +73,8 @@ export interface WindowApi {
     chat: Cell<string | null>;
     /** One of this chat that is shown in its place. */
     subagent: Cell<{ chat: string; id: string } | null>;
+    /** A message that the user wants to see, counted from 1. Whoever draws the chat goes there and empties it. */
+    found: Cell<{ chat: string; message: number } | null>;
     /** The key of a page, or null for the chat. */
     page: Cell<string | null>;
     /** The key of a panel beside the chat, or null for none. */

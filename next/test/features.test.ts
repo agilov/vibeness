@@ -163,7 +163,7 @@ test('tasks use everything and import nothing of the core', async () => {
   for (const name of sources) {
     const text = readFileSync(path.join(import.meta.dir, '../features', name), 'utf8');
     for (const [, from] of text.matchAll(/from '([^']+)'/g)) {
-      if (from!.startsWith('node:') && !name.endsWith('.tsx') && !name.endsWith('/api.ts')) continue;
+      if (/^(node|bun):/.test(from!) && !name.endsWith('.tsx') && !name.endsWith('/api.ts')) continue;
       expect(from).toMatch(/^(react|react-dom|lucide-react|@vibeness\/(sdk|sdk\/window|ui|markdown|terminal)|@features\/\w+|\.\/[\w.-]+)$/);
     }
   }
