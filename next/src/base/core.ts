@@ -1,5 +1,5 @@
-import { createHmac, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -76,6 +76,23 @@ interface Action {
   run(args: any, client: Client, profile: string): unknown;
 }
 
+interface Asked {
+  action: string;
+  args: unknown;
+  profile?: string;
+}
+interface Answer {
+  status: number;
+  answer: object;
+}
+interface Kept {
+  at: number;
+  answer: Promise<Answer>;
+  /** The same, once it is there. */
+  said?: Answer;
+}
+const REPEATS_WITHIN_MS = 30_000;
+
 interface Stream {
   feature: string | null;
   start(args: any, send: (data: unknown) => void, client: Client, profile: string): (() => void) | Promise<() => void>;
@@ -121,7 +138,8 @@ export class Core {
   private readonly troubles = new Map<string, string>();
   /** Errors that the core threw at a feature, which may not have caught them. */
   private readonly thrownAt = new WeakMap<object, string>();
-  /** Calls of tools that have no answer yet. */
+  private readonly answered = new Map<string, Kept>();
+  /** Calls of tools and of windows that have no answer yet. */
   private readonly calls = new Set<Promise<unknown>>();
   private updates: Promise<void> = Promise.resolve();
   private nextUpdate: Promise<void> | null = null;
@@ -335,6 +353,7 @@ export class Core {
   }
 
   async start(): Promise<void> {
+    this.readAnswers();
     this.profiles.open();
     this.offers.set(this.readOffers());
     this.chats.open();
@@ -373,6 +392,7 @@ export class Core {
     clearTimeout(this.secondLook);
     for (const watcher of this.watchers) watcher.close();
     this.chats.release();
+    this.keepAnswers();
     await this.loader.sync(new Map());
     for (const response of this.open) response.end();
   }
@@ -739,6 +759,65 @@ export class Core {
     return feature === null || (this.resolved.get(feature)?.info.clients.includes(client.kind) ?? false);
   }
 
+  private async act(client: Client, { action, args, profile }: Asked): Promise<unknown> {
+    const found = this.actions.get(action);
+    if (!found || !this.mayUse(client, found.feature)) throw new Refused(404, `There is no action ${action}`);
+    return found.run(args ?? {}, client, this.profileOf(client) ?? this.profiles.get(profile ?? FIRST).id);
+  }
+
+  /**
+   * A browser asks by itself a second time when the connection ends before the answer, as at a change of the core. By the
+   * number of the call it gets the same answer, and nothing is done twice.
+   */
+  private once(req: IncomingMessage, work: () => Promise<unknown>): Promise<Answer> {
+    const answer = () =>
+      work().then(
+        (result): Answer => ({ status: 200, answer: { result: result ?? null } }),
+        (error): Answer => ({ status: error instanceof Refused ? error.status : 500, answer: { error: error instanceof Error ? error.message : String(error) } }),
+      );
+    const name = req.headers['x-call'];
+    if (!name) return answer();
+    const key = createHash('sha256').update(`${req.headers['x-token']} ${name}`).digest('hex');
+    for (const [old, { at }] of this.answered) {
+      if (Date.now() - at < REPEATS_WITHIN_MS) break;
+      this.answered.delete(old);
+    }
+    const known = this.answered.get(key);
+    if (known) return known.answer;
+    const kept: Kept = { at: Date.now(), answer: answer() };
+    this.answered.set(key, kept);
+    this.calls.add(kept.answer);
+    void kept.answer.then((said) => {
+      kept.said = said;
+      this.calls.delete(kept.answer);
+    });
+    return kept.answer;
+  }
+
+  private get answersFile(): string {
+    return path.join(this.options.home, 'data', 'answers.json');
+  }
+
+  /** For the next core, which may be asked again. */
+  private keepAnswers(): void {
+    const said = [...this.answered].flatMap(([key, { at, said }]) => (said && Date.now() - at < REPEATS_WITHIN_MS ? [[key, { at, said }]] : []));
+    try {
+      writeFileSync(this.answersFile, JSON.stringify(Object.fromEntries(said)), { mode: 0o600 });
+    } catch {
+      // The home may be gone already.
+    }
+  }
+
+  private readAnswers(): void {
+    try {
+      for (const [key, { at, said }] of Object.entries(JSON.parse(readFileSync(this.answersFile, 'utf8')) as Record<string, { at: number; said: Answer }>))
+        this.answered.set(key, { at, said, answer: Promise.resolve(said) });
+    } catch {
+      // The first start, or a crash.
+    }
+    rmSync(this.answersFile, { force: true });
+  }
+
   /** Answers a request, or returns false when it is not for the core. `base` is where the core is mounted. */
   async handle(req: IncomingMessage, res: ServerResponse, base = ''): Promise<boolean> {
     const url = new URL(req.url ?? '/', 'http://core');
@@ -755,10 +834,8 @@ export class Core {
       }
       if (at === '/call' && req.method === 'POST') {
         const client = this.clientOf(req, url);
-        const { action, args, profile } = (await body(req)) as { action: string; args: unknown; profile?: string };
-        const found = this.actions.get(action);
-        if (!found || !this.mayUse(client, found.feature)) throw new Refused(404, `There is no action ${action}`);
-        return json(res, 200, { result: (await found.run(args ?? {}, client, this.profileOf(client) ?? this.profiles.get(profile ?? FIRST).id)) ?? null });
+        const { status, answer } = await this.once(req, async () => this.act(client, (await body(req)) as Asked));
+        return json(res, status, answer);
       }
       if (at === '/events') return this.follow(req, res, this.clientOf(req, url), url.searchParams.get('window'));
       if (at === '/journal') return this.journal(req, res, this.clientOf(req, url), url);

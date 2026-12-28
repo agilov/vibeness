@@ -73,10 +73,12 @@ export class Connection {
     return derived(() => this.state<T>(`${name}@${this.profile.get()}`).get() ?? this.state<T>(name).get());
   }
 
+  private calls = 0;
+
   async call<R>(action: string, args: unknown = {}): Promise<R> {
     const response = await fetch(`${this.base}/call`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-token': this.token },
+      headers: { 'content-type': 'application/json', 'x-token': this.token, 'x-call': `${this.window} ${++this.calls}` },
       body: JSON.stringify({ action, args, profile: this.profile.get() }),
     });
     const { result, error } = await response.json();

@@ -199,3 +199,23 @@ test('a core that no longer listens does not bring down the program', async () =
   expect(program.running).not.toBeNull();
   await program.stop();
 });
+
+test('a call that is asked a second time is done once, also by the next core', async () => {
+  await begin();
+  const call = async (name: string, action: string, args: object) =>
+    (await fetch(`${program.url}/call`, { method: 'POST', headers: { 'x-token': program.token, 'x-call': name }, body: JSON.stringify({ action, args }) })).json() as Promise<{ result?: string; error?: string }>;
+  const create = () => call('w 1', 'chats.create', { folder: home, title: 'Once' });
+  const [a, b] = await Promise.all([create(), create()]);
+  expect(a).toEqual(b);
+  const refused = await call('w 2', 'chats.send', { chat: 'none', text: 'x' });
+  const send = () => call('w 3', 'chats.send', { chat: a.result, text: 'hello' });
+  const first = await send();
+  expect(await program.use(two)).toBe(true);
+  expect(await create()).toEqual(a);
+  expect(await send()).toEqual(first);
+  expect(await call('w 2', 'chats.send', { chat: 'none', text: 'x' })).toEqual(refused);
+  // Another number is another call, and the same one of somebody else, too.
+  expect((await call('w 4', 'chats.create', { folder: home, title: 'Twice' })).result).not.toBe(a.result);
+  expect((await core.states())['base.chats']).toHaveLength(2);
+  await until('the answer', () => statusOf(chatOf(home, a.result!)) === 'idle' && chatOf(home, a.result!).messages.length === 2);
+}, 20_000);

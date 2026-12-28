@@ -1,16 +1,10 @@
 import { feature } from '@vibeness/sdk';
-import type { Line, OpenShell, Place, Said } from './types.ts';
+import type { OpenShell, Place, Said } from './types.ts';
 
-/** So many characters are kept for a window that comes later, like in the program. */
-const SCROLLBACK = 200_000;
-
+/** The last line there is, and the last that a window has got. */
 interface Heard {
-  lines: Line[];
-  /** Characters in them. */
-  size: number;
-  /** The last that a window has got. */
+  last: number;
   seen: number;
-  listeners: Set<(line: Line) => void>;
 }
 
 export default feature((v) => {
@@ -24,15 +18,13 @@ export default feature((v) => {
     return shell;
   };
 
-  /** The program tells what a shell says to one listener, so this one is for all windows. */
+  /** To know when it ends. */
   const listen = async (profile: string, id: string) => {
-    const own: Heard = { lines: [], size: 0, seen: 0, listeners: new Set() };
+    const own: Heard = { last: 0, seen: 0 };
     heard.set(id, own);
     v.onStop(
       await v.terminals.follow(id, 0, (line) => {
-        own.lines.push(line);
-        for (own.size += line.line?.length ?? 0; own.size > SCROLLBACK && own.lines.length > 1; ) own.size -= own.lines.shift()!.line?.length ?? 0;
-        for (const listener of own.listeners) listener(line);
+        own.last = line.seq;
         if (line.gone !== undefined) shells(profile).set(shells(profile).get().map((s) => (s.id === id ? { ...s, ended: line.gone } : s)));
       }),
     );
@@ -46,7 +38,7 @@ export default feature((v) => {
     if (gone.size > 0) shells(profile).set(shells(profile).get().filter((s) => !gone.has(s.id)));
     for (const { id } of shells(profile).get()) {
       const own = await listen(profile, id);
-      own.seen = own.lines.at(-1)?.seq ?? 0;
+      own.seen = own.last;
     }
   };
   /** One after the other, or two windows would both open the first shell. */
@@ -59,7 +51,7 @@ export default feature((v) => {
   /** A shell that is not ready would show what is typed twice, so it may first say what it has to say. */
   const type = async (id: string, command: string) => {
     const end = Date.now() + 5_000;
-    const last = () => heard.get(id)?.lines.at(-1)?.seq ?? 0;
+    const last = () => heard.get(id)?.last ?? 0;
     for (let before = -1; Date.now() < end && (last() === 0 || last() !== before); await new Promise((r) => setTimeout(r, 120))) before = last();
     await v.terminals.write(id, `${command}; exit\r`);
   };
@@ -100,12 +92,9 @@ export default feature((v) => {
     find(profile, id);
     const own = heard.get(id)!;
     send({ seen: own.seen });
-    const tell = (line: Line) => {
+    return v.terminals.follow(id, after, (line) => {
       own.seen = Math.max(own.seen, line.seq);
       send(line);
-    };
-    for (const line of own.lines) if (line.seq > after) tell(line);
-    own.listeners.add(tell);
-    return () => void own.listeners.delete(tell);
+    });
   });
 });

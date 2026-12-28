@@ -11,7 +11,7 @@ export interface AgentCommand {
 }
 
 /** So many characters a terminal remembers, for whoever comes later. */
-const SCROLLBACK = 200_000;
+export const SCROLLBACK = 200_000;
 
 /** A line the agent wrote, or its end. Counted from 1. */
 export interface AgentLine {

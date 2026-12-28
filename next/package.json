@@ -8,7 +8,7 @@
     "dev": "bun scripts/dev.ts",
     "release": "bun scripts/release.ts",
     "typecheck": "tsc --noEmit",
-    "test": "bun test ./test",
+    "test": "bun scripts/test.ts",
     "real": "bun test/real.ts",
     "real:work": "bun test/real-work.ts"
   }

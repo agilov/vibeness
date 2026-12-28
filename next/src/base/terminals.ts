@@ -1,5 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import type { AgentLine, Agents } from '../program/agents.ts';
+import { SCROLLBACK, type AgentLine, type Agents } from '../program/agents.ts';
+
+interface Heard {
+  lines: AgentLine[];
+  /** Characters in them. */
+  size: number;
+  listeners: Set<(line: AgentLine) => void>;
+  stop: (() => void) | null;
+}
 
 export interface NewTerminal {
   /** Its programs have the logins of this profile. */
@@ -12,6 +20,7 @@ export interface NewTerminal {
 /** Shells of the user. The program holds them like agents, so they stay while the core changes. */
 export class Terminals {
   private last = 0;
+  private readonly heard = new Map<string, Heard>();
 
   constructor(private readonly processes: Agents, private readonly loginsOf: (profile: string) => Record<string, string | null>) {}
 
@@ -29,7 +38,13 @@ export class Terminals {
   }
 
   has = (id: string): Promise<boolean> => this.processes.has(own(id));
-  close = (id: string): Promise<void> => this.processes.stop(own(id));
+  async close(id: string): Promise<void> {
+    await this.processes.stop(own(id));
+    this.heard.get(id)?.stop?.();
+    this.heard.delete(id);
+  }
+
+
   resize = (id: string, cols: number, rows: number): Promise<void> => this.processes.resize(own(id), within(cols, 20, 400), within(rows, 5, 200));
 
   /**
@@ -42,8 +57,23 @@ export class Terminals {
   }
 
   /** What it says after `after`, as far as it is remembered. `gone` comes last. */
-  follow(id: string, after: number, on: (line: AgentLine) => void): Promise<() => void> {
-    return this.processes.follow(own(id), after, on);
+  async follow(id: string, after: number, on: (line: AgentLine) => void): Promise<() => void> {
+    // The program tells one listener of each process, so this one is for all.
+    own(id);
+    let known = this.heard.get(id);
+    if (!known) {
+      known = { lines: [], size: 0, listeners: new Set(), stop: null };
+      this.heard.set(id, known);
+      const heard = known;
+      heard.stop = await this.processes.follow(id, 0, (line) => {
+        heard.lines.push(line);
+        for (heard.size += line.line?.length ?? 0; heard.size > SCROLLBACK && heard.lines.length > 1; ) heard.size -= heard.lines.shift()!.line?.length ?? 0;
+        for (const listener of [...heard.listeners]) listener(line);
+      });
+    }
+    for (const line of known.lines) if (line.seq > after) on(line);
+    known.listeners.add(on);
+    return () => void known.listeners.delete(on);
   }
 }
 

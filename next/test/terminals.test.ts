@@ -102,6 +102,9 @@ test('a terminal remembers only the last of what it has said', async () => {
   await window.follow(2, 'shell.said', { id, after: 0 });
   await until('it again', () => textIn(window.said(2)).includes('finished-9000'));
   expect(textIn(window.said(2)).length).toBeLessThan(210_000);
+  // Both go on to hear.
+  await owner.call('shell.write', [id, 'echo for-both\n']);
+  await until('both', () => [1, 2].every((part) => textIn(window.said(part)).split('for-both').length === 3));
   await owner.call('shell.close', [id]);
   window.close();
 }, 20_000);
