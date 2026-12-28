@@ -142,6 +142,8 @@ export default feature((v) => {
 
   function Host({ host }: { host: HostInfo }) {
     const profiles = useLive(v.base.profiles);
+    const profile = useLive(v.app.profile);
+    const isHere = host.profiles.includes(profile);
     const [name, setName] = useState<string | null>(null);
     const [asks, setAsks] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -169,7 +171,7 @@ export default feature((v) => {
         <Version host={host} />
         {host.update && 'error' in host.update && <Button size="sm" variant="outline" onClick={() => act('retry')}>Try again</Button>}
         {error && <p role="alert" className="hosts-trouble">{error}</p>}
-        <Agents host={host} />
+        {isHere ? <Agents host={host} /> : <p role="status">It is not in the profile you are in, so its chats are not in this window.</p>}
         {profiles.length > 1 && (
           <div className="hosts-profiles" role="group" aria-label={`Profiles that see ${host.name}`}>
             <span>In the profiles</span>
@@ -215,7 +217,6 @@ export default feature((v) => {
 
   function CloudCard({ hosts }: { hosts: HostInfo[] }) {
     const cloud = useLive(v.base.cloud);
-    const all = useLive(v.base.hosts);
     const [error, setError] = useState<string | null>(null);
     const account = cloud?.account ?? null;
     const act = (action: string, args = {}) => void v.base.call(action, args).then(() => setError(null), (e: Error) => setError(e.message));
@@ -228,7 +229,7 @@ export default feature((v) => {
     }, [account]);
     if (!cloud) return null;
     const { pending } = cloud;
-    const servers = cloud.servers.filter((s) => ![...hosts, ...all].some((h) => h.node === s.node));
+    const servers = cloud.servers.filter((s) => !hosts.some((h) => h.node === s.node));
     const trouble = error ?? cloud.error;
     return (
       <section className="ds-card hosts-card" aria-label="Vibeness Cloud">
@@ -301,7 +302,8 @@ export default feature((v) => {
   }
 
   function View() {
-    const hosts = useLive(v.base.hosts);
+    // Of every profile: here is where that is changed, and one that is taken out of this profile must not be gone.
+    const hosts = useLive(v.base.allHosts);
     const servers = useLive(v.base.cloud)?.servers.length ?? 0;
     const [isAdding, setAdding] = useState(false);
     return (
@@ -318,7 +320,7 @@ export default feature((v) => {
         <CloudCard hosts={hosts} />
         {hosts.length === 0 && servers === 0 && !isAdding && (
           <div className="ds-card hosts-none">
-            <p>There is none in this profile yet. Put Vibeness on the other computer and start it there without a window, then sign it in from another terminal:</p>
+            <p>There is none yet. Put Vibeness on the other computer and start it there without a window, then sign it in from another terminal:</p>
             <code>vibeness-next --serve --release &lt;folder&gt;</code>
             <code>vibeness-next login</code>
             <p>Without an account, <code>--direct https://…</code> makes it reachable at an address of its own, and <code>vibeness-next pair</code> shows a link to be entered here.</p>

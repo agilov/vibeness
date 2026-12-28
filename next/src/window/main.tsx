@@ -155,6 +155,7 @@ const api = (id: string, scope: Scope): WindowApi => ({
     agents,
     agentsAt,
     hosts,
+    allHosts: derived(() => allHosts.get() ?? []),
     cloud,
     chats,
     chat: (chat) => connection.chat(chat),

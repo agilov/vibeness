@@ -180,13 +180,35 @@ test('a day with a remote host', async () => {
   await page.keyboard.press('Enter');
   await page.getByRole('button', { name: 'Remove cellar' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();
-  await page.getByText('There is none in this profile yet').waitFor();
+  await page.getByText('There is none yet').waitFor();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'idle hello near' }).waitFor();
   expect(await page.getByRole('treeitem', { name: 'ask' }).count()).toBe(0);
   expect(textOf(chatOf(server.home, far.split('~')[1]!)).length).toBeGreaterThan(0);
   expect(problems).toEqual([]);
 }, 120_000);
+
+test('a host that is taken out of this profile is still on its page, and comes back from there', async () => {
+  const server = await serve('moved');
+  const { owner, page, problems } = await open();
+  await owner.call('profiles.add', { name: 'Work', folder: server.project });
+  await add(page, await server.link());
+  const card = page.getByRole('listitem', { name: 'moved' });
+  await card.getByText('Connected').waitFor();
+  const [here, work] = [card.getByRole('button', { name: 'Personal' }), card.getByRole('button', { name: 'Work' })];
+  await work.click();
+  await card.getByRole('button', { name: 'Work', pressed: true }).waitFor();
+  await here.click();
+  await card.getByText('not in the profile you are in').waitFor();
+  await card.getByText('Connected').waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByLabel('Message', { exact: true }).waitFor();
+  expect(await page.getByRole('button', { name: /^Computer:/ }).count()).toBe(0);
+  await openSettings(page, 'Remote hosts');
+  await here.click();
+  await card.getByRole('list', { name: 'Agents on moved' }).waitFor();
+  expect(problems).toEqual([]);
+}, 40_000);
 
 test('signing in to an agent of a host happens there, in its terminal', async () => {
   const server = await serve('other');

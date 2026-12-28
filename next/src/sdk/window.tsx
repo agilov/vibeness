@@ -67,8 +67,10 @@ export interface WindowApi {
     /** Where the window is. */
     agents: Readable<AgentInfo[]>;
     agentsAt(host: string | null): Readable<AgentInfo[]>;
-    /** Other computers whose chats are here, too. */
+    /** Other computers whose chats are here, too: those of the profile of the window. */
     hosts: Readable<HostInfo[]>;
+    /** Also those of the other profiles, for whoever changes that. */
+    allHosts: Readable<HostInfo[]>;
     /** The account at Vibeness Cloud, through which they are reached. */
     cloud: Readable<CloudState | undefined>;
     /** Those of the profile of the window, of this computer and of all hosts. `hostOf(id)` says where one is. */
