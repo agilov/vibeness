@@ -178,7 +178,7 @@ export class ServerSetup {
       chmodSync(path.join(stage, 'start'), 0o755);
       tell('Sending it over');
       const tar = spawn('tar', ['-czf', '-', '-C', stage, '.'], { env: { ...process.env, COPYFILE_DISABLE: '1' }, stdio: ['ignore', 'pipe', 'ignore'] });
-      const sent = await ssh(target, `set -e\nmkdir -p "${HOME}"\nchmod 700 "${HOME}"\nrm -rf "${HOME}/program.new"\nmkdir "${HOME}/program.new"\ntar -xzf - -C "${HOME}/program.new"\n"${HOME}/program.new/bun" --version`, { input: tar.stdout, ms: MOST_MINUTES * 60_000 });
+      const sent = await ssh(target, `set -e\nmkdir -p "${HOME}"\nchmod 700 "${HOME}"\nrm -rf "${HOME}/program.new"\nmkdir "${HOME}/program.new"\ntar -xozf - -C "${HOME}/program.new"\n"${HOME}/program.new/bun" --version`, { input: tar.stdout, ms: MOST_MINUTES * 60_000 });
       if (sent.code !== 0 || sent.out.trim() !== BUN) throw new Error(`It arrived, and does not run there: ${(sent.errors || sent.out).trim().slice(-600)}${seen.isMusl ? '\nOn Alpine it needs two packages: apk add libstdc++ libgcc' : ''}`);
     } finally {
       rmSync(stage, { recursive: true, force: true });

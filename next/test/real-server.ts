@@ -85,6 +85,8 @@ await Promise.all(
       await Bun.sleep(11_000);
       const found = await tool('tool hosts_connect {}');
       say(`${kind}: agents that came later are found`, /Antigravity: installed/.test(found) && /Pi: installed/.test(found), found.split('\n').slice(2).join(' '));
+      const strange = await tool('tool hosts_run {"command":"find ~/.vibeness-next/program ! -user $(id -un) | wc -l"}');
+      say(`${kind}: all of it belongs to the user there`, /^0$/m.test(strange.split('\n').slice(1).join('\n')), strange);
       const service = await tool('tool hosts_run {"command":"cat ~/.vibeness-next/program/start; systemctl is-enabled vibeness-next 2>&1 || systemctl --user is-enabled vibeness-next 2>&1 || crontab -l"}');
       say(`${kind}: comes back after a new start`, /\nenabled|@reboot/.test(service), service.split('\n').at(-1));
       const journal = await Bun.file(path.join(home, 'data/chats', `${chat}.jsonl`)).text();
