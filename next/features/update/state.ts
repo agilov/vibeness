@@ -8,8 +8,9 @@ export interface Now {
   error: string | null;
   /** What the server had the last time, if it is newer. */
   offer: Offer | null;
-  /** When the server has answered last. */
+  /** When the server has answered last, and which one that was. */
   checkedAt: number | null;
+  asked?: string;
   /** Null until the program has said it, or when there is none. */
   releases: Releases | null;
 }

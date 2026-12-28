@@ -209,11 +209,13 @@ export default feature((v) => {
     const now = useLive(page);
     const pages = useLive(v.read(Page));
     const over = useLive(v.read(Over));
-    const side = useLive(width);
+    const folded = useLive(width) === 0;
     const open = useLive(panel);
     const ownWidth = useLive(panelWidth);
     const chatId = useLive(chosen);
     const current = now ? pages.get(now) : undefined;
+    // The settings cannot do without the list of their pages.
+    const side = folded && !current ? 0 : width.get() || wide;
     return (
       <div className="desk" style={{ '--side': `${side}px`, ...(ownWidth > 0 && { '--panel': `${ownWidth}px` }) } as CSSProperties}>
         <TopBar side={side} isChat={!current} hasTitle={!current && chatId !== null} />

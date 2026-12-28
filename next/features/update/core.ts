@@ -84,13 +84,14 @@ export default feature((v) => {
   const check = () => {
     triedAt = Date.now();
     return during('checking', async () => {
+      const asked = server();
       const parts: Uint8Array[] = [];
       await read('latest.json', HEAD_BYTES, (bytes) => parts.push(bytes));
       const head = Buffer.concat(parts).toString('utf8');
       await releases.look(head);
       writeFileSync(headFile, head);
       await look();
-      set({ checkedAt: Date.now() });
+      set({ checkedAt: Date.now(), asked });
     });
   };
 
@@ -131,6 +132,12 @@ export default feature((v) => {
     });
 
   const by = () => {
+    // Another server has not been asked yet, whatever the one before has said.
+    if (now.get().checkedAt !== null && now.get().asked !== server() && !now.get().doing) {
+      rmSync(headFile, { force: true });
+      triedAt = 0;
+      set({ checkedAt: null, asked: undefined, offer: null, error: null });
+    }
     const { doing, checkedAt } = now.get();
     // A clock may have been wrong, so a time to come counts as long ago.
     const isDue = checkedAt === null || Math.abs(Date.now() - checkedAt) > DAY;

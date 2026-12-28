@@ -482,8 +482,11 @@
   font-size: var(--font-size-sm);
   line-height: var(--leading-sm);
   color: var(--text-secondary);
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 2px 8px;
 }
+
+.dt-footer-bar > :last-child { margin-left: auto; }
 
 .dt-footer-bar::before {
   content: '';

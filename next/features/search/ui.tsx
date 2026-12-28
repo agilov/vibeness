@@ -33,7 +33,7 @@ export default feature((v) => {
   function Dialog() {
     const [query, setQuery] = useState('');
     const [chosen, setChosen] = useState(0);
-    const [answer, setAnswer] = useState<{ query: string; found: Found[] }>({ query: '', found: [] });
+    const [answer, setAnswer] = useState<{ query: string; found: Found[]; failed?: true }>({ query: '', found: [] });
     const wanted = query.trim();
     const chats = useLive(v.base.chats);
     const agents = useLive(v.base.agents);
@@ -47,7 +47,7 @@ export default feature((v) => {
     useEffect(() => {
       if (!wanted) return;
       let late = false;
-      const timer = setTimeout(() => void v.call<Found[]>('find', { query: wanted }).then((found) => late || setAnswer({ query: wanted, found }), () => late || setAnswer({ query: wanted, found: [] })), 60);
+      const timer = setTimeout(() => void v.call<Found[]>('find', { query: wanted }).then((found) => late || setAnswer({ query: wanted, found }), () => late || setAnswer({ query: wanted, found: [], failed: true })), 60);
       return () => {
         late = true;
         clearTimeout(timer);
@@ -84,6 +84,14 @@ export default feature((v) => {
     const items = shown.flatMap((s) => s.items).filter((i) => i.run);
     const at = Math.min(chosen, Math.max(0, items.length - 1));
     const current = items[at];
+    // What is there was found for other words. Whoever is faster than the search means what it will find.
+    const isStale = wanted !== '' && answer.query !== wanted;
+    const [goes, setGoes] = useState(false);
+    useEffect(() => {
+      if (!goes || isStale) return;
+      setGoes(false);
+      current?.run?.();
+    }, [goes, isStale, current]);
     useEffect(() => {
       list.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' });
     }, [current?.key]);
@@ -96,7 +104,7 @@ export default feature((v) => {
             const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
             if (e.nativeEvent.isComposing) return;
             if (step && items.length > 0) setChosen((at + step + items.length) % items.length);
-            else if (e.key === 'Enter') current?.run?.();
+            else if (e.key === 'Enter') setGoes(true);
             else if (e.key === 'Escape') close();
             // There is one field, and nothing else to go to.
             else if (e.key !== 'Tab') return;
@@ -107,7 +115,7 @@ export default feature((v) => {
             <Search size={16} />
             <input
               autoFocus role="combobox" aria-expanded aria-controls="search-results" aria-activedescendant={current && `search ${current.key}`} aria-label="Search" placeholder="Search chats, tasks and commands" spellCheck={false}
-              value={query} onChange={(e) => { setQuery(e.target.value); setChosen(0); }}
+              value={query} onChange={(e) => { setQuery(e.target.value); setChosen(0); setGoes(false); }}
             />
           </div>
           <div className="search-results" id="search-results" role="listbox" aria-label="Results" ref={list}>
@@ -129,7 +137,7 @@ export default feature((v) => {
                 ))}
               </div>
             ))}
-            {shown.length === 0 && (!wanted || answer.query === wanted) && <p>{wanted ? `Nothing found for “${wanted}”.` : 'No chats yet.'}</p>}
+            {shown.length === 0 && (!wanted || answer.query === wanted) && <p>{answer.failed && wanted ? 'The search does not work at the moment. Try again.' : wanted ? `Nothing found for “${wanted}”.` : 'No chats yet.'}</p>}
           </div>
         </div>
       </div>

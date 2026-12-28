@@ -7,6 +7,8 @@ type InChat = ComponentType<{ chat: Chat | null }>;
 export const AboveComposer = point.list<InChat>('composer.above');
 /** Buttons in the field. */
 export const ComposerAction = point.list<InChat>('composer.action');
+/** Asked right before a message is sent: what else belongs to its end, such as words that are still being heard. */
+export const BeforeSend = point.list<() => string>('composer.before-send');
 /** Below the field, on the right: what holds for this chat. */
 export const ComposerFooter = point.list<InChat>('composer.footer');
 /** In the menu behind the plus. */

@@ -51,6 +51,8 @@
 }
 /* Clear of the buttons of the window, as far as the shell says they reach (shell/src/controls.js). */
 :root[data-window-controls='left'] .desk-top-left { padding-left: calc(var(--window-controls-inset-left) + 16px); }
+/* There is room for them and for what is beside them, however narrow the sidebar is. */
+:root[data-window-controls='left'] :is(.desk-side, .desk-top-left[data-open='true']) { min-width: calc(var(--window-controls-inset-left) + 190px); }
 .desk-top-actions { display: flex; flex: none; gap: 2px; margin-left: auto; }
 /* Centred by the box, the controls read a pixel high: the line under the bar weighs the bottom. */
 .desk-top-left > *, .desk-top-main > *, .desk-top-right > * { position: relative; top: 1px; }
@@ -86,7 +88,7 @@
 .desk-popover { position: absolute; z-index: 70; top: calc(100% + 6px); left: 0; width: 220px; padding: 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-popover); box-shadow: var(--shadow-popover); }
 
 /* ─── The sidebar ─── */
-.desk-body { position: relative; display: flex; flex: 1; min-height: 0; overflow: hidden; }
+.desk-body { position: relative; display: flex; flex: 1; min-height: 0; overflow: clip; }
 .desk-side { position: relative; display: flex; flex: none; flex-direction: column; gap: 10px; width: var(--side); padding: 10px; background: var(--bg-sidebar); }
 .desk-side[hidden], .desk-side-body[hidden] { display: none; }
 .desk-side::after {

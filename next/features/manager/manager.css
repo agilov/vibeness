@@ -58,3 +58,9 @@
   .mgr-name { width: 100%; }
   .mgr-login small, .mgr-field small, .mgr-login p, .mgr-field p { padding-left: 0; }
 }
+/* The smallest window. What needs the user is open by itself, so the line can do without its state. */
+@container (max-width: 420px) {
+  .mgr-col-name { width: auto; }
+  .mgr-col-status, .mgr-col-about { width: 0; }
+  .mgr th:nth-child(2), .mgr th:nth-child(3), .mgr-row > td:nth-child(3), .mgr-row > td:nth-child(4) { padding: 0; overflow: hidden; white-space: nowrap; }
+}

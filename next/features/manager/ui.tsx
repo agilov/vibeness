@@ -199,7 +199,7 @@ export default feature((v) => {
     const list = (title: string, features: FeatureInfo[]) =>
       features.length > 0 && (
         <table aria-label={title}>
-          <colgroup><col className="mgr-col-mark" /><col className="mgr-col-name" /><col className="mgr-col-status" /><col /><col className="mgr-col-on" /><col className="mgr-col-chevron" /></colgroup>
+          <colgroup><col className="mgr-col-mark" /><col className="mgr-col-name" /><col className="mgr-col-status" /><col className="mgr-col-about" /><col className="mgr-col-on" /><col className="mgr-col-chevron" /></colgroup>
           <thead><tr><th colSpan={2}>{title}</th><th>Status</th><th>{title === 'Agents' ? 'Account' : ''}</th><th>{title === 'Parts of the window' ? '' : 'On'}</th><th /></tr></thead>
           {features.map((f) => <Row key={f.id} f={f} error={troubles(f, failed)} />)}
         </table>

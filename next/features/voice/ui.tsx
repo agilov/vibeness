@@ -1,7 +1,7 @@
 import { Mic, Square } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { feature, useLive, type Chat } from '@vibeness/sdk/window';
-import { ComposerAction } from '@features/composer';
+import { BeforeSend, ComposerAction } from '@features/composer';
 import './voice.css';
 
 /** As browsers have it. TypeScript does not know it. */
@@ -30,6 +30,10 @@ export default feature((v) => {
   const Recognizer = SpeechRecognition ?? webkitSpeechRecognition;
   // Without it, there is no button that could only fail.
   if (!Recognizer) return;
+
+  /** Of the dictation that goes on: the words that are not sure yet. Takes them and ends it. */
+  let takeRest: (() => string) | null = null;
+  v.add(BeforeSend, () => takeRest?.() ?? '');
 
   function Dictate({ chat }: { chat: Chat | null }) {
     const [heard, setHeard] = useState<string | null>(null);
@@ -85,6 +89,17 @@ export default feature((v) => {
       }
     };
     const isOn = heard !== null;
+    useEffect(() => {
+      if (heard === null) return;
+      takeRest = () => {
+        const last = running.current;
+        running.current = null;
+        last?.abort();
+        setHeard(null);
+        return heard;
+      };
+      return () => void (takeRest = null);
+    }, [heard]);
     return (
       <span className="voice">
         {(heard || error) && <span className="voice-heard" role={error ? 'alert' : 'status'}>{error ?? heard}</span>}

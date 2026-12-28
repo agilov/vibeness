@@ -1,7 +1,7 @@
 import { ArrowUp, Paperclip, Plus, SlashSquare, Square, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { All, cell, CHIP, Composer, feature, isMac, isShortcut, keepInView, shortcut, statusOf, useLive, usePopover, wordsOf, type AgentCommand, type Chat, type Draft, type NewChip } from '@vibeness/sdk/window';
-import { AboveComposer, ComposerAction, ComposerFooter, ComposerMenu } from './api.ts';
+import { AboveComposer, BeforeSend, ComposerAction, ComposerFooter, ComposerMenu } from './api.ts';
 import { Editor, type Word } from './editor.ts';
 import { asBase64, readFiles } from './files.ts';
 import { Branch, FolderPicker, type Listing } from './folder.tsx';
@@ -292,7 +292,9 @@ export default feature((v) => {
       setWord(null);
     };
     const submit = async (now: boolean) => {
-      const draft = editor.current.read();
+      const { text, chips } = editor.current.read();
+      const more = v.read(BeforeSend).get().map((b) => b.value().trim()).filter(Boolean).join(' ');
+      const draft: Draft = { text: more && text.trim() ? `${text.trimEnd()} ${more}` : text + more, chips };
       if (isEmpty(draft)) return;
       v.app.draft.set(NOTHING);
       await send(draft, chat, now && works);
