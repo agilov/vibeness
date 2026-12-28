@@ -172,7 +172,7 @@ Features are the same everywhere, because habits belong to the person, and the p
 
 What an agent keeps in its own folder (skills, MCP servers, `CLAUDE.md`) is its own; Vibeness does not write there.
 
-*Planned:* removing a profile. On a server, a profile is the same one, but
+Removing a profile takes its chats, shells, settings and the logins kept in it; a task in progress forbids it, and the first profile stays. *Planned:* on a server, a profile is the same one, but
 logins and secrets are not copied there.
 
 ## Loading
@@ -386,7 +386,7 @@ the SDK kept a variable of its own, so a feature did not notice changes in anoth
 - **Uncaught errors in the dev server.** There the process belongs to Vite, so such an error of a feature still ends it.
 - **Old journals** only grow. A chat with 1,500 questions (12 MB) opens in one to two seconds; much longer ones need a beginning that was
   put together before.
-- **In the window:** what is typed into a new task is lost when one looks at a chat in between; text selected in an answer that is still being
+- **In the window:** text selected in an answer that is still being
   written loses its selection; muted text has a contrast a little below 4.5 (the tokens of the desktop).
 - **npm packages** in features of the user: they work if they are in the folder; nothing installs them yet.
 
@@ -401,6 +401,8 @@ Not tried: signing in for real, a separate login with the real Claude Code, Code
    at its address and ends it; nothing the user sees is in it. The program does the rest: the PATH of a terminal, a port that
    stays (drafts belong to the address), its end when the shell is gone. The page may move the window and nothing else of
    the system. Not there: a signature, an icon of its own, an update.
+   It looks like the desktop of today; `bun run --cwd next shot` takes pictures of every screen to compare. The first start asks for an
+   agent, a login and a folder.
 3. **Features:** import, hosts, websites; the chats of today are imported.
 4. **Web DevTools** with its own core, then connected.
 5. **Releases:** signatures, servers. Then the old app, tools, extensions and the update through git go.

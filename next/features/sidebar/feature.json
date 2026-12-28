@@ -1,1 +1,1 @@
-{ "id": "sidebar", "name": "Sidebar", "description": "Chats and pages on the left", "api": 1, "required": true }
+{ "id": "sidebar", "name": "Sidebar", "description": "Chats on the left", "api": 1, "required": true }

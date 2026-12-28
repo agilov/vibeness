@@ -62,9 +62,11 @@ export function TaskFields({ v, draft, onChange }: { v: WindowApi; draft: Fields
 
 const nameOf = (folder: string) => folder.split('/').filter(Boolean).pop() ?? folder;
 
-export function NewTask({ v, folder, onCancel, onCreated }: { v: WindowApi; folder: string; onCancel(): void; onCreated(id: string): void }) {
-  const [title, setTitle] = useState('');
-  const [draft, setDraft] = useState<Fields>({ brief: '', scope: '', agent: v.app.start.get().agent ?? v.base.agents.get()[0]?.id ?? '' });
+/** A task that is being written. It outlives a look at a chat or at another panel. */
+export type NewDraft = Fields & { title: string };
+export const emptyDraft = (v: WindowApi): NewDraft => ({ title: '', brief: '', scope: '', agent: v.app.start.get().agent ?? v.base.agents.get()[0]?.id ?? '' });
+
+export function NewTask({ v, folder, draft, onChange, onCancel, onCreated }: { v: WindowApi; folder: string; draft: NewDraft; onChange(draft: NewDraft): void; onCancel(): void; onCreated(id: string): void }) {
   const { running, error, run } = useStep(v);
   return (
     <form
@@ -72,17 +74,17 @@ export function NewTask({ v, folder, onCancel, onCreated }: { v: WindowApi; fold
       aria-label="New task"
       onSubmit={(e) => {
         e.preventDefault();
-        void run<string>('add', { title, ...draft, folder }).then((added) => added && onCreated(added.result));
+        void run<string>('add', { ...draft, folder }).then((added) => added && onCreated(added.result));
       }}
     >
       <label className="task-field">
         <span title={folder}>Title, in {nameOf(folder)}</span>
-        <Input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} />
+        <Input autoFocus value={draft.title} onChange={(e) => onChange({ ...draft, title: e.target.value })} />
       </label>
-      <TaskFields v={v} draft={draft} onChange={(patch) => setDraft({ ...draft, ...patch })} />
+      <TaskFields v={v} draft={draft} onChange={(patch) => onChange({ ...draft, ...patch })} />
       {error && <Note tone="danger">{error}</Note>}
       <div className="task-actions">
-        <Button type="submit" variant="primary" size="sm" loading={running !== null} disabled={!title.trim() || !draft.brief.trim()}>Add task</Button>
+        <Button type="submit" variant="primary" size="sm" loading={running !== null} disabled={!draft.title.trim() || !draft.brief.trim()}>Add task</Button>
         <Button variant="ghost" size="sm" onClick={onCancel}>Cancel</Button>
       </div>
     </form>

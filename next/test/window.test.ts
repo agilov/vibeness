@@ -69,7 +69,7 @@ test('the desktop: chat, tasks, features, a change of the core', async () => {
   await feed.getByText('You said yes').waitFor();
 
   await send('tool tasks_propose {"title":"Tidy the shed","brief":"hello"}');
-  await openPanel(page, 'Tasks, 1');
+  await openPanel(page, 'Tasks');
   await page.getByRole('button', { name: 'Proposed by an agent' }).click();
   await page.getByRole('button', { name: 'Start' }).click();
   await page.getByText('This chat works on the task').waitFor();
@@ -110,11 +110,13 @@ test('the desktop: chat, tasks, features, a change of the core', async () => {
   await page.keyboard.press('Meta+k');
   await page.getByRole('combobox', { name: 'Search' }).fill('shed');
   await page.getByRole('option').filter({ hasText: 'Tidy the shed' }).first().waitFor();
+  await page.keyboard.press('Escape');
   expect(await page.evaluate(() => (window as any).same)).toBe(true);
   expect(problems.filter((p) => !p.includes('cannot draw'))).toEqual([]);
 
   // A copy of the frame that breaks can be taken back without the frame.
   await openSettings(page, 'Features');
+  await page.getByRole('button', { name: 'All', exact: true }).click();
   await page.locator('[data-feature=desktop]').getByRole('button', { name: 'Window' }).click();
   await page.locator('[data-feature=desktop]').getByRole('button', { name: 'Customize' }).click();
   await page.locator('[data-feature=desktop]').getByText('Your copy').waitFor();

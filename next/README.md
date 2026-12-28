@@ -6,6 +6,7 @@ products do not depend on it, and it writes only to `dist/` and temporary folder
 ```bash
 bun run dev          # on http://127.0.0.1:1520/#dev
 bun run app --open   # Vibeness Next.app in dist/app, with the home ~/.vibeness-next (or VIBENESS_NEXT_HOME)
+bun run shot         # pictures of every screen, in a home of its own: `bun run shot welcome tasks --light`
 bun run typecheck
 bun run test
 bun run real claude haiku        # with the real agent: uses your login and a little of your limit

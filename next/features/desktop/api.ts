@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import { point } from '@vibeness/sdk/window';
+import { point, type Readable } from '@vibeness/sdk/window';
 
 type Icon = ComponentType<{ size?: number }>;
 
@@ -26,3 +26,6 @@ export const Banner = point.list<ComponentType>('desktop.banner');
 
 /** Over the whole window, such as a dialog. Each draws nothing while it is closed. */
 export const Over = point.list<ComponentType>('desktop.over');
+
+/** In place of an empty chat, as long as it is needed, such as before the very first one. */
+export const First = point.list<{ isNeeded: Readable<boolean>; render: ComponentType }>('desktop.first');

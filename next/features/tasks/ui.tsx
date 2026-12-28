@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, ListTodo, Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { cell, derived, feature, useLive } from '@vibeness/sdk/window';
 import { Banner, Panel } from '@features/desktop';
-import { NewTask } from './form.tsx';
+import { emptyDraft, NewTask, type NewDraft } from './form.tsx';
 import { overlaps } from './scope.ts';
 import { isOpen, TaskRow, type TaskView } from './task.tsx';
 import type { Task } from './types.ts';
@@ -13,6 +13,8 @@ export default feature((v) => {
   const tasks = v.live<Task[]>('all');
   /** The task that somebody has asked to see. */
   const focus = cell<string | null>(null);
+
+  const drafted = v.kept<NewDraft | null>('new', null, { own: true });
 
   /** Newest first. What an agent does is read from its chat, so it is right after a crash, too. */
   const views = derived((): TaskView[] => {
@@ -39,7 +41,7 @@ export default feature((v) => {
     const at = useLive(v.base.chats).find((c) => c.id === chat)?.folder ?? usual;
     const folder = all.find((t) => t.copy?.dir === at)?.folder ?? at;
     const [opened, setOpened] = useState<string | null>(waiting[0]?.id ?? null);
-    const [creating, setCreating] = useState(false);
+    const creating = useLive(drafted);
     const [showClosed, setShowClosed] = useState(false);
     useEffect(() => {
       if (!wanted) return;
@@ -60,9 +62,9 @@ export default feature((v) => {
       <div className="tasks">
         <div className="tasks-head">
           <h1>Tasks</h1>
-          {!creating && <Button variant="outline" size="sm" onClick={() => { setCreating(true); setOpened(null); }}><Plus size={13} /> New task</Button>}
+          {!creating && <Button variant="outline" size="sm" onClick={() => { drafted.set(emptyDraft(v)); setOpened(null); }}><Plus size={13} /> New task</Button>}
         </div>
-        {creating && <NewTask v={v} folder={folder} onCancel={() => setCreating(false)} onCreated={(id) => { setCreating(false); setOpened(id); }} />}
+        {creating && <NewTask v={v} folder={folder} draft={creating} onChange={drafted.set} onCancel={() => drafted.set(null)} onCreated={(id) => { drafted.set(null); setOpened(id); }} />}
         {section('Waiting for you', waiting)}
         {section('In progress', all.filter((t) => t.state === 'started' && !t.waits))}
         {section('Not started', all.filter(isOpen))}

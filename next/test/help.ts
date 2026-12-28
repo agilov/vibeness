@@ -182,12 +182,13 @@ export async function openSettings(page: Page, name: string): Promise<void> {
   });
   await pages.getByRole('button', { name, exact: true }).click();
 }
-/** Opens a panel beside the chat. Its button is the whole name, with the number of what waits. */
+/** Opens a panel beside the chat. Its button may have the number of what waits. */
 export async function openPanel(page: Page, name: string): Promise<void> {
   const choose = page.getByRole('button', { name: 'Choose a panel' });
   if (await choose.isVisible()) await choose.click();
   else await page.getByRole('button', { name: /^Show the panels/ }).click();
-  await page.getByRole('region', { name: 'Panels' }).getByRole('button', { name, exact: true }).or(page.getByRole('menuitem', { name, exact: true })).click();
+  const own = new RegExp(`^${name}(, \\d+)?$`);
+  await page.getByRole('region', { name: 'Panels' }).getByRole('button', { name: own }).or(page.getByRole('menuitem', { name: own })).click();
 }
 export async function pickProfile(page: Page, name: string): Promise<void> {
   await page.getByRole('button', { name: /^Profile: / }).click();

@@ -760,6 +760,10 @@ test('in the window: write one, start it, look at the changes, merge, and drop a
     await form.getByText(`Title, in ${path.basename(repo)}`).waitFor();
     await form.getByLabel('Title').fill(title);
     await form.getByLabel('What to do').fill('count 3');
+    // A look at something else does not cost what is written.
+    await page.getByRole('button', { name: /^Hide the panels/ }).click();
+    await openPanel(page, 'Tasks');
+    expect(await form.getByLabel('What to do').inputValue()).toBe('count 3');
     await form.getByLabel('May change').fill(scope);
     await shot('new');
     await form.getByRole('button', { name: 'Add task' }).click();

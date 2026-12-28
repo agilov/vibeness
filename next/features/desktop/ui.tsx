@@ -1,7 +1,7 @@
 import { ArrowLeft, PanelLeft, PanelRight, Plus, Settings } from 'lucide-react';
 import { type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { All, cell, Command, Composer, feature, Feed, isShortcut, NO_CHAT, One, Root, shortcut, useDerived, useLive, usePopover } from '@vibeness/sdk/window';
-import { Banner, Over, Page, Panel, Sidebar, Top, TopAction } from './api.ts';
+import { Banner, First, Over, Page, Panel, Sidebar, Top, TopAction } from './api.ts';
 import './desktop.css';
 
 /** The key of no panel: the list of them. */
@@ -177,6 +177,9 @@ export default feature((v) => {
     const composer = useLive(v.read(Composer));
     const banners = useLive(v.read(Banner));
     const shown = chat.id ? chat : null;
+    const firsts = useLive(v.read(First));
+    const at = useDerived(() => v.read(First).get().findIndex((f) => f.value.isNeeded.get()), []);
+    if (!shown && firsts[at]) return <One entry={{ ...firsts[at], value: firsts[at].value.render }} props={{}} />;
     return (
       <section className="desk-chat" data-empty={!shown}>
         {shown && <All entries={banners} props={{}} />}
