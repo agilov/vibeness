@@ -18,6 +18,8 @@ export const AGENT = { command: 'node', args: [path.join(import.meta.dir, 'fake-
 // The page of features asks the agents who is signed in. In a test, these are never the real ones of whoever runs it.
 const FAKES = path.join(import.meta.dir, 'fake-bin');
 if (process.env.NODE_ENV === 'test') process.env.PATH = `${FAKES}${path.delimiter}${process.env.PATH}`;
+// The same for the older Vibeness, which could be imported.
+if (process.env.NODE_ENV === 'test') process.env.VIBENESS_HOME = path.join(os.tmpdir(), 'no-older-vibeness');
 /** For tests that look at what a shell says. */
 export const PLAIN_SHELL = path.join(FAKES, 'plain-shell');
 

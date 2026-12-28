@@ -70,6 +70,8 @@ export type ChatEvent =
   /** `can`: how the agent goes on with an earlier session, the best way first. */
   | { type: 'ready'; can?: Opening[] }
   | { type: 'session'; id: string }
+  /** The conversation so far is somebody else's: the agent goes on in a copy of it. Whoever does not know this event begins anew. */
+  | { type: 'copy'; of: string }
   /** The agent could not go on with the earlier session in this way. */
   | { type: 'session-failed'; how: Opening }
   /** What the session offers. */
@@ -99,8 +101,8 @@ export type ChatEvent =
   | { type: 'gone'; reason: string; fails?: true; again?: true };
 
 export type Rpc = string | number;
-/** `load` repeats the conversation, `resume` does not. */
-export type Opening = 'resume' | 'load' | 'new';
+/** `load` repeats the conversation, `resume` does not. `fork` goes on in a copy of it. */
+export type Opening = 'resume' | 'load' | 'fork' | 'new';
 
 /**
  * The format of the journal. An event or a field that older cores can do without is passed over by them and changes
@@ -180,6 +182,8 @@ export interface Chat {
   wants: Record<string, string>;
   /** What the agent calls this conversation. It outlives the process. */
   session: string | null;
+  /** The conversation to copy with the next session. */
+  copyOf: string | null;
   messages: Message[];
   /** User messages that the agent has not got yet. */
   waiting: string[];
@@ -212,7 +216,7 @@ export interface Chat {
   };
 }
 
-export const EMPTY: Chat = { id: '', folder: '', title: '', at: 0, profile: 'default', from: null, agent: null, options: [], commands: [], wants: {}, session: null, messages: [], waiting: [], asks: [], subagents: [], usage: null, run: null };
+export const EMPTY: Chat = { id: '', folder: '', title: '', at: 0, profile: 'default', from: null, agent: null, options: [], commands: [], wants: {}, session: null, copyOf: null, messages: [], waiting: [], asks: [], subagents: [], usage: null, run: null };
 
 export function replay(chat: Chat, line: JournalLine): Chat {
   let next = chat;
@@ -353,9 +357,13 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
       return {
         ...chat,
         session: e.id,
-        messages: chat.session && run.opening === 'new' ? chat.messages.map((m) => (m.id === chat.waiting[0] ? { ...m, anew: true } : m)) : chat.messages,
+        copyOf: null,
+        // A chat from elsewhere may have no session that could be gone on with.
+        messages: run.opening === 'new' && (chat.session || chat.messages.some((m) => m.role === 'agent' && m.parts.length > 0)) ? chat.messages.map((m) => (m.id === chat.waiting[0] ? { ...m, anew: true } : m)) : chat.messages,
         run: { ...run, session: e.id, opening: null },
       };
+    case 'copy':
+      return { ...chat, copyOf: e.of };
     case 'session-failed':
       return run ? { ...chat, run: { ...run, opening: null, can: run.can.filter((how) => how !== e.how) } } : chat;
     case 'options':
@@ -465,6 +473,8 @@ export interface ChatSummary {
   /** Why the journal cannot be read to its end. Nothing is written to it any more. */
   error: string | null;
   agent: string | null;
+  /** What the agent calls it. */
+  session: string | null;
   /** Without what they have said. */
   subagents: SubagentSummary[];
 }
@@ -480,5 +490,6 @@ export const summaryOf = (chat: Chat, error: string | null = null): ChatSummary 
   status: error === null ? statusOf(chat) : 'broken',
   error,
   agent: chat.agent,
+  session: chat.session,
   subagents: chat.subagents.map(({ id, parent, number, title, state }) => ({ id, parent, number, title, state: chat.asks.some((a) => a.of === id) ? 'waiting' : state })),
 });

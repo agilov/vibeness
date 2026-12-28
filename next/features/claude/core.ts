@@ -1,9 +1,17 @@
+import os from 'node:os';
+import path from 'node:path';
 import { AgentKind, askProgram, feature, findProgram, loginIn, type Account, type LoginOf } from '@vibeness/sdk';
+import { listSessions, readSession } from './sessions.ts';
 
 /** All that touch files, commands or the network. `tools: []` removes them already; this holds if an adapter ignores it. */
 const OWN_TOOLS = ['Agent', 'Bash', 'Edit', 'Glob', 'Grep', 'KillShell', 'MultiEdit', 'NotebookEdit', 'PowerShell', 'Read', 'Skill', 'Task', 'WebFetch', 'WebSearch', 'Write'];
 
 const env = loginIn('CLAUDE_CONFIG_DIR', '.claude', ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN']);
+/** Where its program keeps everything for this login. */
+const folderOf = (profile: LoginOf): string => {
+  const own = env(profile).CLAUDE_CONFIG_DIR;
+  return own ?? (own === undefined ? process.env.CLAUDE_CONFIG_DIR : undefined) ?? path.join(os.homedir(), '.claude');
+};
 
 async function account(profile: LoginOf): Promise<Account | null> {
   const claude = findProgram('claude');
@@ -26,6 +34,7 @@ export default feature((v) =>
     env,
     signIn: 'claude auth login',
     account,
+    sessions: { list: async (profile) => listSessions(folderOf(profile)), read: async (profile, id) => readSession(folderOf(profile), id) },
     // The rules of the user and of the project may allow commands, and a page could then have them run.
     careful: { mode: 'default', meta: { claudeCode: { options: { settingSources: [] } } } },
     confined: ({ name, type, url }) => ({

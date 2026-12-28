@@ -1,9 +1,10 @@
 import { isUtf8 } from 'node:buffer';
 import { createHash, randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, truncateSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { cell, type Cell } from '../kernel/cell.ts';
 import type { AgentCommand, AgentLine, Agents } from '../program/agents.ts';
+import { check, journalOf, type BroughtChat } from './bring.ts';
 import { answerAsk, cancel, fillIn, nextStep, readLine } from './acp.ts';
 import { CHIP, EMPTY, FORMAT, replay, summaryOf, type Chat, type ChatEvent, type ChatSummary, type Chip, type JournalLine, type Origin, type Rpc } from './chat.ts';
 
@@ -67,7 +68,9 @@ interface AtRest {
   summary: ChatSummary;
 }
 /** Of the list of chats at rest. Another number, and all journals are read once. */
-const INDEX = 2;
+const INDEX = 3;
+/** So long the core may be busy with one thing. */
+const SLICE_MS = 12;
 /** So long after nobody looks at a chat, only its line in the list stays. */
 const REST_AFTER_MS = 5 * 60_000;
 
@@ -87,6 +90,8 @@ export class Chats {
     mkdirSync(folder, { recursive: true });
     const known = this.readIndex();
     for (const name of readdirSync(folder)) {
+      // The core has ended while it was being written.
+      if (name.endsWith('.jsonl.part')) rmSync(path.join(folder, name), { force: true });
       if (!name.endsWith('.jsonl')) continue;
       const file = path.join(folder, name);
       const id = path.basename(name, '.jsonl');
@@ -218,6 +223,7 @@ export class Chats {
     // From here on, the journals belong to the next core.
     this.isClosed = true;
     clearInterval(this.timer);
+    clearTimeout(this.soon);
     this.writeIndex();
     for (const live of this.live.values()) {
       live.unfollow?.();
@@ -271,6 +277,73 @@ export class Chats {
     this.live.set(id, live);
     this.append(live, [{ type: 'created', id, folder, title, agent, profile, from }, ...Object.entries(wants).map(([option, value]): ChatEvent => ({ type: 'want', option, value }))]);
     return id;
+  }
+
+  private readonly coming = new Map<string, Promise<string>>();
+
+  /**
+   * Writes the journal of a chat that was held elsewhere. It is there as a whole or not at all, and at rest like any chat nobody
+   * looks at. A long one takes many small steps, and the others go on in between.
+   */
+  bring(chat: BroughtChat): Promise<string> {
+    const id = `b-${createHash('sha256').update(`${chat.profile} ${chat.key}`).digest('hex').slice(0, 32)}`;
+    let coming = this.coming.get(id);
+    if (!coming) this.coming.set(id, (coming = this.write(id, chat).finally(() => this.coming.delete(id))));
+    return coming;
+  }
+
+  private async write(id: string, chat: BroughtChat): Promise<string> {
+    if (this.has(id)) return id;
+    check(chat, path.isAbsolute);
+    const file = path.join(this.options.folder, `${id}.jsonl`);
+    if (existsSync(`${file}.removed`)) throw new Error('This chat was removed here');
+    const part = `${file}.part`;
+    // A file that cannot be shown here is no reason to do without the chat.
+    const keep = (chip: NewChip): Chip => {
+      if (chip.kind !== 'file') return chip;
+      try {
+        return this.keepFile(id, chip);
+      } catch (error) {
+        return { kind: 'note', name: String(chip.name).slice(0, 200), text: messageOf(error) };
+      }
+    };
+    let written = EMPTY;
+    let text = '';
+    let since = performance.now();
+    writeFileSync(part, '');
+    for (const line of journalOf(chat, id, keep, FORMAT)) {
+      // As it is read later, so what cannot be read is not written.
+      written = replay(written, line);
+      text += `${JSON.stringify(line)}\n`;
+      if (performance.now() - since < SLICE_MS) continue;
+      appendFileSync(part, text);
+      text = '';
+      await new Promise((r) => setImmediate(r));
+      // From here on, the folder belongs to the next core.
+      if (this.isClosed) throw new Error('Vibeness was changed in the meantime');
+      since = performance.now();
+    }
+    appendFileSync(part, text);
+    renameSync(part, file);
+    const { size, mtimeMs } = statSync(file);
+    this.resting.set(id, { size, mtime: mtimeMs, summary: summaryOf(written) });
+    this.summarizeSoon();
+    return id;
+  }
+
+  private soon: ReturnType<typeof setTimeout> | undefined;
+
+  /** Hundreds may come at once, and the whole list goes to every window. */
+  private summarizeSoon(): void {
+    this.soon ??= setTimeout(() => this.settle(), 150);
+  }
+
+  /** Now all that have come are in the list. */
+  settle(): void {
+    if (this.soon === undefined || this.isClosed) return;
+    clearTimeout(this.soon);
+    this.soon = undefined;
+    this.summarize();
   }
 
   send(id: string, text: string, context: Array<{ feature: string; text: string }> = [], chips: NewChip[] = [], call?: string): string {

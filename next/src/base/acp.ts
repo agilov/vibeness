@@ -21,8 +21,9 @@ export function nextStep(chat: Chat, newRun: () => string, session: (run: string
   if (!run.ready) return null;
   if (!run.session) {
     if (run.opening) return null;
-    const how = (chat.session && run.can[0]) || 'new';
-    const params = { ...(how !== 'new' && { sessionId: chat.session }), cwd: chat.folder, ...session(run.id) };
+    const before = chat.copyOf ?? chat.session;
+    const how = (before && run.can[0]) || 'new';
+    const params = { ...(how !== 'new' && { sessionId: before }), cwd: chat.folder, ...session(run.id) };
     return { type: 'out', what: 'session', how, line: line({ id, method: `session/${how}`, params }) };
   }
   // The next message is for the model that was chosen for it.
@@ -142,10 +143,12 @@ export function readLine(chat: Chat, raw: string, isFree: (toolCall: Row) => boo
     const how = chat.run?.opening;
     if (call === 'session' && error && how && how !== 'new') return [{ type: 'session-failed', how }];
     if (error) return [{ type: 'gone', reason: error }];
-    if (call === 'initialize') return [{ type: 'ready', can: waysToGoOn(msg.result?.agentCapabilities ?? {}) }];
+    if (call === 'initialize') return [{ type: 'ready', can: waysToGoOn(msg.result?.agentCapabilities ?? {}, chat.copyOf !== null) }];
     if (call === 'session') {
       // Only a new session has to say its name.
-      const id = msg.result?.sessionId ?? (how === 'new' ? null : chat.session);
+      const id = msg.result?.sessionId ?? (how === 'new' || how === 'fork' ? null : chat.session);
+      // What was said from now on would be in the conversation of somebody else.
+      if (how === 'fork' && (!id || id === chat.copyOf)) return [{ type: 'session-failed', how }];
       if (!id) return [{ type: 'gone', reason: 'The agent gave no session' }];
       return [{ type: 'session', id: String(id) }, ...readOptions(msg.result ?? {}, chat)];
     }
@@ -183,7 +186,7 @@ export function readLine(chat: Chat, raw: string, isFree: (toolCall: Row) => boo
   return [];
 }
 
-const waysToGoOn = ({ loadSession, sessionCapabilities: session = {} }: Row): Opening[] => [
+const waysToGoOn = ({ loadSession, sessionCapabilities: session = {} }: Row, isCopy: boolean): Opening[] => isCopy ? (session.fork ? ['fork'] : []) : [
   ...(session.resume ? (['resume'] as const) : []),
   ...(loadSession || session.load ? (['load'] as const) : []),
 ];
@@ -223,8 +226,8 @@ const rows = (value: unknown): Row[] => (Array.isArray(value) ? value.filter((x)
 
 /** Whole files go through tools. Nobody reads them to the end here, and the journal keeps everything. */
 const MOST = 20_000;
-const cut = (value: string) => (value.length > MOST ? `${value.slice(0, MOST)}…` : value);
-function short(value: unknown): any {
+export const cut = (value: string) => (value.length > MOST ? `${value.slice(0, MOST)}…` : value);
+export function short(value: unknown): any {
   if (typeof value === 'string') return cut(value);
   if (Array.isArray(value)) return value.slice(0, 200).map(short);
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, short(inner)]));

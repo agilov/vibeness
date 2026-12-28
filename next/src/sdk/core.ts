@@ -2,17 +2,22 @@
 import { execFile } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
+import type { BroughtChat } from '../base/bring.ts';
 import type { Chat, ChatSummary } from '../base/chat.ts';
 import type { Client } from '../base/clients.ts';
-import type { Settings } from '../base/profiles.ts';
+import type { Profile, Settings, Value } from '../base/profiles.ts';
 import type { Terminals } from '../base/terminals.ts';
 import type { Cell, Readable } from '../kernel/cell.ts';
 import type { Offer, Releases } from '../program/messages.ts';
 import { point, type AddOptions, type Point } from '../kernel/point.ts';
 
-export { wordsOf } from '../base/chat.ts';
+export { CHIP, wordsOf } from '../base/chat.ts';
+export { Turns } from '../base/bring.ts';
+export type { BroughtChat, BroughtSubagent, BroughtTurn } from '../base/bring.ts';
+export type { Part } from '../base/chat.ts';
+export type { NewChip } from '../base/chats.ts';
 export { point };
-export type { AddOptions, Cell, Chat, ChatSummary, Client, Offer, Point, Readable, Releases, Settings };
+export type { AddOptions, Cell, Chat, ChatSummary, Client, Offer, Point, Profile, Readable, Releases, Settings };
 
 export interface StateOptions<T> {
   /** What a client other than the owner gets to see. */
@@ -67,6 +72,20 @@ export interface CoreApi {
     stop(id: string): void;
     /** The agent is not needed any more. A message would start another, which goes on with the session. */
     leave(id: string): Promise<void>;
+    /**
+     * A chat that was held elsewhere, with everything that was said and when. It goes on with its session if the agent still has
+     * it. The same key gives the same chat again. Throws, and changes nothing, if it makes no sense or was removed here.
+     */
+    bring(chat: BroughtChat): Promise<string>;
+  };
+  profiles: {
+    list: Readable<Profile[]>;
+    add(profile: { name: string } & Partial<Pick<Profile, 'color' | 'icon' | 'folder'>>): string;
+    change(id: string, change: Partial<Omit<Profile, 'id'>>): void;
+    /** What the user could set there, too. A secret cannot be set. */
+    set(profile: string, feature: string, name: string, value: Value | null): void;
+    /** What a feature with an agent is asked with (`AgentKind`), without secrets. */
+    loginOf(profile: string, feature: string): LoginOf;
   };
 }
 
@@ -100,6 +119,14 @@ export interface Mark {
   shape?: string;
 }
 
+/** A conversation that the program of an agent has kept. */
+export interface KeptSession {
+  id: string;
+  title: string;
+  folder: string;
+  at: number;
+}
+
 /** An agent that speaks ACP. The keys of the entries are what chats remember. */
 export interface AgentKind {
   title: string;
@@ -122,6 +149,12 @@ export interface AgentKind {
   careful?: { mode: string; meta?: object };
   /** How it runs without any tools but those behind `mcp`, for websites. Without this, they cannot use it. */
   confined?(mcp: McpServer): { args?: string[]; env?: Record<string, string | null>; mcpServers?: unknown[]; meta?: object };
+  /** What was said to its own program, without Vibeness. */
+  sessions?: {
+    /** In any order. */
+    list(profile: LoginOf): Promise<KeptSession[]>;
+    read(profile: LoginOf, id: string): Promise<Pick<BroughtChat, 'folder' | 'title' | 'at' | 'turns'> | null>;
+  };
   /** The name of the tool, if this call is for one of Vibeness. By what the agent itself says, and not the model. */
   toolOf?(toolCall: Record<string, any>): string | null;
 }
@@ -176,3 +209,10 @@ export const PromptContext = point.list<(chat: Chat) => string | null | undefine
 
 /** May this chat be removed? */
 export const CanRemoveChat = point.decision<ChatSummary>('base.can-remove-chat');
+
+export type Placed = { chat: string; from?: string } | { group: string; name: string; folded: boolean; items: Placed[]; from?: string };
+/**
+ * Where chats belong that have no place in the list yet, as whoever has brought them knows it. For the feature with the list; it
+ * is here because the `api.ts` of a feature is for its half in the window or for the one in the core, and not for both.
+ */
+export const ChatPlaces = point.list<(profile: string) => { pinned: Placed[]; items: Placed[] } | null>('base.chat-places');
