@@ -62,7 +62,7 @@ type Of = { of?: string };
 export type ChatEvent =
   | { type: 'created'; id: string; folder: string; title: string; agent?: string; profile?: string; from?: Origin }
   | { type: 'renamed'; title: string }
-  | { type: 'user'; id: string; text: string; context: Array<{ feature: string; text: string }>; chips?: Chip[] }
+  | { type: 'user'; id: string; text: string; context: Array<{ feature: string; text: string }>; chips?: Chip[]; call?: string }
   /** An agent process was started. `run` is its name at the one who holds it. `mode`: the only one it may work in. */
   | { type: 'start'; run: string; mode?: string }
   /** Something was sent to the agent: `line` is exactly what. */
@@ -93,8 +93,10 @@ export type ChatEvent =
   | { type: 'taken'; user: string }
   | { type: 'first'; user: string }
   | { type: 'turn-end'; error?: string }
-  /** The process is gone. `fails`: it would be the same with another one, so waiting messages are not tried again. */
-  | { type: 'gone'; reason: string; fails?: true };
+  /**
+   * The process is gone. `fails`: it would be the same with another one, so waiting messages are not tried again. `again`: it was
+   * none of its doing, so they are. */
+  | { type: 'gone'; reason: string; fails?: true; again?: true };
 
 export type Rpc = string | number;
 /** `load` repeats the conversation, `resume` does not. */
@@ -205,6 +207,8 @@ export interface Chat {
     /** The one it has not answered yet. */
     setting: string | null;
     working: boolean;
+    /** It has got a message at all. */
+    asked: boolean;
   };
 }
 
@@ -321,7 +325,7 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
         messages: [...chat.messages, { id: e.id, role: 'user', at: line.at, parts: [{ type: 'text', text: e.text }], context: e.context, ...(e.chips && { chips: e.chips }) }],
       };
     case 'start':
-      return { ...chat, run: { id: e.run, mode: e.mode ?? null, offered: false, seq: 0, calls: {}, sent: 0, ready: false, can: [], opening: null, session: null, told: {}, setting: null, working: false } };
+      return { ...chat, run: { id: e.run, mode: e.mode ?? null, offered: false, seq: 0, calls: {}, sent: 0, ready: false, can: [], opening: null, session: null, told: {}, setting: null, working: false, asked: false } };
     case 'out': {
       if (!run) return chat;
       const sent = run.sent + 1;
@@ -339,7 +343,7 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
         ...next,
         messages: at === -1 ? [...rest, message] : [...rest.slice(0, at), message, ...rest.slice(at)],
         waiting: chat.waiting.filter((id) => id !== e.user),
-        run: { ...next.run, working: true },
+        run: { ...next.run, working: true, asked: true },
       };
     }
     case 'ready':
@@ -409,7 +413,7 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
       // Its subagents end with it.
       for (const agent of chat.subagents) if (isActive(agent)) chat = endSubagent(chat, agent.id, 'stopped', line.at);
       // It did not even begin: trying again with the same messages would go on for ever.
-      if (run && (!run.session || e.fails) && chat.waiting.length > 0) {
+      if (run && !e.again && (!run.asked || e.fails) && chat.waiting.length > 0) {
         const failed: Message = { id: `a${line.n}`, role: 'agent', at: line.at, parts: [], error: e.reason };
         return { ...chat, messages: [...chat.messages, failed], waiting: [], asks: [], run: null };
       }

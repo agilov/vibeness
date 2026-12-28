@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { commitAt, git, GitError, line, list, says, type GitOptions, type Repo } from './git.ts';
@@ -57,7 +57,10 @@ async function snapshot({ dir }: Copy): Promise<string> {
   try {
     const env = { GIT_INDEX_FILE: path.join(temp, 'index') };
     await git(dir, ['read-tree', 'HEAD'], { env, ...WHOLE });
-    await git(dir, ['add', '-A', '.'], { env, ...WHOLE });
+    // In a repository within the copy, git would look with the settings that are there. `reposWithin` looks at them.
+    const within = (await git(dir, ['ls-files', '-s', '-z'], { env })).split('\0').flatMap((entry) => (entry.startsWith('160000 ') ? [entry.slice(entry.indexOf('\t') + 1)] : []));
+    const others = within.filter((at) => existsSync(path.join(dir, at, '.git'))).map((at) => `:(exclude,literal)${at}`);
+    await git(dir, ['add', '-A', '--', '.', ...others], { env, ...WHOLE });
     return await line(dir, ['write-tree'], { env });
   } finally {
     rmSync(temp, { recursive: true, force: true });
@@ -83,8 +86,35 @@ async function reposWithin({ dir }: Copy, tree: string): Promise<string[]> {
   const before = await linksOf('HEAD');
   const found = [];
   for (const [at, commit] of links)
-    if (before.get(at) !== commit || (await git(path.join(dir, at), ['status', '--porcelain', '--untracked-files=all'])) !== '') found.push(at);
+    if (before.get(at) !== commit || !(await isUntouched(path.join(dir, at), commit))) found.push(at);
   return found;
+}
+
+/**
+ * Whether a repository within the copy has exactly the files of this commit. The agent may have written its settings, and
+ * they can name programs that git runs. So git looks at the files with settings of our own, and only borrows the objects.
+ */
+async function isUntouched(folder: string, commit: string): Promise<boolean> {
+  const temp = mkdtempSync(path.join(tmpdir(), 'vibeness-within-'));
+  try {
+    const mark = path.join(folder, '.git');
+    const at = lstatSync(mark).isDirectory() ? mark : path.resolve(folder, readFileSync(mark, 'utf8').replace(/^gitdir: /, '').trim());
+    const objects = path.join(at, 'objects');
+    if (!existsSync(objects) || objects.includes('\n')) return false;
+    await git(temp, ['init', '-q', '--bare', '.']);
+    writeFileSync(path.join(temp, 'objects/info/alternates'), `${objects}\n`);
+    const look = (...args: string[]) => git(temp, [`--git-dir=${temp}`, `--work-tree=${folder}`, ...args], { config: ['core.bare=false', 'core.fsmonitor=false'] });
+    await look('read-tree', commit);
+    // Repositories in this one would have to be looked at in the same way, and are not.
+    if ((await look('ls-files', '-s')).split('\n').some((entry) => entry.startsWith('160000 '))) return false;
+    // Says no with 1 when files have changed; the next line says which.
+    await look('update-index', '-q', '--refresh').catch(() => {});
+    return `${await look('diff-files', '--name-only')}${await look('ls-files', '--others', '--exclude-standard')}` === '';
+  } catch {
+    return false;
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
 }
 
 const targetOf = ({ repo, target }: Copy) => commitAt(repo, `refs/heads/${target}`);
@@ -116,7 +146,7 @@ export async function lookAt(copy: Copy): Promise<Look> {
   const [counts, check, status] = await Promise.all([
     forkPoint(copy).then((fork) => git(copy.dir, ['diff-tree', '-r', '--numstat', '-z', fork, seen])),
     checkMerge(copy, seen),
-    git(copy.dir, ['status', '--porcelain=v1', '-z', '--ignored', '--no-renames'], WHOLE),
+    git(copy.dir, ['status', '--porcelain=v1', '-z', '--ignored', '--no-renames', '--ignore-submodules=all'], WHOLE),
   ]);
   const files = list(counts).map((entry): ChangedFile => {
     const [added, removed, ...file] = entry.split('\t');

@@ -29,6 +29,7 @@ export type AgentCall =
   | { do: 'resize'; run: string; cols: number; rows: number }
   | { do: 'stop'; run: string }
   | { do: 'has'; run: string }
+  | { do: 'keep'; runs: string[] }
   | { do: 'follow'; run: string; after: number };
 
 export interface CoreConfig {

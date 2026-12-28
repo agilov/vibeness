@@ -212,7 +212,7 @@ export default feature((v) => {
 
   /** The core has ended in the middle of a step. */
   const goOn = async (profile: string, task: Task): Promise<void> => {
-    const { id, copy, merging } = task;
+    const { id, copy, merging, chat } = task;
     if (!copy) return;
     if (isOpen(task)) {
       await discard(copy);
@@ -220,6 +220,9 @@ export default feature((v) => {
     } else if (task.state === 'started' && merging) {
       if (await hasCommit(copy, merging)) await merged(profile, id, merging);
       else change(profile, id, { merging: undefined });
+    } else if (task.state === 'started' && chat && v.chats.has(chat) && v.chats.get(chat).messages.length === 0) {
+      // Its agent has not been told yet.
+      await v.chats.send(chat, task.brief);
     } else await clear(profile, id);
   };
 

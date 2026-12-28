@@ -6,15 +6,26 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vite';
-import { Core } from '../base/core.ts';
+import { Core, type CoreOptions } from '../base/core.ts';
+import { lockHome } from '../platform/lock.ts';
 import { viteBuild } from '../platform/vite-build.ts';
 import { AgentProcesses } from '../program/agents.ts';
 
 const BASE = '/__vibeness';
 
+interface Running {
+  agents: AgentProcesses;
+  token: string;
+  unlock(): void;
+  /** Ends its core and leaves the agents alone. */
+  leave(): Promise<void>;
+}
+/** By home. Vite reads this file again with its config, so it is kept for all copies. */
+const running = ((globalThis as any)[Symbol.for('vibeness.devtools')] ??= new Map()) as Map<string, Running>;
+
 export interface DevtoolsOptions {
   /** One more than features bring, and the first. */
-  agent?: { command: string; args: string[]; careful?: string };
+  agent?: CoreOptions['agent'];
   /**
    * Let the panel answer the agent, and the agent start in its usual mode. Then every script on the page, also one from
    * elsewhere, can do whatever the agent can.
@@ -31,7 +42,12 @@ export function vibeness({ agent, trustPage = false, home, release = fileURLToPa
     apply: 'serve',
     async configureServer(server) {
       const project = server.config.root;
-      const agents = new AgentProcesses();
+      // After a change of its config, Vite begins anew before the server before is gone. Two cores would write the same
+      // journals, so this one waits for that one, and takes over its agents.
+      const before = running.get(home);
+      await before?.leave();
+      const unlock = before?.unlock ?? lockHome(home);
+      const agents = before?.agents ?? new AgentProcesses();
       const core = new Core({
         release,
         version: read('release.json').version,
@@ -39,12 +55,24 @@ export function vibeness({ agent, trustPage = false, home, release = fileURLToPa
         product: read('products.json').panel,
         project,
         trustProject: true,
-        token: randomBytes(24).toString('hex'),
+        token: before?.token ?? randomBytes(24).toString('hex'),
         address: `http://127.0.0.1:${server.config.server.port}${BASE}`,
         agents,
         agent,
         build: viteBuild(project),
       });
+      let left: Promise<void> | null = null;
+      const own: Running = {
+        agents,
+        token: core.token,
+        unlock,
+        leave: () =>
+          (left ??= (async () => {
+            await core.finishCalls(5_000);
+            await core.stop();
+          })()),
+      };
+      running.set(home, own);
       await core.prepare();
       await core.start();
       // The page can get at this key, so it opens nothing but this project.
@@ -61,8 +89,13 @@ export function vibeness({ agent, trustPage = false, home, release = fileURLToPa
       });
       server.httpServer?.on('close', () => {
         askAt?.close();
-        void core.stop();
-        agents.stopAll();
+        void own.leave().then(async () => {
+          // Another one has taken over.
+          if (running.get(home) !== own) return;
+          running.delete(home);
+          await agents.stopAll();
+          unlock();
+        });
       });
     },
     transformIndexHtml: () => [{ tag: 'script', attrs: { src: `${BASE}/assets/inject.js`, 'data-panel': `${BASE}/panel` }, injectTo: 'body' }],

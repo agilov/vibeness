@@ -76,11 +76,22 @@ export class Connection {
   private calls = 0;
 
   async call<R>(action: string, args: unknown = {}): Promise<R> {
-    const response = await fetch(`${this.base}/call`, {
+    const request: RequestInit = {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-token': this.token, 'x-call': `${this.window} ${++this.calls}` },
       body: JSON.stringify({ action, args, profile: this.profile.get() }),
-    });
+    };
+    let response: Response;
+    for (const end = Date.now() + 8_000; ; ) {
+      try {
+        response = await fetch(`${this.base}/call`, request);
+        break;
+      } catch (error) {
+        // The core is being changed, perhaps. With its number, the call is done once however often it is asked.
+        if (Date.now() > end) throw error;
+        await new Promise((r) => setTimeout(r, 200));
+      }
+    }
     const { result, error } = await response.json();
     if (!response.ok) throw new Error(error);
     return result;

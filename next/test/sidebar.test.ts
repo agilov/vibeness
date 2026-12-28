@@ -182,7 +182,7 @@ test('the list of chats tells of subagents, but not to a website', async () => {
   const home = path.join(folder, 'told');
   writeFeature(path.join(home, 'user-features'), 'site', {
     'core.ts': `import { AgentKind, feature } from '@vibeness/sdk';
-      export default feature((v) => v.add(AgentKind, { title: 'Confined', careful: 'ask', command: () => (${JSON.stringify({ command: AGENT.command, args: [...AGENT.args, '--offers', 'config'] })}), confined: () => ({}) }, { name: 'agent' }));`,
+      export default feature((v) => v.add(AgentKind, { title: 'Confined', careful: { mode: 'ask' }, command: () => (${JSON.stringify({ command: AGENT.command, args: [...AGENT.args, '--offers', 'config'] })}), confined: () => ({}) }, { name: 'agent' }));`,
   });
   let running = await begin('told');
   await accept(running.owner, 'site');

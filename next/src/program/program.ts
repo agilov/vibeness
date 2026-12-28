@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { lockHome } from '../platform/lock.ts';
 import { AgentProcesses } from './agents.ts';
 import { Door } from './door.ts';
 import { PROTOCOL, type AgentCall, type CoreConfig, type ToCore, type ToProgram } from './messages.ts';
@@ -90,8 +91,11 @@ export class Program {
     return next;
   }
 
+  private unlock = () => {};
+
   start(): Promise<void> {
     return this.inTurn(async () => {
+      this.unlock = lockHome(this.options.home);
       await this.door.listen(this.options.port);
       await this.startAny();
     });
@@ -267,6 +271,7 @@ export class Program {
       else if (call.do === 'write') await this.agents.write(call.run, call.nth, call.line);
       else if (call.do === 'resize') await this.agents.resize(call.run, call.cols, call.rows);
       else if (call.do === 'stop') await this.agents.stop(call.run);
+      else if (call.do === 'keep') await this.agents.keep(call.runs);
       else if (call.do === 'has') value = await this.agents.has(call.run);
       else if (call.do !== 'follow') throw new Error('This program is too old for that');
       else {
@@ -288,6 +293,7 @@ export class Program {
     core?.send({ type: 'stop' });
     if (core) await Promise.race([core.ended, Bun.sleep(2_000).then(() => core.kill())]);
     this.door.close();
-    this.agents.stopAll();
+    await this.agents.stopAll();
+    this.unlock();
   }
 }

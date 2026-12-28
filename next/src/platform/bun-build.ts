@@ -23,7 +23,10 @@ export const bunBuild: Build = async (folder, aliases) => {
             });
             build.onLoad({ filter: /.*/ }, ({ path: file, loader }) => {
               const contents = sources.read(file);
-              return TEXT.test(file) ? { contents, loader } : undefined;
+              if (!TEXT.test(file)) return undefined;
+              const kind = /\.[cm]?([jt]sx?)$/.exec(file)?.[1] as 'js' | 'jsx' | 'ts' | 'tsx' | undefined;
+              if (kind) refuseMacros(contents, kind);
+              return { contents, loader };
             });
           },
         },
@@ -37,6 +40,16 @@ export const bunBuild: Build = async (folder, aliases) => {
   const [core, ui] = await Promise.all([half('core.ts', 'node'), half('ui.tsx', 'browser')]);
   return { core: core.js, ui: ui.js, css: ui.css, sources: sources.files };
 };
+
+/** Macros run while it is being built, and that is before the user has approved anything. Bun can refuse them only here. */
+function refuseMacros(text: string, loader: 'js' | 'jsx' | 'ts' | 'tsx'): void {
+  try {
+    new Bun.Transpiler({ loader, macro: false as never }).transformSync(text);
+  } catch (error) {
+    // Other mistakes are told better by the build.
+    if (String(error).includes('Macros are disabled') || (error as AggregateError).errors?.some((e) => String(e).includes('Macros are disabled'))) throw new Error('Macros are not allowed in features');
+  }
+}
 
 function describe(log: BuildMessage | ResolveMessage): string {
   const at = log.position;

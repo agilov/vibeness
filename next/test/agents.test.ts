@@ -20,7 +20,7 @@ afterEach(async () => {
 
 async function begin(...options: string[]) {
   await stop?.();
-  const agent = { ...AGENT, args: [...AGENT.args, '--memory', path.join(home, 'memory.json'), '--can', 'resume', ...options] };
+  const agent = { ...AGENT, args: [...AGENT.args, '--memory', path.join(home, 'memory.json'), '--can', 'resume', ...options], careful: { mode: 'ask' } };
   const running = await startCore({ release, home, agent });
   ({ stop } = running);
   return running;
@@ -109,12 +109,15 @@ test('who may choose what', async () => {
   const project = new Remote(url, core.admit({ kind: 'project', folder: home }));
   const other = await owner.call<string>('chats.create', { folder: home, title: 'x', from: { kind: 'guest', site: 'https://example.com' } });
   const guest = new Remote(url, core.admit({ kind: 'guest', chat: other }));
-  await project.call('chats.configure', { chat, option: 'model', value: 'big' });
+  await expect(project.call('chats.configure', { chat, option: 'model', value: 'big' })).rejects.toThrow('chat of the owner');
+  const own = await project.call<string>('chats.create', { folder: home, title: 'x' });
+  await say('hello', own);
+  await project.call('chats.configure', { chat: own, option: 'model', value: 'big' });
   for (const [client, option, value] of [[project, 'mode', 'free'], [project, 'unknown', 'x'], [guest, 'model', 'small'], [guest, 'mode', 'free']] as const)
-    await expect(client.call('chats.configure', { chat: client === guest ? other : chat, option, value })).rejects.toThrow('owner');
+    await expect(client.call('chats.configure', { chat: client === guest ? other : own, option, value })).rejects.toThrow('owner');
   for (const wants of [{ mode: 'free' }, { unknown: 'x' }]) await expect(project.call('chats.create', { folder: home, title: 'x', wants })).rejects.toThrow('owner');
   await project.call('chats.create', { folder: home, title: 'x', wants: { model: 'big' } });
-  expect((await say('settings', chat)).answer).toBe('big low ask');
+  expect((await say('settings', own)).answer).toBe('big low ask');
   expect(await agentsOf(guest)).toEqual([]);
   expect(await agentsOf(owner)).not.toEqual([]);
 });

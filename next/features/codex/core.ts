@@ -21,7 +21,7 @@ export default feature((v) =>
     env,
     signIn: 'codex login',
     account,
-    careful: 'read-only',
+    careful: { mode: 'read-only' },
     command: () => {
       if (!findProgram('codex')) return { missing: 'Codex is not installed: https://developers.openai.com/codex/cli' };
       const adapter = findProgram('codex-acp');

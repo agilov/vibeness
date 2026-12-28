@@ -25,7 +25,8 @@ export default feature((v) =>
     env,
     signIn: 'claude auth login',
     account,
-    careful: 'default',
+    // The rules of the user and of the project may allow commands, and a page could then have them run.
+    careful: { mode: 'default', meta: { claudeCode: { options: { settingSources: [] } } } },
     confined: ({ name, type, url }) => ({
       // Without the first two, what the user has allowed for themself would hold here, too.
       meta: { claudeCode: { options: { settingSources: [], strictMcpConfig: true, permissionMode: 'default', tools: [], disallowedTools: OWN_TOOLS, mcpServers: { [name]: { type, url } } } } },

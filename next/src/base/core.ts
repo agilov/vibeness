@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -36,7 +36,7 @@ export interface CoreOptions {
   address: string;
   agents: Agents;
   /** One more than features bring, and the first. */
-  agent?: { command: string; args: string[]; careful?: string };
+  agent?: { command: string; args: string[]; careful?: AgentKind['careful'] };
   build: Build;
   /** How long an agent may be silent before it has a session. */
   startWithinMs?: number;
@@ -73,7 +73,8 @@ interface State {
 }
 interface Action {
   feature: string | null;
-  run(args: any, client: Client, profile: string): unknown;
+  /** `call`: the same when it is asked a second time. */
+  run(args: any, client: Client, profile: string, call?: string): unknown;
 }
 
 interface Asked {
@@ -117,6 +118,11 @@ export class Core {
   readonly chats: Chats;
   readonly features: Features;
   readonly profiles: Profiles;
+  /** Of the owner. */
+  get token(): string {
+    return this.options.token;
+  }
+
   private readonly loader = new Loader();
   private readonly infos = cell<FeatureInfo[]>([]);
   private readonly agents = cell<Array<Omit<AgentInfo, keyof Offer>>>([]);
@@ -151,7 +157,9 @@ export class Core {
 
   constructor(private readonly options: CoreOptions) {
     this.windowHash = /data-window="(\w+)"/.exec(readFileSync(path.join(options.release, 'window', 'index.html'), 'utf8'))?.[1];
-    mkdirSync(options.home, { recursive: true });
+    // Journals hold everything that was said, and the keys of agents to the tools.
+    mkdirSync(path.join(options.home, 'data'), { recursive: true });
+    chmodSync(path.join(options.home, 'data'), 0o700);
     this.clients.set(options.token, OWNER);
     this.features = new Features({ ...options, project: options.project ?? null, trustProject: options.trustProject ?? false, safe: options.safe ?? false });
     this.points.choices.set(this.features.choices.get());
@@ -195,7 +203,7 @@ export class Core {
     if (!careful) throw new Error(`${title} cannot be told to ask before it does something, so ${chat.from.kind === 'page' ? 'a page' : 'a website'} cannot use it`);
     // The address is known only with the process; what is said here does not depend on it.
     const limits = chat.from.kind === 'guest' ? this.confined(chat, '') : {};
-    return { command: { ...command, args: [...args, ...(limits.args ?? [])], env: { ...logins, ...env, ...limits.env }, cwd }, mode: careful };
+    return { command: { ...command, args: [...args, ...(limits.args ?? [])], env: { ...logins, ...env, ...limits.env }, cwd }, mode: careful.mode };
   }
 
   private confined(chat: Chat, run: string) {
@@ -207,7 +215,7 @@ export class Core {
   private mcpFor = (run: string): McpServer => ({ type: 'http', name: 'vibeness', url: `${this.options.address}/mcp/${run}/${this.keyOf(run)}`, headers: [] });
 
   private sessionFor(chat: Chat, run: string): { mcpServers: unknown[]; _meta?: object } {
-    if (chat.from?.kind !== 'guest') return { mcpServers: [this.mcpFor(run)] };
+    if (chat.from?.kind !== 'guest') return { mcpServers: [this.mcpFor(run)], ...(chat.from && { _meta: this.kindOf(chat.agent).value.careful?.meta }) };
     const { mcpServers = [], meta } = this.confined(chat, run);
     return { mcpServers, _meta: meta };
   }
@@ -215,13 +223,24 @@ export class Core {
   /** The tools this chat has, by the name that agents know. Names may not contain dots everywhere. */
   private toolsOf(chat: Chat): Map<string, Entry<Tool>> {
     const mine = [...this.points.read(AgentTool).get().values()].filter(
-      ({ feature, value }) => (chat.from?.kind !== 'guest' || this.mayUse({ kind: 'guest', chat: chat.id }, feature)) && (value.offered?.(chat) ?? true),
+      ({ feature, value }) => (chat.from?.kind !== 'guest' || this.mayUse({ kind: 'guest', chat: chat.id }, feature)) && this.hear(feature, () => value.offered?.(chat) ?? true, false),
     );
     return new Map(mine.map((entry) => [entry.key.replace('.', '_'), entry]));
   }
 
+  /** What a feature says to a question of the base. One that fails has said `otherwise`, and the others are heard. */
+  private hear<T>(feature: string, question: () => T, otherwise: T): T {
+    try {
+      return question();
+    } catch (error) {
+      this.trouble(feature, error);
+      return otherwise;
+    }
+  }
+
   private isFree(chat: Chat, toolCall: Record<string, any>): boolean {
-    const name = this.points.read(AgentKind).get().get(chat.agent ?? '')?.value.toolOf?.(toolCall);
+    const kind = this.points.read(AgentKind).get().get(chat.agent ?? '');
+    const name = kind && this.hear(kind.feature, () => kind.value.toolOf?.(toolCall) ?? null, null);
     const tool = name ? this.toolsOf(chat).get(name) : undefined;
     return tool?.value.free === true && this.resolved.get(tool.feature)?.info.origin === 'release';
   }
@@ -308,7 +327,7 @@ export class Core {
   }
 
   /** What is not said comes from the profile, as far as this client may choose it. */
-  private create({ profile, folder, title, agent, wants, from }: NewChat, client: Client): string {
+  private create({ profile, folder, title, agent, wants, from, call }: NewChat, client: Client): string {
     if (typeof profile !== 'string') throw new Refused(400, 'Say in which profile');
     const { agent: usual, wants: kept } = this.profiles.get(profile);
     const agents = this.agents.get();
@@ -319,7 +338,7 @@ export class Core {
     if (!Object.entries(wants ?? {}).every(may)) throw new Refused(403, 'Only the owner chooses that');
     // Whatever a page or a website says about itself: only the owner makes a chat for somebody else.
     const origin = client.kind === 'owner' ? from : client.kind === 'project' && !client.answers ? ({ kind: 'page' } as const) : undefined;
-    return this.chats.create({ profile, folder, title, from: origin, agent: id, wants: wants ?? Object.fromEntries(Object.entries(kept[id ?? ''] ?? {}).filter(may)) });
+    return this.chats.create({ profile, folder, title, call, from: origin, agent: id, wants: wants ?? Object.fromEntries(Object.entries(kept[id ?? ''] ?? {}).filter(may)) });
   }
 
   /** One of each for every profile, also for those that are added later. */
@@ -362,6 +381,7 @@ export class Core {
     if (this.features.reread()) this.resolved = await this.features.resolve();
     await this.run();
     await this.chats.resume();
+    await this.options.agents.keep(this.chats.runs);
     for (const folder of [this.features.userFolder, this.features.projectFolder]) if (folder && existsSync(folder)) this.watch(folder);
     // Watching begins a moment after it was asked for, and nobody tells of what changes until then.
     this.secondLook = setTimeout(() => void this.refresh(), 1_000);
@@ -392,8 +412,8 @@ export class Core {
     clearTimeout(this.secondLook);
     for (const watcher of this.watchers) watcher.close();
     this.chats.release();
-    this.keepAnswers();
     await this.loader.sync(new Map());
+    this.keepAnswers();
     for (const response of this.open) response.end();
   }
 
@@ -576,16 +596,18 @@ export class Core {
     share('base.chats', this.chats.summaries, (all: ChatSummary[], client) =>
       all.filter((c) => seesChat(client, c)).map((c) => (client.kind === 'guest' ? { ...c, folder: '', agent: null, subagents: [], error: c.error && 'This chat cannot be read' } : c)),
     );
-    const chat = <A extends { chat: string }>(name: string, run: (args: A, client: Client) => unknown) =>
+    const chat = <A extends { chat: string }>(name: string, run: (args: A, client: Client, call?: string) => unknown) =>
       this.offer(null, `chats.${name}`, {
         feature: null,
-        run: (args: A, client) => {
+        run: (args: A, client, _, call) => {
           if (!this.chats.has(args.chat) || !seesChat(client, this.chats.get(args.chat))) throw new Refused(404, 'There is no such chat');
-          return run(args, client);
+          // Its agent may do what the owner has allowed for themself.
+          if (client.kind === 'project' && !client.answers && !this.chats.get(args.chat).from) throw new Refused(403, 'This is a chat of the owner. Here it can only be read');
+          return run(args, client, call);
         },
       });
-    chat<{ chat: string; text: string; chips?: unknown }>('send', ({ chat, text, chips }, client) =>
-      client.kind === 'guest' ? this.send(chat, fromWebsite(text)) : this.send(chat, String(text), readChips(chips, (at) => seesFolder(client, path.resolve(this.chats.get(chat).folder, at)))),
+    chat<{ chat: string; text: string; chips?: unknown }>('send', ({ chat, text, chips }, client, call) =>
+      client.kind === 'guest' ? this.send(chat, fromWebsite(text), [], call) : this.send(chat, String(text), readChips(chips, (at) => seesFolder(client, path.resolve(this.chats.get(chat).folder, at))), call),
     );
     chat('stop', ({ chat }) => this.chats.stop(chat));
     chat<{ chat: string; rpc: Rpc; option: string | null }>('answer', ({ chat, rpc, option }, client) => {
@@ -654,9 +676,9 @@ export class Core {
     });
     this.offer(null, 'chats.create', {
       feature: null,
-      run: (chat: Omit<NewChat, 'profile'>, client, profile) => {
+      run: (chat: Omit<NewChat, 'profile'>, client, profile, call) => {
         if (!startsIn(client, chat.folder)) throw new Refused(403, 'Not in this folder');
-        return this.create({ ...chat, profile }, client);
+        return this.create({ ...chat, profile, call }, client);
       },
     });
     const owner = <A>(name: string, run: (args: A, profile: string) => unknown) =>
@@ -708,7 +730,7 @@ export class Core {
   }
 
   /** Features may add to a message. One that is late or fails adds nothing. */
-  async send(id: string, text: string, chips?: NewChip[]): Promise<string> {
+  async send(id: string, text: string, chips?: NewChip[], call?: string): Promise<string> {
     const chat = this.chats.get(id);
     // Its agent would work somewhere else.
     if (!existsSync(chat.folder)) throw new Refused(410, 'The folder of this chat is gone, so it can only be read');
@@ -718,7 +740,7 @@ export class Core {
         return said ? [{ feature, text: said }] : [];
       }),
     );
-    return this.chats.send(id, text, found.flat(), chips);
+    return this.chats.send(id, text, found.flat(), chips, call);
   }
 
   // ── Connections ──
@@ -759,19 +781,19 @@ export class Core {
     return feature === null || (this.resolved.get(feature)?.info.clients.includes(client.kind) ?? false);
   }
 
-  private async act(client: Client, { action, args, profile }: Asked): Promise<unknown> {
+  private async act(client: Client, { action, args, profile }: Asked, call?: string): Promise<unknown> {
     const found = this.actions.get(action);
     if (!found || !this.mayUse(client, found.feature)) throw new Refused(404, `There is no action ${action}`);
-    return found.run(args ?? {}, client, this.profileOf(client) ?? this.profiles.get(profile ?? FIRST).id);
+    return found.run(args ?? {}, client, this.profileOf(client) ?? this.profiles.get(profile ?? FIRST).id, call);
   }
 
   /**
    * A browser asks by itself a second time when the connection ends before the answer, as at a change of the core. By the
    * number of the call it gets the same answer, and nothing is done twice.
    */
-  private once(req: IncomingMessage, work: () => Promise<unknown>): Promise<Answer> {
-    const answer = () =>
-      work().then(
+  private once(req: IncomingMessage, work: (call?: string) => Promise<unknown>): Promise<Answer> {
+    const answer = (call?: string) =>
+      work(call).then(
         (result): Answer => ({ status: 200, answer: { result: result ?? null } }),
         (error): Answer => ({ status: error instanceof Refused ? error.status : 500, answer: { error: error instanceof Error ? error.message : String(error) } }),
       );
@@ -784,7 +806,7 @@ export class Core {
     }
     const known = this.answered.get(key);
     if (known) return known.answer;
-    const kept: Kept = { at: Date.now(), answer: answer() };
+    const kept: Kept = { at: Date.now(), answer: answer(key) };
     this.answered.set(key, kept);
     this.calls.add(kept.answer);
     void kept.answer.then((said) => {
@@ -833,8 +855,13 @@ export class Core {
         return await call.finally(() => this.calls.delete(call));
       }
       if (at === '/call' && req.method === 'POST') {
+        if (this.stopped) {
+          // What it is about is going. Without an answer, the window asks the next core.
+          req.socket.destroy();
+          return true;
+        }
         const client = this.clientOf(req, url);
-        const { status, answer } = await this.once(req, async () => this.act(client, (await body(req)) as Asked));
+        const { status, answer } = await this.once(req, async (call) => this.act(client, (await body(req)) as Asked, call));
         return json(res, status, answer);
       }
       if (at === '/events') return this.follow(req, res, this.clientOf(req, url), url.searchParams.get('window'));
@@ -857,6 +884,12 @@ export class Core {
       }
       return false;
     } catch (error) {
+      if (res.headersSent) {
+        // It has begun already, and cannot become something else.
+        console.error(error);
+        res.destroy();
+        return true;
+      }
       const status = error instanceof Refused ? error.status : 500;
       return json(res, status, { error: error instanceof Error ? error.message : String(error) });
     }
@@ -906,7 +939,9 @@ export class Core {
     const followed = new Map<string, { state: State; stop(): void }>();
     const last = new Map<string, string>();
     const tell = (name: string, state: State) => {
-      const value = state.view(state.cell.get(), client);
+      const failed = {};
+      const value = this.hear(state.feature ?? '', () => state.view(state.cell.get(), client), failed);
+      if (value === failed) return;
       const text = JSON.stringify(value);
       if (last.get(name) === text) return;
       last.set(name, text);

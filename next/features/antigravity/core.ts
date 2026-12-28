@@ -13,7 +13,7 @@ export default feature((v) =>
       if (code === null || (code !== 0 && /unknown|unrecognized|not defined|usage/i.test(out + errors))) return null;
       return { signedIn: code === 0 };
     },
-    careful: 'default',
+    careful: { mode: 'default' },
     toolOf: ({ name, rawInput, args }) => {
       const input = rawInput ?? args;
       return name === 'call_mcp_tool' && input?.ServerName === 'vibeness' ? String(input.ToolName) : null;

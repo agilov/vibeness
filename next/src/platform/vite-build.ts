@@ -18,6 +18,8 @@ export const viteBuild = (project: string): Build => async (folder, aliases) => 
       root: folder,
       publicDir: false,
       logLevel: 'silent',
+      // Otherwise it runs a config that it finds in the folder, and that is before the user has approved anything.
+      css: { postcss: { plugins: [] } },
       define: { 'process.env.NODE_ENV': '"production"' },
       plugins: [
         {

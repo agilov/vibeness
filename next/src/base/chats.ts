@@ -17,6 +17,8 @@ interface Live {
   broken: string | null;
   /** Runs out when the agent is silent before it has a session. */
   patience: { step: string; timer: ReturnType<typeof setTimeout> } | null;
+  /** The user has removed it. What still arrives is for nobody. */
+  removed?: true;
 }
 
 export interface NewChat {
@@ -26,6 +28,8 @@ export interface NewChat {
   agent?: string;
   wants?: Record<string, string>;
   from?: Origin;
+  /** The call that has asked for it. */
+  call?: string;
 }
 
 /** A chip on its way in: a picture or a text comes with what is in it. */
@@ -175,6 +179,7 @@ export class Chats {
 
   /** Takes over what the core before has left. */
   async resume(): Promise<void> {
+    this.isReady = true;
     for (const live of this.live.values()) {
       // An agent of a chat that a newer core has written waits for that core.
       if (live.broken !== null) continue;
@@ -190,7 +195,7 @@ export class Chats {
   private async resumeOne(live: Live): Promise<void> {
     const { run } = live.chat;
     if (run && !(await this.options.agents.has(run.id)))
-      this.append(live, [{ type: 'gone', reason: 'The agent was stopped together with Vibeness' }]);
+      this.append(live, [{ type: 'gone', reason: 'The agent was stopped together with Vibeness', again: true }]);
     else if (run) {
       // Whether the last messages have arrived is unknown; those that have are not written again.
       const from = live.lines.findLastIndex((l) => l.events.some((e) => e.type === 'start'));
@@ -201,6 +206,11 @@ export class Chats {
       this.wait(live);
     }
     await this.drive(live);
+  }
+
+  /** The processes that work for a chat. */
+  get runs(): string[] {
+    return [...this.live.values()].flatMap((l) => l.chat.run?.id ?? []);
   }
 
   /** Lets go of the agents without stopping them. */
@@ -251,22 +261,27 @@ export class Chats {
     return () => void live.followers.delete(on);
   }
 
-  create({ profile, folder, title, agent, wants = {}, from }: NewChat): string {
-    const id = randomUUID();
+  create({ profile, folder, title, agent, wants = {}, from, call }: NewChat): string {
+    // The same call makes the same chat.
+    const id = call ? `c-${call.slice(0, 32)}` : randomUUID();
+    if (this.has(id)) return id;
     const live: Live = { chat: EMPTY, lines: [], file: path.join(this.options.folder, `${id}.jsonl`), followers: new Set(), unfollow: null, broken: null, patience: null };
     this.live.set(id, live);
     this.append(live, [{ type: 'created', id, folder, title, agent, profile, from }, ...Object.entries(wants).map(([option, value]): ChatEvent => ({ type: 'want', option, value }))]);
     return id;
   }
 
-  send(id: string, text: string, context: Array<{ feature: string; text: string }> = [], chips: NewChip[] = []): string {
+  send(id: string, text: string, context: Array<{ feature: string; text: string }> = [], chips: NewChip[] = [], call?: string): string {
     const live = this.writable(id);
+    // Asked a second time, after a core that could not answer any more.
+    const known = call && live.lines.flatMap((l) => l.events).find((e) => e.type === 'user' && e.call === call);
+    if (known) return (known as { id: string }).id;
     const kept = chips.map((chip): Chip => (chip.kind === 'file' ? this.keepFile(id, chip) : chip));
     // As many places as chips: those without one come first.
     const places = text.split(CHIP).length - 1;
     const whole = places > kept.length ? text.replaceAll(CHIP, '') : CHIP.repeat(kept.length - places) + text;
     const message = randomUUID();
-    this.append(live, [{ type: 'user', id: message, text: whole, context, ...(kept.length > 0 && places <= kept.length && { chips: kept }) }]);
+    this.append(live, [{ type: 'user', id: message, text: whole, context, ...(kept.length > 0 && places <= kept.length && { chips: kept }), ...(call && { call }) }]);
     void this.drive(live);
     return message;
   }
@@ -332,7 +347,7 @@ export class Chats {
   stop(id: string): void {
     const live = this.writable(id);
     const { run } = live.chat;
-    if (run && !run.session) return this.end(live, 'Stopped');
+    if (run && (!run.session || (!run.working && live.chat.waiting.length > 0))) return this.end(live, 'Stopped');
     if (!run?.working) return;
     this.perform(live, [...live.chat.asks.map((a) => answerAsk(a.rpc, null)), cancel(live.chat)]);
   }
@@ -358,16 +373,18 @@ export class Chats {
   /** Every step of the start has its own time, and every sign of life begins it again. */
   private wait(live: Live, again = false): void {
     const { run } = live.chat;
-    const step = run && !run.session ? `${run.id} ${run.sent}` : null;
+    // Until it has a session, and while a choice is being told to it, everything waits.
+    const step = run && (!run.session || run.setting) ? `${run.id} ${run.sent}` : null;
     if (!again && step === (live.patience?.step ?? null)) return;
     clearTimeout(live.patience?.timer);
     const ms = this.options.startWithinMs;
-    live.patience = step === null ? null : { step, timer: setTimeout(() => this.end(live, `The agent did not start: it said nothing for ${ms / 1000} s`), ms) };
+    live.patience = step === null ? null : { step, timer: setTimeout(() => this.end(live, run!.session ? `The agent did not answer for ${ms / 1000} s` : `The agent did not start: it said nothing for ${ms / 1000} s`), ms) };
   }
 
   /** The journal stays on the disk under another name. */
   async remove(id: string): Promise<void> {
     const live = this.find(id);
+    live.removed = true;
     live.unfollow?.();
     clearTimeout(live.patience?.timer);
     this.live.delete(id);
@@ -377,6 +394,7 @@ export class Chats {
   }
 
   private append(live: Live, events: ChatEvent[], seq?: number): void {
+    if (live.removed) return;
     const format = live.lines.findLast((l) => l.v !== undefined)?.v;
     const line: JournalLine = { n: live.lines.length + 1, ...(format !== FORMAT && { v: FORMAT }), at: Date.now(), seq, events };
     appendFileSync(live.file, `${JSON.stringify(line)}\n`);
@@ -401,8 +419,11 @@ export class Chats {
       if (event.type === 'out' && live.chat.run) void this.options.agents.write(live.chat.run.id, ++nth, this.filled(live, event.line));
   }
 
+  /** Features may write in chats while they start. The agents of these are known only when all of them have. */
+  private isReady = false;
+
   private async drive(live: Live): Promise<void> {
-    for (;;) {
+    while (this.isReady && !live.removed) {
       const event = nextStep(live.chat, randomUUID, (run) => this.options.session(live.chat, run));
       if (!event) return;
       if (event.type === 'gone') return this.end(live, event.reason, true);
@@ -435,7 +456,14 @@ export class Chats {
 
   private read(live: Live, run: string, { seq, line, gone }: AgentLine): void {
     if (live.chat.run?.id !== run || seq <= live.chat.run.seq) return;
-    const events: ChatEvent[] = gone !== undefined ? [{ type: 'gone', reason: gone }] : readLine(live.chat, line!, (call) => this.options.isFree(live.chat, call));
+    let events: ChatEvent[];
+    try {
+      events = gone !== undefined ? [{ type: 'gone', reason: gone }] : readLine(live.chat, line!, (call) => this.options.isFree(live.chat, call));
+    } catch (error) {
+      // Whatever it is, the next line may be better. Another core would stumble over it, too.
+      console.error(`A line of the agent was not understood: ${messageOf(error)}: ${line!.slice(0, 500)}`);
+      events = [];
+    }
     if (events.length > 0) this.perform(live, events, seq);
     this.wait(live, true);
     this.options.agents.seen(run, seq);

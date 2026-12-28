@@ -33,6 +33,8 @@ export interface Agents {
   resize(run: string, cols: number, rows: number): Promise<void>;
   stop(run: string): Promise<void>;
   has(run: string): Promise<boolean>;
+  /** Ends the agents that nobody asks for any more, such as those of a core that has crashed. Terminals stay. */
+  keep(runs: string[]): Promise<void>;
   /** Everything after `after`, also what was written before this call. */
   follow(run: string, after: number, on: (line: AgentLine) => void): Promise<() => void>;
   /** Up to here everything is in the journal and may be forgotten. */
@@ -94,6 +96,10 @@ export class AgentProcesses implements Agents {
     setTimeout(() => run.isOver || run.kill('SIGKILL'), 2_000).unref();
   }
 
+  async keep(runs: string[]): Promise<void> {
+    for (const [id, run] of this.runs) if (!run.isTerminal && !runs.includes(id)) await this.stop(id);
+  }
+
   async has(id: string): Promise<boolean> {
     return this.runs.has(id);
   }
@@ -113,8 +119,12 @@ export class AgentProcesses implements Agents {
     if (run.isOver && run.lines.length === 0) this.runs.delete(id);
   }
 
-  stopAll(): void {
+  /** Resolves when they are gone: nobody could end them afterwards. */
+  async stopAll(): Promise<void> {
+    const all = [...this.runs.values()];
     for (const id of [...this.runs.keys()]) void this.stop(id);
+    for (const end = Date.now() + 1_500; all.some((run) => !run.isOver) && Date.now() < end; ) await new Promise((r) => setTimeout(r, 20));
+    for (const run of all) if (!run.isOver) run.kill('SIGKILL');
   }
 }
 

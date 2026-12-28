@@ -27,6 +27,7 @@ const agents: Agents = {
   write: (run, nth, line) => call({ do: 'write', run, nth, line }),
   resize: (run, cols, rows) => call({ do: 'resize', run, cols, rows }),
   stop: (run) => call({ do: 'stop', run }),
+  keep: (runs) => call({ do: 'keep', runs }),
   has: (run) => call({ do: 'has', run }),
   async follow(run, after, on) {
     followers.set(run, on);

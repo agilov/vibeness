@@ -192,17 +192,17 @@ function readOptions({ models, modes, configOptions }: Row, chat: Chat): ChatEve
   const own = (via: Option['via'], kind: 'model' | 'mode', current: unknown, choices: Option['choices']): Option[] =>
     choices.length > 0 ? [{ id: kind, kind, name: kind === 'model' ? 'Model' : 'Mode', choices, current: String(current ?? ''), via }] : [];
   const old = [
-    ...(models ? own('model', 'model', models.currentModelId, (models.availableModels ?? []).map((m: Row) => ({ id: String(m.modelId), name: String(m.name), about: m.description }))) : chat.options.filter((o) => o.via === 'model')),
-    ...(modes ? own('mode', 'mode', modes.currentModeId, (modes.availableModes ?? []).map((m: Row) => ({ id: String(m.id), name: String(m.name), about: m.description }))) : chat.options.filter((o) => o.via === 'mode')),
+    ...(models ? own('model', 'model', models.currentModelId, rows(models.availableModels).map((m: Row) => ({ id: String(m.modelId), name: String(m.name), about: m.description }))) : chat.options.filter((o) => o.via === 'model')),
+    ...(modes ? own('mode', 'mode', modes.currentModeId, rows(modes.availableModes).map((m: Row) => ({ id: String(m.id), name: String(m.name), about: m.description }))) : chat.options.filter((o) => o.via === 'mode')),
   ];
-  const config: Option[] = (configOptions ?? [])
+  const config: Option[] = rows(configOptions)
     .filter((o: Row) => Array.isArray(o.options))
     .map((o: Row) => ({
       id: String(o.id),
       kind: KINDS[o.category] ?? KINDS[o.id] ?? 'other',
       name: String(o.name ?? o.id),
       // They may come in groups.
-      choices: o.options.flatMap((c: Row) => c.options ?? [c]).map((c: Row) => ({ id: String(c.value), name: String(c.name ?? c.value), about: c.description })),
+      choices: rows(o.options).flatMap((c) => rows(c.options ?? [c])).map((c: Row) => ({ id: String(c.value), name: String(c.name ?? c.value), about: c.description })),
       current: String(o.currentValue ?? ''),
       via: 'config',
     }));

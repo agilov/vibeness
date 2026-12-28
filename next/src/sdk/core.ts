@@ -95,8 +95,11 @@ export interface AgentKind {
   signIn?: string;
   /** Whether somebody is signed in, and who. Null if it cannot be found out. Without it, nobody knows before the first message. */
   account?(profile: LoginOf): Account | null | Promise<Account | null>;
-  /** The mode in which it asks before every edit and command. Without one, pages and websites cannot use it. */
-  careful?: string;
+  /**
+   * The mode in which it asks before every edit and command, and what else it has to be told for that, such as to forget what
+   * the user has allowed for themself. Without it, pages and websites cannot use the agent.
+   */
+  careful?: { mode: string; meta?: object };
   /** How it runs without any tools but those behind `mcp`, for websites. Without this, they cannot use it. */
   confined?(mcp: McpServer): { args?: string[]; env?: Record<string, string | null>; mcpServers?: unknown[]; meta?: object };
   /** The name of the tool, if this call is for one of Vibeness. By what the agent itself says, and not the model. */

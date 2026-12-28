@@ -7,7 +7,8 @@ const id = new URLSearchParams(location.search).get('chat') ?? '';
 const SEEN_MS = 500;
 let chat: Chat = EMPTY;
 let shown = '';
-let seenSince = 0;
+/** Since when a question was to be seen as a whole. */
+const seen = new WeakMap<Element, number>();
 
 const make = <K extends keyof HTMLElementTagNameMap>(tag: K, css: string, text = ''): HTMLElementTagNameMap[K] => {
   const element = document.createElement(tag);
@@ -25,7 +26,7 @@ function draw(): void {
   const now = JSON.stringify(chat.asks);
   if (now === shown) return;
   shown = now;
-  seenSince = 0;
+  watcher.disconnect();
   document.body.replaceChildren(
     ...chat.asks.map((ask) => {
       const box = make('section', 'margin:0 0 8px;padding:8px 10px;border:1px solid var(--warning-border);border-radius:var(--radius-sm);background:var(--warning-bg)');
@@ -39,7 +40,7 @@ function draw(): void {
         const button = make('button', '', option.name);
         button.className = `ds-btn ds-btn-sm ds-btn-${option.kind?.startsWith('allow') ? 'primary' : 'outline'}`;
         button.onclick = (e) => {
-          if (e.isTrusted && seenSince > 0 && Date.now() - seenSince > SEEN_MS) void answer(ask.rpc, option.id);
+          if (e.isTrusted && Date.now() - (seen.get(box) ?? Infinity) > SEEN_MS) void answer(ask.rpc, option.id);
         };
         row.append(button);
       }
@@ -48,17 +49,19 @@ function draw(): void {
     }),
   );
   parent.postMessage({ vibeness: { askHeight: chat.asks.length > 0 ? document.body.offsetHeight : 0 } }, '*');
-  if (document.body.firstElementChild) watcher.observe(document.body.lastElementChild!);
+  for (const box of document.body.children) watcher.observe(box);
 }
 
-// Where the browser can tell, being covered by something else counts as not seen.
+// A page could show only the button, in an advert of its own. So the whole question has to be there, words and all. Where the
+// browser can tell, being covered by something else counts as not seen.
 const watcher = new IntersectionObserver(
   (entries) => {
-    const last = entries.at(-1)! as IntersectionObserverEntry & { isVisible?: boolean };
-    const seen = last.isIntersecting && last.isVisible !== false;
-    seenSince = seen ? seenSince || Date.now() : 0;
+    for (const entry of entries as Array<IntersectionObserverEntry & { isVisible?: boolean }>) {
+      if (entry.intersectionRatio < 0.99 || entry.isVisible === false) seen.delete(entry.target);
+      else if (!seen.has(entry.target)) seen.set(entry.target, Date.now());
+    }
   },
-  { threshold: [0, 0.99], ...({ trackVisibility: true, delay: 100 } as object) },
+  { threshold: [0, 0.5, 0.99, 1], ...({ trackVisibility: true, delay: 100 } as object) },
 );
 
 new EventSource(`/journal?chat=${encodeURIComponent(id)}&token=${token}`).onmessage = ({ data }) => {

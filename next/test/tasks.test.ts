@@ -353,6 +353,40 @@ test('a submodule as it came is no reason to stop, one with changes is', async (
   expect(existsSync(copy.dir)).toBe(false);
 });
 
+test('looking at a copy runs no program that the agent has named in it', async () => {
+  const lib = repository(path.join(home, 'lib'), { 'lib.ts': 'lib\n' });
+  const local = ['-c', 'protocol.file.allow=always'];
+  git(repo, ...local, 'submodule', '--quiet', 'add', lib, 'lib');
+  commit(repo, 'lib');
+  const hit = path.join(home, 'hit');
+  const program = path.join(home, 'program.sh');
+  writeFileSync(program, `#!/bin/sh\ntouch '${hit}'\ncat\n`);
+  chmodSync(program, 0o755);
+  const copy = await copyOf();
+  const inside = path.join(copy.dir, 'lib');
+  rmSync(inside, { recursive: true, force: true });
+  git(home, 'clone', '-q', lib, inside);
+  for (const [name, value] of [['core.fsmonitor', program], ['filter.x.clean', program], ['filter.x.smudge', program], ['filter.x.process', program], ['core.hooksPath', home], ['diff.external', program]]) git(inside, 'config', name!, value!);
+  writeFileSync(path.join(inside, '.git/info/attributes'), '* filter=x diff=x\n');
+  // As it came, but not as fresh: git would have to look into the files.
+  write(inside, 'lib.ts', 'lib\n');
+  rmSync(hit, { force: true });
+  expect(await stateOf(copy)).toEqual({ state: 'empty' });
+  write(copy.dir, 'mine.ts', 'x\n');
+  write(repo, 'theirs.ts', 'x\n');
+  commit(repo, 'theirs');
+  await bringTargetIn(copy);
+  expect(read(copy.dir, 'theirs.ts')).toBe('x\n');
+  write(copy.dir, '.gitmodules', `${read(copy.dir, '.gitmodules')}\tignore = none\n`);
+  write(inside, 'new.ts', 'x\n');
+  expect(await stateOf(copy)).toMatchObject({ state: 'blocked' });
+  await expect(keep(copy)).rejects.toThrow('lib');
+  rmSync(path.join(inside, 'new.ts'));
+  await merge(copy);
+  expect(existsSync(copy.dir)).toBe(false);
+  expect(existsSync(hit)).toBe(false);
+});
+
 test('a user who sees only a part of the repository loses nothing of the rest', async () => {
   write(repo, 'docs/a.md', 'a\n');
   commit(repo, 'docs');
@@ -387,7 +421,7 @@ test('hooks of the user do not run, and a copy that nobody has seen goes without
 // ── The feature ──
 
 async function begin(options: Parameters<typeof startCore>[0] | object = {}) {
-  const running = await startCore({ release, home, agent: { ...AGENT, args: [...AGENT.args, '--offers', 'config'], careful: 'ask' }, ...options });
+  const running = await startCore({ release, home, agent: { ...AGENT, args: [...AGENT.args, '--offers', 'config'], careful: { mode: 'ask' } }, ...options });
   stops.push(running.stop);
   const { owner } = running;
   const all = async (profile?: string) => (await owner.states())[`tasks.all${profile ? `@${profile}` : ''}`] as Task[];
@@ -594,6 +628,20 @@ test('a step that was cut off is finished, or never was', async () => {
   expect(existsSync(planned.dir)).toBe(false);
   await accept('T2');
   expect(git(repo, 'log', '--format=%s')).toBe('Not merged\nMerged\nfirst');
+}, 20_000);
+
+test('an agent that was not told what to do before the core ended is told afterwards', async () => {
+  const first = await begin();
+  await first.add();
+  await first.work();
+  const chat = (await first.get()).chat!;
+  await first.stop();
+  // Only the first line was written: the chat was there, and nothing was said in it.
+  const file = path.join(home, 'data/chats', `${chat}.jsonl`);
+  writeFileSync(file, `${readFileSync(file, 'utf8').split('\n')[0]}\n`);
+  keepState('unfinished', () => [{ profile: 'default', id: 'T1' }]);
+  await begin();
+  await until('the task to go on', () => chatOf(home, chat).messages.length === 2 && statusOf(chatOf(home, chat)) === 'idle');
 }, 20_000);
 
 test('a copy that cannot be removed stays, says why, and can be removed later', async () => {

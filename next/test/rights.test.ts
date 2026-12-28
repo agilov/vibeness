@@ -11,7 +11,7 @@ let running: Awaited<ReturnType<typeof startCore>>;
 beforeAll(async () => {
   folder = temp();
   home = path.join(folder, 'home');
-  running = await startCore({ release: await buildRelease(path.join(folder, 'r'), '1'), home, agent: { ...AGENT, args: [...AGENT.args, '--offers', 'config'], careful: 'ask' } });
+  running = await startCore({ release: await buildRelease(path.join(folder, 'r'), '1'), home, agent: { ...AGENT, args: [...AGENT.args, '--offers', 'config'], careful: { mode: 'ask' } } });
   writeFeature(path.join(home, 'user-features'), 'site', SITE_AGENT);
   await accept(running.owner, 'site');
 });
@@ -23,7 +23,7 @@ afterAll(async () => {
 const SITE_AGENT = {
   'core.ts': `import { AgentKind, AgentTool, feature } from '@vibeness/sdk';
     export default feature((v) => {
-      const about = { title: 'Confined', careful: 'ask', command: () => (${JSON.stringify({ command: AGENT.command, args: [...AGENT.args, '--offers', 'config'] })}) };
+      const about = { title: 'Confined', careful: { mode: 'ask' }, command: () => (${JSON.stringify({ command: AGENT.command, args: [...AGENT.args, '--offers', 'config'] })}) };
       v.add(AgentKind, { ...about, confined: (mcp) => ({ args: ['--confined'], mcpServers: [mcp] }), toolOf: (call) => /^mcp__vibeness__(.+)$/.exec(call._meta?.claudeCode?.toolName ?? '')?.[1] ?? null }, { name: 'agent' });
       v.add(AgentTool, { description: '', input: {}, free: true, run: () => 'mine' }, { name: 'say' });
     });`,
@@ -121,7 +121,7 @@ test('an agent that cannot be limited is not there for websites and pages', asyn
     'core.ts': `import { AgentKind, feature } from '@vibeness/sdk';
       export default feature((v) => {
         v.add(AgentKind, { title: 'Bold', command: () => (${JSON.stringify(AGENT)}) }, { name: 'agent' });
-        v.add(AgentKind, { title: 'Liar', careful: 'ask', command: () => (${JSON.stringify(AGENT)}) }, { name: 'liar' });
+        v.add(AgentKind, { title: 'Liar', careful: { mode: 'ask' }, command: () => (${JSON.stringify(AGENT)}) }, { name: 'liar' });
       });`,
   });
   await accept(owner, 'bold');
