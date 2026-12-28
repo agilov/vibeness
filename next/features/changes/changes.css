@@ -17,10 +17,19 @@
 .chg-undo:disabled { opacity: 0.5; }
 .chg > p { margin: 0; padding: 4px 10px 8px; color: var(--danger); font-size: var(--font-size-sm); line-height: var(--leading-sm); overflow-wrap: anywhere; }
 .chg ul { margin: 0; padding: 0; border-top: 1px solid var(--border); list-style: none; }
-.chg li > button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 10px; border: 0; background: none; color: var(--text-primary); font-size: var(--font-size-sm); line-height: var(--leading-sm); text-align: left; }
-.chg li > button:hover:not(:disabled) { background: var(--bg-hover); }
+.chg > header small { flex: none; color: var(--text-muted); font-size: var(--font-size-xs); line-height: var(--leading-xs); }
+.chg-file { display: flex; align-items: center; }
+.chg-file > input { flex: none; margin: 0 0 0 10px; accent-color: var(--accent); }
+.chg-file > button { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; padding: 4px 10px; border: 0; background: none; color: var(--text-primary); font-size: var(--font-size-sm); line-height: var(--leading-sm); text-align: left; }
+.chg-file > button:hover:not(:disabled) { background: var(--bg-hover); }
 /* The end of a path says more than its beginning. */
-.chg li > button > span:first-child { flex: 1; min-width: 0; overflow: hidden; direction: rtl; text-align: left; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: plaintext; }
+.chg-file > button > span:first-child { flex: 1; min-width: 0; overflow: hidden; direction: rtl; text-align: left; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: plaintext; }
+.chg-others { border-top: 1px solid var(--border); background: var(--bg-elevated); }
+.chg-others > p { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 8px 10px 6px; color: var(--text-secondary); font-size: var(--font-size-xs); line-height: var(--leading-xs); }
+.chg-others > p > span { flex: 1; min-width: 0; }
+.chg-others b { color: var(--text-primary); font-weight: 550; }
+.chg-others > p > button { flex: none; padding: 0 4px; border: 0; background: none; color: var(--accent-text); font-size: var(--font-size-xs); line-height: var(--leading-xs); }
+.chg-others ul { border-top: 0; }
 .chg pre { max-height: 320px; margin: 0; padding: 6px 0; overflow: auto; border-block: 1px solid var(--border); background: var(--bg-code); font-family: var(--font-mono); font-size: var(--font-size-xs); line-height: var(--leading-xs); }
 .chg pre span { display: block; width: max-content; min-width: 100%; box-sizing: border-box; padding: 0 10px; white-space: pre; }
 .chg pre [data-kind='add'] { background: var(--success-bg); color: var(--success); }

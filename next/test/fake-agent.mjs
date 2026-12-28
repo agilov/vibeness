@@ -3,7 +3,7 @@
  * `count <n> <ms>`, `ask`, `tool <name> <json>`, `context`, `remember`,
  * `storm <n>`, `env <name>…`, `crash`, `wants <tool>` (asks for a tool of Vibeness), `plan`, `edit <path>`, `run <command>`,
   * `codex <server> <tool>` (asks as Codex does),
- * `write <path> <text>` (really does), `look` (at the picture that was sent), `team` (two subagents, the second asks), `args`; anything else is repeated.
+ * `write <path> <text>` (really does, and says which file), `shell <path> <text>` (does it with a command), `look` (at the picture that was sent), `team` (two subagents, the second asks), `args`; anything else is repeated.
  *
  * `--memory <file>` keeps sessions, `--memory-in <variable>` in the folder it names, as a login does, `--can resume,load,fork` says how to go on with one, `--breaks resume,load` fails at it,
  * `--offers config` or `--offers old` has models and modes, in the way of today or the one before; the model `broken`
@@ -156,9 +156,11 @@ async function turn(sessionId, prompt) {
     update(sessionId, { sessionUpdate: 'tool_call', toolCallId, title: `Edit ${rest[0]}`, name: 'Edit', kind: 'edit', status: 'pending', rawInput: { file_path: rest[0] } });
     update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId, status: 'completed', content: [{ type: 'diff', path: rest[0], oldText: 'const a = 1;', newText: 'const a = 2;' }] });
     write('Changed **one** line:\n\n```ts\nconst a = 2;\n```\n\n| File | Lines |\n| --- | --- |\n| ' + rest[0] + ' | 1 |\n');
-  } else if (word === 'write') {
+  } else if (word === 'write' || word === 'shell') {
     // No real one is that quick.
-    await sleep(300);
+    await sleep(1_000);
+    const how = word === 'write' ? { title: `Write ${rest[0]}`, kind: 'edit', rawInput: { file_path: rest[0] } } : { title: 'make', kind: 'execute', rawInput: { command: 'make' } };
+    update(sessionId, { sessionUpdate: 'tool_call', toolCallId: `t${prompts}`, status: 'completed', ...how });
     writeFileSync(rest[0], `${rest.slice(1).join(' ')}\n`);
     write(`Wrote ${rest[0]}`);
   } else if (word === 'run') {

@@ -7,18 +7,30 @@ import type { CardPlace } from '@features/panel';
 export type Place = CardPlace | 'none';
 
 /** What is wrong, and what can be done about it. */
-export function Wrong({ error, onFix, onRetry }: { error: string; onFix?(): void; onRetry?(): void }) {
+export function Wrong({ error, onFix, onRetry, onClose }: { error: string; onFix?(): void; onRetry?(): void; onClose?(): void }) {
   return (
     <div className="deck-wrong" role="alert">
       <pre>{error}</pre>
-      {(onFix || onRetry) && (
+      {(onFix || onRetry || onClose) && (
         <p>
+          {onClose && <Button size="sm" variant="ghost" onClick={onClose}>OK</Button>}
           {onRetry && <Button size="sm" variant="ghost" onClick={onRetry}>Try again</Button>}
           {onFix && <Button size="sm" variant="primary" onClick={onFix}>Fix with the agent</Button>}
         </p>
       )}
     </div>
   );
+}
+
+/**
+ * What was said, and in which functions of the tool. The rest of a stack is React and the panel, the numbers of lines are those of
+ * what was built, and the address of a script has the key of the panel in it.
+ */
+export function describe(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  const own = (error.stack ?? '').split('\n').filter((line) => /\/built\/\w+\/ui\.js/.test(line));
+  const names = own.flatMap((line) => /^\s*at (?:async )?([\w$.]+) \(/.exec(line)?.[1] ?? /^([\w$.]+)@/.exec(line)?.[1] ?? []);
+  return [error.message, ...names.slice(0, 5).map((name) => `    in ${name} (ui.tsx)`)].join('\n');
 }
 
 interface TrialProps {
@@ -35,8 +47,7 @@ export class Trial extends Component<TrialProps, { error: string | null }> {
     return { error: error instanceof Error ? error.message : String(error) };
   }
   override componentDidCatch(error: unknown) {
-    // The address of a script has the key of the panel in it.
-    this.props.onFailed((error instanceof Error ? (error.stack ?? error.message) : String(error)).replace(/https?:\/\/\S*?([\w.-]+)\?token=\w+/g, '$1'));
+    this.props.onFailed(describe(error));
   }
   override componentDidUpdate(before: TrialProps) {
     if (before.version !== this.props.version && this.state.error !== null) this.setState({ error: null });
@@ -74,12 +85,13 @@ function PinMenu({ title, place, onPin }: { title: string; place: Place; onPin(p
 /** So high a tool is until all of it is wanted. */
 const MOST_HEIGHT = 132;
 
+/** With an error, all of it is there: the button that helps comes last, and the text scrolls by itself. */
 function Body({ children }: { children: ReactNode }) {
   const inside = useRef<HTMLDivElement>(null);
   const [isAll, setAll] = useState(false);
   const [isLong, setLong] = useState(false);
   useEffect(() => {
-    const observer = new ResizeObserver(() => setLong(inside.current!.scrollHeight > MOST_HEIGHT + 24));
+    const observer = new ResizeObserver(() => setLong(inside.current!.scrollHeight > MOST_HEIGHT + 24 && !inside.current!.querySelector('.deck-wrong')));
     observer.observe(inside.current!);
     return () => observer.disconnect();
   }, []);

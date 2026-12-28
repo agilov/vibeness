@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { CALLED, cell, CHIP, derived, feature, useLive, usePopover, type Called, type Entry, type FeatureInfo, type NewChip, type ToPanel } from '@vibeness/sdk/window';
 import { AboveComposer, ComposerMenu, ComposerPlace } from '@features/composer';
 import { Card, Log, Over } from '@features/panel';
-import { GUIDE } from './guide.ts';
+import { GUIDE, OLD } from './guide.ts';
 import { Tile, Trial, Wrong, type Place } from './tile.tsx';
 import type { Look } from './types.ts';
 import './deck.css';
@@ -60,6 +60,8 @@ export default feature((v) => {
     v.app.draft.set({ text: `${before}${CHIP} ${text}`, chips: [...now.chips, chip] });
   };
   const make = () => write('Make a tool for this project: ', { kind: 'note', name: 'New tool', text: GUIDE });
+  const convert = (files: string[]) =>
+    write(`Convert the ${files.length === 1 ? 'tool' : 'tools'} of the old format to the new one: ${files.map((f) => f.split('/').slice(-2).join('/')).join(', ')}. What is local stays local, what is shared stays shared. Delete the old files when the new ones work.`, { kind: 'note', name: 'How to convert tools', text: `They are in .vibeness/devtools.\n\n${GUIDE}\n\n${OLD}` });
   const filesOf = (info: FeatureInfo): NewChip => ({ kind: 'path', path: info.at!, folder: true });
   const edit = (info: FeatureInfo) => write('Change this tool: ', filesOf(info));
   const fix = (info: FeatureInfo, error: string) => write(`This tool fails, fix it:\n\`\`\`\n${error.slice(0, 1_200)}\n\`\`\``, filesOf(info));
@@ -74,10 +76,20 @@ export default feature((v) => {
     open.set(message.key === 'tools' && !open.get() ? {} : null);
   });
 
+  /** The last action of a tool that has failed, until it works or there is another version of the tool. */
+  const failures = cell<Record<string, { action: string; error: string; hash: string | null }>>({});
+  const forget = (id: string) => {
+    const { [id]: _, ...rest } = failures.get();
+    failures.set(rest);
+  };
+
   // The agent can read what tools did: what they tell, and every action of their half in the dev server.
   v.add(Log, (entry) => void v.call('log', entry).catch(() => {}));
   listen<CustomEvent<Called>>(CALLED, ({ detail: { feature: id, action, args, result, error } }) => {
-    if (!v.base.features.get().some((f) => f.id === id && f.origin === 'project')) return;
+    const own = v.base.features.get().find((f) => f.id === id && f.origin === 'project');
+    if (!own) return;
+    if (error !== undefined) failures.set({ ...failures.get(), [id]: { action, error, hash: own.hash } });
+    else if (failures.get()[id]?.action === action) forget(id);
     void v.call('log', { feature: id, what: action, detail: { args, result }, error }).catch(() => {});
   });
 
@@ -118,10 +130,12 @@ export default feature((v) => {
     const info = useLive(v.base.features).find((f) => f.id === card.feature);
     const own = info?.origin === 'project' ? info : null;
     const [error, setError] = useState('');
+    const failed = useLive(failures)[card.feature];
     const { render: View } = card.value;
     return (
       <Trial version={info?.hash ?? null} onFailed={(text) => { setError(text); void v.call('trouble', { feature: card.feature, error: text }).catch(() => {}); }} onFix={own ? () => fix(own, error) : undefined}>
         <View />
+        {own && failed?.hash === own.hash && <div className="deck-failed"><Wrong error={`${failed.action}: ${failed.error}`} onClose={() => forget(own.id)} onFix={() => fix(own, `The action "${failed.action}" of core.ts has failed: ${failed.error}`)} /></div>}
       </Trial>
     );
   }
@@ -185,6 +199,8 @@ export default feature((v) => {
     const [from, setFrom] = useState<string | null>(null);
     const [over, setOver] = useState<string | null>(null);
     const [sure, setSure] = useState<Item | null>(null);
+    const [old, setOld] = useState<string[]>([]);
+    useEffect(() => void v.call<string[]>('old').then(setOld, () => {}), [all]);
     const close = () => open.set(null);
     useEffect(() => {
       const onKey = (e: KeyboardEvent) => {
@@ -226,6 +242,7 @@ export default feature((v) => {
           </header>
           {wrong && <p className="deck-note" role="alert">{wrong}</p>}
           {was && <p className="deck-note" role="status"><span>Deleted “{was.title}”</span><Button size="sm" variant="ghost" onClick={() => undo(was)}>Undo</Button></p>}
+          {old.length > 0 && <p className="deck-note deck-old" role="note"><span>{old.length === 1 ? '1 tool is' : `${old.length} tools are`} in the old format and {old.length === 1 ? 'does' : 'do'} not run any more. The files are still in .vibeness/devtools.</span><Button size="sm" variant="outline" onClick={() => convert(old)}>Convert</Button></p>}
           <div className="deck-list">
             {all.map((item, i) => (
               <Tile

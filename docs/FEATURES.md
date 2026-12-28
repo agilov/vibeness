@@ -328,6 +328,17 @@ Code of the page can get at the key of the panel. That is why it opens one proje
 - **An error that nobody catches** in a tool is shown at the tool, and the dev server goes on (`Core.blame`). Every other error ends it as it would without us.
 - **A page is not told who is signed in.** Before the first chat the panel says how to install an agent and what to type to sign in.
 
+**Undo** (`features/changes`) must never cost anybody their work:
+
+- **Git looks, and keeps what it finds in a repository of ours** (`files/changes/repos`), with an index and objects of its own. That of the user is only read: nothing is
+  left in it, and no filter, monitor or hook from its settings runs. Files are kept byte by byte, so line ends stay, and what git-lfs has is no pointer.
+- What an answer has changed lies by itself (`files/changes/kept/<chat>/<answer>`) and goes with the chat, or when there is too much of it. Files over 20 MB are named and not kept.
+- **Only the folder of the chat**, also in a larger repository.
+- **Undo takes back what an edit of the agent names.** A command names nothing, and the user or another chat may have saved something meanwhile. Nobody can tell these apart, so
+  they are listed, and the user says which of them go, too. In a file that both have changed during the answer, they cannot be told apart either.
+- **All or nothing:** what was changed since is merged or refused; right before writing, all files are looked at once more, and what fails in the middle is taken back.
+- A repository that git cannot look through in four seconds has no Undo for a week.
+
 ### Around it
 
 `start.ts` is what the plugin (`vite.ts`) and the proxy (`proxy.ts`, `cli.ts`) have in common.

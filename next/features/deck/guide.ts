@@ -50,9 +50,25 @@ export default feature((v) => {
 - The card is about 340 pixels wide. No title inside of it, it has one. Colours, sizes and radii come from tokens: \`var(--text-secondary)\`, \`var(--border)\`, \`var(--bg-elevated)\`, \`var(--accent)\`, \`var(--radius-sm)\`, \`var(--font-size-sm)\` with \`var(--leading-sm)\`. Prefix your classes with the id.
 - Small settings of the look: \`v.kept('name', initial)\`, read with \`useLive\`.
 - \`place: 'chip' | 'above' | 'menu'\` in the card also puts it beside the button Tools, above the message or into the + menu. The user can change that.
+- An action that cannot do what it should throws an Error with words for the user. The panel shows them at the tool, so do not catch and draw it yourself.
 - **Every script on the page can call the actions of a tool.** So no action runs a command, a query or a path that it is given.
 
 Before you begin, \`deck_tools\` says what is there. When you are done, ask it again: it says what is wrong with a tool, and what it has done lately.`;
+
+/** For tools of the version before. */
+export const OLD = `# Tools of the old format
+
+\`.vibeness/devtools/shared/<id>.tool.tsx\` becomes \`.vibeness/features/<id>/\`, and one in \`devtools/local/\` becomes \`.vibeness/local/features/<id>/\`. They do not run any more. Read the old file first, and keep what the tool does and how it looks.
+
+- \`export default defineTool({ id, title, description, render })\` from \`virtual:vibeness-web-sdk\`: \`feature.json\` with id, name and description, and \`ui.tsx\` with \`v.add(Card, { title, about, render })\`. \`category\` is gone.
+- \`render(ctx)\` was a function, and \`render\` is a component now: hooks belong into it, and \`ctx\` into \`v\`.
+- \`slot: 'dock'\` is \`place: 'chip'\`, \`'above-composer'\` is \`'above'\`, \`'plus-menu'\` is \`'menu'\`; \`slotLabel\` is \`short\`, \`slotTone: 'warn'\` is \`warns: true\`, \`onMenuAction\` is \`run\`. \`compact\` and \`expandable\` are gone: a long card gets a button to show all of it.
+- \`ctx.page.window\` and \`ctx.page.document\` are \`window.parent\` and \`window.parent.document\`; \`ctx.page.emit(name, detail)\` is \`window.parent.dispatchEvent(new CustomEvent(name, { detail }))\`; \`ctx.page.reload()\` is \`window.parent.location.reload()\`.
+- \`ctx.storage.get/set\` is \`v.kept(name, initial)\`. \`ctx.log(what, detail)\` is \`log(v, what, detail)\`.
+- \`<id>.server.ts\` with \`export async function save(payload, { root, env })\` is \`core.ts\` with \`v.action('save', (payload, client) => …)\`; the folder of the project is \`client.folder\` when \`client.kind === 'project'\`, and variables are in \`process.env\`. \`ctx.server.call('save', payload)\` is \`v.call('save', payload)\`.
+- \`ctx.ui\`: Button (\`default\` is \`outline\`, \`danger\` is \`destructive\`), Input, Select (\`onChange\` is \`onValueChange\`) and Badge come from \`@vibeness/ui\`, Toggle is Switch, Notice is Alert. Row and Stack are a \`div\` with \`display: flex\` and \`gap\`.
+
+Convert one after the other, look at \`deck_tools\` after each, and delete the old files only when the new tool works.`;
 
 /** With the first message of a chat. The rest is asked for. */
 export const INTRO = 'You are in Vibeness Web DevTools, a panel on the page that the user is developing. It has tools: small cards for this project, such as a switch of the theme, of the signed-in user or of test data. If the user wants such a tool made or changed, call deck_guide first. deck_tools says which there are, what is wrong with them and what they did.';
