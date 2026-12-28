@@ -1,67 +1,154 @@
-import { Input } from '@vibeness/ui';
-import { Search } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import { Command, feature, isShortcut, useLive } from '@vibeness/sdk/window';
-import { Page } from '@features/desktop';
+import { MessageSquare, Search, SquareChevronRight } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { AgentMark, cell, Command, feature, isShortcut, shortcut, useLive } from '@vibeness/sdk/window';
+import { Over, TopAction } from '@features/desktop';
 import type { Found } from './api.ts';
 import './search.css';
 
+const RECENT = 8;
+
+/** Marks what was looked for. */
+function Marked({ text, query }: { text: string; query: string }) {
+  const wanted = query.trim();
+  if (!wanted) return text;
+  const parts: ReactNode[] = [];
+  const [all, low] = [text.toLowerCase(), wanted.toLowerCase()];
+  // Some letters are longer in lower case, and the places would not be the same.
+  if (all.length !== text.length) return text;
+  let from = 0;
+  for (let at = all.indexOf(low); at !== -1; at = all.indexOf(low, from)) {
+    parts.push(text.slice(from, at), <mark key={at}>{text.slice(at, at + low.length)}</mark>);
+    from = at + low.length;
+  }
+  return [...parts, text.slice(from)];
+}
+
+interface Item {
+  key: string;
+  title: string;
+  icon: ReactNode;
+  excerpt?: string;
+  meta?: string;
+  run: (() => void) | null;
+}
+
 export default feature((v) => {
-  function View() {
+  const isOpen = cell(false);
+  const close = () => isOpen.set(false);
+  const toggle = () => isOpen.set(!isOpen.get());
+
+  function Dialog() {
     const [query, setQuery] = useState('');
     const [chosen, setChosen] = useState(0);
-    const [found, setFound] = useState<Found[]>([]);
-    const commands = [...useLive(v.read(Command)).values()].filter((c) => query && c.value.title.toLowerCase().includes(query.toLowerCase()));
+    const [answer, setAnswer] = useState<{ query: string; found: Found[] }>({ query: '', found: [] });
+    const wanted = query.trim();
+    const chats = useLive(v.base.chats);
+    const agents = useLive(v.base.agents);
+    const commands = [...useLive(v.read(Command)).values()];
+    const list = useRef<HTMLDivElement>(null);
+    // Taken while drawing: afterwards the field has the keyboard already.
+    const [before] = useState(() => document.activeElement);
+    useEffect(() => () => {
+      if (before instanceof HTMLElement && (!document.activeElement || document.activeElement === document.body)) before.focus();
+    }, [before]);
     useEffect(() => {
+      if (!wanted) return;
       let late = false;
-      void v.call<Found[]>('find', { query }).then((all) => late || setFound(all), () => {});
-      return () => void (late = true);
-    }, [query]);
-    const open = (chat: string) => {
+      const timer = setTimeout(() => void v.call<Found[]>('find', { query: wanted }).then((found) => late || setAnswer({ query: wanted, found }), () => late || setAnswer({ query: wanted, found: [] })), 60);
+      return () => {
+        late = true;
+        clearTimeout(timer);
+      };
+    }, [wanted]);
+
+    const open = (chat: string) => () => {
+      close();
       v.app.page.set(null);
+      v.app.subagent.set(null);
       v.app.chat.set(chat);
     };
-    const all = [
-      ...commands.map((c) => ({ key: c.key, title: c.value.title, detail: `Command ${c.value.keys ?? ''}`, run: () => { v.app.page.set(null); c.value.run(); } })),
-      ...found.map((f, i) => ({ key: String(i), title: f.title, detail: f.detail, run: f.chat ? () => open(f.chat!) : null })),
-    ];
-    const at = Math.min(chosen, Math.max(0, all.length - 1));
-    const list = useRef<HTMLUListElement>(null);
+    const ofChat = (id: string, title: string, excerpt?: string): Item => {
+      const chat = chats.find((c) => c.id === id);
+      const agent = agents.find((a) => a.id === chat?.agent);
+      const meta = chat && [chat.folder.split(/[\\/]/).filter(Boolean).at(-1), new Date(chat.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })].filter(Boolean).join(' · ');
+      return { key: `chat ${id}`, title, excerpt, meta, icon: agent ? <AgentMark agent={agent} size={14} /> : <MessageSquare size={14} />, run: open(id) };
+    };
+    const sections: Array<{ title: string; items: Item[] }> = [];
+    if (!wanted) sections.push({ title: 'Recent chats', items: chats.slice(0, RECENT).map((c) => ofChat(c.id, c.title)) });
+    else {
+      const { found } = answer;
+      sections.push(
+        {
+          title: 'Commands',
+          items: commands.filter((c) => c.value.title.toLowerCase().includes(wanted.toLowerCase())).map((c) => ({ key: c.key, title: c.value.title, meta: c.value.keys, icon: <SquareChevronRight size={14} />, run: () => { close(); v.app.page.set(null); c.value.run(); } })),
+        },
+        { title: 'Chats', items: found.filter((f) => f.chat).map((f) => ofChat(f.chat!, f.title, f.detail === 'Chat' ? undefined : f.detail)) },
+        { title: 'More', items: found.filter((f) => !f.chat).map((f, i) => ({ key: `more ${i}`, title: f.title, meta: f.detail, icon: <Search size={14} />, run: null })) },
+      );
+    }
+    const shown = sections.filter((s) => s.items.length > 0);
+    const items = shown.flatMap((s) => s.items).filter((i) => i.run);
+    const at = Math.min(chosen, Math.max(0, items.length - 1));
+    const current = items[at];
     useEffect(() => {
-      list.current?.querySelector('[data-chosen=true]')?.scrollIntoView({ block: 'nearest' });
-    }, [at, all.length]);
+      list.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' });
+    }, [current?.key]);
+
     return (
-      <div className="search">
-        <Input
-          autoFocus
-          aria-label="Search"
-          placeholder="Search chats, tasks, commands"
-          value={query}
-          onChange={(e) => { setQuery(e.target.value); setChosen(0); }}
+      <div className="search-back" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+        <div
+          className="search" role="dialog" aria-modal="true" aria-label="Search"
           onKeyDown={(e) => {
             const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-            if (e.nativeEvent.isComposing || all.length === 0 || (!step && e.key !== 'Enter')) return;
+            if (e.nativeEvent.isComposing) return;
+            if (step && items.length > 0) setChosen((at + step + items.length) % items.length);
+            else if (e.key === 'Enter') current?.run?.();
+            else if (e.key === 'Escape') close();
+            // There is one field, and nothing else to go to.
+            else if (e.key !== 'Tab') return;
             e.preventDefault();
-            if (step) setChosen((at + step + all.length) % all.length);
-            else all[at]!.run?.();
           }}
-        />
-        <ul ref={list}>
-          {all.map((one, i) => (
-            <li key={one.key}><button data-chosen={i === at} disabled={!one.run} onMouseMove={() => i !== at && setChosen(i)} onClick={() => one.run!()}><b>{one.title}</b><span>{one.detail}</span></button></li>
-          ))}
-        </ul>
-        {query && all.length === 0 && <p>Nothing found.</p>}
+        >
+          <div className="search-field">
+            <Search size={16} />
+            <input
+              autoFocus role="combobox" aria-expanded aria-controls="search-results" aria-activedescendant={current && `search ${current.key}`} aria-label="Search" placeholder="Search chats, tasks and commands" spellCheck={false}
+              value={query} onChange={(e) => { setQuery(e.target.value); setChosen(0); }}
+            />
+          </div>
+          <div className="search-results" id="search-results" role="listbox" aria-label="Results" ref={list}>
+            {shown.map((section) => (
+              <div key={section.title} role="group" aria-label={section.title}>
+                <h3>{section.title}</h3>
+                {section.items.map((item) => (
+                  <div
+                    key={item.key} id={`search ${item.key}`} className="search-item" role="option" aria-selected={item === current} aria-disabled={!item.run}
+                    onMouseMove={() => item.run && item !== current && setChosen(items.indexOf(item))} onClick={() => item.run?.()}
+                  >
+                    {item.icon}
+                    <span className="search-text">
+                      <span className="search-title"><Marked text={item.title} query={wanted} /></span>
+                      {item.excerpt && <span className="search-excerpt"><Marked text={item.excerpt} query={wanted} /></span>}
+                    </span>
+                    {item.meta && <span className="search-meta">{item.meta}</span>}
+                  </div>
+                ))}
+              </div>
+            ))}
+            {shown.length === 0 && (!wanted || answer.query === wanted) && <p>{wanted ? `Nothing found for “${wanted}”.` : 'No chats yet.'}</p>}
+          </div>
+        </div>
       </div>
     );
   }
-  v.add(Page, { title: 'Search', icon: Search, render: View }, { name: 'page', order: -1 });
+
+  v.add(Over, () => (useLive(isOpen) ? <Dialog /> : null));
+  v.add(TopAction, { title: 'Search', icon: Search, keys: shortcut('k'), run: toggle });
   const onKey = (e: KeyboardEvent) => {
     if (!isShortcut(e, 'k')) return;
     e.preventDefault();
-    v.app.page.set(v.app.page.get() === 'search.page' ? null : 'search.page');
+    toggle();
   };
   window.addEventListener('keydown', onKey);
   v.onStop(() => window.removeEventListener('keydown', onKey));
-  v.onStop(() => v.app.page.get() === 'search.page' && v.app.page.set(null));
 });

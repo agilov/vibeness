@@ -4,6 +4,7 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import type { Page } from 'playwright';
 import { buildRelease } from '../scripts/release.ts';
 import { EMPTY, replay, statusOf, type Chat, type JournalLine } from '../src/base/chat.ts';
 import { Core, type CoreOptions } from '../src/base/core.ts';
@@ -168,4 +169,27 @@ export async function journalText(client: Remote, chat: string, lines: number): 
   }
   stop.abort();
   return text;
+}
+
+/** Opens a page of the settings, from wherever the window is. */
+export async function openSettings(page: Page, name: string): Promise<void> {
+  const pages = page.getByRole('navigation', { name: 'Settings' });
+  // At the very beginning there are none yet, and the button does nothing.
+  await until('the settings', async () => {
+    if (await pages.isVisible()) return true;
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    return pages.isVisible();
+  });
+  await pages.getByRole('button', { name, exact: true }).click();
+}
+/** Opens a panel beside the chat. Its button is the whole name, with the number of what waits. */
+export async function openPanel(page: Page, name: string): Promise<void> {
+  const choose = page.getByRole('button', { name: 'Choose a panel' });
+  if (await choose.isVisible()) await choose.click();
+  else await page.getByRole('button', { name: /^Show the panels/ }).click();
+  await page.getByRole('region', { name: 'Panels' }).getByRole('button', { name, exact: true }).or(page.getByRole('menuitem', { name, exact: true })).click();
+}
+export async function pickProfile(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: /^Profile: / }).click();
+  await page.getByRole('menuitemradio', { name, exact: true }).click();
 }

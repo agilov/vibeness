@@ -29,6 +29,7 @@ const agents: Agents = {
   stop: (run) => call({ do: 'stop', run }),
   keep: (runs) => call({ do: 'keep', runs }),
   has: (run) => call({ do: 'has', run }),
+  list: () => call({ do: 'list' }),
   async follow(run, after, on) {
     followers.set(run, on);
     await call({ do: 'follow', run, after });

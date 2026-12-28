@@ -12,6 +12,7 @@ import { point, type AddOptions, type Choices, type Entry, type Point, type Verd
 
 export { cell, CHIP, derived, EMPTY as NO_CHAT, isActive, point, statusOf, wordsOf };
 export { isMac, isShortcut, shortcut } from './keys.ts';
+export { AgentMark } from './mark.tsx';
 export { keepInView, usePopover } from './popover.ts';
 export type { Account, AddOptions, AgentCommand, AgentInfo, Ask, Cell, Chat, ChatStatus, ChatSummary, Choices, Client, Chip, Entry, FeatureInfo, NewChip, Message, Option, Part, PlanEntry, Point, Profile, Readable, Rpc, Setting, Settings, Subagent, SubagentSummary, Value, Verdict };
 
@@ -74,6 +75,8 @@ export interface WindowApi {
     subagent: Cell<{ chat: string; id: string } | null>;
     /** The key of a page, or null for the chat. */
     page: Cell<string | null>;
+    /** The key of a panel beside the chat, or null for none. */
+    panel: Cell<string | null>;
     /** What is in the composer. Whoever adds to it sets a new one. */
     draft: Cell<Draft>;
     /** That of any chat of this profile; null for the next new one. */

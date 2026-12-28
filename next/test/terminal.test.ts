@@ -3,7 +3,7 @@ import { mkdirSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { Program } from '../src/program/program.ts';
-import { AGENT, drop, freePort, PLAIN_SHELL, releases, Remote, temp, until, writeFeature } from './help.ts';
+import { AGENT, drop, freePort, PLAIN_SHELL, releases, Remote, temp, until, writeFeature, openPanel, openSettings, pickProfile } from './help.ts';
 
 const SHOTS = process.env.SHOTS;
 const usual = process.env.SHELL;
@@ -53,7 +53,10 @@ async function open() {
   page.on('pageerror', (e) => problems.push(e.message));
   page.on('console', (m) => m.type() === 'error' && !m.text().includes('ERR_') && problems.push(m.text()));
   await page.goto(`${program.url}/#${program.token}`);
+  // Its feature is there.
+  await page.getByRole('button', { name: 'Show the panels' }).click();
   await page.getByRole('button', { name: 'Terminal' }).waitFor();
+  await page.getByRole('button', { name: 'Hide the panels' }).click();
   return { page, problems };
 }
 /** What is on the screen, without the ends of lines that are only the width. */
@@ -129,7 +132,7 @@ test('what is typed arrives once and in its order, whatever the way there does',
   await page.unrouteAll({ behavior: 'wait' });
 }, 20_000);
 
-test('the drawer: button, keys, the keyboard goes back, height', async () => {
+test('the panel: button, keys, the keyboard goes back, width', async () => {
   const { page, problems } = await open();
   const message = page.getByLabel('Message', { exact: true });
   const drawer = page.getByRole('region', { name: 'Terminal' });
@@ -145,7 +148,7 @@ test('the drawer: button, keys, the keyboard goes back, height', async () => {
   expect((await message.innerText()).trim()).toBe('a draft, longer');
   // The same shell, by the button.
   const [shell] = await shellsOf();
-  await page.getByRole('button', { name: 'Terminal' }).click();
+  await openPanel(page, 'Terminal');
   await sees(page, /^\d+ \d+$/);
   expect((await shellsOf()).map((s) => s.id)).toEqual([shell!.id]);
 
@@ -153,21 +156,21 @@ test('the drawer: button, keys, the keyboard goes back, height', async () => {
   const lines = async () => {
     const mark = `size-${++asked} `;
     await press(page, `echo "size-$((${asked - 1} + 1)) $(stty size)"`);
-    return Number((await until('the size', async () => (await rows(page)).find((r) => r.startsWith(mark)))).split(' ')[1]);
+    return Number((await until('the size', async () => (await rows(page)).find((r) => r.startsWith(mark)))).split(' ')[2]);
   };
   const before = await lines();
-  const grip = page.getByRole('separator', { name: 'Height of Terminal' });
+  const grip = page.getByRole('separator', { name: 'Width of the panel' });
   const box = (await grip.boundingBox())!;
-  await page.mouse.move(600, box.y + 3);
+  await page.mouse.move(box.x + 4, 300);
   await page.mouse.down();
-  await page.mouse.move(600, box.y - 150, { steps: 5 });
+  await page.mouse.move(box.x - 150, 300, { steps: 5 });
   await page.mouse.up();
   await page.locator('.xterm').click();
   await Bun.sleep(200);
   const after = await lines();
   expect(after).toBeGreaterThan(before + 5);
-  await grip.press('ArrowDown');
-  await grip.press('ArrowDown');
+  await grip.press('ArrowRight');
+  await grip.press('ArrowRight');
   await page.locator('.xterm').click();
   await Bun.sleep(200);
   expect(await lines()).toBeLessThan(after);
@@ -266,8 +269,7 @@ test('each profile has its shells, with its logins and its folder', async () => 
   await owner.call('settings.set', { feature: 'claude', name: 'login', value: 'own' }, work);
   const { page, problems } = await open();
   const pick = async (to: string) => {
-    await page.getByRole('group', { name: 'Profile', exact: true }).getByRole('combobox').click();
-    await page.getByRole('option', { name: to, exact: true }).click();
+    await pickProfile(page, to);
   };
   await toggle(page);
   await sees(page, '$');
@@ -277,9 +279,9 @@ test('each profile has its shells, with its logins and its folder', async () => 
   await page.getByRole('tab', { name: 'the work' }).waitFor();
   await until('an empty screen', async () => (await rows(page)).join() === '$');
   await page.locator('.xterm').click();
-  await press(page, 'pwd; case "$CLAUDE_CONFIG_DIR" in */private/claude) echo its own login;; esac');
+  await press(page, 'basename "$PWD"; case "$CLAUDE_CONFIG_DIR" in */private/claude) echo its own login;; esac');
   await sees(page, 'its own login');
-  await sees(page, at);
+  await sees(page, path.basename(at));
   await shot(page, 'profile');
   await pick('Personal');
   await sees(page, 'personal');
@@ -310,7 +312,8 @@ test('it can be off, comes back with its shells, and two windows open only one',
   await sees(page, 'set');
   await owner.call('features.set', { id: 'terminal', on: false });
   await page.getByRole('region', { name: 'Terminal' }).waitFor({ state: 'detached' });
-  await page.getByRole('button', { name: 'Terminal' }).waitFor({ state: 'detached' });
+  await page.getByRole('region', { name: 'Panels' }).getByRole('button', { name: 'Notes' }).waitFor();
+  expect(await page.getByRole('button', { name: 'Terminal' }).count()).toBe(0);
   await owner.call('features.set', { id: 'terminal', on: true });
   await page.locator('.xterm').click();
   await press(page, 'echo "kept $KEPT"');
@@ -321,10 +324,10 @@ test('it can be off, comes back with its shells, and two windows open only one',
 test('another feature has a command run, and hears of its end', async () => {
   writeFeature(path.join(home, 'user-features'), 'asks', {
     'ui.tsx': `import { feature, useLive } from '@vibeness/sdk/window';
-      import { Drawer, Panel } from '@features/desktop';
+      import { Page } from '@features/desktop';
       import { Shell } from '@features/terminal';
       import { useState } from 'react';
-      export default feature((v) => v.add(Panel, { title: 'Asks', icon: () => null, render: () => {
+      export default feature((v) => v.add(Page, { title: 'Asks', icon: () => null, render: () => {
         const shell = useLive(v.read(Shell));
         const [said, say] = useState('nothing yet');
         return <button onClick={() => shell!.value.run('echo "it ran: $((6 * 7))"; read -r x').then(() => say('it is over'))}>{shell ? said : 'no terminal'}</button>;
@@ -333,7 +336,7 @@ test('another feature has a command run, and hears of its end', async () => {
   const { origin, offered } = await until('the offer', async () => (await owner.states())['base.features'].find((f: any) => f.id === 'asks' && f.offered) as { origin: string; offered: string });
   await owner.call('features.accept', { id: 'asks', origin, hash: offered });
   const { page, problems } = await open();
-  await page.getByRole('button', { name: 'Asks', exact: true }).click();
+  await openSettings(page, 'Asks');
   await page.getByRole('button', { name: 'nothing yet' }).click();
   await sees(page, 'it ran: 42');
   // Typed once, and only when the shell was ready.

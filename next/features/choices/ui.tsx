@@ -1,6 +1,6 @@
 import { Check, ChevronDown, ChevronRight, ChevronUp, Loader2, RotateCw } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { feature, keepInView, useLive, usePopover, type AgentInfo, type Chat, type Option } from '@vibeness/sdk/window';
+import { AgentMark, feature, keepInView, useLive, usePopover, type AgentInfo, type Chat, type Option } from '@vibeness/sdk/window';
 import { ComposerFooter } from '@features/composer';
 import { modelsOf, tierOf, usualOf, type Model } from './models.ts';
 import './choices.css';
@@ -36,7 +36,7 @@ export default feature((v) => {
     return (
       <div className="vn-hm-wrap" ref={ref}>
         <button type="button" className="vn-hm-trigger vn-harness-trigger" data-open={isOpen} aria-expanded={isOpen} aria-label={`Agent: ${agent.title}`} onClick={() => setOpen(!isOpen)}>
-          <span>{agent.title}</span><ChevronDown size={11} className="vn-hm-trigger-caret" />
+          <AgentMark agent={agent} size={13} /><span>{agent.title}</span><ChevronDown size={11} className="vn-hm-trigger-caret" />
         </button>
         {isOpen && (
           <div ref={keepInView} className="vn-hm-popover vn-harness-menu" data-dir="up" role="menu" aria-label="Agent">
@@ -44,7 +44,7 @@ export default feature((v) => {
             <div className="vn-harness-list">
               {agents.map((a) => (
                 <button key={a.id} type="button" role="menuitemradio" aria-checked={a.id === agent.id} className="vn-md-row" data-selected={a.id === agent.id} disabled={a.missing !== null} title={a.missing ?? a.title} onClick={() => { close(); onChoose(a.id); }}>
-                  <span className="vn-md-row-main"><span className="vn-md-row-name">{a.title}</span>{a.missing && <span className="vn-md-row-tier">Not installed</span>}</span>
+                  <span className="vn-md-row-main"><AgentMark agent={a} size={14} /><span className="vn-md-row-name">{a.title}</span>{a.missing && <span className="vn-md-row-tier">Not installed</span>}</span>
                   {a.id === agent.id && <span className="vn-md-row-right"><Check size={13} className="vn-hm-check" /></span>}
                 </button>
               ))}
@@ -138,8 +138,8 @@ export default feature((v) => {
       <div className="vn-dual-picker choices" data-refused={Boolean(refused)} title={refused ? `${refused.name}: ${refused.refused}` : undefined}>
         {!chat && agents.length > 1 && <AgentPicker agents={agents} agent={agent} onChoose={chooseAgent} />}
         <div className="vn-hm-wrap" ref={ref}>
-          <button type="button" className="vn-hm-trigger" data-open={isOpen} aria-expanded={isOpen} aria-label={`Model: ${name}`} onClick={() => setOpen(!isOpen)}>
-            {chat && <span className="choices-agent">{agent.title}</span>}
+          <button type="button" className="vn-hm-trigger" data-open={isOpen} aria-expanded={isOpen} aria-label={`Model: ${name}`} title={agent.title} onClick={() => setOpen(!isOpen)}>
+            {chat && <span className="choices-agent" title={agent.title}><AgentMark agent={agent} size={13} /></span>}
             {isAsking && !chosen && <Loader2 size={13} className="vn-hm-spin" aria-hidden="true" />}
             <span className="vn-hm-trigger-model">{name}</span>
             {tier && tier !== 'Default' && <span className="vn-hm-trigger-tier">{tier}</span>}

@@ -1,7 +1,7 @@
 import { Badge, Button, Input, Select, Switch } from '@vibeness/ui';
-import { Blocks } from 'lucide-react';
+import { Blocks, ChevronRight } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { feature, useLive, type Account, type AgentInfo, type FeatureInfo, type Setting, type Value } from '@vibeness/sdk/window';
+import { AgentMark, feature, useLive, type Account, type AgentInfo, type FeatureInfo, type Setting, type Value } from '@vibeness/sdk/window';
 import { Page } from '@features/desktop';
 import { Shell } from '@features/terminal';
 import './manager.css';
@@ -20,7 +20,7 @@ export default feature((v) => {
     const set = (next: Value | null) => void v.base.call('settings.set', { feature: id, name: s.id, value: next }).then(() => setError(null), (e: Error) => setError(e.message));
     return (
       <div className="mgr-field">
-        <span>{s.name}{s.about && <small>{s.about}</small>}</span>
+        <span className="mgr-name">{s.name}</span>
         {s.type === 'switch' ? (
           <Switch aria-label={s.name} checked={value === true} onCheckedChange={set} />
         ) : s.type === 'choice' ? (
@@ -34,6 +34,7 @@ export default feature((v) => {
             {s.type === 'secret' && value === true && <Button type="button" size="sm" variant="ghost" onClick={() => set(null)}>Remove</Button>}
           </form>
         )}
+        {s.about && <small>{s.about}</small>}
         {error && <p role="alert" className="mgr-needs">{error}</p>}
       </div>
     );
@@ -52,39 +53,45 @@ export default feature((v) => {
         </>
       );
     return (
-      <div className="mgr-fields">
+      <>
         {group(null, shown.filter((s) => !s.per))}
         {group(all.length > 1 ? `In the profile ${all.find((p) => p.id === at)?.name}` : null, shown.filter((s) => s.per))}
-      </div>
+      </>
     );
   }
 
-  /** The same for every agent: its feature says how to ask and how to sign in. `again` is anything after which to look again. */
-  function Login({ agent: { id, missing, oneLogin, signIn }, again }: { agent: AgentInfo; again: string }) {
-    const shell = useLive(v.read(Shell));
+  /** Undefined while it is being asked. `again` is anything after which to look again. */
+  function useAccount(agent: AgentInfo | undefined, again: string): Account | null | undefined {
     const connected = useLive(v.base.connected);
-    // Undefined while it is being asked.
-    const [account, setAccount] = useState<Account | null | undefined>(undefined);
+    const at = useLive(v.app.profile);
+    const [found, setFound] = useState<{ of: string; account: Account | null } | null>(null);
+    const id = agent && !agent.missing ? agent.id : null;
+    const of = `${at} ${id}`;
+    useEffect(() => {
+      if (!id || !connected) return;
+      let late = false;
+      void v.base.call<Account | null>('agents.account', { agent: id }).catch(() => null).then((account) => late || setFound({ of, account }));
+      return () => void (late = true);
+    }, [id, of, connected, again]);
+    return found?.of === of ? found.account : undefined;
+  }
+
+  /** The same for every agent: its feature says how to ask and how to sign in. */
+  function Login({ agent: { missing, oneLogin, signIn }, account, onEnd }: { agent: AgentInfo; account: Account | null | undefined; onEnd(): void }) {
+    const shell = useLive(v.read(Shell));
     const [error, setError] = useState<string | null>(null);
-    const [ended, setEnded] = useState(0);
     const own = useRef<HTMLDivElement>(null);
     const [copied, setCopied] = useState(false);
-    useEffect(() => {
-      if (missing || !connected) return;
-      let late = false;
-      void v.base.call<Account | null>('agents.account', { agent: id }).catch(() => null).then((found) => late || setAccount(found));
-      return () => void (late = true);
-    }, [id, missing, connected, again, ended]);
-    if (missing) return <p className="mgr-login">{missing}</p>;
+    if (missing) return <p>{missing}</p>;
     if (!signIn && !account) return null;
     const run = () =>
       void shell!.value.run(signIn!).then(() => {
-        setEnded((n) => n + 1);
-        // The drawer may cover it.
+        onEnd();
         own.current?.scrollIntoView({ block: 'nearest' });
       }, (e: Error) => setError(e.message));
     return (
       <div ref={own} className="mgr-login" role="group" aria-label="Login">
+        <span className="mgr-name">Account</span>
         <span data-out={account?.signedIn === false}>
           {account === undefined ? 'Looking who is signed in…' : account === null ? 'Not known whether somebody is signed in' : !account.signedIn ? 'Nobody is signed in' : account.name ? `Signed in: ${account.name}` : 'Signed in'}
         </span>
@@ -102,38 +109,72 @@ export default feature((v) => {
     );
   }
 
+  /** What its line says, the most urgent first. */
+  function statusOf(f: FeatureInfo, error: string | null, agent: AgentInfo | undefined, account: Account | null | undefined): { tone: 'ready' | 'warn' | 'quiet'; text: string } {
+    if (f.needs === 'new') return { tone: 'warn', text: 'Waits for you' };
+    if (f.needs === 'broken') return { tone: 'warn', text: 'Does not build' };
+    if (error) return { tone: 'warn', text: 'Does not work' };
+    if (f.needs === 'changed') return { tone: 'warn', text: 'Has changed' };
+    if (f.paused) return { tone: 'warn', text: 'Paused' };
+    if (!f.on) return { tone: 'quiet', text: 'Off' };
+    if (agent?.missing) return { tone: 'quiet', text: 'Not installed' };
+    if (account?.signedIn === false) return { tone: 'warn', text: 'Not signed in' };
+    return { tone: 'ready', text: agent && account ? 'Connected' : 'On' };
+  }
+
   function Row({ f, error }: { f: FeatureInfo; error: string | null }) {
-    const at = useLive(v.app.profile);
     const settings = JSON.stringify(useLive(v.base.settings)[f.id]);
     const agents = useLive(v.base.agents).filter((a) => a.id.split('.')[0] === f.id);
     const [adds, setAdds] = useState<Array<{ point: string; key: string }> | null>(null);
-    const [open, setOpen] = useState(false);
+    // What needs the user is open by itself.
+    const [chosen, setOpen] = useState<boolean | null>(null);
+    const open = chosen ?? (error !== null || f.needs !== null || f.paused);
     const [refused, setRefused] = useState<string | null>(null);
+    const [ended, setEnded] = useState(0);
+    const account = useAccount(agents[0], `${settings} ${open} ${ended}`);
+    const status = statusOf(f, error, agents[0], account);
     const act = (name: string, args = {}) =>
       void v.base.call(`features.${name}`, { id: f.id, ...args }).then(() => setRefused(null), (e: Error) => setRefused(e.message));
+    const about = agents.length > 0 ? (account?.name ?? '') : f.description;
     return (
-      <li data-feature={f.id}>
-        <div className="mgr-text">
-          <b>{f.name}</b>
-          {f.origin !== 'release' && <Badge variant="accent">{f.customized ? 'Your copy' : f.origin === 'project' ? 'Project' : 'Yours'}</Badge>}
-          <p>{f.description}</p>
-          {f.paused && <p className="mgr-needs">Not running in safe mode</p>}
-          {f.needs && f.needs !== 'broken' && <p className="mgr-needs">{NEEDS[f.needs]}</p>}
-          {refused && <p role="alert" className="mgr-needs">{refused}</p>}
-          {error && <pre role="alert">{error}</pre>}
-          {agents.map((a) => <Login key={`${at} ${a.id}`} agent={a} again={`${settings} ${open}`} />)}
-          {open && f.settings.length > 0 && <Fields f={f} />}
-          {adds && <p className="mgr-adds">{adds.length ? adds.map((a) => a.point).join(' · ') : 'Adds nothing in the core'}</p>}
-        </div>
-        <div className="mgr-actions">
-          {f.offered && <Button size="sm" variant="primary" onClick={() => act('accept', { origin: f.origin, hash: f.offered })}>{f.needs === 'new' ? 'Approve' : 'Use the change'}</Button>}
-          {f.origin === 'release' && !f.customized && <Button size="sm" variant="ghost" onClick={() => act('customize')}>Customize</Button>}
-          {f.customized && <Button size="sm" variant="ghost" onClick={() => act('restore')}>Back to the original</Button>}
-          {f.settings.length > 0 && <Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>Settings</Button>}
-          <Button size="sm" variant="ghost" onClick={() => void (adds ? setAdds(null) : v.base.call<typeof adds>('features.adds', { id: f.id }).then(setAdds))}>Details</Button>
-          {f.required ? <span className="mgr-required">Always on</span> : f.needs !== 'new' && <Switch aria-label={f.name} checked={f.on} onCheckedChange={(on) => act('set', { on })} />}
-        </div>
-      </li>
+      <tbody data-feature={f.id}>
+        <tr className="mgr-row" data-open={open} onClick={() => setOpen(!open)}>
+          <td className="mgr-mark">{agents[0] && <AgentMark agent={agents[0]} size={16} />}</td>
+          <td>
+            <span className="mgr-title">
+              <button type="button" aria-expanded={open} onClick={(e) => { e.stopPropagation(); setOpen(!open); }}>{f.name}</button>
+              {f.origin !== 'release' && <Badge variant="accent">{f.customized ? 'Your copy' : f.origin === 'project' ? 'Project' : 'Yours'}</Badge>}
+            </span>
+          </td>
+          <td><span className="mgr-status" data-tone={status.tone}>{status.text}</span></td>
+          <td className="mgr-about" title={about}>{about}</td>
+          <td className="mgr-on" onClick={(e) => e.stopPropagation()}>{!f.required && f.needs !== 'new' && <Switch aria-label={f.name} checked={f.on} onCheckedChange={(on) => act('set', { on })} />}</td>
+          <td className="mgr-chevron"><ChevronRight size={14} aria-hidden="true" /></td>
+        </tr>
+        {refused && <tr><td /><td colSpan={5}><p role="alert" className="mgr-needs">{refused}</p></td></tr>}
+        {open && (
+          <tr className="mgr-more">
+            <td />
+            <td colSpan={5}>
+              <div className="mgr-inside">
+                <p>{f.description}</p>
+                {f.paused && <p className="mgr-needs">Not running in safe mode</p>}
+                {f.needs && f.needs !== 'broken' && <p className="mgr-needs">{NEEDS[f.needs]}</p>}
+                {error && <pre role="alert">{error}</pre>}
+                {agents.map((a) => <Login key={a.id} agent={a} account={account} onEnd={() => setEnded((n) => n + 1)} />)}
+                <Fields f={f} />
+                {adds && <p className="mgr-adds">{adds.length ? adds.map((a) => a.point).join(' · ') : 'Adds nothing in the core'}</p>}
+                <footer>
+                  {f.offered && <Button size="sm" variant="primary" onClick={() => act('accept', { origin: f.origin, hash: f.offered })}>{f.needs === 'new' ? 'Approve' : 'Use the change'}</Button>}
+                  {f.origin === 'release' && !f.customized && <Button size="sm" variant="outline" title="Makes a copy of its code that is yours to change" onClick={() => act('customize')}>Customize</Button>}
+                  {f.customized && <Button size="sm" variant="outline" onClick={() => act('restore')}>Back to the original</Button>}
+                  <Button size="sm" variant="ghost" onClick={() => void (adds ? setAdds(null) : v.base.call<typeof adds>('features.adds', { id: f.id }).then(setAdds))}>Details</Button>
+                </footer>
+              </div>
+            </td>
+          </tr>
+        )}
+      </tbody>
     );
   }
 
@@ -141,8 +182,15 @@ export default feature((v) => {
     const all = useLive(v.base.features);
     const failed = useLive(v.base.failed);
     const safe = useLive(v.base.safe);
+    const agents = useLive(v.base.agents);
+    const at = useLive(v.app.profile);
+    const profile = useLive(v.base.profiles).find((p) => p.id === at)?.name;
     const [filter, setFilter] = useState<Filter>('all');
     const [query, setQuery] = useState('');
+    // One that is off adds no agent, and should not go elsewhere for that.
+    const known = useRef(new Set<string>());
+    for (const a of agents) known.current.add(a.id.split('.')[0]!);
+    const isAgent = (f: FeatureInfo) => known.current.has(f.id);
     const shown = all.filter(
       (f) =>
         `${f.name} ${f.description}`.toLowerCase().includes(query.toLowerCase()) &&
@@ -150,16 +198,21 @@ export default feature((v) => {
     );
     const list = (title: string, features: FeatureInfo[]) =>
       features.length > 0 && (
-        <section>
-          <h2>{title}</h2>
-          <ul>{features.map((f) => <Row key={f.id} f={f} error={troubles(f, failed)} />)}</ul>
-        </section>
+        <table aria-label={title}>
+          <colgroup><col className="mgr-col-mark" /><col className="mgr-col-name" /><col className="mgr-col-status" /><col /><col className="mgr-col-on" /><col className="mgr-col-chevron" /></colgroup>
+          <thead><tr><th colSpan={2}>{title}</th><th>Status</th><th>{title === 'Agents' ? 'Account' : ''}</th><th>{title === 'Parts of the window' ? '' : 'On'}</th><th /></tr></thead>
+          {features.map((f) => <Row key={f.id} f={f} error={troubles(f, failed)} />)}
+        </table>
       );
     return (
       <div className="mgr">
+        <header>
+          <h1>Features</h1>
+          <p>Agents and everything else of Vibeness. What has to do with logins holds for the profile <strong>{profile}</strong>.</p>
+        </header>
         <div className="mgr-top">
           <Input aria-label="Find a feature" placeholder="Find a feature" value={query} onChange={(e) => setQuery(e.target.value)} />
-          {FILTERS.map(([id, name]) => <Button key={id} size="sm" variant={filter === id ? 'secondary' : 'ghost'} aria-pressed={filter === id} onClick={() => setFilter(id)}>{name}</Button>)}
+          <div className="mgr-filters">{FILTERS.map(([id, name]) => <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}>{name}</button>)}</div>
         </div>
         {safe && (
           <p role="note" className="mgr-safe">
@@ -167,8 +220,9 @@ export default feature((v) => {
             <Button size="sm" variant="outline" onClick={() => void v.base.call('core.restart')}>Leave safe mode</Button>
           </p>
         )}
-        {list('Features', shown.filter((f) => !f.required))}
-        {list('Parts of the window', shown.filter((f) => f.required))}
+        {list('Agents', shown.filter(isAgent))}
+        {list('Features', shown.filter((f) => !isAgent(f) && !f.required))}
+        {list('Parts of the window', shown.filter((f) => !isAgent(f) && f.required))}
         {shown.length === 0 && <p>Nothing here.</p>}
       </div>
     );

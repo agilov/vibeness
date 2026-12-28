@@ -1,9 +1,8 @@
 import { Button } from '@vibeness/ui';
 import { ChevronDown, ChevronRight, ListTodo, Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { cell, derived, feature, useLive, type Chat } from '@vibeness/sdk/window';
-import { AboveComposer } from '@features/composer';
-import { Page, Panel } from '@features/desktop';
+import { cell, derived, feature, useLive } from '@vibeness/sdk/window';
+import { Banner, Panel } from '@features/desktop';
 import { NewTask } from './form.tsx';
 import { overlaps } from './scope.ts';
 import { isOpen, TaskRow, type TaskView } from './task.tsx';
@@ -30,7 +29,7 @@ export default feature((v) => {
       .reverse();
   });
 
-  function List({ narrow }: { narrow: boolean }) {
+  function List() {
     const all = useLive(views);
     const wanted = useLive(focus);
     const waiting = all.filter((t) => t.waits);
@@ -58,7 +57,7 @@ export default feature((v) => {
         </section>
       );
     return (
-      <div className="tasks" data-narrow={narrow}>
+      <div className="tasks">
         <div className="tasks-head">
           <h1>Tasks</h1>
           {!creating && <Button variant="outline" size="sm" onClick={() => { setCreating(true); setOpened(null); }}><Plus size={13} /> New task</Button>}
@@ -78,21 +77,21 @@ export default feature((v) => {
     );
   }
 
-  function Strip({ chat }: { chat: Chat | null }) {
-    const task = useLive(views).find((t) => t.chat === chat?.id);
+  function Strip() {
+    const chat = useLive(v.app.chat);
+    const task = useLive(views).find((t) => t.chat !== undefined && t.chat === chat);
     if (!task) return null;
-    if (task.cleared) return <div className="tasks-strip">The task “{task.title}” is closed and its copy is gone, so this chat can only be read.</div>;
-    if (task.state !== 'started') return null;
+    if (task.cleared) return <div className="tasks-strip" role="status"><ListTodo size={14} /> The task “{task.title}” is closed and its copy is gone, so this chat can only be read.</div>;
+    // While the agent works or asks, the chat itself says so.
+    if (task.state !== 'started' || task.working) return null;
     return (
-      <div className="tasks-strip">
-        This chat works on the task “{task.title}”.
-        {!task.working && <Button size="sm" variant="ghost" onClick={() => { focus.set(task.id); v.app.page.set('tasks.page'); }}>Review changes</Button>}
+      <div className="tasks-strip" role="status">
+        <ListTodo size={14} /> This chat works on the task “{task.title}”.
+        <button type="button" onClick={() => { focus.set(task.id); v.app.panel.set('tasks.panel'); }}>Review changes</button>
       </div>
     );
   }
 
-  v.add(Panel, { title: 'Tasks', icon: ListTodo, count: () => views.get().filter((t) => t.waits || t.state === 'proposed').length, render: () => <List narrow /> });
-  v.add(Page, { title: 'Tasks', icon: ListTodo, render: () => <List narrow={false} /> }, { name: 'page' });
-  v.add(AboveComposer, Strip);
-  v.onStop(() => v.app.page.get() === 'tasks.page' && v.app.page.set(null));
+  v.add(Panel, { title: 'Tasks', icon: ListTodo, count: () => views.get().filter((t) => t.waits || t.state === 'proposed').length, render: List }, { name: 'panel' });
+  v.add(Banner, Strip);
 });

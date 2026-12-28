@@ -359,7 +359,7 @@
 /* What is not in the desktop: efforts open below their model, so that they are there without a mouse, too. */
 .choices { min-width: 0; }
 .choices[data-refused='true'] .vn-hm-trigger { color: var(--warning); }
-.choices-agent { color: var(--text-muted); }
+.choices-agent { display: inline-flex; }
 .choices-row { display: flex; align-items: stretch; }
 .choices-row > .vn-md-row { flex: 1; min-width: 0; }
 .choices-more { display: flex; align-items: center; padding: 0 6px; border: 0; border-radius: var(--radius-xs); background: none; color: var(--text-muted); cursor: pointer; }

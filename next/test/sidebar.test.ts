@@ -8,7 +8,7 @@ import {
 } from '../features/sidebar/layout.ts';
 import { buildRelease } from '../scripts/release.ts';
 import { statusOf } from '../src/base/chat.ts';
-import { accept, AGENT, chatOf, drop, Remote, repository, startCore, temp, until, writeFeature } from './help.ts';
+import { accept, AGENT, chatOf, drop, Remote, repository, startCore, temp, until, writeFeature, pickProfile } from './help.ts';
 
 /** `a [g: b c] d` for a list of items. */
 const show = (items: SidebarItem[]): string => items.map((i) => (isGroup(i) ? `[${i.group}: ${show(i.items)}]` : i.chat)).join(' ');
@@ -237,8 +237,8 @@ async function open(running: Running, height = 760) {
   page.on('pageerror', (e) => problems.push(e.message));
   page.on('console', (m) => m.type() === 'error' && !m.text().includes('ERR_') && problems.push(m.text()));
   await page.goto(`${running.url}/#owner`);
-  // The pages come with their features, and each moves the list down.
-  for (const name of ['New chat', 'Search', 'Features', 'Profiles']) await page.locator('.side').getByRole('button', { name, exact: true }).waitFor();
+  await page.getByLabel('Message', { exact: true }).waitFor();
+  await page.locator('.side').waitFor();
   return { page, problems, close: () => context.close() };
 }
 const rowOf = (page: Page, title: string) => page.locator('[data-row]').filter({ has: page.locator('.vn-thread-title').getByText(title, { exact: true }) });
@@ -502,8 +502,8 @@ test('subagents are below their chat while they matter, and open from there', as
   // Whoever goes to another chat and back finds the chat, also without the sidebar.
   for (const title of ['other', 'team']) {
     await page.getByRole('button', { name: 'Search', exact: true }).click();
-    await page.getByLabel('Search', { exact: true }).fill(title);
-    await page.getByRole('button', { name: `${title} Chat` }).click();
+    await page.getByRole('combobox', { name: 'Search' }).fill(title);
+    await page.getByRole('option').filter({ hasText: title }).first().click();
     await page.getByRole('log').getByText(title, { exact: true }).waitFor();
   }
   expect(await page.getByRole('region', { name: 'Subagent 2' }).count()).toBe(0);
@@ -544,8 +544,7 @@ test('each profile has its own order, also when it is changed right before the w
   await make(running, home, ['w2', 'w1'], work);
   const { page, problems, close } = await open(running);
   const to = async (on: Page, name: string) => {
-    await on.getByRole('group', { name: 'Profile', exact: true }).getByRole('combobox').click();
-    await on.getByRole('option', { name, exact: true }).click();
+    await pickProfile(on, name);
   };
   await becomes(() => tree(page), ['h1', 'h2']);
   await makeGroup(page, 'Home');
@@ -598,7 +597,7 @@ test('a chat is removed here or elsewhere, and one that is needed is not', async
   await rowOf(page, 'b').click();
   await owner.call('chats.remove', { chat: b });
   await becomes(() => tree(page), ['Work', 'a', 'c', 'd']);
-  await page.getByRole('heading', { name: 'What shall we make?' }).waitFor();
+  await page.getByRole('heading', { name: 'Freedom.' }).waitFor();
   expect(show((await kept(owner)).items)).not.toContain(b!);
 
   await page.getByRole('button', { name: 'Remove a', exact: true }).click();

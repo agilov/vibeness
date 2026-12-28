@@ -13,7 +13,7 @@ interface Keys {
 export function isShortcut(e: Keys, key: string): boolean {
   if (!(isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) || e.shiftKey || e.altKey) return false;
   if (e.key.toLowerCase() === key) return true;
-  return !/^[a-z]$/i.test(e.key) && e.code === (key === '/' ? 'Slash' : `Key${key.toUpperCase()}`);
+  return !/^[a-z]$/i.test(e.key) && e.code === (key === '/' ? 'Slash' : key === ',' ? 'Comma' : `Key${key.toUpperCase()}`);
 }
 
 export const shortcut = (key: string): string => (isMac ? `⌘${key.toUpperCase()}` : `Ctrl+${key.toUpperCase()}`);

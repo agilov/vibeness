@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { chromium, type Browser, type Page } from 'playwright';
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Program } from '../src/program/program.ts';
 import { startSite, SITE } from './devtools.ts';
-import { AGENT, drop, freePort, releases, Remote, repository, startCore, temp, writeFeature } from './help.ts';
+import { AGENT, drop, freePort, releases, Remote, repository, startCore, temp, writeFeature, openSettings, openPanel, pickProfile } from './help.ts';
 
 /** Pictures go here when it is set. */
 const SHOTS = process.env.SHOTS;
@@ -69,7 +69,7 @@ test('the desktop: chat, tasks, features, a change of the core', async () => {
   await feed.getByText('You said yes').waitFor();
 
   await send('tool tasks_propose {"title":"Tidy the shed","brief":"hello"}');
-  await page.getByRole('button', { name: 'Tasks, 1' }).click();
+  await openPanel(page, 'Tasks, 1');
   await page.getByRole('button', { name: 'Proposed by an agent' }).click();
   await page.getByRole('button', { name: 'Start' }).click();
   await page.getByText('This chat works on the task').waitFor();
@@ -87,32 +87,35 @@ test('the desktop: chat, tasks, features, a change of the core', async () => {
     `import { feature } from '@vibeness/sdk/window'; import { AboveComposer } from '@features/composer';
      export default feature((v) => v.add(AboveComposer, () => { throw new Error('cannot draw'); }));`,
   );
-  await page.getByRole('button', { name: 'Features' }).click();
+  await openSettings(page, 'Features');
   for (const id of ['greeting', 'bad']) await page.locator(`[data-feature=${id}]`).getByRole('button', { name: 'Approve' }).click();
-  await page.getByRole('button', { name: 'Greeting' }).click();
+  await page.keyboard.press('Escape');
+  await openPanel(page, 'Greeting');
   await page.getByRole('button', { name: 'Greeted 0 times' }).click();
   await page.getByRole('button', { name: 'Greeted 1 times' }).waitFor();
   await shot(page, 'features');
 
   // Off and on again, without loading the window.
+  await openSettings(page, 'Features');
   await page.locator('[data-feature=tasks]').getByRole('switch').click();
-  await page.getByRole('button', { name: /^Tasks/ }).first().waitFor({ state: 'detached' });
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'idle Tidy the shed' }).click();
   await page.getByRole('alert').getByText('cannot draw').waitFor();
   expect(await page.getByLabel('Message', { exact: true }).isVisible()).toBe(true);
   await shot(page, 'broken');
-  await page.getByRole('button', { name: 'Features' }).click();
+  await openSettings(page, 'Features');
   await page.getByRole('button', { name: 'Needs attention' }).click();
   await page.locator('[data-feature=bad]').getByText('cannot draw').waitFor();
 
   await page.keyboard.press('Meta+k');
-  await page.getByLabel('Search', { exact: true }).fill('shed');
-  await page.getByRole('button', { name: 'Tidy the shed Chat' }).waitFor();
+  await page.getByRole('combobox', { name: 'Search' }).fill('shed');
+  await page.getByRole('option').filter({ hasText: 'Tidy the shed' }).first().waitFor();
   expect(await page.evaluate(() => (window as any).same)).toBe(true);
   expect(problems.filter((p) => !p.includes('cannot draw'))).toEqual([]);
 
   // A copy of the frame that breaks can be taken back without the frame.
-  await page.getByRole('button', { name: 'Features' }).click();
+  await openSettings(page, 'Features');
+  await page.locator('[data-feature=desktop]').getByRole('button', { name: 'Window' }).click();
   await page.locator('[data-feature=desktop]').getByRole('button', { name: 'Customize' }).click();
   await page.locator('[data-feature=desktop]').getByText('Your copy').waitFor();
   const frame = path.join(home, 'user-features/desktop/ui.tsx');
@@ -203,7 +206,7 @@ test('safe mode says so, and an agent that is silent at its start can be stopped
   const running = await startCore({ release: one, home, safe: true, agent: { command: 'sleep', args: ['60'] } });
   const { page, problems } = await open(`${running.url}/#owner`);
   await page.getByRole('status').getByText('Safe mode').waitFor();
-  await page.getByRole('button', { name: 'Features' }).click();
+  await openSettings(page, 'Features');
   await page.locator('[data-feature=mine]').getByText('Not running in safe mode').waitFor();
   await page.getByRole('button', { name: 'Leave safe mode' }).waitFor();
   await shot(page, 'safe');
@@ -239,21 +242,23 @@ test('two profiles in the window, and another window beside it', async () => {
   const { page, problems } = await open(`${running.url}/#owner`);
   const side = page.locator('.side');
   const pick = async (group: string, to: string) => {
+    if (group === 'Profile') return pickProfile(page, to);
     await page.getByRole('group', { name: group, exact: true }).getByRole('combobox').click();
     await page.getByRole('option', { name: to, exact: true }).click();
   };
-  await side.getByRole('button', { name: 'Profiles' }).click();
-  await page.getByLabel('New profile').fill('Work');
-  await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await page.getByRole('region', { name: 'Work' }).waitFor();
+  await openSettings(page, 'Profiles');
+  await page.getByRole('button', { name: 'New profile' }).click();
+  await page.getByLabel('Profile name').fill('Work');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.getByRole('form', { name: 'Work' }).waitFor();
   await shot(page, 'profiles');
-  await pick('Profile', 'Work');
+  // The window goes there at once.
   await side.getByText('hello from home').waitFor({ state: 'detached' });
 
   // What is set at a feature is set for this profile.
-  await side.getByRole('button', { name: 'Features' }).click();
+  await openSettings(page, 'Features');
   const claude = page.locator('[data-feature=claude]');
-  await claude.getByRole('button', { name: 'Settings' }).click();
+  await claude.getByRole('button', { name: 'Claude Code' }).click();
   await claude.getByText('In the profile Work').waitFor();
   expect(await claude.getByLabel('Folder').count()).toBe(0);
   await pick('Login', 'In a folder I choose');
@@ -265,7 +270,7 @@ test('two profiles in the window, and another window beside it', async () => {
   await claude.getByRole('alert').waitFor({ state: 'detached' });
   await shot(page, 'feature-settings');
 
-  await side.getByRole('button', { name: 'New chat' }).click();
+  await page.getByRole('button', { name: 'New chat' }).click();
   await page.getByLabel('Message', { exact: true }).fill('env CLAUDE_CONFIG_DIR');
   await page.keyboard.press('Enter');
   await page.getByRole('log').getByText(home, { exact: true }).waitFor();
@@ -279,7 +284,7 @@ test('two profiles in the window, and another window beside it', async () => {
   await side.getByText('env CLAUDE_CONFIG_DIR').waitFor();
 
   // The choice for new chats belongs to the profile.
-  await side.getByRole('button', { name: 'New chat' }).click();
+  await page.getByRole('button', { name: 'New chat' }).click();
   const model = (name: string) => page.locator('.choices').getByRole('button', { name: `Model: ${name}` });
   await model('SMALL').click();
   await page.getByRole('menuitemradio', { name: 'BIG', exact: true }).click();
@@ -298,7 +303,7 @@ test('a window from an older release loads itself again and keeps what is being 
   const program = new Program({ home: path.join(folder, 'newer'), release: one, port: await freePort(), agent: AGENT });
   await program.start();
   const { page, problems } = await open(`${program.url}/#${program.token}`);
-  await page.getByRole('button', { name: 'Features' }).click();
+  await openSettings(page, 'Features');
   await page.evaluate(() => void ((window as any).same = true));
   await page.getByRole('button', { name: 'New chat' }).click();
   await page.getByLabel('Message', { exact: true }).fill('a draft');
@@ -417,3 +422,89 @@ test('a page asks in a frame that its scripts cannot reach', async () => {
   expect(problems.filter((p) => !/CORS|Failed to load/.test(p))).toEqual([]);
   site.stop();
 }, 40_000);
+
+test('a profile is removed with its chats and shells, and the first one stays', async () => {
+  const home = path.join(folder, 'removing');
+  const program = new Program({ home, release: one, port: await freePort(), agent: AGENT });
+  await program.start();
+  const owner = new Remote(program.url, program.token);
+  await expect(owner.call('profiles.add', { name: 'Bad', color: 'red' })).rejects.toThrow('colour');
+  const work = await owner.call<string>('profiles.add', { name: 'Work', icon: '🧑‍💻 and more', color: '#34d399' });
+  expect((await owner.states())['base.profiles'][1]).toMatchObject({ name: 'Work', icon: '🧑‍💻', color: '#34d399' });
+  await owner.call('chats.create', { folder: '/tmp', title: 'of the work' }, work);
+  await owner.call('settings.set', { feature: 'claude', name: 'login', value: 'own' }, work);
+  await owner.call('agents.account', { agent: 'claude.agent' }, work);
+  await owner.call('terminal.open', { folder: '/tmp', cols: 80, rows: 20 }, work);
+  await owner.call('terminal.open', { folder: '/tmp', cols: 80, rows: 20 });
+  const shells = async () => (await program.agents.list()).filter((id) => id.startsWith('terminal-'));
+  expect(await shells()).toHaveLength(2);
+  const logins = path.join(home, 'data/profiles', work, 'private');
+  expect(existsSync(logins)).toBe(true);
+  await expect(owner.call('profiles.remove', { id: 'default', sure: true })).rejects.toThrow('first profile stays');
+
+  const { page, problems } = await open(`${program.url}/#${program.token}`);
+  await pickProfile(page, 'Work');
+  await page.getByRole('button', { name: 'idle of the work' }).waitFor();
+  await openSettings(page, 'Profiles');
+  await page.getByRole('group', { name: 'Profiles' }).getByRole('button', { name: 'Personal' }).click();
+  expect(await page.getByRole('button', { name: 'Remove…' }).count()).toBe(0);
+  await page.getByRole('group', { name: 'Profiles' }).getByRole('button', { name: 'Work' }).click();
+  await page.getByRole('button', { name: 'Remove…' }).click();
+  const asks = page.getByRole('alertdialog', { name: 'Remove Work' });
+  await asks.getByText('Work is removed with 1 chat and the logins kept in it').waitFor();
+  await asks.getByRole('button', { name: 'Keep' }).click();
+  expect((await owner.states())['base.profiles']).toHaveLength(2);
+  await page.getByRole('button', { name: 'Remove…' }).click();
+  await asks.getByRole('button', { name: 'Remove' }).click();
+  // The window goes to one that is there.
+  await page.getByRole('button', { name: 'Profile: Personal' }).waitFor();
+  await page.getByRole('form', { name: 'Personal' }).waitFor();
+  expect((await owner.states())['base.profiles']).toHaveLength(1);
+  expect((await owner.states())['base.chats']).toEqual([]);
+  expect(await shells()).toHaveLength(1);
+  expect(existsSync(logins)).toBe(false);
+  expect(JSON.parse(readFileSync(path.join(home, 'data/profiles.json'), 'utf8')).settings[work]).toBeUndefined();
+  await expect(owner.call('chats.create', { folder: '/tmp', title: 'x' }, work)).rejects.toThrow();
+  expect(problems).toEqual([]);
+  await page.close();
+  await program.stop();
+}, 30_000);
+
+test('panels: one at a time, kept with the window, and closed for the settings', async () => {
+  const program = new Program({ home: path.join(folder, 'panels'), release: one, port: await freePort(), agent: AGENT });
+  await program.start();
+  const { page, problems } = await open(`${program.url}/#${program.token}`);
+  const notes = page.getByRole('region', { name: 'Notes' });
+  await openPanel(page, 'Notes');
+  await notes.waitFor();
+  await page.reload();
+  await notes.waitFor();
+  await openPanel(page, 'Tasks');
+  await page.getByRole('region', { name: 'Tasks', exact: true }).waitFor();
+  expect(await notes.count()).toBe(0);
+  // Its feature goes and comes back, and the others are there in the meantime.
+  const owner = new Remote(program.url, program.token);
+  await owner.call('features.set', { id: 'tasks', on: false });
+  await page.getByRole('region', { name: 'Panels' }).getByRole('button', { name: 'Notes' }).waitFor();
+  await owner.call('features.set', { id: 'tasks', on: true });
+  await page.getByRole('region', { name: 'Tasks', exact: true }).waitFor();
+  await openSettings(page, 'Design System');
+  expect(await page.getByRole('region', { name: 'Tasks', exact: true }).count()).toBe(0);
+  // Settings are left where they were.
+  await page.getByRole('button', { name: 'Chats', exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+,');
+  await page.getByRole('heading', { name: 'Design System' }).waitFor();
+  // Search is above everything and gives the keyboard back.
+  await page.keyboard.press('Escape');
+  await page.getByLabel('Message', { exact: true }).focus();
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.getByRole('option').or(page.getByText('No chats yet')).first().waitFor();
+  await page.keyboard.type('fold the');
+  await page.getByRole('option', { name: /Fold the sidebar/ }).waitFor();
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Show the sidebar' }).waitFor();
+  expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Message');
+  expect(problems).toEqual([]);
+  await page.close();
+  await program.stop();
+}, 30_000);

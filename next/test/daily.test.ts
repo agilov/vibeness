@@ -4,7 +4,7 @@ import { chromium, webkit, type Browser, type Page } from 'playwright';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { statusOf } from '../src/base/chat.ts';
-import { AGENT, chatOf, drop, linesOf, releases, startCore, temp, until } from './help.ts';
+import { AGENT, chatOf, drop, linesOf, releases, startCore, temp, until, pickProfile, openSettings, openPanel } from './help.ts';
 
 const SHOTS = process.env.SHOTS;
 let folder: string;
@@ -57,8 +57,7 @@ for (const kind of [chromium, webkit].filter((k) => existsSync(k.executablePath(
     await field.getByText('for BBB').waitFor();
     await openChat('AAA');
     await field.getByText('for AAA').waitFor();
-    await other.getByRole('group', { name: 'Profile' }).getByRole('combobox').click();
-    await other.getByRole('option', { name: `Work ${name}` }).click();
+    await pickProfile(other, `Work ${name}`);
     await until('the other profile', async () => (await other.getByRole('textbox', { name: 'Message' }).innerText()) === '');
     // The feature with the field is replaced while somebody is typing.
     await field.click();
@@ -147,7 +146,7 @@ for (const kind of [chromium, webkit].filter((k) => existsSync(k.executablePath(
     const key = (init: object) => page.evaluate((all) => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...all })), init);
     const mod = await page.evaluate(() => (/Mac/.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true }));
     await key({ key: 'л', code: 'KeyK', ...mod });
-    await page.getByRole('textbox', { name: 'Search' }).waitFor();
+    await page.getByRole('dialog', { name: 'Search' }).waitFor();
     await key({ key: 'л', code: 'KeyK', ...mod });
     await field.waitFor();
     // Enter that ends a word is not the end of the message.
@@ -242,14 +241,14 @@ for (const kind of [chromium, webkit].filter((k) => existsSync(k.executablePath(
     // Search with the keys alone.
     await page.getByRole('button', { name: 'Search' }).click();
     await page.keyboard.type('BBB');
-    await page.locator('.search li').nth(0).waitFor();
+    await page.getByRole('option').nth(0).waitFor();
     await page.keyboard.press('Enter');
-    await page.locator('.desk-main > header').getByText('BBB').waitFor();
-    await page.getByRole('button', { name: 'Features' }).click();
+    await page.locator('.desk-top').getByText('BBB').waitFor();
+    await openSettings(page, 'Features');
     await page.keyboard.press('Escape');
     await field.waitFor();
     // A page outlives a reload.
-    await page.getByRole('button', { name: 'Look' }).click();
+    await openSettings(page, 'Design System');
     await page.reload();
     await page.getByRole('radio', { name: 'Light' }).click();
     await page.getByRole('radio', { name: 'Claude' }).click();
@@ -265,7 +264,7 @@ for (const kind of [chromium, webkit].filter((k) => existsSync(k.executablePath(
     await page.keyboard.press('ArrowRight');
     expect(await width()).toBe(before + 20);
     await page.setViewportSize({ width: 700, height: 600 });
-    await page.getByRole('button', { name: 'Notes' }).click();
+    await openPanel(page, 'Notes');
     expect(await field.evaluate((at) => at.getBoundingClientRect().width)).toBeGreaterThan(250);
     await shot(page, 'narrow');
     expect(problems).toEqual([]);

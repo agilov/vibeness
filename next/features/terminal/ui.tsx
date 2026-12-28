@@ -3,21 +3,19 @@ import { Plus, RotateCw, SquareTerminal, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { cell, Command, derived, feature, useLive } from '@vibeness/sdk/window';
 import { openScreen } from '@vibeness/terminal';
-import { Drawer } from '@features/desktop';
+import { Panel } from '@features/desktop';
 import { Shell } from './api.ts';
 import type { OpenShell, Place, Said } from './types.ts';
 import './terminal.css';
 
-/** Of this window: loading it again brings back what was open. */
-const KEPT = 'vibeness-next:terminal';
 const MAC = /^Mac/.test(navigator.platform);
 
 export default feature((v) => {
-  const kept = JSON.parse(sessionStorage.getItem(KEPT) ?? '{}') as { open?: boolean; front?: Record<string, string> };
-  const open = cell(kept.open ?? false);
+  const OWN = 'terminal.panel';
+  const isOpen = () => v.app.panel.get() === OWN;
+  const hide = () => isOpen() && v.app.panel.set(null);
   /** The shell that is shown, by profile. */
-  const front = cell(kept.front ?? {});
-  const keep = () => sessionStorage.setItem(KEPT, JSON.stringify({ open: open.get(), front: front.get() }));
+  const front = v.kept<Record<string, string>>('front', {}, { own: true });
   const shells = v.live<OpenShell[]>('shells');
   let size = { cols: 100, rows: 16 };
 
@@ -30,10 +28,11 @@ export default feature((v) => {
   };
   /** Who had the keyboard before. */
   let before: { element: Element | null; at?: Range } = { element: null };
-  front.subscribe(keep);
-  open.subscribe(() => {
-    keep();
-    if (open.get()) {
+  let was = isOpen();
+  v.onStop(v.app.panel.subscribe(() => {
+    if (was === isOpen()) return;
+    was = isOpen();
+    if (was) {
       const chosen = getSelection();
       before = { element: document.activeElement, at: chosen?.rangeCount ? chosen.getRangeAt(0) : undefined };
       takeKeys();
@@ -42,7 +41,7 @@ export default feature((v) => {
       // The composer would begin at its start again.
       if (before.element.isContentEditable && before.at) getSelection()?.setBaseAndExtent(before.at.startContainer, before.at.startOffset, before.at.endContainer, before.at.endOffset);
     }
-  });
+  }));
 
   const place = (): Place => {
     const chat = v.base.chats.get().find((c) => c.id === v.app.chat.get());
@@ -129,7 +128,7 @@ export default feature((v) => {
     const close = async (id: string) => {
       const isLast = all.every((s) => s.id === id);
       await v.call('close', { id });
-      if (isLast) open.set(false);
+      if (isLast) hide();
       else if (id === current?.id) takeKeys();
     };
     return (
@@ -153,7 +152,7 @@ export default feature((v) => {
             <Button size="sm" variant="ghost" onClick={() => attempt(v.call<string>('restart', { id: current.id, ...size }).then(show))}><RotateCw size={12} /> Restart</Button>
           )}
           <Button size="icon" variant="ghost" aria-label="New shell" onClick={() => attempt(v.call<string>('open', place()).then(show))}><Plus size={13} /></Button>
-          <Button size="icon" variant="ghost" aria-label="Hide the terminal" onClick={() => open.set(false)}><X size={13} /></Button>
+          <Button size="icon" variant="ghost" aria-label="Hide the terminal" onClick={hide}><X size={13} /></Button>
         </header>
         {error && <p role="alert">{error}</p>}
         {current && <Screen key={current.id} id={current.id} />}
@@ -161,15 +160,15 @@ export default feature((v) => {
     );
   }
 
-  v.add(Drawer, { title: 'Terminal', icon: SquareTerminal, open, render: View });
-  const toggle = () => open.set(!open.get());
+  v.add(Panel, { title: 'Terminal', icon: SquareTerminal, keys: MAC ? '⌘J' : 'Ctrl+J', fills: true, render: View }, { name: 'panel', order: 1 });
+  const toggle = () => v.app.panel.set(isOpen() ? null : OWN);
   v.add(Command, { title: 'Show or hide the terminal', keys: MAC ? '⌘J' : 'Ctrl+J', run: toggle }, { name: 'toggle' });
 
   v.add(Shell, {
     run: async (command) => {
       const id = await v.call<string>('open', { ...place(), command });
       show(id);
-      open.set(true);
+      v.app.panel.set(OWN);
       const own = derived(() => shells.get()?.find((s) => s.id === id));
       await new Promise<void>((resolve) => {
         // The answer may be faster than the news of the shell.

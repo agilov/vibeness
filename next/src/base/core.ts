@@ -9,7 +9,7 @@ import { Points, within, type Entry } from '../kernel/point.ts';
 import type { Scope } from '../kernel/scope.ts';
 import type { Build } from '../platform/builder.ts';
 import type { AgentCommand, Agents } from '../program/agents.ts';
-import { AgentKind, AgentTool, CanRemoveChat, PromptContext, type CoreApi, type LoginOf, type McpServer, type StateOptions, type Tool } from '../sdk/core.ts';
+import { AgentKind, AgentTool, CanRemoveChat, PromptContext, type CoreApi, type LoginOf, type Mark, type McpServer, type StateOptions, type Tool } from '../sdk/core.ts';
 import { CHIP, summaryOf, type Chat, type ChatEvent, type ChatSummary, type Command, type JournalLine, type Option, type Rpc } from './chat.ts';
 import { Chats, type NewChat, type NewChip } from './chats.ts';
 import { readData, writeData } from './data.ts';
@@ -48,6 +48,7 @@ export interface CoreOptions {
 export interface AgentInfo {
   id: string;
   title: string;
+  mark: Mark | null;
   /** What to do before it can be used. */
   missing: string | null;
   /** It cannot keep logins apart: all profiles have the same one. */
@@ -273,14 +274,14 @@ export class Core {
   /** Which agents there are. */
   private lookAtAgents(): void {
     this.agents.set(
-      [...this.points.read(AgentKind).get().values()].map(({ key: id, value: { title, env, signIn = null } }) => {
+      [...this.points.read(AgentKind).get().values()].map(({ key: id, value: { title, mark = null, env, signIn = null } }) => {
         let missing: string | null = null;
         try {
           this.commandOf(id);
         } catch (error) {
           missing = error instanceof Error ? error.message : String(error);
         }
-        return { id, title, missing, oneLogin: !env, signIn };
+        return { id, title, mark, missing, oneLogin: !env, signIn };
       }),
     );
   }
@@ -577,7 +578,7 @@ export class Core {
     share('base.features', this.infos, (all: FeatureInfo[], client) => all.filter((f) => f.clients.includes(client.kind)));
     share('base.choices', this.features.choices, (value) => value);
     share('base.profiles', this.profiles.list, (all: Profile[], client) =>
-      client.kind === 'owner' ? all : all.filter((p) => p.id === this.profileOf(client)).map(({ id, name, color }) => ({ id, name, color })),
+      client.kind === 'owner' ? all : all.filter((p) => p.id === this.profileOf(client)).map(({ id, name, color, icon }) => ({ id, name, color, icon })),
     );
     this.forProfiles(null, (profile) => {
       const own = (name: string, state: Readable<any>, view: State['view']) => this.share(null, `${name}@${profile}`, { cell: state as Cell<any>, feature: null, profile, view });
@@ -712,6 +713,20 @@ export class Core {
     change<{ id: string }>('restore', ({ id }) => this.features.restore(id));
     change<Parameters<Features['choose']>[0]>('choose', (choices) => this.features.choose(choices));
     owner<Parameters<Profiles['add']>[0]>('profiles.add', (profile) => this.profiles.add(profile));
+    owner<{ id: string; sure?: boolean }>('profiles.remove', async ({ id, sure }) => {
+      const { name } = this.profiles.get(id);
+      if (id === FIRST) throw new Refused(400, 'The first profile stays');
+      const chats = this.chats.summaries.get().filter((c) => c.profile === id);
+      const said = await Promise.all(chats.map((c) => this.points.read(CanRemoveChat).get()(c)));
+      const denied = said.flatMap((s, i) => (s.verdict === 'deny' ? [`${chats[i]!.title}: ${s.reasons.join(' ')}`] : []));
+      if (denied.length > 0) return { removed: false, reasons: ['Something in it has to be finished first.', ...denied], denied: true };
+      const goes = [chats.length === 1 ? '1 chat' : chats.length > 1 ? `${chats.length} chats` : null, 'the logins kept in it'].filter(Boolean).join(' and ');
+      if (!sure) return { removed: false, reasons: [`${name} is removed with ${goes}. This cannot be undone.`] };
+      for (const { id: chat } of chats) await this.chats.remove(chat);
+      await this.terminals.closeAll(id);
+      this.profiles.remove(id);
+      return { removed: true, reasons: [] };
+    });
     owner<{ id: string } & Parameters<Profiles['change']>[1]>('profiles.change', ({ id, ...change }) => this.profiles.change(id, change));
     // The profile is that of the window, like everything else a window sets.
     owner<{ feature: string; name: string; value: unknown }>('settings.set', ({ feature, name, value }, profile) => {

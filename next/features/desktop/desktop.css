@@ -1,32 +1,174 @@
-.desk { display: grid; grid-template-columns: auto minmax(0, 1fr); height: 100%; }
-.desk-side { background: var(--bg-sidebar); border-right: 1px solid var(--border); min-height: 0; }
-.desk-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.desk-main > header { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 12px 0 20px; border-bottom: 1px solid var(--border); flex: none; }
-.desk-main > header > span { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.desk-main > header > em { color: var(--text-muted); font-style: normal; }
-.desk-main nav { margin-left: auto; display: flex; gap: 4px; }
-.desk-count { min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: var(--on-accent); font-size: var(--font-size-2xs); line-height: 16px; text-align: center; }
-.desk-body { flex: 1; display: flex; min-height: 0; }
-.desk-chat { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.desk-chat[data-empty='true'] { justify-content: center; padding-bottom: 12vh; }
-.desk-chat > h1 { font: 500 var(--font-size-3xl) / var(--leading-3xl) var(--font-display); text-align: center; margin: 0 0 20px; }
-.desk-page { flex: 1; overflow: auto; padding: 24px 32px; }
-.desk-panel { width: 340px; flex: none; border-left: 1px solid var(--border); overflow: auto; padding: 16px; }
-.desk-drawer { position: relative; flex: none; min-height: 120px; max-height: 70%; border-top: 1px solid var(--border); }
-.desk-grip { position: absolute; z-index: 1; top: -4px; left: 0; right: 0; height: 7px; cursor: row-resize; touch-action: none; }
-.desk-grip:hover, .desk-grip:focus-visible { background: var(--accent-border); outline: 0; }
-.desk-side { position: relative; display: flex; flex-direction: column; }
-.desk-side[hidden] { display: none; }
+/* The lines are those of the desktop of today, under names of their own. */
+.desk {
+  --top: 36px;
+  --panel: clamp(320px, 34vw, 600px);
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  color: var(--text-primary);
+  background: var(--bg-canvas);
+}
+.desk button { font-family: inherit; }
+.desk [data-tauri-drag-region] { cursor: default; }
+
+/* ─── The top bar ─── */
+.desk-top {
+  position: relative;
+  z-index: 30;
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: var(--top);
+  background: var(--bg-sidebar);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.desk-top::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 1px;
+  pointer-events: none;
+  opacity: var(--line-opacity);
+  background: linear-gradient(90deg, var(--line-tip) 0%, var(--border) 5%, var(--border) 95%, var(--line-tip) 100%);
+}
+/* A page has no title above it, and no line either. */
+.desk-top[data-quiet='true'] { background: transparent; }
+.desk-top[data-quiet='true']::after { display: none; }
+.desk-top[data-quiet='true'] .desk-top-left[data-open='true'] { background: var(--bg-sidebar); }
+
+.desk-top-left { position: relative; display: flex; flex: none; align-items: center; gap: 6px; height: 100%; padding: 0 10px; }
+.desk-top-left[data-open='true'] { width: var(--side); }
+.desk-top-left[data-open='true']::after {
+  content: '';
+  position: absolute;
+  inset: 6px 0 0 auto;
+  width: 1px;
+  pointer-events: none;
+  opacity: var(--line-opacity);
+  background: linear-gradient(180deg, var(--line-tip) 0%, var(--border) 32%, var(--border) 100%);
+}
 /* Clear of the buttons of the window, as far as the shell says they reach (shell/src/controls.js). */
-.desk-strip { display: none; flex: none; height: 44px; }
-:root[data-window-controls='left'] .desk-strip { display: block; }
-:root[data-window-controls='left'] .desk-main > header[data-first='true'] { padding-left: calc(var(--window-controls-inset-left) + 12px); }
-[data-tauri-drag-region] { user-select: none; -webkit-user-select: none; cursor: default; }
-.desk-side > div:last-child { flex: 1; min-height: 0; overflow: auto; }
-.desk-edge { position: absolute; z-index: 1; top: 0; right: -4px; bottom: 0; width: 7px; cursor: col-resize; touch-action: none; }
-.desk-edge:hover, .desk-edge:focus-visible { background: var(--accent-border); outline: 0; }
-.desk-body { position: relative; }
+:root[data-window-controls='left'] .desk-top-left { padding-left: calc(var(--window-controls-inset-left) + 16px); }
+.desk-top-actions { display: flex; flex: none; gap: 2px; margin-left: auto; }
+/* Centred by the box, the controls read a pixel high: the line under the bar weighs the bottom. */
+.desk-top-left > *, .desk-top-main > *, .desk-top-right > * { position: relative; top: 1px; }
+
+.desk-icon {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-sm);
+  height: var(--control-sm);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.desk-icon:hover { background: var(--bg-hover); color: var(--text-primary); }
+.desk-icon[data-active='true'] { color: var(--text-primary); }
+
+.desk-top-main { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; height: 100%; padding: 0 16px; }
+.desk-title { overflow: hidden; color: var(--text-secondary); font-size: var(--font-size-md); line-height: var(--leading-md); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.desk-top-main em { flex: none; color: var(--text-muted); font-size: var(--font-size-sm); line-height: var(--leading-sm); font-style: normal; }
+
+.desk-top-right { display: flex; flex: none; align-items: center; justify-content: space-between; height: 100%; padding: 0 10px; }
+.desk-top-right[data-open='true'] { width: var(--panel); border-left: 1px solid var(--border); background: var(--bg-sidebar); }
+.desk-toggle-count { position: absolute; top: -2px; right: -6px; min-width: 14px; color: var(--accent-text); font-size: var(--font-size-xs); line-height: var(--leading-xs); font-weight: 600; text-align: center; }
+
+.desk-picker { position: relative; }
+.desk-popover { position: absolute; z-index: 70; top: calc(100% + 6px); left: 0; width: 220px; padding: 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-popover); box-shadow: var(--shadow-popover); }
+
+/* ─── The sidebar ─── */
+.desk-body { position: relative; display: flex; flex: 1; min-height: 0; overflow: hidden; }
+.desk-side { position: relative; display: flex; flex: none; flex-direction: column; gap: 10px; width: var(--side); padding: 10px; background: var(--bg-sidebar); }
+.desk-side[hidden], .desk-side-body[hidden] { display: none; }
+.desk-side::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 14px auto;
+  width: 1px;
+  pointer-events: none;
+  opacity: var(--line-opacity);
+  background: linear-gradient(180deg, var(--border) 0%, var(--border) 88%, var(--line-tip) 100%);
+}
+.desk-side-body { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.desk-side-body > * { flex: 1; min-height: 0; }
+.desk-side > footer { padding-top: 8px; }
+.desk-side > footer button, .desk-nav button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: var(--control-md);
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.desk-side > footer button:hover { border-color: var(--border); background: var(--bg-hover); color: var(--text-primary); }
+
+.desk-nav { display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+.desk-nav h2 { margin: 0; padding: 4px 8px; font-size: var(--font-size-md); line-height: var(--leading-md); font-weight: 600; }
+.desk-nav nav { display: flex; flex-direction: column; gap: 4px; }
+.desk-nav button { padding: 0 10px; font-size: var(--font-size-md); line-height: var(--leading-md); font-weight: 500; transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease; }
+.desk-nav button:hover { background: var(--bg-hover); color: var(--text-primary); }
+.desk-nav button[aria-current] { border-color: var(--border); background: var(--bg-elevated); color: var(--text-primary); }
+
+/* A wider grip than the line it sits on, which lights up as one stroke. */
+.desk-edge { position: absolute; z-index: 5; top: 0; bottom: 0; width: 8px; outline: 0; cursor: col-resize; touch-action: none; }
+.desk-edge[data-side='left'] { right: -4px; }
+.desk-edge[data-side='right'] { left: -4px; z-index: 12; }
+.desk-edge::after { content: ''; position: absolute; inset: 0 auto 14px 3px; width: 2px; pointer-events: none; opacity: 0; background: linear-gradient(180deg, var(--accent) 0%, var(--accent) 88%, transparent 100%); transition: opacity 160ms ease; }
+.desk-edge:hover::after { opacity: 0.55; transition-delay: 200ms; }
+.desk-edge:focus-visible::after, .desk-edge[data-dragging]::after { opacity: 1; transition-delay: 0s; }
+
+/* ─── The chat ─── */
+.desk-main { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.desk-main[data-stage='welcome'] { background-image: radial-gradient(ellipse 68% 48% at 50% 45%, var(--stage-glow) 0%, transparent 74%); }
+.desk-main[data-stage='welcome']::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: linear-gradient(to right, var(--stage-grid) 1px, transparent 1px), linear-gradient(to bottom, var(--stage-grid) 1px, transparent 1px);
+  background-position: -1px -1px;
+  background-size: 24px 24px;
+  -webkit-mask-image: radial-gradient(ellipse 66% 56% at 50% 45%, rgb(0 0 0 / 0.95) 0%, rgb(0 0 0 / 0.42) 48%, transparent 82%);
+  mask-image: radial-gradient(ellipse 66% 56% at 50% 45%, rgb(0 0 0 / 0.95) 0%, rgb(0 0 0 / 0.42) 48%, transparent 82%);
+}
+.desk-chat { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.desk-chat[data-empty='true'] { justify-content: center; }
+.desk-stage { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.desk-chat[data-empty='true'] .desk-stage { justify-content: center; width: 100%; max-width: 676px; margin: 0 auto; padding: 24px 16px 48px; }
+.desk-stage > h1 { margin: 0 0 24px; font-family: var(--font-display); font-size: var(--font-size-3xl); line-height: var(--leading-3xl); font-weight: 400; letter-spacing: -0.02em; text-align: center; }
+.desk-page { flex: 1; min-height: 0; padding: 20px 32px 56px; overflow-y: auto; scrollbar-gutter: stable; }
+
+/* ─── The panel ─── */
+.desk-panel { position: relative; display: flex; flex: none; flex-direction: column; width: var(--panel); border-left: 1px solid var(--border); background: var(--bg-sidebar); }
+.desk-panel-body { display: flex; flex: 1; flex-direction: column; min-height: 0; padding: 14px; overflow-y: auto; }
+.desk-panel[data-fills='true'] .desk-panel-body { padding: 0; overflow: hidden; }
+.desk-choices { display: flex; flex-direction: column; }
+.desk-panel .desk-choices { width: min(280px, 100% - 32px); margin: auto; }
+.desk-choices button { display: flex; align-items: center; gap: 10px; height: var(--control-lg); padding: 0 12px; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text-primary); font-size: var(--font-size-xl); line-height: var(--leading-xl); cursor: pointer; }
+.desk-choices button:hover, .desk-choices button:focus-visible { background: var(--bg-hover); }
+.desk-popover .desk-choices button { height: var(--control-md); font-size: var(--font-size-md); line-height: var(--leading-md); }
+.desk-choices kbd { margin-left: auto; color: var(--text-muted); font-family: var(--font-ui); font-size: var(--font-size-md); line-height: var(--leading-md); }
+.desk-count { min-width: 16px; margin-left: auto; padding: 0 4px; border-radius: var(--radius-sm); background: var(--accent); color: var(--on-accent); font-size: var(--font-size-2xs); line-height: 16px; text-align: center; }
+
 /* Not enough room beside each other. */
 @media (max-width: 960px) {
-  .desk-panel { position: absolute; z-index: 20; top: 0; right: 0; bottom: 0; width: min(340px, 90%); background: var(--bg-canvas); box-shadow: var(--shadow-dialog); }
+  .desk { --panel: min(400px, 48vw); }
+  .desk-panel { position: absolute; z-index: 20; inset: 0 0 0 auto; box-shadow: var(--shadow-md); }
 }

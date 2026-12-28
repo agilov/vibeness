@@ -1,4 +1,4 @@
-.tasks { display: flex; flex-direction: column; gap: 20px; max-width: 780px; margin: 0 auto; }
+.tasks { display: flex; flex-direction: column; gap: 18px; container-type: inline-size; }
 .tasks-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .tasks-head h1 { margin: 0; font-size: var(--font-size-lg); line-height: var(--leading-lg); font-weight: 600; }
 .tasks ul { margin: 0; padding: 0; list-style: none; }
@@ -52,10 +52,13 @@
 .task-question, .task-commit { font-size: var(--font-size-sm); line-height: var(--leading-sm); color: var(--text-secondary); overflow-wrap: anywhere; }
 .task-commit { font-family: var(--font-mono); }
 
-/* In the panel there is no room for all of it in one line. */
-.tasks[data-narrow='true'] .task-row { flex-wrap: wrap; }
-.tasks[data-narrow='true'] .task-title { flex: 1; max-width: none; min-width: 0; }
-.tasks[data-narrow='true'] .task-meta { order: 1; flex-basis: 100%; }
-.tasks[data-narrow='true'] .task-fields { flex-direction: column; }
-
-.tasks-strip { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 14px; margin: 0 10px; border: 1px solid var(--border); border-bottom: 0; border-radius: var(--radius-md) var(--radius-md) 0 0; background: var(--bg-elevated); color: var(--text-secondary); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.tasks-strip { display: flex; flex: none; align-items: center; gap: 8px; margin: 8px 16px 0; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--text-secondary); font-size: var(--font-size-md); line-height: var(--leading-md); }
+.tasks-strip > svg { flex: none; }
+.tasks-strip button { flex: none; margin-left: auto; border: 0; background: none; color: var(--accent-text); font-size: inherit; line-height: inherit; font-weight: 600; cursor: pointer; }
+/* The panel is as wide as the user has made it. */
+@container (max-width: 380px) {
+  .task-row { flex-wrap: wrap; }
+  .task-title { flex: 1; max-width: none; min-width: 0; }
+  .task-meta { order: 1; flex-basis: 100%; }
+  .task-fields { flex-direction: column; }
+}

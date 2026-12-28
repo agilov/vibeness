@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { buildRelease } from '../scripts/release.ts';
-import { startCore, accept, drop, PLAIN_SHELL, Remote, temp, until, writeFeature } from './help.ts';
+import { startCore, accept, drop, PLAIN_SHELL, Remote, temp, until, writeFeature, openSettings, pickProfile } from './help.ts';
 
 const SHOTS = process.env.SHOTS;
 const NAMES = ['SHELL', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CONFIG_DIR', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_HOME', 'FAKE_OLD', 'FAKE_AGY'];
@@ -58,14 +58,14 @@ async function open() {
   page.on('console', (m) => m.type() === 'error' && !m.text().includes('ERR_') && problems.push(m.text()));
   await page.goto(`${running.url}/#owner`);
   await pick(page, 'Work');
-  await page.getByRole('button', { name: 'Features' }).click();
+  await openSettings(page, 'Features');
   return { page, problems };
 }
-const pick = async (page: Page, to: string) => {
-  await page.getByRole('group', { name: 'Profile', exact: true }).getByRole('combobox').click();
-  await page.getByRole('option', { name: to, exact: true }).click();
-};
+const pick = pickProfile;
 const row = (page: Page, id: string) => page.locator(`[data-feature=${id}]`).getByRole('group', { name: 'Login' });
+/** Its line, which says the most important and opens the rest. */
+const line = (page: Page, id: string) => page.locator(`[data-feature=${id}] .mgr-row`);
+const unfold = (page: Page, id: string) => page.locator(`[data-feature=${id}] [aria-expanded]`).first().click();
 const shot = async (page: Page, name: string) => {
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
@@ -116,9 +116,10 @@ test('what cannot be found out is unknown, and not signed out', async () => {
 test('signing in from the page of features, in the login of the profile', async () => {
   const { page, problems } = await open();
   const claude = row(page, 'claude');
+  for (const id of ['claude', 'codex', 'antigravity']) await line(page, id).getByText('Not signed in').waitFor();
+  for (const id of ['claude', 'codex']) await unfold(page, id);
   await claude.getByText('Nobody is signed in').waitFor();
   await row(page, 'codex').getByText('Nobody is signed in').waitFor();
-  expect(await page.getByRole('group', { name: 'Login' }).count()).toBe(3);
   await shot(page, 'signed-out');
   await claude.getByRole('button', { name: 'Sign in' }).click();
   // The command is typed and runs; the terminal has the keyboard.
@@ -128,6 +129,8 @@ test('signing in from the page of features, in the login of the profile', async 
   await page.keyboard.type('ann@work.example');
   await page.keyboard.press('Enter');
   await claude.getByText('Signed in: ann@work.example · max').waitFor();
+  await line(page, 'claude').getByText('Connected').waitFor();
+  await line(page, 'claude').getByTitle('ann@work.example · max').waitFor({ state: 'attached' });
   expect(readFileSync(loginOf('claude'), 'utf8')).toBe('ann@work.example');
   await shot(page, 'signed-in');
   // Another profile, another login.
@@ -137,7 +140,8 @@ test('signing in from the page of features, in the login of the profile', async 
   await claude.getByText('Signed in: ann@work.example').waitFor();
   // Somebody has signed out elsewhere: opening the row looks again. So does another login.
   drop(loginOf('claude'));
-  await page.locator('[data-feature=claude]').getByRole('button', { name: 'Settings' }).click();
+  await unfold(page, 'claude');
+  await unfold(page, 'claude');
   await claude.getByText('Nobody is signed in').waitFor();
   await owner.call('settings.set', { feature: 'claude', name: 'login', value: 'folder' }, work);
   await claude.getByText('Not known whether somebody is signed in').waitFor();
@@ -150,6 +154,7 @@ test('without the terminal, the command can be copied', async () => {
   await owner.call('features.set', { id: 'terminal', on: false });
   const { page, problems } = await open();
   const claude = row(page, 'claude');
+  await unfold(page, 'claude');
   await claude.getByText('claude auth login').waitFor();
   expect(await page.getByRole('button', { name: 'Sign in' }).count()).toBe(0);
   await claude.getByRole('button', { name: 'Copy' }).click();
@@ -171,6 +176,8 @@ test('the page knows no agent by name: one of the user works in the same way', a
   writeFeature(user, 'unasked', agent(`command: () => ({ command: 'true', args: [] }), signIn: 'unasked login'`));
   for (const id of ['mine', 'absent', 'silent', 'unasked']) await accept(owner, id);
   const { page, problems } = await open();
+  await line(page, 'mine').getByText('Not signed in').waitFor();
+  for (const id of ['mine', 'absent', 'silent', 'unasked']) await unfold(page, id);
   await row(page, 'mine').getByText('Nobody is signed in').waitFor();
   await row(page, 'unasked').getByText('Not known whether somebody is signed in').waitFor();
   await page.locator('[data-feature=absent]').getByText('Install it first').waitFor();

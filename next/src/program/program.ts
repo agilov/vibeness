@@ -272,6 +272,7 @@ export class Program {
       else if (call.do === 'resize') await this.agents.resize(call.run, call.cols, call.rows);
       else if (call.do === 'stop') await this.agents.stop(call.run);
       else if (call.do === 'keep') await this.agents.keep(call.runs);
+      else if (call.do === 'list') value = await this.agents.list();
       else if (call.do === 'has') value = await this.agents.has(call.run);
       else if (call.do !== 'follow') throw new Error('This program is too old for that');
       else {

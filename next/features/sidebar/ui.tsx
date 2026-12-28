@@ -1,7 +1,6 @@
 import { Button } from '@vibeness/ui';
-import { MessageSquarePlus } from 'lucide-react';
 import { All, cell, feature, useLive, type Verdict } from '@vibeness/sdk/window';
-import { Page, Sidebar } from '@features/desktop';
+import { Sidebar } from '@features/desktop';
 import { SidebarTop } from './api.ts';
 import { orderOf } from './order.ts';
 import { Threads } from './threads.tsx';
@@ -72,7 +71,6 @@ export default feature((v) => {
     const chat = useLive(v.app.chat);
     const subagent = useLive(v.app.subagent);
     const top = useLive(v.read(SidebarTop));
-    const pages = [...useLive(v.read(Page)).values()];
     const layout = useLive(order.layout);
     const chats = useLive(v.base.chats);
     const agents = useLive(v.base.agents);
@@ -80,16 +78,6 @@ export default feature((v) => {
     return (
       <div className="side">
         <All entries={top} props={{}} />
-        <div>
-          <button className="side-row" onClick={() => open(null)}>
-            <MessageSquarePlus size={15} /> New chat
-          </button>
-          {pages.map(({ key, value: { title, icon: Icon } }) => (
-            <button key={key} className="side-row" aria-current={page === key} onClick={() => v.app.page.set(key)}>
-              <Icon size={15} /> {title}
-            </button>
-          ))}
-        </div>
         <Question />
         <Gone />
         {layout && (

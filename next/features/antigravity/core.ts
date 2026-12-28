@@ -4,6 +4,7 @@ export default feature((v) =>
   v.add(AgentKind, {
     // It keeps its login in the keychain of the system, so it cannot have one per profile: no `env`.
     title: 'Antigravity',
+    mark: { color: 'var(--harness-agy)', shape: 'M8 1.5C8.5 5.4 10.6 7.5 14.5 8C10.6 8.5 8.5 10.6 8 14.5C7.5 10.6 5.4 8.5 1.5 8C5.4 7.5 7.5 5.4 8 1.5Z' },
     signIn: 'agy login',
     account: async () => {
       const agy = findProgram('agy');

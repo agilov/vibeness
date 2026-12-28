@@ -33,6 +33,8 @@ export interface Agents {
   resize(run: string, cols: number, rows: number): Promise<void>;
   stop(run: string): Promise<void>;
   has(run: string): Promise<boolean>;
+  /** All there are, terminals among them. */
+  list(): Promise<string[]>;
   /** Ends the agents that nobody asks for any more, such as those of a core that has crashed. Terminals stay. */
   keep(runs: string[]): Promise<void>;
   /** Everything after `after`, also what was written before this call. */
@@ -98,6 +100,10 @@ export class AgentProcesses implements Agents {
 
   async keep(runs: string[]): Promise<void> {
     for (const [id, run] of this.runs) if (!run.isTerminal && !runs.includes(id)) await this.stop(id);
+  }
+
+  async list(): Promise<string[]> {
+    return [...this.runs.keys()];
   }
 
   async has(id: string): Promise<boolean> {

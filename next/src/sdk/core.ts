@@ -81,9 +81,17 @@ export interface Account {
   name?: string;
 }
 
+/** Paths of an SVG of 16 by 16, and their colour: one of the theme, if there is one. */
+export interface Mark {
+  color: string;
+  lines?: string;
+  shape?: string;
+}
+
 /** An agent that speaks ACP. The keys of the entries are what chats remember. */
 export interface AgentKind {
   title: string;
+  mark?: Mark;
   /** Asked at every start of a process, and to show whether it is installed. */
   command(): { command: string; args: string[]; env?: Record<string, string | null> } | { missing: string };
   /**

@@ -1,7 +1,7 @@
 import { Button } from '@vibeness/ui';
 import { MessageSquare } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { useLive, type WindowApi } from '@vibeness/sdk/window';
+import { AgentMark, useLive, type WindowApi } from '@vibeness/sdk/window';
 import { ChangedFile } from './changes.tsx';
 import { Note, TaskFields, useStep } from './form.tsx';
 import type { Review, Task } from './types.ts';
@@ -45,9 +45,12 @@ interface Props {
 }
 
 export function TaskRow({ v, task, opened, onToggle }: Props & { opened: boolean; onToggle(): void }) {
+  const id = task.agent ?? '';
+  const agent = useLive(v.base.agents).find((a) => a.id === id);
   return (
     <li className="task" data-opened={opened}>
       <button type="button" className="task-row" aria-expanded={opened} onClick={onToggle}>
+        {agent && <AgentMark agent={agent} size={14} />}
         <span className="task-title" title={task.title}>{task.title}</span>
         <span className="task-meta" title={task.folder}>
           {nameOf(task.folder)}

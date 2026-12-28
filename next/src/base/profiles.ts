@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { cell, type Cell } from '../kernel/cell.ts';
@@ -9,6 +9,8 @@ export interface Profile {
   id: string;
   name: string;
   color: string;
+  /** An emoji in place of the colour. */
+  icon?: string;
   /** Where new chats start. */
   folder: string;
   /** The agent of new chats; without it, the first one there is. */
@@ -137,30 +139,41 @@ export class Profiles {
   }
 
   /** With `like`, it begins with the settings of another one. Logins and secrets are never copied. */
-  add({ name, like }: { name: string; like?: string }): string {
+  add({ name, like, ...own }: { name: string; like?: string } & Partial<Pick<Profile, 'color' | 'icon' | 'folder'>>): string {
     if (!name?.trim()) throw new Error('The profile needs a name');
     const from = like === undefined ? null : this.get(like);
     // Never one that was used before: chats of a lost profile would wake up with this login.
     const id = `p-${randomUUID().slice(0, 13)}`;
-    const profile: Profile = { id, name: name.trim(), color: COLORS[this.list.get().length % COLORS.length]!, folder: from?.folder ?? this.folder, agent: from?.agent, wants: from?.wants ?? {} };
+    const looks = looksOf(own);
+    const profile: Profile = { id, name: name.trim(), color: COLORS[this.list.get().length % COLORS.length]!, folder: from?.folder ?? this.folder, ...looks, agent: from?.agent, wants: from?.wants ?? {} };
     const settings = this.settings.get();
     this.save({ profiles: [...this.list.get(), profile], settings: from ? { ...settings, [id]: settings[from.id] ?? {} } : settings });
     return id;
   }
 
-  change(id: string, { name, color, folder, agent, wants }: Partial<Omit<Profile, 'id'>>): void {
+  change(id: string, { name, agent, wants, ...own }: Partial<Omit<Profile, 'id'>>): void {
     const before = this.get(id);
     if (name !== undefined && !name.trim()) throw new Error('The profile needs a name');
-    if (color !== undefined && !/^#[0-9a-f]{6}$/i.test(color)) throw new Error('This is not a colour');
     const next: Profile = {
       ...before,
       ...(name !== undefined && { name: name.trim() }),
-      ...(color !== undefined && { color }),
-      ...(folder !== undefined && { folder: realFolder(folder) }),
+      ...looksOf(own),
       ...(agent !== undefined && { agent }),
       ...(wants !== undefined && { wants: { ...before.wants, ...wants } }),
     };
     this.save({ profiles: this.list.get().map((p) => (p.id === id ? next : p)) });
+  }
+
+  /** Its login and secrets are deleted; what features have kept stays on the disk, as chats do. The id is never used again. */
+  remove(id: string): void {
+    this.get(id);
+    if (id === FIRST) throw new Error('The first profile stays: chats that name none belong to it');
+    const { [id]: _, ...settings } = this.settings.get();
+    const { [id]: __, ...secrets } = this.secrets.get();
+    this.save({ profiles: this.list.get().filter((p) => p.id !== id), settings });
+    this.write('secrets.json', secrets);
+    this.secrets.set(secrets);
+    rmSync(this.at(path.join('profiles', id, 'private')), { recursive: true, force: true });
   }
 
   /** What holds for a feature in a profile. Secrets are among it, so it is for the core half alone. */
@@ -195,6 +208,13 @@ export class Profiles {
     return folder;
   }
 }
+
+const looksOf = ({ color, icon, folder }: Partial<Pick<Profile, 'color' | 'icon' | 'folder'>>): Partial<Profile> => {
+  if (color !== undefined && !/^#[0-9a-f]{6}$/i.test(color)) throw new Error('This is not a colour');
+  // One sign, which may consist of several characters.
+  const [sign] = new Intl.Segmenter().segment(icon?.trim() ?? '');
+  return { ...(color !== undefined && { color }), ...(icon !== undefined && { icon: sign?.segment ?? '' }), ...(folder !== undefined && { folder: realFolder(folder) }) };
+};
 
 function realFolder(asked: string): string {
   const folder = asked.trim().replace(/^~(?=$|[\\/])/, os.homedir());

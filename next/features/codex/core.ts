@@ -18,6 +18,7 @@ async function account(profile: LoginOf): Promise<Account | null> {
 export default feature((v) =>
   v.add(AgentKind, {
     title: 'Codex',
+    mark: { color: 'var(--harness-codex)', lines: 'M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0', shape: 'M6 8a2 2 0 1 0 4 0a2 2 0 1 0-4 0' },
     env,
     signIn: 'codex login',
     account,

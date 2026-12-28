@@ -22,6 +22,7 @@ async function account(profile: LoginOf): Promise<Account | null> {
 export default feature((v) =>
   v.add(AgentKind, {
     title: 'Claude Code',
+    mark: { color: 'var(--harness-claude)', lines: 'M8 1.5v13M1.5 8h13M3.4 3.4l9.2 9.2M12.6 3.4l-9.2 9.2' },
     env,
     signIn: 'claude auth login',
     account,

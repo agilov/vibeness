@@ -1,14 +1,28 @@
 import type { ComponentType } from 'react';
-import { point, type Cell } from '@vibeness/sdk/window';
+import { point } from '@vibeness/sdk/window';
+
+type Icon = ComponentType<{ size?: number }>;
 
 /** The left side of the window. */
 export const Sidebar = point.one<ComponentType>('desktop.sidebar');
 
-/** Opens in place of the chat. `v.app.page` holds its key. */
-export const Page = point.map<{ title: string; icon: ComponentType<{ size?: number }>; render: ComponentType }>('desktop.page');
+/** A page of the settings, in place of the chat and with a line in the sidebar. `v.app.page` holds the key of the open one. */
+export const Page = point.map<{ title: string; icon: Icon; render: ComponentType }>('desktop.page');
 
-/** Beside the chat, with a button above. `count` is shown on the button when it is not 0. */
-export const Panel = point.map<{ title: string; icon: ComponentType<{ size?: number }>; count?(): number; render: ComponentType }>('desktop.panel');
+/**
+ * At the right of the chat, one at a time. `v.app.panel` holds the key of the open one, and any feature may set it. `count` is
+ * shown on the button of the panels when it is not 0. `fills`: without space around it.
+ */
+export const Panel = point.map<{ title: string; icon: Icon; keys?: string; fills?: boolean; count?(): number; render: ComponentType }>('desktop.panel');
 
-/** Below everything else, over the whole width, with a button above. The feature may open and close it, too. */
-export const Drawer = point.map<{ title: string; icon: ComponentType<{ size?: number }>; open: Cell<boolean>; render: ComponentType }>('desktop.drawer');
+/** In the top bar, after the button that folds the sidebar. */
+export const Top = point.list<ComponentType>('desktop.top');
+
+/** A button in the top bar, before the one for a new chat. */
+export const TopAction = point.map<{ title: string; icon: Icon; keys?: string; run(): void }>('desktop.action');
+
+/** Between the top bar and the chat. */
+export const Banner = point.list<ComponentType>('desktop.banner');
+
+/** Over the whole window, such as a dialog. Each draws nothing while it is closed. */
+export const Over = point.list<ComponentType>('desktop.over');

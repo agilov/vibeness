@@ -7,7 +7,7 @@ import { bringTargetIn, createCopy, diffOf, discardCopy, hasCommit, keep, lookAt
 import { findRepo } from '../features/tasks/git.ts';
 import { isInScope, overlaps, parseScope } from '../features/tasks/scope.ts';
 import type { Copy, Review, Task } from '../features/tasks/types.ts';
-import { accept as approve, AGENT, chatOf, drop, git, linesOf, Remote, repository, startCore, temp, until, writeFeature } from './help.ts';
+import { accept as approve, AGENT, chatOf, drop, git, linesOf, Remote, repository, startCore, temp, until, writeFeature, openPanel } from './help.ts';
 import { statusOf } from '../src/base/chat.ts';
 
 let folder: string;
@@ -749,9 +749,8 @@ test('in the window: write one, start it, look at the changes, merge, and drop a
     await page.screenshot({ path: path.join(SHOTS, `tasks-${name}.png`) });
   };
   await page.goto(`${url}/#owner`);
-  const side = page.locator('.side');
-  const main = page.locator('.desk-page');
-  await side.getByRole('button', { name: 'Tasks' }).click();
+  const main = page.getByRole('region', { name: 'Tasks', exact: true });
+  await openPanel(page, 'Tasks');
   await main.getByText('No tasks yet').waitFor();
 
   const write_ = async (title: string, scope: string) => {
@@ -778,13 +777,11 @@ test('in the window: write one, start it, look at the changes, merge, and drop a
   write(copy!.dir, '.env', 'x\n');
   await say('tool tasks_report {"summary":"Rounded to two digits.\\nAll tests pass."}', chat);
   await page.getByText('This chat works on the task “Fix the cart”').waitFor();
-  await page.getByRole('button', { name: 'Tasks, 1' }).click();
-  await page.getByRole('region', { name: 'Tasks', exact: true }).getByText('Rounded to two digits').waitFor();
-  await page.getByRole('region', { name: 'Tasks', exact: true }).getByRole('button', { name: 'Merge into main' }).waitFor();
-  await shot('panel');
-  await page.getByRole('button', { name: 'Tasks, 1' }).click();
+  await page.getByRole('button', { name: 'Hide the panels, 1' }).click();
+  await main.waitFor({ state: 'detached' });
   await page.getByRole('button', { name: 'Review changes' }).click();
 
+  await main.getByText('Rounded to two digits').waitFor();
   await main.getByRole('button', { name: 'src/cart.ts +1 −1' }).click();
   await main.locator('.task-diff [data-kind=add]').getByText('TWO & more').waitFor();
   await main.getByRole('button', { name: 'docs/extra.md' }).getByText('outside its scope').waitFor();
@@ -797,9 +794,10 @@ test('in the window: write one, start it, look at the changes, merge, and drop a
   await shot('meets');
   await main.getByRole('button', { name: 'Start anyway' }).click();
   await page.getByRole('log').getByText('1 2 3').waitFor();
+  await until('its start', async () => (await get('T2')).state === 'started');
+  await page.getByRole('log').getByText('1 2 3', { exact: true }).waitFor();
   write((await get('T2')).copy!.dir, 'src/cart.ts', CART.replace('two', '2'));
 
-  await side.getByRole('button', { name: 'Tasks' }).click();
   const rows = main.getByRole('region', { name: 'Waiting for you' });
   // The newest is open; the older one is opened by hand.
   await rows.getByRole('button', { name: 'Fix the cart', exact: false }).first().click();

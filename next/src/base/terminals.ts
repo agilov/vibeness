@@ -25,7 +25,7 @@ export class Terminals {
   constructor(private readonly processes: Agents, private readonly loginsOf: (profile: string) => Record<string, string | null>) {}
 
   async open({ profile, folder, cols, rows }: NewTerminal): Promise<string> {
-    const id = `terminal-${randomUUID()}`;
+    const id = `terminal-${profile}-${randomUUID()}`;
     const shell = process.env.SHELL || (process.platform === 'win32' ? 'powershell.exe' : process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash');
     await this.processes.start(id, {
       command: shell,
@@ -44,6 +44,13 @@ export class Terminals {
     this.heard.delete(id);
   }
 
+
+  /** Of a profile that is removed: they have its logins. */
+  async closeAll(profile: string): Promise<void> {
+    // A program from before does not know them.
+    const all = await this.processes.list().catch(() => []);
+    for (const id of all) if (id.startsWith(`terminal-${profile}-`)) await this.close(id);
+  }
 
   resize = (id: string, cols: number, rows: number): Promise<void> => this.processes.resize(own(id), within(cols, 20, 400), within(rows, 5, 200));
 
