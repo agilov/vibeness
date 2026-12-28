@@ -115,9 +115,10 @@ export function readJournalLine(value: unknown): JournalLine {
 
 const PICTURES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'text/plain'];
 /** What a window may be shown under its own address: nothing that a browser would run. */
-export function readFile(value: unknown): { type: string; bytes: Buffer } {
-  const { type, data } = fields({ type: one(...PICTURES), data: text(20_000_000) })(value);
-  return { type, bytes: Buffer.from(data, 'base64') };
+export function readFile(value: unknown, data: Buffer | null): { type: string; bytes: Buffer } {
+  const { type } = fields({ type: one(...PICTURES) })(value);
+  if (!data || data.length > 20_000_000) throw new Error('This is no file');
+  return { type, bytes: data };
 }
 
 /** To the calls of the base. Those of features are read by their half in the window. */

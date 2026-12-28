@@ -67,13 +67,13 @@ const server = http.createServer(async (req, res) => {
 });
 
 if (config.serve) {
-  // A frame of ours is much smaller.
-  const sockets = new WebSocketServer({ noServer: true, maxPayload: 1_048_576 });
+  // The largest that can be sealed at once, with a little around it.
+  const sockets = new WebSocketServer({ noServer: true, maxPayload: 70_000 });
   server.on('upgrade', (req, socket, head) => {
     if (req.url !== DIRECT_PATH) return void socket.destroy();
     sockets.handleUpgrade(req, socket, head, (ws) => {
       ws.on('error', () => ws.terminate());
-      core.takeDevice({ send: (text) => ws.send(text), close: () => ws.close(), onText: (on) => void ws.on('message', (data) => on(String(data))), onClose: (on) => void ws.on('close', on) }, req.headers.origin);
+      core.takeDevice({ send: (message) => ws.send(message), close: () => ws.close(), onMessage: (on) => void ws.on('message', (data, isBinary) => on(isBinary ? (data as Buffer) : String(data))), onClose: (on) => void ws.on('close', on) }, req.headers.origin);
     });
   });
 }

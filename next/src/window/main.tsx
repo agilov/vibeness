@@ -8,6 +8,7 @@ import type { Scope } from '../kernel/scope.ts';
 import { CALLED, DRAWING_FAILED, Guard, One, Root, type Called, type Draft, type DrawingFailed, type WindowApi } from '../sdk/window.tsx';
 import { startAppearance } from '@vibeness/ui';
 import type { Profile, Settings } from '../base/profiles.ts';
+import type { CloudState } from '../hosts/cloud.ts';
 import type { HostInfo } from '../hosts/hosts.ts';
 import { hostOf } from '../hosts/ids.ts';
 import { Connection } from './connection.ts';
@@ -53,6 +54,7 @@ chat.subscribe(() => subagent.get()?.chat !== chat.get() && subagent.set(null));
 const page = remembered('page', false);
 const allHosts = connection.state<HostInfo[]>('base.hosts');
 const hosts = derived(() => (allHosts.get() ?? []).filter((h) => h.profiles.includes(connection.profile.get())));
+const cloud = connection.state<CloudState>('base.cloud');
 const host = remembered('host', false);
 // The settings are about this computer.
 const here = derived(() => (page.get() !== null ? null : chat.get() !== null ? hostOf(chat.get()) : host.get()));
@@ -153,6 +155,7 @@ const api = (id: string, scope: Scope): WindowApi => ({
     agents,
     agentsAt,
     hosts,
+    cloud,
     chats,
     chat: (chat) => connection.chat(chat),
     offered: derived(() => offered.get() ?? NOBODY),

@@ -37,3 +37,6 @@
 .hosts-form footer, .hosts-card > footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .hosts-card > footer { padding-top: 12px; border-top: 1px solid var(--border); }
 .hosts-card > footer p { flex: 1; color: var(--text-secondary); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.hosts-code { color: var(--text-primary); font-family: var(--font-mono); font-size: var(--font-size-2xl); line-height: var(--leading-2xl); font-weight: 600; letter-spacing: 0.08em; }
+.hosts-confirm { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.hosts-confirm a { text-decoration: none; }

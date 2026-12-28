@@ -424,23 +424,31 @@ message field over there brings the chat; back it goes in the same way (`base/mo
 ## Servers
 
 The same program without a window: `--serve`. It listens only on its own computer. From outside it is reached at an address with a certificate that
-leads there (`--direct`), through the relay (`--relay`), or through a tunnel.
+leads there (`--direct`), through the relay of Vibeness Cloud once it has signed in there (`login`), or through a tunnel.
 
-- **Letting a desktop in:** the server shows a link that works once, for ten minutes. From then on it knows the desktop by its key. `devices` lists them, and
-  `revoke` ends one at once. A device may do what a desktop needs there, and nothing about other devices, features or settings.
+- **One relay, that of the account** (https://cloud.vibeness.app, in a repository of its own). A computer has one identity (`data/identity.json`): a key to
+  sign with, and one to seal with. It signs what it asks the cloud for, so there is no token that could be taken, and its name there (`node`) is a print
+  of the key. The cloud knows which computers belong together and when they are there. Whom a server lets in is not its business.
+- **Letting a desktop in:** both show a code made of all that was said, somebody compares, and says yes on both (`Asking` in `hosts/wire.ts`). A relay that put
+  its own key between them would change the code, and cannot try until it fits. Or the server shows a link that works once, for ten minutes; it brings
+  the key along. From then on the server knows the desktop by its key. `devices` lists them, and `revoke` ends one at once. A device may do what a desktop needs there, and nothing about other devices, features or settings.
 - **The core of the desktop is the way to the hosts**, not the window: a window keeps one connection, no page or feature API gets a key, and what a host
   says is looked at in one place (`hosts/untrusted.ts`). Only text and numbers get through; no address, path or code from there is followed.
-- **Whoever carries the messages can only disturb them.** They are sealed with the keys of both, and carry the nonces of this connection, the side and a
-  number. What is not the next one ends the connection, and what has no answer is asked again under its old number.
-- **`hosts/stable.ts` never changes:** greeting, sealing and bringing a release over. Everything else is the talk, with a number (`TALK`). If that differs, only
-  the release goes over. `test/hosts-old.ts` stands for the versions that are out there and never changes either.
+- **Whoever carries the messages can only disturb them.** The seal is Noise IK (`hosts/noise.ts`, held against published vectors): every connection has keys of its
+  own that are gone with it, and every message its number. What is not the next one ends the connection, and what has no answer is asked again under its old
+  number.
+- **A large message does not hold up the others.** Messages go in pieces, those on different lines in turns, and about a megabyte is on its way at most. A line
+  is a chat, a shell, a journal that is followed, a file or a release; the rest shares one.
+- **`hosts/wire.ts` never changes once it is out there:** greeting, sealing, pairing and bringing a release over. Everything else is the talk, with a number
+  (`TALK`). If that differs, only the release goes over. `test/hosts-old.ts` stands for the versions that are out there and never changes either.
 - **The desktop brings a server to its own version**, only upwards, under running agents. The program there checks the signature; development builds need
   `--unsigned` on the server. If it does not start there, the server stays as it was and the page says why.
 - **Where the window is** (`v.app.here`): at the host of the chat on screen, or of the next one; pages are about this computer. A feature with
   `"hosts": "there"` asks its core half at that host, one with `"both"` asks all of them (`v.hosts.ask`), such as the search.
 - A host belongs to profiles. The same profile is there under the same id, with its name and looks. Logins and secrets never go over: agents are signed in
   there, in its terminal.
-- Not there: tasks, importing and the user's own features on a host; relays with an access token; forward secrecy.
+- Not there: tasks, importing and the user's own features on a host; a way between two computers without the relay when they could reach each other;
+  letting a new desktop in from one that is trusted already.
 
 `bun run --cwd next real:host claude|codex` checks with real agents that the server is changed under an answer and that the memory stays.
 

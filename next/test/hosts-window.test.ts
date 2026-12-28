@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
-import { encodePairingToken, generateIdentityKeyPair } from '../../packages/protocol/src/relay-protocol.ts';
+import { linkText } from '../src/hosts/pairing.ts';
 import { Program } from '../src/program/program.ts';
 import { AGENT, chatOf, drop, freePort, openPanel, openSettings, PLAIN_SHELL, releases, Remote, repository, temp, textOf, until } from './help.ts';
 import { oldHost } from './hosts-old.ts';
@@ -66,7 +66,7 @@ async function open() {
 }
 const add = async (page: Page, link: string) => {
   await openSettings(page, 'Remote hosts');
-  await page.getByRole('button', { name: 'Add host' }).click();
+  await page.getByRole('button', { name: 'Add with a link' }).click();
   await page.getByLabel('Link from the server').fill(link);
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
 };
@@ -81,7 +81,7 @@ test('a day with a remote host', async () => {
   // Whoever has none sees nothing of it.
   await field.waitFor();
   expect(await page.getByRole('button', { name: /^Computer:/ }).count()).toBe(0);
-  await add(page, 'vb1:nonsense');
+  await add(page, 'vb2:!');
   await page.getByRole('alert').getByText('not a link of a server').waitFor();
   await page.getByLabel('Link from the server').fill(await server.link());
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
@@ -203,12 +203,11 @@ test('signing in to an agent of a host happens there, in its terminal', async ()
 test('a host of somebody else runs nothing in the window and does not break it', async () => {
   const evil = '<img src=x onerror="alert(1)"><script>alert(2)</script>';
   const CHAT = { folder: `/${evil}`, profile: 'default', from: null, at: Date.now(), status: 'idle', error: null, agent: 'base.custom', session: null, subagents: [] };
-  const keys = await generateIdentityKeyPair();
   const says: Record<string, any> = {
     'composer.branch': { toString: 'x' }, 'composer.files': [{ a: 1 }, evil, 5], 'composer.folders': { folder: { a: 1 }, parent: ['x'], folders: [{}, evil] }, 'terminal.first': null, 'terminal.open': { a: 1 }, 'agents.account': { signedIn: 'no', name: { a: 1 } }, 'search.find': [{ chat: { a: 1 } }, { chat: 'c1', title: { a: 1 }, detail: 7 }, null],
   };
-  const host = oldHost(keys, {
-    version: '1', talk: 1,
+  const host = oldHost({
+    version: '1', talk: 2,
     met: (end) => {
       const timer = setInterval(() => {
         for (const m of end.heard.splice(0)) {
@@ -235,7 +234,7 @@ test('a host of somebody else runs nothing in the window and does not break it',
   });
   stops.push(() => void host.stop());
   const { page, problems, field, feed, send } = await open();
-  await add(page, encodePairingToken({ v: 1, mode: 'direct', nodeId: host.node, name: evil, directUrl: host.url, hostPubKey: keys.publicKeyB64, secret: 'x' }));
+  await add(page, linkText({ mode: 'direct', node: host.node, name: evil, url: host.url, key: host.key, secret: 'x' }));
   await page.getByRole('list', { name: 'Remote hosts' }).getByText('Connected').waitFor();
   await page.keyboard.press('Escape');
   await page.getByRole('treeitem', { name: /img src/ }).getByRole('button').first().click();

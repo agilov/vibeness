@@ -1,5 +1,5 @@
 import { Badge, Button, Input, Progress } from '@vibeness/ui';
-import { Check, Laptop, Pencil, Plus, RefreshCw, Server, Trash2 } from 'lucide-react';
+import { Check, Cloud, Laptop, Pencil, Plus, RefreshCw, Server, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AgentMark, feature, hostOf, keepInView, useLive, usePopover, type Account, type Chat, type ChatSummary, type HostInfo } from '@vibeness/sdk/window';
 import { AboveComposer, ComposerPlace } from '@features/composer';
@@ -11,6 +11,7 @@ import './hosts.css';
 const PAGE = 'hosts.page';
 const STATES: Record<HostInfo['state'], { name: string; variant: 'success' | 'warning' | 'danger' | 'default' }> = {
   online: { name: 'Connected', variant: 'success' },
+  pairing: { name: 'To be confirmed', variant: 'warning' },
   connecting: { name: 'Connecting…', variant: 'default' },
   offline: { name: 'Not connected', variant: 'warning' },
   refused: { name: 'Refused', variant: 'danger' },
@@ -33,7 +34,7 @@ export default feature((v) => {
   }
 
   function Place({ chat }: { chat: Chat | null }) {
-    const hosts = useLive(v.base.hosts);
+    const hosts = useLive(v.base.hosts).filter((h) => !h.isNew);
     const here = useLive(v.app.here);
     const { ref, isOpen, setOpen, close } = usePopover();
     const own = hosts.find((h) => h.id === here);
@@ -41,7 +42,7 @@ export default feature((v) => {
     const isAway = here !== null && own?.state !== 'online';
     const label = <><span className="hosts-sign" data-away={isAway}>{here === null ? <Laptop size={12} /> : <Server size={12} />}</span><span className="dt-footer-folder">{name}</span></>;
     const end = <span className="vn-env-sep" aria-hidden="true">/</span>;
-    if (chat) return here === null ? null : <><span className="vn-footer-cwd" title={own?.url}>{label}</span>{end}</>;
+    if (chat) return here === null ? null : <><span className="vn-footer-cwd" title={own?.url ?? undefined}>{label}</span>{end}</>;
     if (hosts.length === 0) return null;
     const choose = (host: string | null) => {
       close();
@@ -55,7 +56,7 @@ export default feature((v) => {
             <div ref={keepInView} className="dt-custom-popover dt-popover-left" data-dir="up" role="menu" aria-label="Computer">
               <button type="button" role="menuitemradio" aria-checked={here === null} className="dt-menu-item" onClick={() => choose(null)}><Laptop size={13} className="dt-menu-icon" /><span className="dt-menu-label">Local</span>{here === null && <Check size={13} className="dt-menu-check" />}</button>
               {hosts.map((h) => (
-                <button key={h.id} type="button" role="menuitemradio" aria-checked={here === h.id} className="dt-menu-item" title={h.url} onClick={() => choose(h.id)}>
+                <button key={h.id} type="button" role="menuitemradio" aria-checked={here === h.id} className="dt-menu-item" title={h.url ?? undefined} onClick={() => choose(h.id)}>
                   <Server size={13} className="dt-menu-icon" /><span className="dt-menu-label">{h.name}</span>
                   {h.state !== 'online' && <span className="dt-menu-hint">{STATES[h.state].name}</span>}
                   {here === h.id && <Check size={13} className="dt-menu-check" />}
@@ -158,7 +159,7 @@ export default feature((v) => {
                 <Button type="submit" size="sm" disabled={!name.trim()}>Save</Button>
               </form>
             )}
-            <p title={host.url}>{host.way === 'relay' ? `Through the relay ${host.url}` : host.url}{host.version && ` · ${host.version}`}{host.platform && ` · ${host.platform}`}</p>
+            <p title={host.url ?? undefined}>{host.url ?? 'Through Vibeness Cloud'}{host.version && ` · ${host.version}`}{host.platform && ` · ${host.platform}`}</p>
           </div>
           {host.state !== 'online' && host.state !== 'connecting' && <Button size="icon" variant="ghost" aria-label={`Try ${host.name} again`} title="Try again" onClick={() => act('retry')}><RefreshCw size={13} /></Button>}
           <Button size="icon" variant="ghost" aria-label={`Rename ${host.name}`} title="Rename" onClick={() => setName(host.name)}><Pencil size={13} /></Button>
@@ -180,12 +181,86 @@ export default feature((v) => {
         )}
         {asks && (
           <footer role="alertdialog" aria-label={`Remove ${host.name}`}>
-            <p>Its chats go from this window and stay on the host, where agents go on. To come back, you need a new link from there.</p>
+            <p>Its chats go from this window and stay on the host, where agents go on. To come back, it has to be paired again.</p>
             <Button size="sm" variant="ghost" onClick={() => setAsks(false)}>Keep</Button>
             <Button size="sm" variant="destructive" onClick={() => act('remove')}>Remove</Button>
           </footer>
         )}
       </li>
+    );
+  }
+
+  /** Both computers show a number. Whoever sat between them would make it another one. */
+  function Pairing({ host }: { host: HostInfo }) {
+    const [isSame, setSame] = useState(false);
+    const act = (action: string) => void v.base.call(`hosts.${action}`, { id: host.id });
+    useEffect(() => setSame(false), [host.code]);
+    return (
+      <li className="ds-card hosts-card" aria-label={`Pairing with ${host.name}`}>
+        <h2>{host.code ? `Does ${host.name} show the same code?` : `Pairing with ${host.name}`}</h2>
+        {host.code ? (
+          <>
+            <output className="hosts-code" aria-label="Code">{host.code.slice(0, 3)} {host.code.slice(3)}</output>
+            <p>{isSame ? `Now answer in the terminal of ${host.name}, if you have not yet.` : `Look in its terminal, where vibeness-next pair or login waits. If the code is another one, cancel: somebody is between the two computers.`}</p>
+          </>
+        ) : host.state === 'refused' ? <p role="alert" className="hosts-trouble">{host.why}.</p> : <p role="status">{host.why ? `${host.why}.` : 'Connecting…'}</p>}
+        <footer>
+          <Button size="sm" variant="ghost" onClick={() => act('remove')}>Cancel</Button>
+          {host.code && <Button size="sm" variant="primary" disabled={isSame} onClick={() => { setSame(true); act('trust'); }}>It is the same</Button>}
+          {host.state === 'refused' && <Button size="sm" variant="primary" onClick={() => act('retry')}>Try again</Button>}
+        </footer>
+      </li>
+    );
+  }
+
+  function CloudCard({ hosts }: { hosts: HostInfo[] }) {
+    const cloud = useLive(v.base.cloud);
+    const all = useLive(v.base.hosts);
+    const [error, setError] = useState<string | null>(null);
+    const account = cloud?.account ?? null;
+    const act = (action: string, args = {}) => void v.base.call(action, args).then(() => setError(null), (e: Error) => setError(e.message));
+    useEffect(() => {
+      if (account === null) return;
+      const look = () => void (document.visibilityState === 'visible' && v.base.call('cloud.look').catch(() => {}));
+      look();
+      const timer = setInterval(look, 5_000);
+      return () => clearInterval(timer);
+    }, [account]);
+    if (!cloud) return null;
+    const { pending } = cloud;
+    const servers = cloud.servers.filter((s) => ![...hosts, ...all].some((h) => h.node === s.node));
+    const trouble = error ?? cloud.error;
+    return (
+      <section className="ds-card hosts-card" aria-label="Vibeness Cloud">
+        <div className="hosts-row">
+          <span className="hosts-icon"><Cloud size={16} /></span>
+          <div>
+            <h2>Vibeness Cloud</h2>
+            <p>{account ?? 'Reaches your servers from everywhere. It cannot read what goes through it'}</p>
+          </div>
+          {account !== null ? <Button size="sm" variant="ghost" onClick={() => act('cloud.logout')}>Sign out</Button> : pending ? <Button size="sm" variant="ghost" onClick={() => act('cloud.cancel')}>Cancel</Button> : <Button size="sm" variant="primary" onClick={() => act('cloud.login')}>Sign in</Button>}
+        </div>
+        {pending && (
+          <div role="status" className="hosts-confirm">
+            <p>Confirm in the browser that this is your computer. The code there has to be the same:</p>
+            <output className="hosts-code" aria-label="Code">{pending.code}</output>
+            <a className="ds-btn ds-btn-sm ds-btn-primary" href={pending.url} target="_blank" rel="noreferrer">Open the page</a>
+          </div>
+        )}
+        {trouble && <p role="alert" className="hosts-trouble">{trouble}.</p>}
+        {account !== null && servers.length > 0 && (
+          <ul aria-label="Servers of the account">
+            {servers.map((s) => (
+              <li key={s.node}>
+                <Server size={14} /> <span>{s.name}</span>
+                <small>{s.online ? s.platform : 'Not connected now'}</small>
+                <Button size="sm" variant="outline" disabled={!s.online} aria-label={`Connect to ${s.name}`} onClick={() => act('hosts.pair', { node: s.node })}>Connect</Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {account !== null && cloud.servers.length === 0 && !trouble && <p>No server is in this account yet. Run <code>vibeness-next login</code> on one.</p>}
+      </section>
     );
   }
 
@@ -209,8 +284,8 @@ export default feature((v) => {
       <form className="ds-card hosts-form" aria-label="Add a remote host" onSubmit={(e) => { e.preventDefault(); void add(); }}>
         <label>
           <span>Link from the server</span>
-          <Input autoFocus placeholder="vb1:…" value={link} onChange={(e) => { setLink(e.target.value); setError(null); }} />
-          <small>The server shows one when it starts for the first time, and with <code>vibeness-next pair</code>. It works once, for ten minutes.</small>
+          <Input autoFocus placeholder="vb2:…" value={link} onChange={(e) => { setLink(e.target.value); setError(null); }} />
+          <small>The server shows one with <code>vibeness-next pair link</code>. It works once, for ten minutes. A server of your account at Vibeness Cloud needs none.</small>
         </label>
         <label>
           <span>Name (optional)</span>
@@ -227,6 +302,7 @@ export default feature((v) => {
 
   function View() {
     const hosts = useLive(v.base.hosts);
+    const servers = useLive(v.base.cloud)?.servers.length ?? 0;
     const [isAdding, setAdding] = useState(false);
     return (
       <div className="hosts">
@@ -235,14 +311,17 @@ export default feature((v) => {
             <h1>Remote hosts</h1>
             <p>Agents work on another computer, and their chats are here with the others. Agents go on there when this one sleeps.</p>
           </div>
-          {!isAdding && <Button variant="primary" onClick={() => setAdding(true)}><Plus size={13} /> Add host</Button>}
+          {!isAdding && <Button variant="outline" onClick={() => setAdding(true)}><Plus size={13} /> Add with a link</Button>}
         </header>
         {isAdding && <Add onDone={() => setAdding(false)} />}
-        {hosts.length > 0 ? <ul className="hosts-list" aria-label="Remote hosts">{hosts.map((h) => <Host key={h.id} host={h} />)}</ul> : !isAdding && (
+        {hosts.length > 0 && <ul className="hosts-list" aria-label="Remote hosts">{hosts.map((h) => (h.isNew ? <Pairing key={h.id} host={h} /> : <Host key={h.id} host={h} />))}</ul>}
+        <CloudCard hosts={hosts} />
+        {hosts.length === 0 && servers === 0 && !isAdding && (
           <div className="ds-card hosts-none">
-            <p>There is none in this profile yet. Put Vibeness on the other computer and start it there without a window:</p>
+            <p>There is none in this profile yet. Put Vibeness on the other computer and start it there without a window, then sign it in from another terminal:</p>
             <code>vibeness-next --serve --release &lt;folder&gt;</code>
-            <p>It shows a link to be entered here. With <code>--relay wss://…</code> it is reached from everywhere, and with <code>--direct https://…</code> at an address of its own.</p>
+            <code>vibeness-next login</code>
+            <p>Without an account, <code>--direct https://…</code> makes it reachable at an address of its own, and <code>vibeness-next pair</code> shows a link to be entered here.</p>
           </div>
         )}
         <p className="hosts-note">Only add computers that are yours: whoever is let in there can run commands on it. Logins and secrets stay where they are, so agents are signed in on each host. Tasks and importing work on this computer only.</p>

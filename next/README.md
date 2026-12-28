@@ -19,8 +19,10 @@ bun run real:work claude haiku   # what it does, and what it may not do for page
 `--key` or `VIBENESS_RELEASE_KEY`. `app` builds the public half of that key into the program, which takes releases of nobody
 else. To try an update, serve `dist/pack` on this computer and enter the address under Settings → Updates.
 
-A server without a window, for desktops from outside: `vibeness-next --serve --release <folder> [--direct https://…] [--relay wss://…]`. It shows a
-link to be entered under Settings → Remote hosts; `vibeness-next pair`, `devices` and `revoke <device>` go in another terminal.
+A server without a window, for desktops from outside: `vibeness-next --serve --release <folder> [--direct https://…]`. In another terminal,
+`vibeness-next login` signs it in to Vibeness Cloud and waits for a desktop of the same account (Settings → Remote hosts); `pair` waits for
+the next one, `pair link` shows a link instead, `devices`, `revoke <device>` and `logout` do what they say. `VIBENESS_CLOUD_URL` is the address
+of another cloud, for tests.
 
 `dev` turns every change in `src` and `features` into a release and changes the core under the open window.
 

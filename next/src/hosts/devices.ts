@@ -1,20 +1,21 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { encodePairingToken } from '../../../packages/protocol/src/relay-protocol.ts';
 import type { CoreApi } from '../sdk/core.ts';
-import { newRelayIdentity, openRelay, type Relay, type RelayClient, type RelayIdentity, type RelayMessage } from '../sdk/relay.ts';
+import type { Cloud } from './cloud.ts';
 import { checkUrl } from './dial.ts';
 import { takeDirect, type Socket } from './direct.ts';
+import type { Identity } from './identity.ts';
+import { linkText } from './pairing.ts';
 import { ReleaseInbox } from './receive.ts';
-import { asRelayMessage, isNonce, newNonce, Session, type Hello, type ReleaseCall, type StableMessage } from './stable.ts';
+import { serveAt, type Taken } from './relay.ts';
+import { Asking, greeted, Session, WIRE, type Answer, type Hello, type Pipe, type ReleaseCall } from './wire.ts';
 
 export interface ServeOptions {
   /** What the desktop shows until its user gives it another name. */
   name: string;
-  /** Under which address from outside this computer is reached, if not through the relay alone. */
+  /** Under which address from outside this computer is reached, if not through the cloud alone. */
   direct?: string;
-  relay?: string;
 }
 
 /** A computer that may do here whatever its user could do in a terminal. */
@@ -28,77 +29,98 @@ export interface Device {
 }
 
 interface Kept {
-  identity: RelayIdentity;
-  /** Every relay knows another name and secret, or one could take our place at the other. The key is the same. */
-  relays: Record<string, Pick<RelayIdentity, 'node' | 'secret'>>;
   devices: Device[];
   /** Links that nobody has used yet, without their secrets. */
   links: Array<{ hash: string; until: number }>;
 }
 
+export interface SayOptions {
+  data?: Uint8Array | null;
+  line?: number;
+}
 /** What a device that was let in talks to. */
 export interface Host {
   version: string;
   talk: number;
   releases: CoreApi['releases'];
-  open(device: Device, say: (value: unknown) => void): { hear(value: any): void; close(): void };
+  open(device: Device, say: (value: unknown, options?: SayOptions) => void): { hear(value: any): void; close(): void };
+}
+
+/** Somebody without a link, whose number is shown in the terminal of the server. */
+export interface Ask {
+  id: string;
+  name: string;
+  code: string;
 }
 
 interface Guest {
-  hello: { nonce: string; name: string; link: string | null };
-  nonce: string;
+  pipe: Pipe;
+  key: string;
+  hello: { name: string; link: string | null; asks: string | null };
+  asked: string;
+  hash: Buffer;
   session: Session;
   inbox: ReleaseInbox;
-  /** It has answered our nonce, so it is not somebody who repeats what they have heard. */
+  /** Once it has said something: before that, it could be somebody who repeats what they have heard. */
   device: Device | null;
+  ask: Ask | null;
   talk: { hear(value: any): void; close(): void } | null;
   late: ReturnType<typeof setTimeout>;
 }
 
 const LINK_FOR_MS = 10 * 60_000;
 const HELLO_WITHIN_MS = 15_000;
+const ANSWERED_WITHIN_MS = 3 * 60_000;
+/** The command in the terminal asks every second whether there is somebody. */
+const ASKED_FOR_MS = 5_000;
 const MOST_GUESTS = 32;
+const MOST_ASKS = 4;
 const MOST_DEVICES = 100;
 const hashOf = (secret: string) => createHash('sha256').update(secret).digest('hex');
 const isSame = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
-const NOT_ALLOWED = 'This device may not connect. Pair it with a new link from the server';
+const nameOf = (value: unknown) => String(value ?? '').replace(/[\p{C}]/gu, '').trim().slice(0, 100) || 'A computer';
+const NOT_ALLOWED = 'This device may not connect. Pair it anew';
 
 /** Who may come in from outside, on a server. */
 export class Devices {
-  private kept!: Kept;
-  private relay: Relay | null = null;
-  private readonly guests = new Map<RelayClient, Guest>();
+  private kept: Kept = { devices: [], links: [] };
+  private relay: ReturnType<typeof serveAt> | null = null;
+  private readonly guests = new Set<Guest>();
   private readonly sockets = new Set<Socket>();
   private readonly file: string;
+  private readonly direct: string | null;
+  private asksUntil = 0;
+  private isClosed = false;
 
-  constructor(private readonly folder: string, private readonly options: ServeOptions & { address: string }, private readonly host: Host) {
+  constructor(private readonly folder: string, private readonly options: ServeOptions & { address: string }, private readonly identity: Identity, private readonly cloud: Cloud, private readonly host: Host) {
     this.file = path.join(folder, 'devices.json');
-    if (options.direct) this.options = { ...options, direct: checkUrl(options.direct, 'direct') };
-    if (options.relay) this.options = { ...this.options, relay: checkUrl(options.relay, 'relay') };
+    this.direct = options.direct ? checkUrl(options.direct) : null;
   }
 
-  async open(): Promise<void> {
+  open(): void {
     rmSync(this.incoming, { recursive: true, force: true });
     if (existsSync(this.file)) {
       // Whoever is in a damaged list is unknown, so nobody comes in until somebody looks at it.
       const kept = JSON.parse(readFileSync(this.file, 'utf8')) as Kept;
-      if (!kept.identity?.keys || !Array.isArray(kept.devices) || !Array.isArray(kept.links)) throw new Error(`${this.file} is damaged`);
+      if (!Array.isArray(kept.devices) || !Array.isArray(kept.links)) throw new Error(`${this.file} is damaged`);
       this.kept = kept;
-    } else this.save({ identity: await newRelayIdentity(), relays: {}, devices: [], links: [] });
-    const { relay } = this.options;
-    if (!relay) return;
-    if (!this.kept.relays[relay]) {
-      const { node, secret } = await newRelayIdentity();
-      this.save({ relays: { ...this.kept.relays, [relay]: { node, secret } } });
     }
-    this.relay = openRelay({ url: relay, identity: this.identityAt(relay), onMessage: this.onMessage, onLeave: this.onLeave, onState: (online) => console.log(online ? `Reached through ${relay}` : `The connection to ${relay} is gone and is tried again`) });
+    this.reach();
+  }
+
+  /** At the relay as long as this computer is in an account. */
+  reach(): void {
+    if (this.isClosed || this.cloud.isIn === (this.relay !== null)) return;
+    if (this.cloud.isIn) this.relay = serveAt(this.cloud, (pipe) => this.take(pipe), (state) => console.log(state));
+    else {
+      void this.relay?.close();
+      this.relay = null;
+    }
   }
 
   private get incoming(): string {
     return path.join(this.folder, 'incoming');
   }
-
-  private identityAt = (relay: string): RelayIdentity => ({ ...this.kept.relays[relay]!, keys: this.kept.identity.keys });
 
   private save(change: Partial<Kept>): void {
     this.kept = { ...this.kept, ...change };
@@ -108,22 +130,18 @@ export class Devices {
   }
 
   /** For one device, once, and not for long. The secret is told here and never again. */
-  link(by?: 'direct' | 'relay'): { link: string; until: number } {
-    const { relay, name, address } = this.options;
-    if (by === 'relay' && !relay) throw new Error('This server is at no relay. Start it with --relay');
-    const isRelay = by ? by === 'relay' : relay !== undefined;
+  link(by?: 'direct' | 'cloud'): { link: string; until: number } {
+    const { name, address } = this.options;
+    if (by === 'cloud' && !this.cloud.isIn) throw new Error('This server is in no account. Sign in with: login');
+    const mode = by ?? (this.cloud.isIn && !this.direct ? 'cloud' : 'direct');
     const secret = randomBytes(24).toString('base64url');
     const until = Date.now() + LINK_FOR_MS;
     this.save({ links: [...this.kept.links.filter((l) => l.until > Date.now()), { hash: hashOf(secret), until }] });
-    const { node, keys } = isRelay ? this.identityAt(relay!) : this.kept.identity;
-    return {
-      until,
-      link: encodePairingToken({ v: 1, mode: isRelay ? 'relay' : 'direct', nodeId: node, name, hostPubKey: keys.publicKeyB64, secret, platform: PLATFORM, ...(isRelay ? { relayUrl: relay } : { directUrl: this.options.direct ?? address }) }),
-    };
+    return { until, link: linkText({ mode, node: this.identity.node, key: this.identity.seal.key, secret, name, ...(mode === 'direct' && { url: this.direct ?? address }) }) };
   }
 
   list(): Array<Omit<Device, 'key'> & { online: boolean }> {
-    const here = new Set([...this.guests.values()].map((g) => g.device?.id));
+    const here = new Set([...this.guests].map((g) => g.device?.id));
     return this.kept.devices.map(({ key: _, ...device }) => ({ ...device, online: here.has(device.id) }));
   }
 
@@ -131,46 +149,64 @@ export class Devices {
   revoke(id: string): void {
     if (!this.kept.devices.some((d) => d.id === id)) throw new Error(`There is no device ${id}`);
     this.save({ devices: this.kept.devices.filter((d) => d.id !== id) });
-    for (const [client, guest] of this.guests) if (guest.device?.id === id) this.refuse(client, guest.hello.nonce, NOT_ALLOWED);
+    for (const guest of [...this.guests]) if (guest.device?.id === id) this.refuse(guest, NOT_ALLOWED);
   }
 
-  /** A connection straight to this computer. */
-  take(socket: Socket, origin: string | undefined): void {
-    if (this.sockets.size >= MOST_GUESTS) return socket.close();
+  /** Who asks to be let in without a link. Only while somebody looks here, so that nobody is asked out of the blue. */
+  asks(): Ask | null {
+    this.asksUntil = Date.now() + ASKED_FOR_MS;
+    return [...this.guests].find((g) => g.ask)?.ask ?? null;
+  }
+
+  decide(id: string, allow: boolean): void {
+    const guest = [...this.guests].find((g) => g.ask?.id === id);
+    if (!guest) throw new Error('It has given up');
+    guest.ask = null;
+    if (!allow) return this.refuse(guest, 'It was not let in there');
+    guest.device = this.admit(guest, true);
+    if (!guest.device) return this.refuse(guest, NOT_ALLOWED);
+    clearTimeout(guest.late);
+    guest.session.say({ paired: true });
+  }
+
+  /** A connection straight to this computer. `origin`: a website says so, and has a link that was not meant for it. */
+  takeSocket(socket: Socket, origin: string | undefined): void {
+    if (this.isClosed || origin !== undefined || this.sockets.size >= MOST_GUESTS) return socket.close();
     this.sockets.add(socket);
     // Whoever says nothing takes the place of somebody else.
     const late = setTimeout(() => socket.close(), HELLO_WITHIN_MS);
-    socket.onClose(() => {
-      clearTimeout(late);
-      this.sockets.delete(socket);
-    });
-    takeDirect(socket, origin, this.kept.identity, {
-      onMessage: (client, message, mark) => {
-        this.onMessage(client, message, mark);
-        const guest = this.guests.get(client);
-        if (guest?.device) clearTimeout(late);
-        if (!guest) setTimeout(() => socket.close(), 1_000);
-      },
-      onLeave: this.onLeave,
+    let guest: Taken | null = null;
+    takeDirect(socket, (pipe) => {
+      guest = this.take(pipe);
+      return {
+        hear: (bytes) => {
+          clearTimeout(late);
+          guest!.hear(bytes);
+        },
+        end: () => {
+          clearTimeout(late);
+          this.sockets.delete(socket);
+          guest!.end();
+        },
+      };
     });
   }
 
-  private onMessage = (client: RelayClient, inner: RelayMessage, _mark: string): void => {
-    const message = inner as unknown as StableMessage;
-    const guest = this.guests.get(client);
-    if (message.t === 'hello') {
-      // Only the first counts: a repeated one must not end the connection of the one who has said it.
-      if (!guest) this.greet(client, message);
-      return;
-    }
-    if (guest) guest.session.hear(message);
-    // From before this core. Whoever has said it better begins anew.
-    else if (message.t === 'say' && typeof message.s === 'string') void client.send(asRelayMessage({ t: 'lost', s: message.s })).catch(() => {});
-  };
-
-  private refuse(client: RelayClient, nonce: string, reason: string): void {
-    this.onLeave(client);
-    void client.send(asRelayMessage({ t: 'refused', to: nonce, reason })).catch(() => {});
+  private take(pipe: Pipe): Taken {
+    let guest: Guest | null = null;
+    return {
+      hear: (bytes) => {
+        try {
+          if (guest) guest.session.hear(bytes);
+          else guest = this.greet(pipe, bytes);
+        } catch {
+          // Not from who it says it is, or somebody on the way has touched it.
+          if (guest) this.leave(guest);
+          pipe.close();
+        }
+      },
+      end: () => void (guest && this.leave(guest)),
+    };
   }
 
   private linkOf(secret: unknown): string | null {
@@ -181,69 +217,103 @@ export class Devices {
 
   private known = (key: string) => this.kept.devices.find((d) => d.key === key);
 
-  private greet(client: RelayClient, hello: Hello): void {
-    const { nonce, secret } = hello;
-    if (!isNonce(nonce)) return;
-    // The browser says so itself: a website has a link that was not meant for it.
-    if (client.origin !== undefined) return this.refuse(client, nonce, 'Not for websites');
-    if (hello.v !== 1) return this.refuse(client, nonce, 'This server is too old for that. Install the new program on it');
-    const link = this.linkOf(secret);
-    if (!this.known(client.key) && !link) return this.refuse(client, nonce, secret === undefined ? NOT_ALLOWED : 'This link was used already, or is older than ten minutes. Get a new one from the server');
-    if (this.guests.size >= MOST_GUESTS) return this.refuse(client, nonce, 'Too many devices are connected');
-    const own = newNonce();
+  private greet(pipe: Pipe, bytes: Uint8Array): Guest | null {
+    const said = greeted(this.identity.seal, this.identity.node, bytes);
+    if (!said) {
+      pipe.send(Buffer.from([WIRE]));
+      pipe.close();
+      return null;
+    }
+    const { key, hello, answer } = said;
+    const link = this.linkOf(hello.secret);
+    const reason = this.reasonAgainst(key, hello, link);
+    if (reason) {
+      pipe.send(answer({ refused: reason }).bytes);
+      pipe.close();
+      return null;
+    }
+    const asks = typeof hello.asks === 'string' ? hello.asks : null;
+    const asked = Asking.begin().half;
+    const welcome: Answer = { name: this.options.name, platform: PLATFORM, version: this.host.version, talk: this.host.talk, ...(asks && { asked }) };
+    const { bytes: reply, sealed } = answer(welcome);
     const guest: Guest = {
-      hello: { nonce, name: String(hello.name ?? '').replace(/[\p{C}]/gu, '').trim().slice(0, 100) || 'A computer', link },
-      nonce: own,
+      pipe, key, asked, hash: sealed.hash,
+      hello: { name: nameOf(hello.name), link, asks },
       inbox: new ReleaseInbox(this.incoming, this.host.releases),
       device: null,
+      ask: null,
       talk: null,
-      late: setTimeout(() => guest.device || this.onLeave(client), HELLO_WITHIN_MS),
-      session: new Session(`${nonce}.${own}`, 'host', (message) => void client.send(asRelayMessage(message)).catch(() => {}), {
-        text: (text) => this.hear(client, guest, text),
-        lost: () => this.onLeave(client),
-      }),
+      late: setTimeout(() => this.refuse(guest, 'It took too long'), asks ? ANSWERED_WITHIN_MS : HELLO_WITHIN_MS),
+      session: new Session(sealed, pipe, (value, data) => this.hear(guest, value, data)),
     };
-    this.guests.set(client, guest);
-    void client.send(asRelayMessage({ t: 'welcome', to: nonce, nonce: own, name: this.options.name, platform: PLATFORM, version: this.host.version, talk: this.host.talk })).catch(() => {});
+    this.guests.add(guest);
+    pipe.send(reply);
+    return guest;
   }
 
-  /** The first answer to our nonce. Only now a link is used up, and by nobody else in the meantime. */
-  private admit(client: RelayClient, { hello }: Guest): Device | null {
+  private reasonAgainst(key: string, { secret, asks }: Hello, link: string | null): string | null {
+    if (this.guests.size >= MOST_GUESTS) return 'Too many devices are connected';
+    if (asks !== undefined) {
+      if (Date.now() > this.asksUntil) return 'Nobody waits for it there. Run `vibeness-next pair` on the server first';
+      return [...this.guests].filter((g) => g.hello.asks).length >= MOST_ASKS ? 'Others are asking there, too' : null;
+    }
+    if (this.known(key) || link) return null;
+    return secret === undefined ? NOT_ALLOWED : 'This link was used already, or is older than ten minutes. Get a new one from the server';
+  }
+
+  private refuse(guest: Guest, reason: string): void {
+    guest.session.say({ refused: reason });
+    this.leave(guest);
+    guest.pipe.close();
+  }
+
+  /** The first answer to ours. Only now a link is used up, and by nobody else in the meantime. */
+  private admit({ key, hello }: Guest, allowed = false): Device | null {
     const now = Date.now();
-    const known = this.known(client.key);
-    if (!known && (!hello.link || !this.kept.links.some((l) => l.hash === hello.link && l.until > now) || this.kept.devices.length >= MOST_DEVICES)) return null;
-    const device: Device = known ? { ...known, seenAt: now } : { id: `d-${randomBytes(4).toString('hex')}`, name: hello.name, key: client.key, pairedAt: now, seenAt: now };
+    const known = this.known(key);
+    if (!known && !allowed && !(hello.link && this.kept.links.some((l) => l.hash === hello.link && l.until > now))) return null;
+    if (!known && this.kept.devices.length >= MOST_DEVICES) return null;
+    const device: Device = known ? { ...known, seenAt: now } : { id: `d-${randomBytes(4).toString('hex')}`, name: hello.name, key, pairedAt: now, seenAt: now };
     this.save({ links: this.kept.links.filter((l) => l.hash !== hello.link && l.until > now), devices: [...this.kept.devices.filter((d) => d.id !== device.id), device] });
     return device;
   }
 
-  private hear(client: RelayClient, guest: Guest, text: string): void {
-    if (!guest.device) {
-      guest.device = this.admit(client, guest);
-      if (!guest.device) return this.refuse(client, guest.hello.nonce, NOT_ALLOWED);
+  private hear(guest: Guest, value: any, data: Buffer | null): void {
+    if (!guest.device && guest.hello.asks) {
+      // Its half comes once, and nothing else counts until somebody has said yes.
+      if (guest.ask || !Asking.fits(value?.asks, guest.hello.asks)) throw new Error('Not let in yet');
+      guest.ask = { id: randomBytes(8).toString('hex'), name: guest.hello.name, code: Asking.code(guest.hash, value.asks, guest.asked) };
+      return;
     }
-    const value = JSON.parse(text);
-    const say = (answer: unknown) => guest.session.say(answer);
-    if (value?.release) {
+    if (!guest.device) {
+      guest.device = this.admit(guest);
+      if (!guest.device) return this.refuse(guest, NOT_ALLOWED);
+      clearTimeout(guest.late);
+    }
+    const say = (answer: unknown, options?: SayOptions) => guest.session.say(answer, options);
+    if (value.release) {
       const { id } = value as ReleaseCall;
-      return void guest.inbox.answer(value).then((ok) => say({ id, ok }), (error: Error) => say({ id, error: error.message }));
+      return void guest.inbox.answer(value, data).then((ok) => say({ id, ok }), (error: Error) => say({ id, error: error.message }));
     }
     guest.talk ??= this.host.open(guest.device, say);
     guest.talk.hear(value);
   }
 
-  private onLeave = (client: RelayClient): void => {
-    const guest = this.guests.get(client);
-    if (!guest) return;
-    this.guests.delete(client);
+  private leave(guest: Guest): void {
+    if (!this.guests.delete(guest)) return;
     clearTimeout(guest.late);
+    guest.ask = null;
     guest.session.close();
     guest.inbox.close();
     guest.talk?.close();
-  };
+  }
 
   async close(): Promise<void> {
-    for (const client of [...this.guests.keys()]) this.onLeave(client);
+    this.isClosed = true;
+    for (const guest of [...this.guests]) {
+      this.leave(guest);
+      guest.pipe.close();
+    }
     for (const socket of this.sockets) socket.close();
     await this.relay?.close();
   }

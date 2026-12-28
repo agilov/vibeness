@@ -1,17 +1,21 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { cell, derived, type Cell, type Readable } from '../kernel/cell.ts';
 import { Loader, type Wanted } from '../kernel/loader.ts';
 import { Points, within, type Entry } from '../kernel/point.ts';
 import { Scope } from '../kernel/scope.ts';
-import { Devices, type Device, type Host, type ServeOptions } from '../hosts/devices.ts';
+import { Cloud } from '../hosts/cloud.ts';
+import { Devices, type Device, type Host, type SayOptions, type ServeOptions } from '../hosts/devices.ts';
 import type { Socket } from '../hosts/direct.ts';
 import { Hosts } from '../hosts/hosts.ts';
+import { identityIn } from '../hosts/identity.ts';
 import { hostOf, idThere } from '../hosts/ids.ts';
 import { TALK } from '../hosts/link.ts';
+import { lineOf } from '../hosts/wire.ts';
 import type { Build } from '../platform/builder.ts';
 import { closeDialog, pickFolder } from '../platform/pick-folder.ts';
 import type { AgentCommand, Agents } from '../program/agents.ts';
@@ -160,6 +164,7 @@ export class Core {
   private readonly actions = new Map<string, Action>();
   private readonly streams = new Map<string, Stream>();
   private readonly terminals: Terminals;
+  private readonly cloud: Cloud | null;
   private readonly hosts: Hosts | null;
   private readonly devices: Devices | null;
   /** Chats of this computer and of the hosts, the newest first. */
@@ -220,10 +225,21 @@ export class Core {
       nameOf: (profile) => this.profiles.get(profile).name,
     });
     this.terminals = new Terminals(options.agents, (profile) => this.loginsOf(profile));
-    this.hosts = options.hosts
-      ? new Hosts({ home: options.home, release: options.release, version: options.version, profiles: () => this.profiles.list.get(), isWanted: (feature) => this.worksThere(feature), onState: (host, name, value) => this.showState(`${host}/${name}`, value) })
+    const folder = path.join(options.home, 'data');
+    const identity = options.hosts || options.serve ? identityIn(folder) : null;
+    this.cloud = identity && new Cloud({
+      folder, identity,
+      kind: options.serve ? 'server' : 'app',
+      name: options.serve?.name ?? os.hostname().replace(/\.local$/, ''),
+      onChange: () => {
+        this.hosts?.reach();
+        this.devices?.reach();
+      },
+    });
+    this.hosts = identity && options.hosts
+      ? new Hosts({ identity, cloud: this.cloud, home: options.home, release: options.release, version: options.version, profiles: () => this.profiles.list.get(), isWanted: (feature) => this.worksThere(feature), onState: (host, name, value) => this.showState(`${host}/${name}`, value) })
       : null;
-    this.devices = options.serve ? new Devices(path.join(options.home, 'data'), { ...options.serve, address: options.address }, { version: options.version, talk: TALK, releases: options.releases ?? null, open: (device, say) => this.openDevice(device, say) }) : null;
+    this.devices = identity && options.serve ? new Devices(folder, { ...options.serve, address: options.address }, identity, this.cloud!, { version: options.version, talk: TALK, releases: options.releases ?? null, open: (device, say) => this.openDevice(device, say) }) : null;
     this.everywhere = derived(() => {
       const there = this.hosts?.chats.get() ?? [];
       const here = this.chats.summaries.get();
@@ -460,7 +476,7 @@ export class Core {
     await this.run();
     await this.chats.resume();
     await this.options.agents.keep(this.chats.runs);
-    await this.devices?.open();
+    this.devices?.open();
     for (const folder of [this.features.userFolder, this.options.trustProject ? this.features.openProject() : null]) if (folder) this.watch(folder);
     // Watching begins a moment after it was asked for, and nobody tells of what changes until then.
     this.secondLook = setTimeout(() => void this.refresh(), 1_000);
@@ -493,6 +509,7 @@ export class Core {
     for (const watcher of this.watchers) watcher.close();
     this.moves.close();
     this.chats.release();
+    this.cloud?.close();
     this.hosts?.close();
     await this.loader.sync(new Map());
     this.keepAnswers();
@@ -886,17 +903,29 @@ export class Core {
     owner<{ id: string }>('features.adds', ({ id }) => this.points.of(id));
     owner('core.restart', () => this.change(this.options.release));
     owner<{ folder: string }>('release.use', ({ folder }) => this.change(folder));
-    const { hosts, devices } = this;
+    const { cloud, hosts, devices } = this;
+    if (cloud) {
+      this.share(null, 'base.cloud', { cell: cloud.state as Cell<any>, feature: null, onlyWindow: true, view: (value) => value });
+      owner('cloud.login', () => cloud.signIn());
+      owner('cloud.cancel', () => cloud.cancel());
+      owner('cloud.logout', () => cloud.signOut());
+      owner('cloud.look', () => cloud.look());
+      owner('cloud.state', () => cloud.state.get());
+    }
     if (hosts) {
       this.share(null, 'base.hosts', { cell: hosts.list as Cell<any>, feature: null, onlyWindow: true, view: (value) => value });
       owner<{ link: string; name?: string }>('hosts.add', ({ link, name }, profile) => hosts.add(String(link), profile, name));
+      owner<{ node: string }>('hosts.pair', ({ node }, profile) => hosts.pair(node, profile));
+      owner<{ id: string }>('hosts.trust', ({ id }) => hosts.trust(id));
       owner<{ id: string; name: string }>('hosts.rename', ({ id, name }) => hosts.rename(id, name));
       owner<{ id: string; profiles: string[] }>('hosts.assign', ({ id, profiles }) => hosts.assign(id, profiles));
       owner<{ id: string }>('hosts.retry', ({ id }) => hosts.retry(id));
       owner<{ id: string }>('hosts.remove', ({ id }) => hosts.remove(id));
     }
     if (devices) {
-      owner<{ by?: 'direct' | 'relay' }>('devices.link', ({ by }) => devices.link(by));
+      owner<{ by?: 'direct' | 'cloud' }>('devices.link', ({ by }) => devices.link(by));
+      owner('devices.asks', () => devices.asks());
+      owner<{ id: string; allow: boolean }>('devices.decide', ({ id, allow }) => devices.decide(id, allow === true));
       owner('devices.list', () => devices.list());
       owner<{ id: string }>('devices.revoke', ({ id }) => devices.revoke(id));
     }
@@ -931,7 +960,7 @@ export class Core {
   }
 
   /** A desktop that `devices` has let in. */
-  private openDevice({ id }: Device, say: (value: unknown) => void): ReturnType<Host['open']> {
+  private openDevice({ id }: Device, say: (value: unknown, options?: SayOptions) => void): ReturnType<Host['open']> {
     const client: Client = { kind: 'owner', device: id };
     const parts = new Map<number, () => void>();
     let stop: (() => void) | null = null;
@@ -945,13 +974,15 @@ export class Core {
         over = true;
         end();
       });
-      end = await stream.start(args ?? {}, (data) => void (over || say({ part, data })), client, this.profiles.get(profile).id);
+      // A long journal must not hold up the rest.
+      const line = lineOf(`part ${part}`);
+      end = await stream.start(args ?? {}, (data) => void (over || say({ part, data }, { line })), client, this.profiles.get(profile).id);
       if (over) end();
     };
     const file = async ({ chat, id: name }: { chat: string; id: string }) => {
       const found = this.chats.has(chat) ? this.chats.file(chat, String(name)) : null;
       if (!found) throw new Refused(404, 'There is no such file');
-      return { type: found.type, data: found.bytes.toString('base64') };
+      return found;
     };
     const answer = (call: number, work: Promise<unknown>) => void work.then((ok) => say({ id: call, ok }), (error) => say({ id: call, error: error instanceof Error ? error.message : String(error) }));
     return {
@@ -968,7 +999,7 @@ export class Core {
         else if (value?.unfollow !== undefined) {
           parts.get(value.unfollow)?.();
           parts.delete(value.unfollow);
-        } else if (value?.file) answer(value.id, file(value.file));
+        } else if (value?.file) void file(value.file).then(({ type, bytes }) => say({ id: value.id, ok: { type } }, { data: bytes, line: lineOf(`file ${value.id}`) }), (error: Error) => say({ id: value.id, error: error.message }));
         else if (typeof value?.call === 'string')
           answer(value.id, this.once(`${id} ${value.call}`, (call) => this.act(client, value as Asked, call)).then(({ status, answer: said }) => {
             if (status !== 200) throw new Error((said as { error: string }).error);
@@ -987,7 +1018,7 @@ export class Core {
 
   /** Straight to this computer. `origin`: of the website, if it comes from one. */
   takeDevice(socket: Socket, origin: string | undefined): void {
-    if (this.devices && !this.stopped) this.devices.take(socket, origin);
+    if (this.devices && !this.stopped) this.devices.takeSocket(socket, origin);
     else socket.close();
   }
 
@@ -1140,7 +1171,7 @@ export class Core {
         const number = req.headers['x-call'];
         const { status, answer } = await this.once(number ? `${req.headers['x-token']} ${number}` : null, async (call) => {
           const asked = (await body(req)) as Asked;
-          if (this.options.serve && !asked.action?.startsWith('devices.')) throw new Refused(404, 'This is a server. Pair a desktop with it');
+          if (this.options.serve && !/^(devices|cloud)\./.test(asked.action ?? '')) throw new Refused(404, 'This is a server. Pair a desktop with it');
           return this.act(client, asked, call);
         });
         return json(res, status, answer);

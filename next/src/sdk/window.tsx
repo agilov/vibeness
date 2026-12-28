@@ -5,6 +5,7 @@ import type { Client } from '../base/clients.ts';
 import type { AgentInfo } from '../base/core.ts';
 import type { NewChip } from '../base/chats.ts';
 import type { FeatureInfo } from '../base/features.ts';
+import type { CloudState } from '../hosts/cloud.ts';
 import type { HostInfo } from '../hosts/hosts.ts';
 import { hostOf } from '../hosts/ids.ts';
 import type { Account } from './core.ts';
@@ -68,6 +69,8 @@ export interface WindowApi {
     agentsAt(host: string | null): Readable<AgentInfo[]>;
     /** Other computers whose chats are here, too. */
     hosts: Readable<HostInfo[]>;
+    /** The account at Vibeness Cloud, through which they are reached. */
+    cloud: Readable<CloudState | undefined>;
     /** Those of the profile of the window, of this computer and of all hosts. `hostOf(id)` says where one is. */
     chats: Readable<ChatSummary[]>;
     chat(id: string): Readable<Chat>;

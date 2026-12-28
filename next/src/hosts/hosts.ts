@@ -4,15 +4,18 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
-import { decodePairingToken, generateIdentityKeyPair, type SerializedKeyPair } from '../../../packages/protocol/src/relay-protocol.ts';
 import { isActive, type ChatSummary } from '../base/chat.ts';
 import type { Profile } from '../base/profiles.ts';
 import { cell, derived, type Cell } from '../kernel/cell.ts';
 import { headOf, sealedFiles } from '../program/releases.ts';
+import type { Cloud } from './cloud.ts';
 import { checkUrl, type Address } from './dial.ts';
+import type { Identity } from './identity.ts';
 import { idAt } from './ids.ts';
 import { Link, type LinkState } from './link.ts';
+import { readLink } from './pairing.ts';
 import { ANSWERS, readAgents, readChats, readFile, readJournalLine, readName, readProfiles } from './untrusted.ts';
+import { lineOf } from './wire.ts';
 
 interface Kept {
   id: string;
@@ -20,19 +23,23 @@ interface Kept {
   /** The profiles of this computer that see it. */
   profiles: string[];
   address: Address;
-  /** For this host alone. They never leave this file. */
-  keys: SerializedKeyPair;
   /** Until it has let us in. */
   secret?: string;
+  /** Neither side has said yes yet. Not kept: after a new start it begins anew. */
+  asks?: true;
 }
 
-/** A host as a window sees it: neither its key nor ours. */
+/** A host as a window sees it: without its key. */
 export interface HostInfo extends LinkState {
   id: string;
   name: string;
   profiles: string[];
-  way: 'direct' | 'relay';
-  url: string;
+  way: 'direct' | 'cloud';
+  /** Of one that is reached straight. */
+  url: string | null;
+  node: string;
+  /** It is being paired, and nothing of it is known yet. */
+  isNew: boolean;
 }
 
 interface Heard {
@@ -42,6 +49,8 @@ interface Heard {
 }
 
 export interface HostsOptions {
+  identity: Identity;
+  cloud: Cloud | null;
   home: string;
   release: string;
   version: string;
@@ -82,7 +91,7 @@ export class Hosts {
     if (existsSync(this.file)) {
       try {
         this.kept = JSON.parse(readFileSync(this.file, 'utf8')) as Kept[];
-        if (!this.kept.every((h) => h.id && h.address?.key && h.keys && Array.isArray(h.profiles))) throw new Error('not a list of hosts');
+        if (!this.kept.every((h) => h.id && h.address?.key && h.address.node && Array.isArray(h.profiles))) throw new Error('not a list of hosts');
       } catch (error) {
         this.kept = [];
         const aside = `${this.file}.damaged-${Date.now()}`;
@@ -123,7 +132,7 @@ export class Hosts {
   }
 
   private save(kept: Kept[]): void {
-    this.write(this.file, kept);
+    this.write(this.file, kept.filter((h) => !h.asks));
     this.kept = kept;
     this.show();
   }
@@ -133,17 +142,17 @@ export class Hosts {
 
   private show(): void {
     this.list.set(
-      this.kept.flatMap(({ id, name, profiles, address }) => {
+      this.kept.flatMap(({ id, name, profiles, address, asks }) => {
         const link = this.links.get(id);
-        return link ? [{ id, name, profiles, way: address.mode, url: address.url, ...link.now }] : [];
+        return link ? [{ id, name, profiles, way: address.mode, url: address.url ?? null, node: address.node, isNew: asks === true, ...link.now }] : [];
       }),
     );
   }
 
-  private begin({ id, address, keys }: Kept): Link {
+  private begin({ id, address, asks }: Kept): Link {
     const fresh = new Set<string>();
     const link = new Link({
-      address, keys, version: this.options.version,
+      address, version: this.options.version, identity: this.options.identity, cloud: this.options.cloud, asks: asks === true,
       name: os.hostname().replace(/\.local$/, ''),
       secret: () => this.kept.find((h) => h.id === id)?.secret,
       profiles: () => this.profilesOf(id),
@@ -151,9 +160,9 @@ export class Hosts {
       on: {
         change: () => this.show(),
         met: (name) => {
-          const { secret, name: own } = this.kept.find((h) => h.id === id) ?? {};
-          if (secret === undefined) return;
-          this.change(id, { secret: undefined, name: own || line(name) || 'Host' });
+          const { secret, asks, name: own } = this.kept.find((h) => h.id === id) ?? {};
+          if (secret === undefined && !asks) return;
+          this.change(id, { secret: undefined, asks: undefined, name: own || line(name) || 'Host' });
         },
         said: (value) => {
           if (typeof value.state === 'string') fresh.add(value.state);
@@ -226,7 +235,7 @@ export class Hosts {
   async call(id: string, action: string, args: unknown, profile: string, key?: string): Promise<unknown> {
     const { kept, link } = this.find(id);
     if (!kept.profiles.includes(profile)) throw new Error(`${kept.name} does not belong to this profile`);
-    const answer = await link.ask({ call: key ?? randomBytes(16).toString('hex'), action, args, profile }, kept.name);
+    const answer = await link.ask({ call: key ?? randomBytes(16).toString('hex'), action, args, profile }, kept.name, lineFor(args));
     if (action === 'chats.create') return idAt(id, readName(answer));
     // Of a feature: its half in the window looks at it.
     return action.startsWith('chats.') || action.startsWith('agents.') || action.startsWith('profiles.') ? (ANSWERS[action]?.(answer) ?? null) : answer;
@@ -243,7 +252,8 @@ export class Hosts {
 
   async fileIn(id: string, chat: string, file: string): Promise<{ type: string; bytes: Buffer }> {
     const { kept, link } = this.find(id);
-    return readFile(await link.ask({ file: { chat, id: file } }, kept.name));
+    const { ok, data } = await link.askFile({ file: { chat, id: file } }, kept.name);
+    return readFile(ok, data);
   }
 
   /** What every host that is there says to the same question. One that is late or cannot has said nothing. */
@@ -261,20 +271,12 @@ export class Hosts {
 
   /** With a link that the server has shown. It stays only if the server lets us in. */
   async add(link: string, profile: string, name = ''): Promise<string> {
-    let token: ReturnType<typeof decodePairingToken>;
-    try {
-      token = decodePairingToken(link);
-    } catch {
-      throw new Error('This is not a link of a server. It begins with vb1:');
-    }
-    if (token.access === 'guest') throw new Error('This link is for a website, and not for a computer');
-    const { mode, nodeId, hostPubKey, secret } = token;
-    if (!hostPubKey || !/^[\w-]{4,64}$/.test(nodeId)) throw new Error('This link is of an older Vibeness. Get a new one from the server');
-    const address: Address = { mode, url: checkUrl((mode === 'relay' ? token.relayUrl : token.directUrl)!, mode), node: nodeId, key: hostPubKey };
-    const known = this.kept.find((h) => h.address.key === hostPubKey);
+    const { mode, url, node, key, secret } = readLink(link);
+    const address: Address = { mode, node, key, ...(url !== undefined && { url: checkUrl(url) }) };
+    const known = this.kept.find((h) => h.address.key === key);
     const host: Kept = known
-      ? { ...known, address, secret, profiles: [...new Set([...known.profiles, profile])], ...(name.trim() && { name: line(name) }) }
-      : { id: `h-${randomBytes(4).toString('hex')}`, name: line(name), profiles: [profile], address, keys: await generateIdentityKeyPair(), secret };
+      ? { ...known, address, secret, asks: undefined, profiles: [...new Set([...known.profiles, profile])], ...(name.trim() && { name: line(name) }) }
+      : { id: `h-${randomBytes(4).toString('hex')}`, name: line(name), profiles: [profile], address, secret };
     this.stop(host.id);
     this.save([...this.kept.filter((h) => h.id !== host.id), host]);
     const own = this.begin(host);
@@ -296,6 +298,28 @@ export class Hosts {
     this.save(known ? this.kept.map((h) => (h.id === known.id ? known : h)) : this.kept.filter((h) => h.id !== host.id));
     if (known) this.begin(known);
     throw new Error(reason);
+  }
+
+  /** Without a link, one of the account. It stays only when somebody has seen the same code on both computers, and said so on both. */
+  pair(node: string, profile: string): string {
+    const server = this.options.cloud?.state.get().servers.find((s) => s.node === node);
+    if (!server) throw new Error('This server is no longer in the account');
+    const known = this.kept.find((h) => h.address.node === node);
+    if (known && !known.asks) throw new Error(`It is here already, as ${known.name}`);
+    if (known) this.drop(known.id);
+    const host: Kept = { id: `h-${randomBytes(4).toString('hex')}`, name: server.name, profiles: [profile], address: { mode: 'cloud', node, key: server.key }, asks: true };
+    this.save([...this.kept, host]);
+    this.begin(host);
+    return host.id;
+  }
+
+  trust(id: string): void {
+    this.find(id).link.trust();
+  }
+
+  /** Those that are reached through the cloud: this computer has come to an account, or left it. */
+  reach(): void {
+    for (const { id, address } of this.kept) if (address.mode === 'cloud') this.links.get(id)?.again();
   }
 
   rename(id: string, name: string): void {
@@ -321,9 +345,13 @@ export class Hosts {
 
   /** What it has stays there. It forgets this computer if it hears of it. */
   async remove(id: string): Promise<void> {
-    const { link } = this.find(id);
+    const { kept, link } = this.find(id);
+    if (kept.asks) return this.drop(id);
     link.leave();
     await new Promise((r) => setTimeout(r, 100));
+    this.drop(id);
+  }
+  private drop(id: string): void {
     this.stop(id);
     this.save(this.kept.filter((h) => h.id !== id));
     this.forget(id);
@@ -366,6 +394,12 @@ const small = (value: unknown): unknown => {
   if (JSON.stringify(value).length > MOST_LETTERS) throw new Error('The host sends too much');
   return value;
 };
+/** What is done in one chat or shell has its order; the others need not wait for it. */
+function lineFor(args: unknown): number {
+  const { chat, id } = (typeof args === 'object' && args !== null ? args : {}) as { chat?: unknown; id?: unknown };
+  const name = chat ?? id;
+  return typeof name === 'string' ? lineOf(name) : 0;
+}
 const line = (text: unknown) => String(text ?? '').replace(/[\p{C}]/gu, ' ').trim().slice(0, 100);
 
 /** Nobody knows what goes on at a host that is not there. */

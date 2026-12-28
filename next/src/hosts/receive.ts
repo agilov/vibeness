@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { CoreApi } from '../sdk/core.ts';
-import type { ReleaseCall } from './stable.ts';
+import type { ReleaseCall } from './wire.ts';
 
 type Releases = NonNullable<CoreApi['releases']>;
 const MOST_HEAD = 5_000_000;
@@ -19,7 +19,7 @@ export class ReleaseInbox {
     this.file = path.join(folder, `${randomUUID()}.release`);
   }
 
-  async answer(call: ReleaseCall): Promise<object> {
+  async answer(call: ReleaseCall, data: Buffer | null): Promise<object> {
     const { releases } = this;
     if (!releases) throw new Error('This server has no program that could change its version');
     if (call.release === 'offer') {
@@ -39,12 +39,12 @@ export class ReleaseInbox {
     const { offer } = this;
     if (!offer) throw new Error('No release was offered');
     if (call.release === 'part') {
-      const bytes = Buffer.from(String(call.data), 'base64');
-      if (!offer.needed || (offer.had += bytes.length) > offer.most) {
+      if (!data) throw new Error('There is nothing in it');
+      if (!offer.needed || (offer.had += data.length) > offer.most) {
         this.close();
         throw new Error('This is more than belongs to the release');
       }
-      appendFileSync(this.file, bytes);
+      appendFileSync(this.file, data);
       return { had: offer.had };
     }
     if (call.release !== 'use') throw new Error('Unknown');

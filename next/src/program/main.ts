@@ -4,17 +4,17 @@
  * `--for-window`: started by the shell of the desktop. Ends with it, and does for itself what a terminal does.
  * `--unsigned`: also runs releases that nobody has signed, for development.
  *
- * `vibeness-next --serve --release <folder> [--direct https://…] [--relay wss://…] [--name <name>] [--folder <folder>]`
+ * `vibeness-next --serve --release <folder> [--direct https://…] [--name <name>] [--folder <folder>]`
  *
- * On a server: no window, and desktops that were let in may work here. `--direct` is the address from outside, where something
- * with a certificate leads to the port; without it and without a relay, only a tunnel gets here. In another terminal:
- * `vibeness-next pair [direct|relay]`, `vibeness-next devices` and `vibeness-next revoke <device>`, each with `--home` if it is not the usual one.
+ * On a server: no window, and desktops that were let in may work here. It is reached through Vibeness Cloud once it is signed in
+ * there, or at the address of `--direct`, where something with a certificate leads to the port. In another terminal:
+ * `vibeness-next login`, `logout`, `pair [link|direct]`, `devices` and `revoke <device>`, each with `--home` if it is not the usual one.
  */
 import os from 'node:os';
 import path from 'node:path';
 import { keptPort, likeInTerminal } from '../platform/packaged.ts';
 import { Program } from './program.ts';
-import { announce, firstLink, isCommand, run } from './serve.ts';
+import { announce, firstStep, isCommand, run } from './serve.ts';
 
 /** The public key of whoever makes releases. The build of the application puts it in; without one, no other release runs. */
 declare const RELEASE_KEY: string | undefined;
@@ -41,7 +41,7 @@ const agent = option('agent')?.split(' ');
 const forWindow = process.argv.includes('--for-window');
 const isServer = process.argv.includes('--serve');
 if (!release) {
-  console.error('Usage: vibeness-next --release <folder> [--agent "<command>"] [--home <folder>] [--port <n>] [--for-window | --serve [--direct <https://…>] [--relay <wss://…>] [--name <name>] [--folder <folder>]] [--unsigned]');
+  console.error('Usage: vibeness-next --release <folder> [--agent "<command>"] [--home <folder>] [--port <n>] [--for-window | --serve [--direct <https://…>] [--name <name>] [--folder <folder>]] [--unsigned]');
   process.exit(1);
 }
 // Neither Finder nor a service manager gives it what a terminal would.
@@ -51,7 +51,7 @@ const program = new Program({
   home,
   port: Number(option('port') ?? (forWindow ? await keptPort(home) : 1520)),
   agent: agent && { command: agent[0]!, args: agent.slice(1) },
-  ...(isServer && { serve: { name: option('name') ?? os.hostname().replace(/\.local$/, ''), direct: option('direct'), relay: option('relay'), folder: path.resolve(option('folder') ?? os.homedir()) } }),
+  ...(isServer && { serve: { name: option('name') ?? os.hostname().replace(/\.local$/, ''), direct: option('direct'), folder: path.resolve(option('folder') ?? os.homedir()) } }),
   token: process.env.VIBENESS_NEXT_TOKEN,
   key: typeof RELEASE_KEY === 'string' ? RELEASE_KEY : undefined,
   unsigned: process.argv.includes('--unsigned'),
@@ -82,6 +82,6 @@ if (!isServer) console.log(`${program.url}/#${program.token}`);
 else {
   unannounce = announce(home, program.url, program.token);
   console.log(`Vibeness serves ${home} at ${program.url}`);
-  const link = await firstLink(home);
-  if (link) console.log(`\nLet your desktop in:\n\n${link}`);
+  const next = await firstStep(home, option('direct') !== undefined);
+  if (next) console.log(`\n${next}`);
 }
