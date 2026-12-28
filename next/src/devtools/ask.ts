@@ -30,12 +30,13 @@ function draw(): void {
   shown = now;
   watcher.disconnect();
   document.body.replaceChildren(
+    // Each is small enough to be seen as a whole in a small panel: nobody could answer it otherwise.
     ...chat.asks.map((ask) => {
       const box = make('section', 'margin:0 0 8px;padding:8px 10px;border:1px solid var(--warning-border);border-radius:var(--radius-sm);background:var(--warning-bg)');
-      box.append(make('b', 'display:block;font-weight:550;overflow-wrap:anywhere', ask.title));
+      box.append(make('b', 'display:block;max-height:60px;overflow:auto;font-weight:550;white-space:pre-wrap;overflow-wrap:anywhere', ask.title));
       if (ask.input !== undefined) {
         const input = typeof ask.input === 'string' ? ask.input : JSON.stringify(ask.input, null, 2);
-        box.append(make('pre', 'margin:6px 0 0;max-height:120px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:var(--font-size-xs)/var(--leading-xs) var(--font-mono)', input));
+        box.append(make('pre', 'margin:6px 0 0;max-height:100px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:var(--font-size-xs)/var(--leading-xs) var(--font-mono)', input));
       }
       const row = make('div', 'display:flex;flex-wrap:wrap;gap:6px;margin-top:8px');
       for (const option of ask.options) {

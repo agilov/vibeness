@@ -160,6 +160,23 @@ test('a question can be answered after the agent has been in the page', async ()
   await context.close();
 }, 30_000);
 
+test('a long question can be answered in a small panel', async () => {
+  const context = await browser.newContext({ viewport: { width: 900, height: 420 } });
+  const { panel, field, chat } = await open(context);
+  await field.fill(`wants ${'a_very_long_name_'.repeat(120)}`);
+  await field.press('Enter');
+  const frame = panel.frameLocator('iframe[title=Permission]');
+  const allow = frame.locator('.ds-btn-primary');
+  await allow.waitFor();
+  if (SHOTS) await context.pages()[0]!.screenshot({ path: path.join(SHOTS, 'page-long-question.png') });
+  await context.pages()[0]!.waitForTimeout(900);
+  await allow.click();
+  const id = await chat();
+  await until('the answer', () => chatOf(home, id).asks.length === 0 && statusOf(chatOf(home, id)) === 'idle');
+  expect(textOf(chatOf(home, id))).toContain('yes');
+  await context.close();
+}, 30_000);
+
 test('outlives a crash of the page', async () => {
   const context = await browser.newContext();
   const { page, tool, ask } = await open(context);

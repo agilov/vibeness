@@ -13,7 +13,7 @@
 .feed a.dt-msg-inline-chip { text-decoration: none; }
 .feed .dt-reasoning-toggle { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 10px; border: 0; background: none; color: var(--text-secondary); font-size: var(--font-size-sm); line-height: var(--leading-sm); text-align: left; cursor: pointer; }
 .feed-asks { display: flex; flex-direction: column; gap: 8px; margin: 0 0 8px; }
-.feed-asks iframe { display: block; width: 100%; border: 0; color-scheme: normal; }
+.feed-asks iframe { display: block; width: 100%; max-height: calc(100vh - 150px); border: 0; color-scheme: normal; }
 
 .dt-error-banner {
   display: flex;
