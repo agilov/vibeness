@@ -4,7 +4,7 @@ import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Program } from '../src/program/program.ts';
 import { startSite, SITE } from './devtools.ts';
-import { AGENT, drop, freePort, releases, Remote, startCore, temp, writeFeature } from './help.ts';
+import { AGENT, drop, freePort, releases, Remote, repository, startCore, temp, writeFeature } from './help.ts';
 
 /** Pictures go here when it is set. */
 const SHOTS = process.env.SHOTS;
@@ -43,6 +43,8 @@ test('the desktop: chat, tasks, features, a change of the core', async () => {
   const home = path.join(folder, 'desktop');
   const program = new Program({ home, release: one, port: await freePort(), agent: AGENT });
   await program.start();
+  // Tasks need a repository.
+  await new Remote(program.url, program.token).call('profiles.change', { id: 'default', folder: repository(path.join(folder, 'project')) });
   const { page, problems } = await open(`${program.url}/#${program.token}`);
   const send = async (text: string) => {
     await page.getByLabel('Message', { exact: true }).fill(text);
@@ -68,8 +70,8 @@ test('the desktop: chat, tasks, features, a change of the core', async () => {
 
   await send('tool tasks_propose {"title":"Tidy the shed","brief":"hello"}');
   await page.getByRole('button', { name: 'Tasks, 1' }).click();
+  await page.getByRole('button', { name: 'Proposed by an agent' }).click();
   await page.getByRole('button', { name: 'Start' }).click();
-  await page.getByRole('button', { name: 'Open chat' }).click();
   await page.getByText('This chat works on the task').waitFor();
   await shot(page, 'task');
   await page.getByRole('button', { name: 'Remove Tidy the shed' }).click();
@@ -94,7 +96,7 @@ test('the desktop: chat, tasks, features, a change of the core', async () => {
 
   // Off and on again, without loading the window.
   await page.locator('[data-feature=tasks]').getByRole('switch').click();
-  await page.getByRole('button', { name: 'Tasks', exact: true }).waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: /^Tasks/ }).first().waitFor({ state: 'detached' });
   await page.getByRole('button', { name: 'idle Tidy the shed' }).click();
   await page.getByRole('alert').getByText('cannot draw').waitFor();
   expect(await page.getByLabel('Message', { exact: true }).isVisible()).toBe(true);

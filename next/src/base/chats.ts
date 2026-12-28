@@ -330,6 +330,15 @@ export class Chats {
     this.perform(live, [...live.chat.asks.map((a) => answerAsk(a.rpc, null)), cancel(live.chat)]);
   }
 
+  /** Ends the process of an agent that has nothing to do. */
+  async leave(id: string): Promise<void> {
+    const live = this.find(id);
+    if (!live.chat.run) return;
+    // Nothing is written to a journal that cannot be read.
+    if (live.broken !== null) return this.options.agents.stop(live.chat.run.id);
+    this.end(live, 'The agent was not needed any more');
+  }
+
   /** The agent does not get as far as to be asked. */
   private end(live: Live, reason: string, fails?: true): void {
     const { id } = live.chat.run!;

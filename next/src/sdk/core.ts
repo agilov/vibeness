@@ -39,6 +39,8 @@ export interface CoreApi {
   /** An error is shown at the feature, and the timer goes on. */
   every(ms: number, run: () => unknown): void;
   onStop(end: () => unknown): void;
+  /** For files of this feature that are not data, such as working copies: one folder for all profiles. It is made when it is asked for. */
+  readonly folder: string;
   /** Shells of the user. They stay while the core changes, so remember their ids. */
   terminals: Pick<Terminals, 'open' | 'has' | 'write' | 'resize' | 'close' | 'follow'>;
   chats: {
@@ -49,6 +51,8 @@ export interface CoreApi {
     create(chat: { profile: string; folder: string; title: string; agent?: string; wants?: Record<string, string> }): string;
     send(id: string, text: string): Promise<void>;
     stop(id: string): void;
+    /** The agent is not needed any more. A message would start another, which goes on with the session. */
+    leave(id: string): Promise<void>;
   };
 }
 
