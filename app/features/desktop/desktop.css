@@ -168,7 +168,9 @@
 .desk-set-drag { position: absolute; inset: 0 0 auto; height: var(--top); }
 .desk-set-box { position: relative; display: flex; box-sizing: border-box; width: 100%; max-width: 1040px; height: 100%; max-height: 760px; overflow: hidden; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); outline: none; background: var(--bg-canvas); box-shadow: var(--shadow-dialog); }
 .desk-set-close { position: absolute; z-index: 2; top: 10px; right: 10px; }
-.desk-page { flex: 1; min-width: 0; padding: 24px 48px 48px 32px; overflow-y: auto; scrollbar-gutter: stable; }
+.desk-page { flex: 1; min-width: 0; margin-right: 2px; padding: 24px 46px 48px 32px; overflow-y: auto; scrollbar-gutter: stable; }
+/* The bar begins below the cross and ends before the round corner. */
+.desk-page::-webkit-scrollbar-track { margin: 44px 0 max(8px, var(--radius-lg)); }
 @media (prefers-reduced-motion: no-preference) {
   .desk-set-back, .desk-set-box { animation: desk-set-in 0.14s ease-out; }
 }
