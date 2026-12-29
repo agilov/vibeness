@@ -79,6 +79,8 @@ export type ChatEvent =
   /** The user's choice. It holds for every process of this chat. */
   | { type: 'want'; option: string; value: string }
   | { type: 'option-set'; option: string; value: string }
+  /** Another one goes on with the chat. */
+  | { type: 'agent'; agent: string }
   | { type: 'option-refused'; option: string; reason: string }
   | ({ type: 'text'; text: string } & Of)
   | ({ type: 'thought'; text: string } & Of)
@@ -388,7 +390,11 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
       return heard({ ...chat, wants: { ...chat.wants, [e.option]: e.value }, run: { ...run, told } });
     }
     case 'option-set':
-      return heard({ ...change(chat, e.option, { current: e.value, refused: undefined }), run: run && settled(run, e.option) });
+      // Another model counts anew.
+      return heard({ ...change(chat, e.option, { current: e.value, refused: undefined }), ...(chat.options.some((o) => o.id === e.option && o.kind === 'model' && o.current !== e.value) && { usage: null }), run: run && settled(run, e.option) });
+    case 'agent':
+      // What the one before has offered, and how full it was, is nothing of this one.
+      return { ...chat, agent: e.agent, login: null, session: null, copyOf: null, options: [], commands: [], wants: {}, usage: null };
     case 'option-refused':
       return { ...change(chat, e.option, { refused: e.reason }), run: run && settled(run, e.option) };
     case 'text':

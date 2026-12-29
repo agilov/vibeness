@@ -4,7 +4,7 @@ The architecture of [docs/FEATURES.md](../docs/FEATURES.md).
 It writes only to `dist/` and temporary folders; the app has a home of its own.
 
 ```bash
-bun run dev          # on http://127.0.0.1:1520/#dev
+bun run dev          # with Web DevTools in it, on http://127.0.0.1:1520/#dev. `--window` opens the window of the application
 bun run app --open   # Vibeness.app in dist/app, with the home ~/.vibeness (or VIBENESS_HOME)
 bun run shot         # pictures of every screen, in a home of its own: `bun run shot welcome tasks --light`
 bun run pack --version 1.2.0 --dev   # a release as one signed file, with latest.json, in dist/pack
@@ -26,12 +26,14 @@ of another cloud, for tests. `bun test/real-server.ts` sets up servers in contai
 `bun run server` builds the program for Linux with
 a release and a unit for systemd into `dist/server`.
 
-`dev` turns every change in `src` and `features` into a release and changes the core under the open window.
+`dev` turns every change in `src`, `features` and `packages/ui` into a release and changes the core under the open window. Its data is in
+`~/.vibeness-dev`, so the application can be open beside it, and its agents are the real ones. Web DevTools in it work on this repository: pick
+an element, and the agent hears the file and the line. They keep the code they have begun with, so a mistake does not take away the chat in which it
+is put right. The tool **Development** in them (`.vibeness/features/dev`) says whether the code on disk runs, takes the new Web DevTools, and opens a
+sandbox in the browser. `⌘R` loads the page again. A change of `scripts/dev.ts`, of `src/devtools/{proxy,start}.ts` or of `shell/` needs a new start.
 
-The fake agent does what a message says: `count 300 20`, `ask`, `tools`, `tool notes_add {"text":"hi"}`, `context`, `remember`, `crash`,
-`plan`, `edit src/a.ts`, `run make`, `team` (subagents), `look` (with a pasted picture), `blocks` (what the agent was sent).
-It is the agent *Custom* in a new chat; Claude Code, Codex and Antigravity are beside it and work with your real login, in
-`/tmp`.
+In the sandbox and in tests, a pretended agent does what a message says: `count 300 20`, `ask`, `tools`, `tool notes_add {"text":"hi"}`, `context`, `remember`,
+`crash`, `plan`, `edit src/a.ts`, `run make`, `team` (subagents), `look` (with a pasted picture), `blocks` (what the agent was sent).
 
 ```text
 src/kernel     points, cells, scopes, the loader: no platform, no chats

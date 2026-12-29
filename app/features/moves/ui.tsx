@@ -1,6 +1,6 @@
 import { Button } from '@vibeness/ui';
 import { ArrowRightLeft, CircleAlert, ShieldCheck } from 'lucide-react';
-import { AboveComposer, cell, ChatAction, feature, hostOf, useLive, type Chat, type ChatSummary } from '@vibeness/sdk/window/internal';
+import { AboveComposer, cell, ChatAction, ComposerMenu, feature, hostOf, useLive, type Chat, type ChatSummary } from '@vibeness/sdk/window/internal';
 import { Pasted } from '@vibeness/sdk/window/preview';
 import './moves.css';
 
@@ -44,6 +44,17 @@ export default feature((v) => {
 
   const isHere = (chat: ChatSummary) => hostOf(chat.id) === null && !(isPanel() && !chat.from && !(v.client.get() as { answers?: boolean }).answers);
   v.add(ChatAction, { title: `Move to ${there()}`, about: `Copies a link. Paste it into the message field of ${there()}, and the chat goes there`, icon: ArrowRightLeft, isFor: isHere, run: (chat) => void offer(chat) }, { name: 'move' });
+  // On a page, where the list of chats is one click further away.
+  let inMenu: (() => void) | null = null;
+  const fillMenu = () => {
+    const chat = v.chats.list.get().find((c) => c.id === v.app.chat.get());
+    const isWanted = isPanel() && chat !== undefined && isHere(chat);
+    if (isWanted === (inMenu !== null)) return;
+    inMenu?.();
+    inMenu = isWanted ? v.add(ComposerMenu, { title: 'Move to Vibeness', icon: ArrowRightLeft, run: () => void offer(v.app.chat.get()!) }, { name: 'move', order: 20 }) : null;
+  };
+  fillMenu();
+  for (const source of [v.chats.list, v.app.chat, v.client]) v.onStop(source.subscribe(fillMenu));
   v.add(Pasted, (text) => {
     if (!LINK.test(text)) return false;
     void receive(text);

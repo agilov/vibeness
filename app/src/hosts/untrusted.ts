@@ -68,6 +68,7 @@ export const readProfiles: Read<Profile[]> = list(fields({ id: name, name: line,
 const of = maybe(id);
 const rpc = (v: unknown) => (typeof v === 'number' ? number(v) : id(v));
 const diffs = maybe(list(fields({ path: text(4_000), before: maybe(long), after: maybe(long) }), 1_000));
+const files = maybe(list(text(4_000), 1_000));
 const chip = (v: unknown) =>
   isRecord(v) && v.kind === 'file' ? fields({ kind: one('file'), id: name, name: line, type: line })(v)
   : isRecord(v) && v.kind === 'path' ? fields({ kind: one('path'), path: text(4_000), folder: maybe(flag) })(v)
@@ -85,14 +86,15 @@ const EVENTS: { [type in ChatEvent['type']]: Shape } = {
   copy: { of: id },
   'session-failed': { how: one('resume', 'load', 'fork', 'new') },
   options: { options: list(option, 100) },
+  agent: { agent: agentName },
   want: { option: id, value: id },
   'option-set': { option: id, value: id },
   'option-refused': { option: id, reason: line },
   text: { text: long, of },
   thought: { text: long, of },
-  tool: { id, title: maybe(text(20_000)), name: maybe(line), kind: maybe(line), status: maybe(line), input: maybe(anything), output: maybe(long), diffs, subagent: maybe(id), of },
+  tool: { id, title: maybe(text(20_000)), name: maybe(line), kind: maybe(line), status: maybe(line), input: maybe(anything), output: maybe(long), diffs, files, subagent: maybe(id), of },
   plan: { entries: list(fields({ text: text(20_000), status: one('pending', 'in_progress', 'completed') }), 1_000), of },
-  ask: { rpc, title: text(20_000), kind: maybe(line), input: maybe(anything), options: list(fields({ id, name: line, kind: maybe(line) }), 100), of },
+  ask: { rpc, title: text(20_000), kind: maybe(line), input: maybe(anything), diffs, files, options: list(fields({ id, name: line, kind: maybe(line) }), 100), of },
   subagent: { id, parent: orNull(id), title: maybe(line), state: maybe(subagentState), error: maybe(line) },
   told: { of: id, id, text: long },
   usage: { used: number, size: number },

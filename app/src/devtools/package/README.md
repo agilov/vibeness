@@ -45,8 +45,9 @@ The server has to be on this computer. If the project brings tools of its own, i
 | `⌘.` or `Ctrl+.` | opens and folds the panel, from the page and from inside. `Esc` folds it, too |
 | `⌘E` or `Ctrl+E` | picks an element of the page; with `⌘` or `Ctrl` held, several |
 | `@` and `/` | a file of the project, and a command of the agent |
+| `/vibe …` | makes or changes a tool of the project |
 | `Enter`, `⌘Enter` | sends; while the agent works, puts it in the queue, or sends it at once |
-| **+** | pictures of the page or of a part of it, files, a new tool |
+| **+** | pictures of the page or of a part of it, files of any kind, a new tool, the way to the Vibeness app |
 
 The button **Layout** in the header docks the panel to the left or right side, where it takes the room from the page and does not cover it. Floating, it is
 dragged by its header. The title in the header opens the list of chats: rename, remove, move. The microphone is there where the browser has speech
@@ -130,7 +131,7 @@ Chromium says where they are. Another shell sets it on the root of the page, in 
   asks the agent to turn them into the new format.
 - **Chats** are not taken over. The old ones are in `node_modules/.vite/vibeness-web-devtools-threads.json`, and each is also where its agent keeps its sessions, such as `claude --resume`.
 - **The option `provider` is gone.** The panel asks at the first start, and the agent is chosen beside the message.
-- **There is no mode any more.** The agent always asks before it changes something, whatever you have allowed it elsewhere. `trustPage: true` lets it work as in your terminal.
+- **There is no mode any more.** The agent always asks before it changes something, whatever you have allowed it elsewhere. `trustPage: true` lets it work as in your terminal, and the mode can be chosen beside the model.
 - `@vibeness/devtools/sdk` and `virtual:vibeness-web-sdk` are gone. See [Tools](#tools).
 
 ## Safety: what you should know

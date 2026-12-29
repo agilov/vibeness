@@ -138,7 +138,8 @@ test('lines, chips between words, moving and removing them, and what was pasted'
   await paste('files', 'some words', 'notes.md');
   await page.getByRole('button', { name: 'Remove notes.md' }).waitFor();
   await paste('files', 'a\0b', 'program.bin');
-  await page.getByRole('alert').getByText('program.bin is neither a text nor a picture').waitFor();
+  // Whatever it is, the agent gets the way to it.
+  await page.getByRole('button', { name: 'Remove program.bin' }).click();
   await paste('files', 'more', 'more.txt');
   await page.getByRole('button', { name: 'Remove more.txt' }).waitFor();
   // The second one before the first.

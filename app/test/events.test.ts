@@ -97,10 +97,12 @@ test('a picture goes to the agent, stays out of the journal, and is there after 
   for (const name of ['../../secrets.json', `../${id}/${file!.id}`, 'ffff']) expect((await get(id, name)).status).toBe(404);
   expect((await get(id, file!.id, 'guess')).status).toBe(403);
   const send = (type: string, data: string) => owner.call('chats.send', { chat: id, text: 'x', chips: [{ kind: 'file', name: 'x', type, data }] });
-  await expect(send('image/svg+xml', PNG)).rejects.toThrow('neither a text nor a picture');
   await expect(send('image/png', '')).rejects.toThrow('empty');
   // A refused file refuses the message.
   expect(chatOf(at, id).messages.filter((m) => m.role === 'user')).toHaveLength(1);
+  // A page must never get it as what it says it is.
+  await send('image/svg+xml', PNG);
+  expect(chatOf(at, id).messages.findLast((m) => m.role === 'user')!.chips).toMatchObject([{ type: 'application/octet-stream' }]);
   await program.stop();
 }, 20_000);
 

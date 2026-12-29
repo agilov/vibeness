@@ -92,6 +92,7 @@ function promptOf({ parts, chips = [] }: Message, folder: string): object[] {
       flush();
       if (chip.kind === 'path') blocks.push({ type: 'resource_link', uri: pathToFileURL(path.resolve(folder, chip.path)).href, name: chip.path, ...(chip.folder && { mimeType: 'inode/directory' }) });
       else if (chip.type.startsWith('image/')) blocks.push({ type: 'image', mimeType: chip.type, data: `${FILE}${chip.id}` });
+      else if (chip.type !== 'text/plain') blocks.push({ type: 'resource_link', uri: `${FILE}${chip.id}`, name: chip.name });
       else blocks.push({ type: 'resource', resource: { uri: `attachment:///${encodeURIComponent(chip.name)}`, mimeType: chip.type, text: `${FILE}${chip.id}` } });
     }
     said += piece;
@@ -102,9 +103,10 @@ function promptOf({ parts, chips = [] }: Message, folder: string): object[] {
 
 /** In the journal a file is only named; it is filled in on the way to the agent. */
 const FILE = 'vibeness-file:';
-export const fillIn = (line: string, read: (id: string) => Buffer): string =>
-  line.replace(/"(data|text)":"vibeness-file:([0-9a-f]{32})"/g, (whole, key: string, id: string) => {
+export const fillIn = (line: string, read: (id: string) => Buffer, addressOf: (id: string) => string): string =>
+  line.replace(/"(data|text|uri)":"vibeness-file:([0-9a-f]{32})"/g, (whole, key: string, id: string) => {
     try {
+      if (key === 'uri') return `"uri":${JSON.stringify(addressOf(id))}`;
       return `"${key}":${JSON.stringify(read(id).toString(key === 'data' ? 'base64' : 'utf8'))}`;
     } catch {
       // Somebody has written just that, or the file was deleted.

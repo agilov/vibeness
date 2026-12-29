@@ -350,8 +350,9 @@ test('tools are arranged, shown beside the chat, shared, and deleted with a way 
   await panel.getByRole('menuitem', { name: 'Tool B' }).click();
   await deck.waitFor();
 
-  // After loading the page again, everything is where it was.
+  // After loading the page again, everything is where it was, also the open deck.
   await page.reload();
+  await deck.getByRole('button', { name: 'Close the tools' }).click();
   await panel.getByRole('region', { name: 'Counter' }).getByRole('button', { name: 'A 0' }).waitFor();
   await openDeck();
   expect((await titles())[0]).toBe('Counter');

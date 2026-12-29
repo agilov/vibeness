@@ -28,8 +28,15 @@ function bySelector(selector: string): HTMLElement {
 /** By its selector, or by words in it. Of several that have them, the one with the least around them. */
 function find({ selector, text: words }: Args, among: string): HTMLElement {
   const wanted = text(selector);
-  if (wanted) return bySelector(wanted);
   const needle = text(words)?.toLowerCase();
+  if (wanted) {
+    try {
+      return bySelector(wanted);
+    } catch (error) {
+      // The words may still tell which one was meant.
+      if (!needle) throw error;
+    }
+  }
   if (!needle) throw new Error('Say which element: `selector` or `text`');
   const found = [...everywhere(main(), among)]
     .filter((e) => !isOurs(e) && e.getClientRects().length > 0)

@@ -1,6 +1,6 @@
 import { Check, ChevronDown, ChevronRight, ChevronUp, Loader2, RotateCw } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { AgentMark, ComposerFooter, feature, keepInView, useLive, usePopover, type AgentInfo, type Chat, type Option } from '@vibeness/sdk/window/internal';
+import { AgentMark, ComposerFooter, feature, keepInView, statusOf, useLive, usePopover, type AgentInfo, type Chat, type Option } from '@vibeness/sdk/window/internal';
 import { modelsOf, tierOf, usualOf, type Model } from './models.ts';
 import './choices.css';
 
@@ -11,7 +11,7 @@ export default feature((v) => {
   /** What there is to choose, and what is chosen, for this chat or the next one. */
   function useChoices(chat: Chat | null) {
     const agents = useLive(v.agents);
-    const client = useLive(v.client).kind;
+    const client = useLive(v.client);
     const start = useLive(v.app.start);
     const profile = useLive(v.app.profile);
     const kept = useLive(v.profiles).find((p) => p.id === profile)?.wants;
@@ -19,7 +19,7 @@ export default feature((v) => {
     // Before the first answer, what the agent offered the last time.
     const options = chat?.options.length ? chat.options : (agent?.options ?? []);
     const wants = chat ? chat.wants : start.wants;
-    const of = (kind: Option['kind']) => options.find((o) => o.kind === kind && (kind !== 'mode' || (client === 'owner' && !chat?.from)));
+    const of = (kind: Option['kind']) => options.find((o) => o.kind === kind && (kind !== 'mode' || ((client.kind === 'owner' || client.answers === true) && !chat?.from)));
     /** A choice waits until the agent has taken it, or stays when there is no process to take it. */
     const valueOf = (o: Option | undefined) => (!o ? undefined : o.refused || chat?.run || !o.choices.some((c) => c.id === wants[o.id]) ? o.current : wants[o.id]);
     const choose = (picked: Record<string, string>) => {
@@ -61,9 +61,12 @@ export default feature((v) => {
     const [error, setError] = useState<string | null>(null);
     const [showOld, setShowOld] = useState(false);
     const [showModes, setShowModes] = useState(false);
+    const [showOthers, setShowOthers] = useState(false);
+    const others = agents.filter((a) => a.id !== agent?.id && a.missing === null);
     const [efforts, setEfforts] = useState<string | null>(null);
     const models = useMemo(() => modelsOf(model), [model]);
     const id = agent?.id;
+    const isPanel = useLive(v.client).kind === 'project';
     const isAsking = id !== undefined && asking.has(`${v.app.profile.get()} ${id}`);
 
     const ask = (agentId: string) => {
@@ -80,13 +83,15 @@ export default feature((v) => {
     // An agent that has never been used has not said yet what there is.
     const isUnknown = agent !== undefined && agent.options.length === 0 && agent.commands.length === 0 && !agent.missing;
     useEffect(() => {
-      if (isOpen && isUnknown) ask(id!);
+      // On a page there is no other place that would say so, and its commands are wanted with the first "/".
+      if ((isOpen || isPanel) && isUnknown) ask(id!);
       if (!isOpen) {
         setShowOld(false);
         setShowModes(false);
+        setShowOthers(false);
         setEfforts(null);
       }
-    }, [isOpen, isUnknown, id]);
+    }, [isOpen, isPanel, isUnknown, id]);
 
     if (!agent) return null;
     const current = valueOf(model);
@@ -150,6 +155,16 @@ export default feature((v) => {
                   </div>
                 )}
               </div>
+              {chat && others.length > 0 && !['working', 'asks'].includes(statusOf(chat)) && (
+                <div className="vn-md-modes">
+                  <button type="button" className="vn-hm-older-toggle" aria-expanded={showOthers} title="It is told the end of what was said" onClick={() => setShowOthers(!showOthers)}><span>Go on with another agent</span>{showOthers ? <ChevronUp size={12} /> : <ChevronDown size={12} />}</button>
+                  {showOthers && others.map((a) => (
+                    <button key={a.id} type="button" role="menuitem" className="vn-md-row" onClick={() => void v.base.call('chats.change-agent', { chat: chat.id, agent: a.id }).then(close, (e: Error) => setError(e.message))}>
+                      <span className="vn-md-row-main"><AgentMark agent={a} size={14} /><span className="vn-md-row-name">{a.title}</span></span>
+                    </button>
+                  ))}
+                </div>
+              )}
               {mode && mode.choices.length > 1 && (
                 <div className="vn-md-modes">
                   <button type="button" className="vn-hm-older-toggle" aria-expanded={showModes} onClick={() => setShowModes(!showModes)}><span>Permission mode: {modeNow?.name ?? '–'}</span>{showModes ? <ChevronUp size={12} /> : <ChevronDown size={12} />}</button>

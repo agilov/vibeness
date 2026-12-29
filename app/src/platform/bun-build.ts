@@ -1,8 +1,12 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { SHARED, Sources, TEXT, type Build } from './builder.ts';
+import { SHARED, Sources, TEXT, type Aliases, type Build, type Output } from './builder.ts';
 
-export const bunBuild: Build = async (folder, aliases) => {
+export const bunBuild: Build = (folder, aliases) => build(folder, aliases, false);
+/** With what React says only in development, and the way from every line back to where it was written. */
+export const bunBuildForDev: Build = (folder, aliases) => build(folder, aliases, true);
+
+async function build(folder: string, aliases: Aliases, isDev: boolean): Promise<Output> {
   const sources = new Sources(folder, aliases);
   const half = async (file: string, target: 'browser' | 'node') => {
     const entry = path.join(folder, file);
@@ -11,7 +15,8 @@ export const bunBuild: Build = async (folder, aliases) => {
       entrypoints: [entry],
       target,
       external: target === 'browser' ? SHARED : [],
-      define: { 'process.env.NODE_ENV': '"production"' },
+      define: { 'process.env.NODE_ENV': isDev ? '"development"' : '"production"' },
+      sourcemap: isDev && target === 'browser' ? 'inline' : 'none',
       throw: false,
       plugins: [
         {
@@ -39,7 +44,7 @@ export const bunBuild: Build = async (folder, aliases) => {
   };
   const [core, ui] = await Promise.all([half('core.ts', 'node'), half('ui.tsx', 'browser')]);
   return { core: core.js, ui: ui.js, css: ui.css, sources: sources.files, doors: [...sources.doors].sort() };
-};
+}
 
 /** Macros run while it is being built, and that is before the user has approved anything. Bun can refuse them only here. */
 function refuseMacros(text: string, loader: 'js' | 'jsx' | 'ts' | 'tsx'): void {

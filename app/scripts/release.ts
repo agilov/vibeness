@@ -1,16 +1,20 @@
-/** Builds a release: `bun scripts/release.ts [--out <folder>] [--version <version>]`. */
+/**
+ * Builds a release: `bun scripts/release.ts [--out <folder>] [--version <version>] [--dev]`. With `--dev`, React and the window know where
+ * everything was written, as for `bun run dev`. Such a release is larger and slower, and is for nobody else.
+ */
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { writeBuilt } from '../src/base/features.ts';
 import { DOORS, REACT, SHARED, hashOf } from '../src/platform/builder.ts';
-import { bunBuild } from '../src/platform/bun-build.ts';
+import { bunBuild, bunBuildForDev } from '../src/platform/bun-build.ts';
 import { OLDEST_BUN, PROTOCOL } from '../src/program/messages.ts';
 
 const ROOT = path.join(import.meta.dir, '..');
-const define = { 'process.env.NODE_ENV': '"production"' };
+let isDev = false;
 
 async function bundle(options: Bun.BuildConfig): Promise<void> {
-  const built = await Bun.build({ define, throw: false, ...options });
+  const forWindow = isDev && options.target === 'browser';
+  const built = await Bun.build({ define: { 'process.env.NODE_ENV': forWindow ? '"development"' : '"production"' }, throw: false, ...options, ...(forWindow && { minify: false, sourcemap: 'inline' }) });
   if (!built.success) throw new Error(built.logs.map(String).join('\n'));
 }
 
@@ -20,9 +24,9 @@ async function shared(out: string): Promise<Record<string, string>> {
   mkdirSync(path.join(ROOT, 'dist'), { recursive: true });
   const from = mkdtempSync(path.join(ROOT, 'dist', '.shared-'));
   const entry = (name: string) => name.replaceAll('/', '-');
-  process.env.NODE_ENV = 'production';
+  process.env.NODE_ENV = isDev ? 'development' : 'production';
   for (const name of REACT) {
-    if (name === 'react/jsx-dev-runtime') {
+    if (name === 'react/jsx-dev-runtime' && !isDev) {
       // React has none in production. Whoever builds for development gets the usual one.
       writeFileSync(path.join(from, `${entry(name)}.ts`), `import { jsx, Fragment } from 'react/jsx-runtime';\nexport { Fragment };\nexport const jsxDEV = (type: any, props: any, key: any) => jsx(type, props, key);\n`);
       continue;
@@ -41,7 +45,8 @@ async function shared(out: string): Promise<Record<string, string>> {
   return Object.fromEntries(SHARED.map((n) => [n, `/assets/shared/${entry(n)}.js`]));
 }
 
-export async function buildRelease(out: string, version: string): Promise<string> {
+export async function buildRelease(out: string, version: string, forDev = false): Promise<string> {
+  isDev = forDev;
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   const src = path.join(ROOT, 'src');
@@ -76,7 +81,7 @@ export async function buildRelease(out: string, version: string): Promise<string
   const here = [out, realpathSync(out)].map((folder) => `${path.relative(process.cwd(), folder)}${path.sep}`);
   const anywhere = (text?: string) => here.reduce((all, way) => all?.replaceAll(way, ''), text);
   for (const id of new Set(Object.values(products).flat())) {
-    const built = await bunBuild(feature(id), {
+    const built = await (isDev ? bunBuildForDev : bunBuild)(feature(id), {
       sdk: path.join(out, 'sdk'),
       feature: () => null,
     });
@@ -92,6 +97,6 @@ if (import.meta.main) {
   const version = has('version') ? option('version')! : '0.0.1';
   const out = path.resolve(has('out') ? option('out')! : path.join(ROOT, 'dist', version));
   const start = performance.now();
-  await buildRelease(out, version);
+  await buildRelease(out, version, has('dev'));
   console.log(`${out} (${Math.round(performance.now() - start)} ms)`);
 }

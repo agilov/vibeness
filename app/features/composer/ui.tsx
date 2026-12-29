@@ -1,6 +1,7 @@
-import { ArrowUp, Paperclip, Plus, SlashSquare, Square, X } from 'lucide-react';
+import { Button } from '@vibeness/ui';
+import { ArrowUp, Paperclip, Pencil, Plus, SlashSquare, Square, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
-import { AboveComposer, All, cell, CHIP, Composer, ComposerAction, ComposerCommand, ComposerFooter, ComposerMenu, ComposerPlace, feature, hostOf, isMac, isShortcut, keepInView, OF, shortcut, statusOf, useLive, usePopover, wordsOf, type AgentCommand, type Chat, type Draft, type NewChip } from '@vibeness/sdk/window/internal';
+import { AboveComposer, All, cell, CHIP, Composer, ComposerAction, ComposerCommand, ComposerFooter, ComposerMenu, ComposerPlace, feature, hostOf, isMac, isShortcut, keepInView, OF, shortcut, statusOf, useLive, usePopover, wordsOf, type AgentCommand, type Chat, type Draft, type Message, type NewChip } from '@vibeness/sdk/window/internal';
 import { BeforeSend, Pasted } from '@vibeness/sdk/window/preview';
 import { Editor, type Word } from './editor.ts';
 import { asBase64, readFiles } from './files.ts';
@@ -130,12 +131,49 @@ export default feature((v) => {
     return query === null ? [] : found;
   }
 
+  /** What was sent, as it was written. */
+  const draftOf = async (chat: Chat, { parts, chips = [] }: Message): Promise<Draft> => ({
+    text: parts.map((p) => (p.type === 'text' ? p.text : '')).join(''),
+    chips: await Promise.all(chips.map(async (c): Promise<NewChip> => (c.kind === 'file' ? { kind: 'file', name: c.name, type: c.type, data: await asBase64(await (await fetch(v.base.file(chat.id, c.id))).blob()) } : c))),
+  });
+
+  /** After an answer that has failed: what may help. */
+  function AfterError({ chat }: { chat: Chat }) {
+    const agents = useLive(v.agents);
+    const commands = useCommands(chat);
+    const [busy, setBusy] = useState(false);
+    const error = statusOf(chat) === 'failed' ? chat.messages.at(-1)?.error : undefined;
+    const asked = chat.messages.findLast((m) => m.role === 'user');
+    if (!error || !asked) return null;
+    const isFull = /context[_ -]?(length|window|limit)|too many tokens|prompt is too long|max[_ -]?tokens/i.test(error);
+    const isLimit = /\b429\b|rate[_ -]?limit|quota|limit reached|usage[_ -]?limit|too many requests|credits/i.test(error);
+    const again = async (agent?: string) => {
+      setBusy(true);
+      try {
+        const draft = await draftOf(chat, asked);
+        if (agent) await v.base.call('chats.change-agent', { chat: chat.id, agent });
+        await send(draft, chat, false);
+      } catch (e) {
+        problem.set({ chat: chat.id, text: (e as Error).message });
+      } finally {
+        setBusy(false);
+      }
+    };
+    return (
+      <div className="comp-after" role="group" aria-label="After the error">
+        {isFull && commands.some((c) => c.name === 'compact') && <Button size="sm" variant="outline" disabled={busy} onClick={() => void send({ text: '/compact', chips: [] }, chat, false)}>Make room (/compact)</Button>}
+        {isFull && <Button size="sm" variant="ghost" onClick={() => v.app.chat.set(null)}>New chat</Button>}
+        <Button size="sm" variant={isFull ? 'ghost' : 'outline'} disabled={busy} onClick={() => void again()}>Try again</Button>
+        {isLimit && agents.filter((a) => a.id !== chat.agent && a.missing === null).slice(0, 2).map((a) => <Button key={a.id} size="sm" variant="ghost" disabled={busy} title="It is told the end of what was said" onClick={() => void again(a.id)}>Go on with {a.title}</Button>)}
+      </div>
+    );
+  }
+
   /** Messages that wait until the agent has finished. */
   function Queue({ chat }: { chat: Chat }) {
     const take = async (id: string) => {
-      const { parts, chips = [] } = chat.messages.find((m) => m.id === id)!;
-      const back = await Promise.all(chips.map(async (c): Promise<NewChip> => (c.kind === 'file' ? { kind: 'file', name: c.name, type: c.type, data: await asBase64(await (await fetch(v.base.file(chat.id, c.id))).blob()) } : c)));
-      if (await v.base.call<boolean>('chats.take', { chat: chat.id, message: id })) putBack(chat.id, { text: parts.map((p) => (p.type === 'text' ? p.text : '')).join(''), chips: back });
+      const draft = await draftOf(chat, chat.messages.find((m) => m.id === id)!);
+      if (await v.base.call<boolean>('chats.take', { chat: chat.id, message: id })) putBack(chat.id, draft);
     };
     // The next one is on its way when nobody is being answered.
     if (!chat.run?.working || chat.waiting.length === 0) return null;
@@ -147,7 +185,8 @@ export default feature((v) => {
             <li key={id}>
               <span title={words}>{words}</span>
               <button type="button" onClick={() => void v.base.call('chats.now', { chat: chat.id, message: id })}>Send now</button>
-              <button type="button" aria-label="Take back" title="Take back" onClick={() => void take(id)}><X size={12} /></button>
+              <button type="button" aria-label="Take back" title="Back into the field, to change it" onClick={() => void take(id)}><Pencil size={12} /></button>
+              <button type="button" aria-label="Delete" title="Delete" onClick={() => void v.base.call('chats.take', { chat: chat.id, message: id })}><X size={12} /></button>
             </li>
           );
         })}
@@ -410,6 +449,7 @@ export default feature((v) => {
     return (
       <div className="comp dt-composer-wrap">
         <All entries={above} props={{ chat }} />
+        {chat && <AfterError chat={chat} />}
         {chat && <Queue chat={chat} />}
         {error && <p role="alert">{error}</p>}
         <div

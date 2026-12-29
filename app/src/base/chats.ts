@@ -2,6 +2,7 @@ import { isUtf8 } from 'node:buffer';
 import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { cell, type Cell } from '../kernel/cell.ts';
 import type { AgentCommand, AgentLine, Agents } from '../program/agents.ts';
 import { check, journalOf, type BroughtChat } from './bring.ts';
@@ -49,6 +50,8 @@ const PICTURES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 const MOST_BYTES = 10 * 1024 * 1024;
 /** Beyond that, the agent better reads the file itself. */
 const MOST_TEXT = 512 * 1024;
+/** Such as a PDF. The agent gets the way to it. */
+const MOST_OTHER = 15 * 1024 * 1024;
 
 export interface ChatsOptions {
   folder: string;
@@ -373,18 +376,22 @@ export class Chats {
 
   private fileAt = (chat: string, id: string) => path.join(this.options.folder, 'files', chat, id);
 
+  private namedAt = (chat: string, id: string, name: string) => `${this.fileAt(chat, id)}-${name.replace(/[^\p{L}\p{N}._-]+/gu, '-').slice(-80)}`;
+
   /** Beside the journal: in it, every picture would be read at every start. */
   private keepFile(chat: string, { name, type, data }: NewFile): Chip {
     const isPicture = PICTURES.includes(type);
-    if (!isPicture && type !== 'text/plain') throw new Error(`${name} is neither a text nor a picture that agents can look at`);
+    const isText = type === 'text/plain';
     const bytes = Buffer.from(String(data), 'base64');
-    if (bytes.length === 0 || bytes.length > (isPicture ? MOST_BYTES : MOST_TEXT)) throw new Error(`${name} is empty or larger than ${isPicture ? '10 MB' : '512 kB'}`);
-    if (!isPicture && !isUtf8(bytes)) throw new Error(`${name} is not a text`);
+    if (bytes.length === 0 || bytes.length > (isPicture ? MOST_BYTES : isText ? MOST_TEXT : MOST_OTHER)) throw new Error(`${name} is empty or larger than ${isPicture ? '10 MB' : isText ? '512 kB' : '15 MB'}`);
+    if (isText && !isUtf8(bytes)) throw new Error(`${name} is not a text`);
     const id = createHash('sha256').update(bytes).digest('hex').slice(0, 32);
     const file = this.fileAt(chat, id);
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, bytes);
-    return { kind: 'file', id, name: String(name).slice(0, 200), type };
+    // What the agent cannot be handed, it reads by itself, and tells what it is by the end of its name.
+    if (!isPicture && !isText) writeFileSync(this.namedAt(chat, id, String(name).slice(0, 200)), bytes);
+    return { kind: 'file', id, name: String(name).slice(0, 200), type: isPicture || isText ? type : 'application/octet-stream' };
   }
 
   /** Only what was sent in this chat, as what it was sent. */
@@ -396,13 +403,25 @@ export class Chats {
     return found?.kind === 'file' && existsSync(file) ? { type: found.type, bytes: readFileSync(file) } : null;
   }
 
-  private filled = (live: Live, line: string) => fillIn(line, (id) => readFileSync(this.fileAt(live.chat.id, id)));
+  private filled = (live: Live, line: string) => fillIn(line, (id) => readFileSync(this.fileAt(live.chat.id, id)), (id) => {
+    const chip = live.chat.messages.flatMap((m) => m.chips ?? []).find((c) => c.kind === 'file' && c.id === id);
+    return pathToFileURL(this.namedAt(live.chat.id, id, chip?.kind === 'file' ? chip.name : '')).href;
+  });
 
   configure(id: string, option: string, value: string): void {
     const live = this.writable(id);
     this.append(live, [{ type: 'want', option, value }]);
     // Without a process it waits for the next one.
     if (live.chat.run) void this.drive(live);
+  }
+
+  /** Somebody else goes on. The new one is told the end of what was said, as after a session that was lost. */
+  async changeAgent(id: string, agent: string): Promise<void> {
+    const live = this.writable(id);
+    if (['working', 'asks'].includes(statusOf(live.chat))) throw new Error('The agent is at work. Stop it first');
+    if (live.chat.agent === agent) return;
+    await this.leave(id);
+    this.append(this.writable(id), [{ type: 'agent', agent }]);
   }
 
   /** Takes back a message that waits. False when the agent has it already. */

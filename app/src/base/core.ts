@@ -146,7 +146,7 @@ class Refused extends Error {
 }
 
 /** What a desktop asks of this computer, besides the features that say so. Neither other devices nor what runs here is among it. */
-const FOR_DEVICES = new Set([...['create', 'send', 'stop', 'answer', 'configure', 'take', 'now', 'remove', 'restore', 'rename'].map((name) => `chats.${name}`), 'agents.ask', 'agents.account', 'base.look', 'profiles.change']);
+const FOR_DEVICES = new Set([...['create', 'send', 'stop', 'answer', 'configure', 'change-agent', 'take', 'now', 'remove', 'restore', 'rename'].map((name) => `chats.${name}`), 'agents.ask', 'agents.account', 'base.look', 'profiles.change']);
 
 // With the charset: a script in somebody's page would be read in that of the page.
 const MIME: Record<string, string> = { '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.svg': 'image/svg+xml' };
@@ -487,9 +487,9 @@ export class Core {
     };
   }
 
-  /** The mode decides what an agent may do without asking, so it is for the owner alone. */
+  /** The mode decides what an agent may do without asking, so it is for whoever answers it. */
   private mayWant(client: Client, options: Option[], id: string): boolean {
-    if (client.kind === 'owner') return true;
+    if (client.kind === 'owner' || (client.kind === 'project' && client.answers)) return true;
     const kind = options.find((o) => o.id === id)?.kind;
     return client.kind === 'project' && (kind === 'model' || kind === 'effort');
   }
@@ -805,6 +805,11 @@ export class Core {
       if (!this.mayWant(client, options, option)) throw new Refused(403, 'Only the owner chooses that');
       if (from && options.find((o) => o.id === option)?.kind === 'mode') throw new Refused(400, 'The agent of this chat always asks, because others can write in it');
       this.chats.configure(chat, option, value);
+    });
+    chat<{ chat: string; agent: string }>('change-agent', ({ chat, agent }) => {
+      const { value } = this.kindOf(agent);
+      if (this.chats.get(chat).from && !value.careful) throw new Refused(403, `${value.title} cannot be told to ask before it does something, so a page cannot use it`);
+      return this.chats.changeAgent(chat, agent);
     });
     chat<{ chat: string; message: string }>('take', ({ chat, message }) => this.chats.takeBack(chat, message));
     chat<{ chat: string; message: string }>('now', ({ chat, message }) => this.chats.sendNow(chat, message));

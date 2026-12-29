@@ -1,7 +1,7 @@
 import { Button } from '@vibeness/ui';
 import { Plus, Wrench, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { AboveComposer, CALLED, Card, cell, CHIP, ComposerMenu, ComposerPlace, derived, feature, Log, useLive, usePopover, type Called, type Entry, type FeatureInfo, type NewChip, type ToPanel } from '@vibeness/sdk/window/internal';
+import { AboveComposer, CALLED, Card, cell, CHIP, ComposerCommand, ComposerMenu, ComposerPlace, derived, feature, Log, useLive, usePopover, type Called, type Entry, type FeatureInfo, type NewChip, type ToPanel } from '@vibeness/sdk/window/internal';
 import { OverPanel } from '@vibeness/sdk/window/preview';
 import { GUIDE, OLD } from './guide.ts';
 import { Tile, Trial, Wrong, type Place } from './tile.tsx';
@@ -41,7 +41,7 @@ export default feature((v) => {
   const placed = (place: Place) => derived(() => [...cards.get().values()].filter((card) => placeOf(card) === place));
 
   /** Whether the deck is open, and at which tool. */
-  const open = cell<{ at?: string } | null>(null);
+  const open = v.kept<{ at?: string } | null>('open', null, { own: true });
   /** A tool that has come while the panel was open. */
   const fresh = cell<Item | null>(null);
   const problem = cell<string | null>(null);
@@ -93,17 +93,22 @@ export default feature((v) => {
   });
 
   // Those that are there at the beginning are not new.
-  let known: Set<string> | null = null;
+  // Of this tab, also after loading the page again: a tool may have come just then.
+  const seen = v.kept<string[] | null>('known', null, { own: true });
+  let known: Set<string> | null = seen.get() && new Set(seen.get());
   let timer: ReturnType<typeof setTimeout> | undefined;
   const lookForNew = () => {
     // What the core knows, the window has yet to load. So only what works is announced.
     const working = items.get().filter((i) => i.own && i.card && !i.error);
     if (!known) {
       if (v.connected.get()) known = new Set([...v.base.features.get().filter((f) => f.origin === 'project' && !f.error).map((f) => f.id), ...working.map((i) => i.own!.id)]);
+      if (known) seen.set([...known]);
       return;
     }
     const next = working.find((i) => !known!.has(i.own!.id));
+    const count = known.size;
     for (const i of working) known.add(i.own!.id);
+    if (known.size > count) seen.set([...known]);
     if (!next) return;
     clearTimeout(timer);
     fresh.set(next);
@@ -122,6 +127,7 @@ export default feature((v) => {
   };
   fillMenu();
   v.onStop(inMenu.subscribe(fillMenu));
+  v.add(ComposerCommand, { about: 'Make or change a tool of this project', hint: 'a button that fills the cart' }, { name: 'vibe' });
   v.add(ComposerMenu, { title: 'New tool', icon: Wrench, run: make }, { name: 'new', order: 10 });
 
   /** The card itself, wherever it is. */

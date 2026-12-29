@@ -104,7 +104,7 @@ test('only the owner brings chats, and a feature cannot bring nonsense', async (
   const chat = { ...base, turns: [{ at: 1, text: `${CHIP}hello`, parts: [], chips: [{ kind: 'file', name: 'x.exe', type: 'application/x', data: 'AAAA' }] }] };
   const [one, two] = await Promise.all([owner.call<string>('mine.bring', chat), owner.call<string>('mine.bring', chat)]);
   expect(one).toBe(two);
-  expect(chatOf(home, one).messages[0]!.chips).toMatchObject([{ kind: 'note', name: 'x.exe' }]);
+  expect(chatOf(home, one).messages[0]!.chips).toMatchObject([{ kind: 'file', name: 'x.exe', type: 'application/octet-stream' }]);
   await owner.call('chats.remove', { chat: one });
   await expect(owner.call('mine.bring', chat)).rejects.toThrow('was removed here');
   await owner.call('settings.set', { feature: 'mine', name: 'key', value: 'hidden' });

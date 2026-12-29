@@ -7,6 +7,7 @@ import { Transform, type Duplex } from 'node:stream';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { bunBuild } from '../platform/bun-build.ts';
 import { viteBuild } from '../platform/vite-build.ts';
+import type { Site } from '../sdk/internal.ts';
 import { isHere, SCRIPT, startDevtools, type DevtoolsOptions } from './start.ts';
 
 export interface ProxyOptions extends DevtoolsOptions {
@@ -17,6 +18,8 @@ export interface ProxyOptions extends DevtoolsOptions {
   project: string;
   /** The tools that the project brings along may run. Unlike a dev server, the one behind may have nothing to do with these files. */
   trust: boolean;
+  /** What is known of the server behind, where somebody knows it. */
+  site?: Site;
   say?(text: string): void;
 }
 
@@ -32,7 +35,7 @@ const listen = (server: net.Server, port: number) => new Promise<void>((resolve,
 
 const LOCAL = /^(([\w-]+\.)*localhost|127\.\d+\.\d+\.\d+|\[::1\]|0\.0\.0\.0)$/;
 
-export async function startProxy({ target: address, port, project, trust, say = console.warn, ...options }: ProxyOptions): Promise<{ url: string; stop(): Promise<void> }> {
+export async function startProxy({ target: address, port, project, trust, site, say = console.warn, ...options }: ProxyOptions): Promise<{ url: string; renew(release: string): Promise<void>; stop(): Promise<void> }> {
   const target = new URL(address);
   if (!/^https?:$/.test(target.protocol)) throw new Error(`${address} is no address of a website`);
   // Every script on the page can use the panel. Those of a website somewhere else are nobody we know.
@@ -40,7 +43,8 @@ export async function startProxy({ target: address, port, project, trust, say = 
   const isSafe = target.protocol === 'https:';
   const host = target.hostname.replace(/^\[|\]$/g, '');
   const at = { host, port: Number(target.port) || (isSafe ? 443 : 80), rejectUnauthorized: false };
-  const devtools = startDevtools({ ...options, project, trustProject: trust, build: typeof Bun === 'undefined' ? viteBuild(trust ? project : null) : bunBuild, say });
+  const start = (release = options.release) => startDevtools({ ...options, release, project, trustProject: trust, build: typeof Bun === 'undefined' ? viteBuild(trust ? project : null) : bunBuild, say, ...(site && { site: () => site }) });
+  let devtools = start();
   /** The one behind sees its own name, and could not tell any more that a website has led another one here. */
   const isForUs = (name = '') => isHere(name.replace(/:\d+$/, '').toLowerCase());
 
@@ -151,7 +155,13 @@ export async function startProxy({ target: address, port, project, trust, say = 
     await stop();
     throw error;
   });
-  return { url: `http://localhost:${(front.address() as AddressInfo).port}/`, stop };
+  /** Another release of DevTools, under chats that go on. */
+  const renew = async (release: string) => {
+    const before = devtools;
+    devtools = start(release);
+    await before.stop();
+  };
+  return { url: `http://localhost:${(front.address() as AddressInfo).port}/`, renew, stop };
 }
 
 const UNPACK: Record<string, (() => Duplex) | (() => null)> = { '': () => null, identity: () => null, gzip: createGunzip, br: createBrotliDecompress, deflate: createInflate };

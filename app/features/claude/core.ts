@@ -1,4 +1,6 @@
-import { AgentKind, askProgram, feature, findProgram, loginIn, type Account, type LoginOf } from '@vibeness/sdk/internal';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { AgentKind, askProgram, feature, findProgram, loginIn, PromptContext, type Account, type LoginOf } from '@vibeness/sdk/internal';
 import { listSessions, readSession } from './sessions.ts';
 
 const { env, login } = loginIn('CLAUDE_CONFIG_DIR', '.claude', ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN']);
@@ -16,7 +18,18 @@ async function account(profile: LoginOf): Promise<Account | null> {
   return status?.loggedIn === false ? { signedIn: false } : null;
 }
 
-export default feature((v) =>
+/** What the project says to its agents. `@file` in a line of its own stands for that file. */
+const MOST_RULES = 40_000;
+function rulesOf(folder: string): string {
+  const read = (file: string, deep: number): string => {
+    const at = path.join(folder, file);
+    if (path.relative(folder, at).startsWith('..') || !existsSync(at)) return '';
+    return readFileSync(at, 'utf8').replace(/^@(\S+)[ \t]*$/gm, (line, other: string) => (deep > 0 ? read(other, deep - 1) || line : line));
+  };
+  return (read('CLAUDE.md', 3) || read('AGENTS.md', 3)).slice(0, MOST_RULES);
+}
+
+export default feature((v) => {
   v.add(AgentKind, {
     title: 'Claude Code',
     mark: { color: 'var(--harness-claude)', lines: 'M8 1.5v13M1.5 8h13M3.4 3.4l9.2 9.2M12.6 3.4l-9.2 9.2' },
@@ -35,5 +48,11 @@ export default feature((v) =>
       const npx = findProgram('npx');
       return npx ? { command: npx, args: ['-y', '@agentclientprotocol/claude-agent-acp'] } : { missing: 'Claude Code needs Node.js here: https://nodejs.org' };
     },
-  }, { name: 'agent', order: -30 }),
-);
+  }, { name: 'agent', order: -30 });
+  // Without the settings of the user and the project, it does not read the rules of the project either. They are only words, so it is told them.
+  v.add(PromptContext, (chat) => {
+    if (!chat.from || chat.agent !== 'claude.agent' || chat.messages.length > 0) return null;
+    const rules = rulesOf(chat.folder);
+    return rules && `The rules of this project (CLAUDE.md):\n\n${rules}`;
+  }, { name: 'rules' });
+});

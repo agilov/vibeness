@@ -12,6 +12,7 @@
   ],
   "scripts": {
     "dev": "bun run --cwd app dev",
+    "dev:window": "bun run --cwd app dev --window",
     "app": "bun run --cwd app app",
     "shot": "bun run --cwd app shot",
     "typecheck": "bun run --filter '*' typecheck",
