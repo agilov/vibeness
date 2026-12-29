@@ -10,6 +10,10 @@ What the site was meant to say on Dec 29, 2026, and Vibeness cannot do yet. When
   copies of the repository on a host, and their results back here.
 - **Clever delegation to subagents of other vendors.** Today an agent proposes a task for another one, and the user starts it. Missing: it knows what each
   is good at and what is left of its limits, and starts it by itself within bounds that the user has set.
+- **Run a command right from the chat**, as Claude does. A block with a shell command in an answer gets a *Run* button beside *Copy*. It runs in the
+  built-in terminal, in the folder of the chat (on its host, if it has one), where the user can answer a question of the command, such as a one-time
+  code. When it ends, the command, its output and its exit code go into the chat as context, and the agent goes on from there. To decide: only the user
+  presses *Run*; what was typed in is never sent; long output is cut; and what happens in Web DevTools, where there may be no terminal.
 
 Smaller:
 
