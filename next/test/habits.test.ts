@@ -3,7 +3,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { chromium, webkit, type Browser, type Locator, type Page } from 'playwright';
 import { buildRelease } from '../scripts/release.ts';
-import { AGENT, chatOf, drop, openPanel, openSettings, repository, startCore, temp, until } from './help.ts';
+import { AGENT, chatOf, drop, openPanel, openSettings, pickProfile, repository, startCore, temp, until } from './help.ts';
 
 // What an artificial user has stumbled over in a night. See docs/USER-TEST-2026-12-29.md.
 const SHOTS = process.env.SHOTS;
@@ -70,6 +70,19 @@ for (const [name, kind] of [['webkit', webkit], ['chromium', chromium]] as const
     await until('the profile', async () => (await running.owner.states())['base.profiles'][0].agent !== undefined);
     await page.waitForTimeout(300);
     expect(await at.innerText()).toContain('shop');
+    // Also after the window has been in another profile.
+    const work = await running.owner.call<string>('profiles.add', { name: `Work ${name}` });
+    await pickProfile(page, `Work ${name}`);
+    await running.owner.call('chats.create', { folder: project(), title: 'At work' }, work);
+    await at.click();
+    await page.getByRole('menuitem', { name: /shop/ }).first().click();
+    await until('the folder there', async () => (await at.innerText()).includes('shop'));
+    await page.locator('.vn-harness-trigger').click();
+    await other.click();
+    await until('the profile there', async () => (await running.owner.states())['base.profiles'].find((p: any) => p.id === work).agent !== undefined);
+    await page.waitForTimeout(300);
+    expect(await at.innerText()).toContain('shop');
+    await pickProfile(page, (await running.owner.states())['base.profiles'][0].name);
     // The folder of the profile still counts when it is changed itself.
     await running.owner.call('profiles.change', { id: 'default', folder: folder });
     await until('the new folder', async () => (await at.innerText()).includes(path.basename(folder)));
@@ -149,14 +162,31 @@ for (const [name, kind] of [['webkit', webkit], ['chromium', chromium]] as const
     await page.close();
   }, 30_000);
 
+  test(`${name}: a second click alone, as after one that only woke the window, counts`, async () => {
+    const { page } = await open();
+    const box = (await page.getByRole('button', { name: 'Settings', exact: true }).boundingBox())!;
+    await page.waitForTimeout(600);
+    await page.mouse.move(box.x + 10, box.y + 10);
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+    await page.getByRole('navigation', { name: 'Settings' }).waitFor();
+    await page.close();
+  }, 20_000);
+
   test(`${name}: a chat without its folder can be read, and says so in place of the field`, async () => {
     const copy = path.join(home(), 'copy');
     mkdirSync(copy, { recursive: true });
-    await running.say('hello', await chatIn('In a copy', copy));
+    const id = await chatIn('In a copy', copy);
+    await running.say('hello', id);
     const { page, field, shot } = await open();
     await openChat(page, 'In a copy');
     await field.waitFor();
+    // What the agent wants to know is there as long as it asks.
+    await running.owner.call('chats.send', { chat: id, text: 'ask' });
+    await page.getByRole('button', { name: 'Allow' }).waitFor();
     rmSync(copy, { recursive: true });
+    await page.waitForTimeout(2_500);
+    await page.getByRole('button', { name: 'Allow' }).click();
     await page.getByText('The folder of this chat is gone, so it can only be read.').waitFor();
     expect(await field.count()).toBe(0);
     await openPanel(page, 'Terminal');
@@ -171,8 +201,10 @@ for (const [name, kind] of [['webkit', webkit], ['chromium', chromium]] as const
   }, 30_000);
 
   test(`${name}: in a narrow window the chat has its place beside a panel`, async () => {
-    for (const width of [620, 900, 1000]) {
+    for (const width of [620, 900, 961, 1000]) {
       const { page, field, shot } = await open(width, 700);
+      // The widest sidebar there is.
+      if (width === 961) for (let i = 0; i < 12; i++) await page.getByRole('separator', { name: 'Width of the sidebar' }).press('ArrowRight');
       await openChat(page, 'Asks');
       await openPanel(page, 'Tasks');
       await page.locator('.desk-panel').waitFor();
@@ -180,7 +212,7 @@ for (const [name, kind] of [['webkit', webkit], ['chromium', chromium]] as const
       const [chat, panel, box] = [await page.locator('.desk-chat').boundingBox(), await page.locator('.desk-panel').boundingBox(), await field.boundingBox()];
       expect(chat!.width).toBeGreaterThan(300);
       expect(box!.x + box!.width).toBeLessThanOrEqual(panel!.x + 1);
-      if (width < 960) {
+      if (width < 1000) {
         // Who wants the sidebar gets it back, and the panel goes.
         await page.getByRole('button', { name: 'Show the sidebar' }).click();
         await page.locator('.desk-panel').waitFor({ state: 'detached' });
@@ -207,6 +239,21 @@ for (const [name, kind] of [['webkit', webkit], ['chromium', chromium]] as const
     await log.locator('.chg').waitFor();
     await page.waitForTimeout(200);
     expect(await left()).toBeLessThan(2);
+    // What somebody opens at the end stays under their pointer, whatever goes on.
+    await field.fill(`permit edit ${path.join(project(), 'b.ts')}`);
+    await field.press('Enter');
+    await page.locator('.dt-perm-card').getByRole('button', { name: 'Allow' }).click();
+    await page.getByText('You said yes').last().waitFor();
+    await until('the end again', async () => (await left()) < 2);
+    await log.locator('.chg header > button').last().click();
+    const steps = log.locator('.dt-activity-summary').last();
+    await steps.click();
+    const tool = log.locator('.dt-tool-summary').last();
+    await tool.click();
+    const y = (await tool.boundingBox())!.y;
+    await running.say('and more', id);
+    await page.waitForTimeout(300);
+    expect(Math.abs((await tool.boundingBox())!.y - y)).toBeLessThan(3);
     // Whoever reads further up stays there.
     await log.hover();
     await page.mouse.wheel(0, -400);

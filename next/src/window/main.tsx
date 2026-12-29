@@ -32,7 +32,7 @@ startAppearance();
 {
   // After the first click of two, something else may have moved under the pointer: "New group" where "Undo" was, the microphone where
   // "Send" was. The second one was not meant for it.
-  let first: Element | null = null;
+  let first: { control: Element | null; at: number } | null = null;
   const controlOf = (at: EventTarget | null) => {
     const element = at instanceof Element ? at : null;
     const label = element?.closest('label');
@@ -40,8 +40,9 @@ startAppearance();
   };
   window.addEventListener('click', (e: MouseEvent) => {
     const control = controlOf(e.composedPath()[0] ?? null);
-    if (e.detail < 2) first = control;
-    else if (control !== first && control?.matches('button, a, input, select, summary')) {
+    // Without a first one, as when it only brought the window to the front, there is nothing to protect from.
+    if (e.detail < 2) first = { control, at: e.timeStamp };
+    else if (first && e.timeStamp - first.at < 500 && control !== first.control && control?.matches('button, a, input, select, summary')) {
       e.preventDefault();
       e.stopImmediatePropagation();
     }

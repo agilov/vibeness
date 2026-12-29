@@ -83,9 +83,9 @@ export type ChatEvent =
   | ({ type: 'text'; text: string } & Of)
   | ({ type: 'thought'; text: string } & Of)
   /** `subagent`: this call has started it. */
-  | ({ type: 'tool'; id: string; title?: string; name?: string; kind?: string; status?: string; input?: unknown; output?: string; diffs?: Diff[]; subagent?: string } & Of)
+  | ({ type: 'tool'; id: string; title?: string; name?: string; kind?: string; status?: string; input?: unknown; output?: string; diffs?: Diff[]; files?: string[]; subagent?: string } & Of)
   | ({ type: 'plan'; entries: PlanEntry[] } & Of)
-  | ({ type: 'ask'; rpc: Rpc; title: string; kind?: string; input?: unknown; diffs?: Diff[]; options: AskOption[] } & Of)
+  | ({ type: 'ask'; rpc: Rpc; title: string; kind?: string; input?: unknown; diffs?: Diff[]; files?: string[]; options: AskOption[] } & Of)
   | { type: 'subagent'; id: string; parent: string | null; title?: string; state?: SubagentState; error?: string }
   /** What a subagent was told by the one that has started it. */
   | { type: 'told'; of: string; id: string; text: string }
@@ -123,7 +123,7 @@ export interface JournalLine {
 
 export type Part =
   | { type: 'text' | 'thought'; text: string }
-  | { type: 'tool'; id: string; title: string; name?: string; kind?: string; status: string; input?: unknown; output?: string; diffs?: Diff[]; subagent?: string };
+  | { type: 'tool'; id: string; title: string; name?: string; kind?: string; status: string; input?: unknown; output?: string; diffs?: Diff[]; files?: string[]; subagent?: string };
 
 export interface Ask {
   rpc: Rpc;
@@ -132,6 +132,8 @@ export interface Ask {
   input?: unknown;
   /** What it would do to files, as far as the agent says so. */
   diffs?: Diff[];
+  /** All files that it names. */
+  files?: string[];
   options: AskOption[];
   /** The subagent that asks. */
   of?: string;
@@ -426,7 +428,7 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
     case 'usage':
       return { ...chat, usage: { used: e.used, size: e.size } };
     case 'ask':
-      return { ...chat, asks: [...chat.asks, { rpc: e.rpc, title: e.title, kind: e.kind, input: e.input, diffs: e.diffs, options: e.options, of: e.of }] };
+      return { ...chat, asks: [...chat.asks, { rpc: e.rpc, title: e.title, kind: e.kind, input: e.input, diffs: e.diffs, files: e.files, options: e.options, of: e.of }] };
     case 'turn-end':
       return endTurn({ ...chat, at: line.at }, line, e.error);
     case 'gone':

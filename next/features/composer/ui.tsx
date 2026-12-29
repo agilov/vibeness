@@ -80,7 +80,7 @@ export default feature((v) => {
     const [times, setTimes] = useState(0);
     useEffect(() => {
       if (folder === null) return;
-      let was: unknown = true;
+      let was: unknown;
       const timer = setInterval(() => {
         if (document.hidden) return;
         void v.call('there', { folder }).then((is) => is !== was && ((was = is), setTimes((n) => n + 1)), () => {});
@@ -255,7 +255,8 @@ export default feature((v) => {
 
     const goes = useGoes(isOwner && chat && here === null ? chat.folder : null);
     const place = usePlace(isOwner ? folder : '', here, `${works} ${chat?.messages.length} ${goes}`, placeOf);
-    const isGone = chat !== null && place?.gone === true;
+    // While the agent is at it, there may be something to answer, or to stop.
+    const isGone = chat !== null && !works && place?.gone === true;
 
     const measure = useCallback((draft: Draft) => {
       const at = field.current;

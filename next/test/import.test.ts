@@ -213,6 +213,10 @@ describe('in the window', () => {
     await page.getByLabel('Search chats').fill('tax');
     await page.getByRole('button', { name: /^Add the tax/ }).click();
     await page.getByText('Added.').waitFor();
+    // The folder it was in is not on this computer, until somebody makes it.
+    await page.getByText('The folder of this chat is gone').waitFor();
+    const chat = await owner.call<string>('import.open', { agent: 'codex.agent', id: '21-tax' });
+    mkdirSync(chatOf(home, chat).folder, { recursive: true });
     await page.getByLabel('Message', { exact: true }).waitFor();
     expect(problems).toEqual([]);
     await page.close();

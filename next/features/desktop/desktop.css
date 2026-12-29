@@ -172,7 +172,7 @@
 
 /* Not enough room for three, so the sidebar goes while a panel is open. */
 @media (max-width: 960px) {
-  .desk { --panel: min(var(--own-panel, 400px), 48vw); }
+  .desk { --panel: min(var(--own-panel, 400px), 45vw); }
 }
 
 /* A right click on something of a feature, and what comes of it. */

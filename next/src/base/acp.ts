@@ -1,3 +1,4 @@
+import { compact, MOST } from './asked.ts';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { CHIP, type AskOption, type Chat, type ChatEvent, type Diff, type Message, type Opening, type Option, type PlanEntry, type Rpc, type SubagentState, wordsOf } from './chat.ts';
@@ -186,7 +187,7 @@ export function readLine(chat: Chat, raw: string, judge: (toolCall: Row) => Judg
       .filter((o) => !(chat.from && o.kind === 'allow_always'));
     const once = options.find((o) => o.kind === 'allow_once');
     if (once && judge(call) === 'free') return [answerAsk(msg.id, once.id)];
-    return [{ type: 'ask', rpc: msg.id, title: text(call.title) ?? text(call.name) ?? 'Permission', kind: text(call.kind), input: short(call.rawInput ?? call.args), diffs: readOutput(said).diffs ?? (known?.type === 'tool' ? known.diffs : undefined), options, of }];
+    return [{ type: 'ask', rpc: msg.id, title: text(call.title) ?? text(call.name) ?? 'Permission', kind: text(call.kind), input: short(call.rawInput ?? call.args), diffs: readOutput(said).diffs ?? (known?.type === 'tool' ? known.diffs : undefined), files: filesOf(said) ?? (known?.type === 'tool' ? known.files : undefined), options, of }];
   }
   // While it loads a session, the agent repeats what is in the journal already.
   if (msg.method === 'session/update' && chat.run?.opening === 'load') return [];
@@ -243,18 +244,23 @@ const text = (value: unknown) => (typeof value === 'string' && value.trim() ? va
 const rows = (value: unknown): Row[] => (Array.isArray(value) ? value.filter((x) => x && typeof x === 'object') : []);
 
 /** Whole files go through tools. Nobody reads them to the end here, and the journal keeps everything. */
-const MOST = 20_000;
 export const cut = (value: string) => (value.length > MOST ? `${value.slice(0, MOST)}…` : value);
 export function short(value: unknown): any {
   if (typeof value === 'string') return cut(value);
-  if (Array.isArray(value)) return value.slice(0, 200).map(short);
+  if (Array.isArray(value)) return [...value.slice(0, 200).map(short), ...(value.length > 200 ? [`… and ${value.length - 200} more`] : [])];
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, short(inner)]));
   return value;
 }
 
+/** Which files a call is about, as far as it says so. */
+const filesOf = ({ locations }: Row): string[] | undefined => {
+  const files = [...new Set(rows(locations).flatMap((l) => text(l.path) ?? []))];
+  return files.length > 0 ? short(files) : undefined;
+};
+
 /** What a tool has given back: the text for people if there is one, and changes of files. */
 function readOutput({ rawOutput, content }: Row): { output?: string; diffs?: Diff[] } {
-  const diffs = rows(content).filter((c) => c.type === 'diff' && text(c.path)).map((c): Diff => ({ path: c.path, before: text(c.oldText) && cut(c.oldText), after: text(c.newText) && cut(c.newText) }));
+  const diffs = rows(content).filter((c) => c.type === 'diff' && text(c.path)).map((c): Diff => compact(c.path, text(c.oldText), text(c.newText)));
   const texts = rows(content).flatMap((c) => text((c.type === 'content' ? c.content : c)?.text) ?? []);
   const raw = rawOutput?.output ?? rawOutput;
   const output = texts.length > 0 ? texts.join('\n') : raw === undefined || raw === null ? undefined : typeof raw === 'string' ? raw : JSON.stringify(raw, null, 2);
@@ -315,7 +321,7 @@ function readUpdate(update: Row, chat: Chat): ChatEvent[] {
       const input = rawInput ?? args;
       const isEmpty = !input || (typeof input === 'object' && Object.keys(input).length === 0);
       const status = update.status === 'error' ? 'failed' : text(update.status);
-      return [{ type: 'tool', id: String(update.toolCallId), title: text(title), name: text(name), kind: text(kind), status, input: isEmpty ? undefined : short(input), ...readOutput(update) }];
+      return [{ type: 'tool', id: String(update.toolCallId), title: text(title), name: text(name), kind: text(kind), status, input: isEmpty ? undefined : short(input), files: filesOf(update), ...readOutput(update) }];
     }
     case 'plan':
       return [{

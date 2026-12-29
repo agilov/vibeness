@@ -36,7 +36,7 @@ if (isOwnWindow) document.body.style.padding = '12px';
 /** What runs, or changes, has to be readable, in the few lines there are. */
 function linesOf(ask: Chat['asks'][number]): Line[] {
   return askedOf(ask, chat.folder).flatMap((asked): Line[] => {
-    if (asked.type !== 'change') return [{ text: asked.text }];
+    if (asked.type !== 'change') return [{ text: asked.type === 'about' ? `description: ${asked.text}` : asked.text }];
     const count = (kind: string) => asked.lines.filter((l) => l.kind === kind).length;
     // Without colours, too, it has to be clear what comes and what goes.
     return [{ text: `${asked.path} +${count('add')} −${count('remove')}` }, ...asked.lines.map(({ kind, text }) => ({ kind, text: `${{ add: '+', remove: '-', place: '…' }[kind!] ?? ' '} ${text}` }))];

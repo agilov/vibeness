@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { askedOf, changeOf, type Line } from '../src/base/asked.ts';
+import { askedOf, changeOf, compact, type Line } from '../src/base/asked.ts';
 
 const text = (lines: Line[]) => lines.map(({ kind, text }) => `${{ add: '+', remove: '-', place: '…' }[kind!] ?? ' '}${text}`);
 const numbered = (n: number, over: Record<number, string> = {}) => Array.from({ length: n }, (_, i) => over[i] ?? `line ${i}`).join('\n') + '\n';
@@ -28,8 +28,8 @@ test('every way of asking is understood, and nothing of it is left out', () => {
   expect(of({ file_path: '/shop/a.ts', old_string: '1', new_string: '2', replace_all: true })).toEqual([['a.ts', '-1', '+2'], ['rest', 'replace_all: true']]);
   // What it would write counts, and what was there is known from its call.
   expect(of({ file_path: '/shop/a.ts', content: '2' }, [{ path: '/shop/a.ts', before: '1', after: '2' }])).toEqual([['a.ts', '-1', '+2']]);
-  expect(of({ file_path: '/shop/a.ts', content: 'other' }, [{ path: '/shop/a.ts', before: '1', after: '2' }])).toEqual([['a.ts', '+other']]);
-  expect(of({ command: 'a\nb', description: 'Does it', timeout: 5 })).toEqual([['about', 'Does it'], ['command', 'a\nb'], ['rest', 'timeout: 5']]);
+  expect(of({ file_path: '/shop/a.ts', content: 'other' }, [{ path: '/shop/a.ts', before: '1', after: '2' }])).toEqual([['a.ts', '+other'], ['a.ts', '-1', '+2']]);
+  expect(of({ command: 'a\nb', description: 'Does it', timeout: 5 })).toEqual([['command', 'a\nb'], ['about', 'Does it'], ['rest', 'timeout: 5']]);
   expect(of({ command: ['zsh', '-lc', "echo 'x'"], cwd: '/' })).toEqual([['command', `zsh -lc 'echo '\\''x'\\'''`], ['rest', 'cwd: /']]);
   expect(of({ plan: '# Plan\n', planFilePath: '/p' })).toEqual([['plan', '# Plan\n'], ['rest', 'planFilePath: /p']]);
   expect(of({ command: { odd: 1 }, path: '/shop/a' })).toEqual([['rest', 'command: {\n  "odd": 1\n}\npath: /shop/a']]);
@@ -37,4 +37,23 @@ test('every way of asking is understood, and nothing of it is left out', () => {
   expect(of('words')).toEqual([['rest', 'words']]);
   expect(of([1])).toEqual([['rest', '[\n  1\n]']]);
   expect(of({})).toEqual([]);
+});
+
+test('a change deep in a long file is shown as it is', () => {
+  const long = (over: Record<number, string>) => numbered(4_000, over);
+  const { before, after } = compact('a', long({}), `first\n${long({ 3_900: 'x' })}`);
+  expect(before!.length + after!.length).toBeLessThan(1_000);
+  expect(text(changeOf({ before, after })).filter((l) => /^[+-]/.test(l))).toEqual(['+first', '-line 3900', '+x']);
+  // Too much to show all of it: nothing false, and it says so.
+  const whole = compact('a', undefined, numbered(4_000));
+  expect(whole.after!.length).toBeLessThan(21_000);
+  expect(whole.after).toContain('too long to be shown');
+  expect(compact('a', 'x', 'y')).toEqual({ path: 'a', before: 'x', after: 'y' });
+});
+
+test('files that are only named are named', () => {
+  const of = (ask: object) => askedOf({ kind: 'edit', ...ask }, '/shop').map((a) => (a.type === 'change' ? `${a.path} ${a.lines.map((l) => l.text)}` : a.text));
+  expect(of({ diffs: [{ path: '/shop/new.ts' }], files: ['/shop/old.ts', '/shop/new.ts'] })).toEqual(['new.ts Nothing is said about what is in it', expect.stringContaining('/shop/old.ts')]);
+  expect(of({})).toEqual([expect.stringContaining('does not say which files')]);
+  expect(askedOf({ kind: 'execute', files: ['/shop'] }, '/shop')).toEqual([]);
 });

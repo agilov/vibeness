@@ -1,12 +1,14 @@
 import { ArrowLeft, PanelLeft, PanelRight, Plus, Settings } from 'lucide-react';
 import { type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
-import { All, Banner, cell, Command, Composer, feature, Feed, isShortcut, NO_CHAT, OF, One, Page, Panel, shortcut, TopAction, useDerived, useLive, usePopover } from '@vibeness/sdk/window/internal';
+import { All, Banner, cell, Command, Composer, derived, feature, Feed, isShortcut, NO_CHAT, OF, One, Page, Panel, shortcut, TopAction, useDerived, useLive, usePopover } from '@vibeness/sdk/window/internal';
 import { First, OverWindow, Root, Sidebar, Top } from '@vibeness/sdk/window/preview';
 import { FeatureMenu } from './off.tsx';
 import './desktop.css';
 
 /** The key of no panel: the list of them. */
 const MENU = 'menu';
+/** The same numbers are in desktop.css. */
+const [LEAST_PANEL, LEAST_CHAT] = [300, 320];
 
 export default feature((v) => {
   const none = cell(NO_CHAT);
@@ -16,11 +18,11 @@ export default feature((v) => {
   const width = v.kept('width', 270);
   let wide = width.get() || 270;
   /** There is no room for the sidebar, the chat and a panel. */
-  const small = window.matchMedia('(max-width: 960px)');
-  const isNarrow = cell(small.matches);
-  const onSize = () => isNarrow.set(small.matches);
-  small.addEventListener('change', onSize);
-  v.onStop(() => small.removeEventListener('change', onSize));
+  const room = cell(window.innerWidth);
+  const isNarrow = derived(() => room.get() <= 960 || room.get() < (width.get() || wide) + LEAST_PANEL + LEAST_CHAT);
+  const onSize = () => room.set(window.innerWidth);
+  window.addEventListener('resize', onSize);
+  v.onStop(() => window.removeEventListener('resize', onSize));
   /** The panel is what was opened last, so the sidebar gives way. */
   const givesWay = () => isNarrow.get() && panel.get() !== null && page.get() === null;
   const fold = () => {

@@ -51,19 +51,34 @@ export default feature((v) => {
       observer.observe(at);
       // What comes after the messages, such as the changes below an answer, grows without any news of the chat. What the user opens
       // themselves stays under their pointer.
-      let touched = 0;
-      const onTouch = () => void (touched = performance.now());
-      const grown = () => follows.current && performance.now() - touched > 400 && toEnd();
+      let opened = -Infinity;
+      const left = () => at.scrollHeight - at.clientHeight - at.scrollTop;
+      const look = () => {
+        follows.current = left() < 4;
+        last.current = { top: at.scrollTop, height: at.scrollHeight };
+      };
+      const onOpen = (e: Event) => {
+        if (!follows.current || !(e.target as Element).closest('summary, [aria-expanded]')) return;
+        opened = performance.now();
+        requestAnimationFrame(look);
+      };
+      const grown = () => {
+        if (at.scrollHeight === last.current.height) return;
+        // The end goes further away, without anybody having scrolled.
+        if (!follows.current) return setAway(left() > 200);
+        // What it shows may have to be fetched first.
+        if (performance.now() - opened < 1_500) look();
+        else toEnd();
+      };
       const inside = new MutationObserver(grown);
       inside.observe(at, { childList: true, characterData: true, subtree: true });
       last.current = { top: at.scrollTop, height: at.scrollHeight };
       const onScroll = () => {
-        const left = at.scrollHeight - at.clientHeight - at.scrollTop;
         // Every movement up is the user, however small, unless the text has become shorter.
         if (at.scrollTop < last.current.top - 0.5 && at.scrollHeight >= last.current.height) follows.current = false;
-        else if (at.scrollTop > last.current.top && left < 4) follows.current = true;
+        else if (at.scrollTop > last.current.top && left() < 4) follows.current = true;
         last.current = { top: at.scrollTop, height: at.scrollHeight };
-        setAway(left > 200);
+        setAway(left() > 200);
       };
       // Before the next words arrive, which would take the user back to the end.
       const onWheel = (e: WheelEvent) => {
@@ -71,13 +86,13 @@ export default feature((v) => {
       };
       at.addEventListener('scroll', onScroll, { passive: true });
       at.addEventListener('wheel', onWheel, { passive: true });
-      at.addEventListener('click', onTouch, true);
+      at.addEventListener('click', onOpen, true);
       // A picture gets its height with its last byte.
       at.addEventListener('load', grown, true);
       return () => {
         observer.disconnect();
         inside.disconnect();
-        at.removeEventListener('click', onTouch, true);
+        at.removeEventListener('click', onOpen, true);
         at.removeEventListener('load', grown, true);
         at.removeEventListener('scroll', onScroll);
         at.removeEventListener('wheel', onWheel);
@@ -184,14 +199,16 @@ export default feature((v) => {
     // What waits behind an answer is above the composer, where it can be changed.
     const messages = useMemo(() => (works ? chat.messages.filter((m) => !chat.waiting.includes(m.id)) : chat.messages), [works, chat.messages, chat.waiting]);
     if (agent) return <SubagentView key={agent.id} chat={chat} agent={agent} />;
+    // While a subagent asks, the agent itself goes on.
+    const asks = chat.asks.some((a) => a.of === undefined);
     const answered = chat.messages.filter((m) => !chat.waiting.includes(m.id)).at(-1);
     const going = works && answered?.role === 'agent' ? answered : undefined;
     // Before the first word of the answer there is no message yet.
     const busy = !going && (works || chat.waiting.length > 0) ? (chat.run?.session ? 'Thinking…' : 'Starting the agent…') : null;
     return (
       <div className="feed">
-        <Messages key={chat.id} chat={chat} messages={messages} going={going} asks={chat.asks.length > 0}>
-          {busy && <Busy text={busy} asks={chat.asks.length > 0} />}
+        <Messages key={chat.id} chat={chat} messages={messages} going={going} asks={asks}>
+          {busy && <Busy text={busy} asks={asks} />}
         </Messages>
       </div>
     );

@@ -3,9 +3,12 @@ import { ShieldAlert } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { askedOf, type Ask, type Asked, type Chat } from '@vibeness/sdk/window/internal';
 
+/** Markdown does not show everything that is written in it: where links lead, and notes. */
+const HIDES = /^\s*\[[^\]]+\]:|<!--|\]\(|\]\[/m;
+
 function AskedView({ asked }: { asked: Asked }) {
   if (asked.type === 'about') return <p>{asked.text}</p>;
-  if (asked.type === 'plan') return <div className="feed-ask-plan"><Markdown text={asked.text} /></div>;
+  if (asked.type === 'plan' && !HIDES.test(asked.text)) return <div className="feed-ask-plan"><Markdown text={asked.text} /></div>;
   if (asked.type !== 'change') return <pre className="dt-perm-pre"><code>{asked.text}</code></pre>;
   const count = (kind: string) => asked.lines.filter((l) => l.kind === kind).length;
   return (

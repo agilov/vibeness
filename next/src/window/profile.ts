@@ -29,7 +29,11 @@ export function keepProfile({ connection, profiles: own, host, folder, start, ch
   };
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
   const takeStart = () => void (same(start.get(), kept()) || start.set(kept()));
+  /** The folder that the profile had when it was taken from there. */
+  let before = '';
+  const placeNow = () => JSON.stringify([host.get(), profile.get(), current()?.folder]);
   const take = () => {
+    before = placeNow();
     if (!isOwner()) return;
     // Nothing is known of that host yet, and a folder of this computer is none of its.
     if (!current()) return void (host.get() !== null && folder.set(''));
@@ -48,13 +52,10 @@ export function keepProfile({ connection, profiles: own, host, folder, start, ch
   // It may be gone with a home folder that was changed.
   const isGone = () => isOwner() && own.get().length > 0 && !own.get().some((p) => p.id === profile.get());
   own.subscribe(() => isGone() && profile.set(own.get()[0]!.id));
-  let before = '';
   profiles.subscribe(() => {
     if (isGone()) return;
     // Something else about it, such as its name or its agent, does not undo the folder that was chosen for the next chat.
-    const now = JSON.stringify([host.get(), profile.get(), current()?.folder]);
-    if (now === before) return void (isOwner() && current() && takeStart());
-    before = now;
+    if (placeNow() === before) return void (isOwner() && current() && takeStart());
     take();
   });
   start.subscribe(() => {
