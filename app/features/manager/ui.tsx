@@ -1,7 +1,8 @@
 import { Badge, Button, Input, Select, Switch } from '@vibeness/ui';
 import { Blocks, ChevronRight } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { AgentMark, feature, FolderField, Page, Shell, useLive, type Account, type AgentInfo, type FeatureInfo, type Setting, type Value } from '@vibeness/sdk/window/internal';
+import { AgentMark, feature, FolderField, MessageFooter, Page, Shell, useLive, type Account, type AgentInfo, type FeatureInfo, type Setting, type Value } from '@vibeness/sdk/window/internal';
+import { madeCards } from './made.tsx';
 import './manager.css';
 
 type Filter = 'all' | 'mine' | 'attention';
@@ -258,4 +259,5 @@ export default feature((v) => {
     );
   }
   v.add(Page, { title: 'Features', icon: Blocks, render: View }, { name: 'page' });
+  v.add(MessageFooter, madeCards(v), { name: 'made', order: -10 });
 });

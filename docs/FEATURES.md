@@ -505,6 +505,9 @@ leads there (`--direct`), through the relay of Vibeness Cloud once it has signed
   `feature.json` with its `clients`. It lasts over releases: the feature is only built again for the new SDK.
 - **Nothing of a feature runs before that**, not even while it is built: macros of Bun are refused, and Vite reads no config from its
   folder.
+- **Where it was made, it is offered.** Below the answer in which an agent has made or changed a feature, there is a card with its name, its description and the
+  button that turns it on (`features/manager/made.tsx`). It goes by the files that the calls of the agent name, and not by what the agent says. Not in a chat of a
+  page, where others may have asked for it.
 - **Only what the user saw** can be approved: the window sends the hash of that version, and another one is refused.
 - An import from outside the feature is an error, because nobody would notice that it changes. An address that the code works
   out while it runs is beyond this check.

@@ -23,10 +23,10 @@ async function vibe({ text, update, write, tool }) {
     const file = `${at}/${name}`;
     const newText = readFileSync(new URL(`cat/${name}`, import.meta.url), 'utf8');
     cpSync(new URL(`cat/${name}`, import.meta.url), file);
-    tool(`Write ${name}`, 'edit', { file_path: `desk-cat/${name}` }, { content: [{ type: 'diff', path: `desk-cat/${name}`, oldText: null, newText }] });
+    tool(`Write ${name}`, 'edit', { file_path: file }, { content: [{ type: 'diff', path: file, oldText: null, newText }] });
   }
   await wait(900);
-  for (const word of 'Done. **Desk cat** sleeps while I am idle, and types on its laptop while I work.\n\nA new feature never runs before you have looked at it: approve it under **Settings → Features**, and the cat moves in.'.split(/(?<= )/)) {
+  for (const word of 'Done. **Desk cat** sleeps while I am idle, and types on its laptop while I work.\n\nShall it move in? Turn it on right here.'.split(/(?<= )/)) {
     write(word);
     await wait(45);
   }

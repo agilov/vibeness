@@ -63,3 +63,16 @@
   .mgr-col-about { width: 0; }
   .mgr th:nth-child(2), .mgr-row > td:nth-child(3) { padding: 0; overflow: hidden; white-space: nowrap; }
 }
+
+/* ─── Below an answer in which an agent has made one ─── */
+.mgr-made { display: flex; flex: none; flex-wrap: wrap; align-items: flex-start; gap: 12px; box-sizing: border-box; width: 100%; margin: 2px 0 12px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-surface); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.mgr-made[data-waits='true'] { border-color: var(--accent-border); }
+.mgr-made-mark { display: grid; flex: none; width: 32px; height: 32px; place-items: center; border-radius: var(--radius-sm); background: var(--bg-elevated); color: var(--accent-text); }
+.mgr-made > div { display: flex; flex: 1 1 260px; flex-direction: column; gap: 4px; min-width: 0; }
+.mgr-made header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.mgr-made strong { color: var(--text-primary); font-size: var(--font-size-md); line-height: var(--leading-md); font-weight: 550; overflow-wrap: anywhere; }
+.mgr-made header > span, .mgr-made small { color: var(--text-muted); font-size: var(--font-size-xs); line-height: var(--leading-xs); }
+.mgr-made p { margin: 0; color: var(--text-secondary); overflow-wrap: anywhere; }
+.mgr-made p[role='alert'] { color: var(--danger); }
+.mgr-made pre { max-height: 120px; margin: 0; padding: 6px 8px; overflow: auto; border-radius: var(--radius-sm); background: var(--danger-bg); color: var(--text-primary); font-family: var(--font-mono); font-size: var(--font-size-xs); line-height: var(--leading-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
+.mgr-made > footer { display: flex; flex: none; align-items: center; gap: 4px; min-height: 32px; margin-left: auto; }
