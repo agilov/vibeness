@@ -5,7 +5,8 @@
 import path from 'node:path';
 import { $ } from 'bun';
 import { startCloud } from './cloud.ts';
-import { AGENT, chatOf, drop, freePort, releases, Remote, startCore, temp, textOf, until } from './help.ts';
+import { chatOf, drop, freePort, startCore, temp, textOf, until } from './help.ts';
+import { publish, serve } from './published.ts';
 
 const PASSWORD = 'p$ss "w0rd';
 const wanted = process.argv.slice(2).filter((a) => !a.startsWith('--'));
@@ -27,9 +28,13 @@ await Bun.write(path.join(folder, 'bin/ssh'), `#!/bin/sh\nexec ${real} -F /dev/n
 await $`chmod 755 ${path.join(folder, 'bin/ssh')}`;
 process.env.PATH = `${folder}/bin:${process.env.PATH}`;
 const cloud = startCloud();
-const { one } = await releases(folder);
+// What is on https://vibeness.app and on GitHub. The desktop is of a newer version than what the servers get, and brings them to it.
+const { key } = await publish(folder);
+const published = await serve(folder);
+const base = `http://127.0.0.1:${published.port}`;
+Object.assign(process.env, { VIBENESS_INSTALLER: `${base}/install.sh`, VIBENESS_FROM: `${base}/one`, VIBENESS_KEY: key, VIBENESS_BUN_FROM: `${base}/bun` });
 const home = path.join(folder, 'desk');
-const desk = await startCore({ release: one, version: '1', home, hosts: true, trust: { key: '', unsigned: true } });
+const desk = await startCore({ release: path.join(folder, 'two.release'), version: '1.1.0', home, hosts: true });
 const { owner } = desk;
 await owner.call('cloud.login');
 cloud.answer((await owner.states())['base.cloud'].pending.code);
@@ -65,7 +70,10 @@ await Promise.all(
       // What an agent does when it reads the error.
       if (alpine) {
         const without = await tool('tool hosts_install {}');
-        say(`${kind}: says what is missing`, without.includes('apk add libstdc++'));
+        say(`${kind}: says what is missing`, without.includes('curl is missing'), without);
+        await tool('tool hosts_run {"command":"apk add --no-cache curl"}');
+        const packages = await tool('tool hosts_install {}');
+        say(`${kind}: and what else`, packages.includes('apk add libstdc++ libgcc'), packages);
         await tool('tool hosts_run {"command":"apk add --no-cache libstdc++ libgcc"}');
       }
       const install = await tool(`tool hosts_install {"name":"${kind}"}`);
@@ -76,6 +84,8 @@ await Promise.all(
       say(`${kind}: connected`, connect.includes('Connected'), connect.replaceAll('\n', ' '));
       const host = (await owner.states())['base.hosts'].find((h: any) => h.name === kind);
       say(`${kind}: online`, host?.state === 'online', host?.platform);
+      const isBrought = () => owner.states().then((all) => all['base.hosts'].find((h: any) => h.name === kind)?.version === '1.1.0');
+      say(`${kind}: brought to the version of the desktop, which our key has signed`, await until('the version', isBrought, 20_000).then(() => true, () => false));
       if (user !== 'root') {
         const said = await tool('tool hosts_run {"command":"id -u","sudo":true}');
         say(`${kind}: sudo with the password`, /^0$/m.test(said));
@@ -85,9 +95,12 @@ await Promise.all(
       await Bun.sleep(11_000);
       const found = await tool('tool hosts_connect {}');
       say(`${kind}: agents that came later are found`, /Antigravity: installed/.test(found) && /Pi: installed/.test(found), found.split('\n').slice(2).join(' '));
+      const seen = await tool('tool hosts_look {}');
+      const called = await tool('tool hosts_run {"command":"command -v agy pi"}');
+      say(`${kind}: a command finds the programs that were seen`, /Programs there: .*agy.*pi/.test(seen) && /\.local\/bin\/agy/.test(called), `${seen}\n${called}`);
       const strange = await tool('tool hosts_run {"command":"find ~/.vibeness/program ! -user $(id -un) | wc -l"}');
       say(`${kind}: all of it belongs to the user there`, /^0$/m.test(strange.split('\n').slice(1).join('\n')), strange);
-      const service = await tool('tool hosts_run {"command":"cat ~/.vibeness/program/start; systemctl is-enabled vibeness 2>&1 || systemctl --user is-enabled vibeness 2>&1 || crontab -l"}');
+      const service = await tool('tool hosts_run {"command":"systemctl is-enabled vibeness 2>&1 || systemctl --user is-enabled vibeness 2>&1 || crontab -l"}');
       say(`${kind}: comes back after a new start`, /\nenabled|@reboot/.test(service), service.split('\n').at(-1));
       const journal = await Bun.file(path.join(home, 'data/chats', `${chat}.jsonl`)).text();
       say(`${kind}: the password is in no file`, !journal.includes('w0rd') && !(await $`grep -rl w0rd ${home}`.nothrow().text()).trim());
@@ -102,6 +115,7 @@ await Promise.all(
 );
 if (!process.argv.includes('--keep')) for (const name of names) await $`docker rm -f ${name}`.quiet().nothrow();
 await desk.stop();
+published.stop();
 cloud.stop();
 drop(folder);
 process.exit();

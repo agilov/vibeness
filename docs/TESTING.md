@@ -17,7 +17,8 @@ bun run --cwd app shot                 # pictures of every screen
 - The window is tested in Chromium and in WebKit, which is what the application uses on a Mac.
 - `SHOTS=<folder>` lets the suites of the window leave pictures there.
 
-By hand, with your login and a little of your limit: `real`, `real:work`, `real:devtools`, `real:host`, `real:import` in `next`.
+By hand, with your login and a little of your limit: `real`, `real:work`, `real:devtools`, `real:host`, `real:import` in `app`. With Docker, and without any login: `real:install`
+(the installer for servers in clean containers) and `bun test/real-server.ts` (the same over SSH, and connecting).
 
 `bun run --cwd app user <person>` lets a model use the application like a person and write down what it stumbles over. The people are
 in `app/test/user/people.ts`, and what they may allow an agent in `rules.ts`. A night of it: [USER-TEST-2026-12-29.md](USER-TEST-2026-12-29.md).

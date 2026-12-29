@@ -8,23 +8,28 @@ bun run dev          # with Web DevTools in it, on http://127.0.0.1:1520/#dev. `
 bun run app --open   # Vibeness.app in dist/app, with the home ~/.vibeness (or VIBENESS_HOME)
 bun run shot         # pictures of every screen, in a home of its own: `bun run shot welcome tasks --light`
 bun run pack --version 1.2.0 --dev   # a release as one signed file, with latest.json, in dist/pack
+bun run server:pack --version 1.2.0   # what servers download, in dist/server-pack. `bun run app --pack` makes it, too
 bun run devtools   # the package of Web DevTools in dist/devtools-package. Nothing is published
 bun run typecheck
 bun run test
 bun run real claude haiku        # with the real agent: uses your login and a little of your limit
 bun run real:work claude haiku   # what it does, and what it may not do for pages
+bun run real:install             # the installer for servers, in containers: `ubuntu`, `alpine`, `systemd`, `arm64`, `x64`
 ```
 
 `pack` signs with a key of this checkout (`--dev`), or with one of yours: `bun run pack --new-key ~/keys/vibeness.pem`, then
 `--key` or `VIBENESS_RELEASE_KEY`. `app` builds the public half of that key into the program, which takes releases of nobody
 else. To try an update, serve `dist/pack` on this computer and enter the address under Settings → Updates.
 
+`curl -fsSL https://vibeness.app/install.sh | bash` puts Vibeness on a server with Linux and starts it as a service; `/vibe` in a chat has an agent do that
+over SSH, with the same script. What it does and how it is told of other addresses is at its top (`apps/site/public/install.sh`).
+
 A server without a window, for desktops from outside: `vibeness --serve --release <folder> [--direct https://…]`. In another terminal,
 `vibeness login` signs it in to Vibeness Cloud and waits for a desktop of the same account (Settings → Remote hosts); `pair` waits for
 the next one, `pair link` shows a link instead, `devices`, `revoke <device>` and `logout` do what they say. `VIBENESS_CLOUD_URL` is the address
 of another cloud, for tests. `bun test/real-server.ts` sets up servers in containers of Docker.
-`bun run server` builds the program for Linux with
-a release and a unit for systemd into `dist/server`.
+`bun run server` builds a program for Linux that needs no
+Bun, with a release and a unit for systemd, into `dist/server`, for whoever wants to set it up by hand.
 
 `dev` turns every change in `src`, `features` and `packages/ui` into a release and changes the core under the open window. Its data is in
 `~/.vibeness-dev`, so the application can be open beside it, and its agents are the real ones. Web DevTools in it work on this repository: pick

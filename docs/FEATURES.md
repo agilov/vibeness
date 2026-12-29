@@ -464,8 +464,14 @@ leads there (`--direct`), through the relay of Vibeness Cloud once it has signed
   - **The agent never gets the password.** It is in the memory of the core for two hours and goes to `ssh` alone (`hosts/ssh.ts`): not to the model, not
     into the journal, not into a file. After a new start it has to be entered again.
   - **The tools go only to a server that the user has named** in the form or beside `/vibe`: an agent also reads what others have written.
-  - `hosts/setup.ts` brings Bun, by its hash, and the release that runs here, into `~/.vibeness/program` of that user, as a service of systemd or with cron.
+  - `hosts/setup.ts` runs https://vibeness.app/install.sh there, as anybody can. The server downloads everything by itself, into `~/.vibeness/program` of
+    that user, and has a service of systemd or is started with cron. The script is the only place that knows the Bun for it and its checksums.
     The way over SSH is trusted, so nobody compares codes; the desktop lets the server into the account by itself (`/api/device/allow`).
+  - **Which version** (`hosts/published.ts`): that of the desktop, if it is published. A build from development gets the newest release or prerelease with the
+    same `TALK`, which every release says in its `release.json`. If there is none, the tool says so.
+  - **What a server believes**: the installer knows the public half of our key, looks at the signature and at every file before it runs anything of the
+    archive, and starts the program with `--key`. So a server takes further releases of ours only. It never gets `--unsigned`: a build from development can
+    work with such a server, and cannot change it.
 - **Letting a desktop in** without that: both show a code made of all that was said, somebody compares, and says yes on both (`Asking` in `hosts/wire.ts`). A relay that put
   its own key between them would change the code, and cannot try until it fits. Or the server shows a link that works once, for ten minutes; it brings
   the key along. From then on the server knows the desktop by its key. `devices` lists them, and `revoke` ends one at once. A device may do what a desktop needs there, and nothing about other devices, features or settings.
@@ -479,7 +485,7 @@ leads there (`--direct`), through the relay of Vibeness Cloud once it has signed
 - **`hosts/wire.ts` never changes once it is out there:** greeting, sealing, pairing and bringing a release over. Everything else is the talk, with a number
   (`TALK`). If that differs, only the release goes over. `test/hosts-old.ts` stands for the versions that are out there and never changes either.
 - **The desktop brings a server to its own version**, only upwards, under running agents. The program there checks the signature; development builds need
-  `--unsigned` on the server. If it does not start there, the server stays as it was and the page says why.
+  `--unsigned` on the server, which only somebody who starts it by hand can give it. If it does not start there, the server stays as it was and the page says why.
 - **Where the window is** (`v.app.here`): at the host of the chat on screen, or of the next one; pages are about this computer. A feature with
   `"hosts": "there"` asks its core half at that host, one with `"both"` asks all of them (`v.hosts.ask`), such as the search.
 - A host belongs to profiles. The same profile is there under the same id, with its name and looks. Logins and secrets never go over: agents are signed in

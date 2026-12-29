@@ -11,7 +11,7 @@ import type { FeatureInfo } from '../base/features.ts';
 import type { Profile } from '../base/profiles.ts';
 import type { Terminals } from '../base/terminals.ts';
 import type { Seen, ServerSetup } from '../hosts/setup.ts';
-import { asRoot, quoted, readTarget, ssh, type Target } from '../hosts/ssh.ts';
+import { asRoot, FINDS, quoted, readTarget, ssh, type Target } from '../hosts/ssh.ts';
 import type { Cell, Readable } from '../kernel/cell.ts';
 import { point as made, type Entry, type Opinion, type Point, type Verdict } from '../kernel/point.ts';
 import type { Offer, Releases } from '../program/messages.ts';
@@ -26,7 +26,7 @@ export type { Chat, ChatSummary, JournalLine, Part } from '../base/chat.ts';
 export type { NewChip } from '../base/chats.ts';
 export const point = made;
 export type { Entry, Opinion, Point, Verdict };
-export { asRoot, quoted, readTarget, ssh };
+export { asRoot, FINDS, quoted, readTarget, ssh };
 export type { Client, FeatureInfo, Offer, Profile, Releases, Seen, Target };
 
 export interface StateOptions<T> extends Omit<open.StateOptions<T>, 'view'> {

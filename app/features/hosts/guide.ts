@@ -32,6 +32,7 @@ The agents that they use here: ${agents.join(', ') || 'none'}. On a server that 
 How you get there is up to you. You reach the server with the Vibeness tools whose names begin with hosts_, and not with your own shell: look says what is there, install puts Vibeness there as a service, connect signs it in to the account of the user and says which agents it has found, and run is for everything else. What takes long says so, and goes on when you call it again.
 
 Good to know:
+- install runs https://vibeness.app/install.sh there, and the server downloads everything by itself. If it says that a program or a package is missing, install that and call it again.
 - Vibeness starts Claude Code and Codex with npx, so they need Node.js 22 or newer. It finds programs in the PATH of the user there and in ~/.local/bin.
 - Logins do not go over. For agents that are not signed in, the user chooses “Sign in there” under Settings → Remote hosts.
 - The user begins a chat there by choosing the server below the message field.

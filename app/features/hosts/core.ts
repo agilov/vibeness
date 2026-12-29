@@ -1,4 +1,4 @@
-import { AgentKind, AgentTool, asRoot, feature, PromptContext, readTarget, ssh, type Chat, type Seen, type Target } from '@vibeness/sdk/internal';
+import { AgentKind, AgentTool, asRoot, feature, FINDS, PromptContext, readTarget, ssh, type Chat, type Seen, type Target } from '@vibeness/sdk/internal';
 import path from 'node:path';
 import { ask, guide, guideToAll } from './guide.ts';
 import { tools } from './tools.ts';
@@ -181,7 +181,7 @@ export default feature((v) => {
       const target = targetOf(chat, args);
       return long(`${chat.id} run ${nameOf(target)} ${args.sudo === true} ${command}`, async (tell) => {
         tell('The command runs');
-        const { script, input } = args.sudo === true && target.user !== 'root' ? asRoot(target, command) : { script: command, input: undefined };
+        const { script, input } = args.sudo === true && target.user !== 'root' ? asRoot(target, command) : { script: `${FINDS}${command}`, input: undefined };
         const { code, out, errors } = await ssh(target, script, { ms: 15 * 60_000, input });
         const text = [out, errors].map((part) => part.trim()).filter(Boolean).join('\n');
         const end = text.length > MOST_LETTERS ? `[…]\n${text.slice(-MOST_LETTERS)}` : text;

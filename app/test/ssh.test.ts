@@ -91,7 +91,7 @@ test('why it does not get there, in words that lead on', async () => {
 
 test('the form begins a chat with /vibe, which knows the server and not the password', async () => {
   const home = path.join(folder, 'desk');
-  const core = await startCore({ release, home, hosts: true, trust: { key: '', unsigned: true } });
+  const core = await startCore({ release, home, hosts: true });
   stops.push(core.stop);
   const { owner } = core;
   await expect(owner.call('hosts.connect', { address: '-x', user: 'root' })).rejects.toThrow('Enter the address');
@@ -138,7 +138,7 @@ test('the form begins a chat with /vibe, which knows the server and not the pass
 
   // After a new start it is not known any more, and the agent hears what to do.
   await core.stop();
-  const next = await startCore({ release, home, hosts: true, trust: { key: '', unsigned: true } });
+  const next = await startCore({ release, home, hosts: true });
   stops.push(next.stop);
   await next.owner.call('chats.send', { chat, text: 'tool hosts_look {}' });
   await until('the answer', () => /not known any more/.test(textOf(own())), 10_000);
@@ -146,7 +146,7 @@ test('the form begins a chat with /vibe, which knows the server and not the pass
 
 test('/vibe in any chat, for a server that the user has written there', async () => {
   const home = path.join(folder, 'typed');
-  const core = await startCore({ release, home, hosts: true, trust: { key: '', unsigned: true } });
+  const core = await startCore({ release, home, hosts: true });
   stops.push(core.stop);
   const { id } = await core.say('hello');
   const say = (text: string) => core.say(text, id).then(({ answer }) => answer);
@@ -174,7 +174,7 @@ test('/vibe in any chat, for a server that the user has written there', async ()
 
 test('/vibe says how a tool is made, and what it shows works', async () => {
   const home = path.join(folder, 'tools');
-  const core = await startCore({ release, home, hosts: true, trust: { key: '', unsigned: true } });
+  const core = await startCore({ release, home, hosts: true });
   stops.push(core.stop);
   const { id } = await core.say('/vibe make new tool for me: a counter');
   const { text } = chatOf(home, id).messages[0]!.context!.find((c) => c.feature === 'hosts')!;

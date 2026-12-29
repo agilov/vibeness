@@ -70,8 +70,6 @@ export interface CoreOptions {
   hosts?: boolean;
   /** Without a window: desktops of the owner come from outside. `folder`: where new chats start in a profile that they bring along. */
   serve?: ServeOptions & { folder?: string };
-  /** Whose releases a server may take that is set up from here. */
-  trust?: { key: string; unsigned: boolean };
 }
 
 /** An agent as the window shows it. */
@@ -248,7 +246,7 @@ export class Core {
     this.hosts = identity && options.hosts
       ? new Hosts({ identity, cloud: this.cloud, home: options.home, release: options.release, version: options.version, profiles: () => this.profiles.list.get(), isWanted: (feature) => this.worksThere(feature), onState: (host, name, value) => this.showState(`${host}/${name}`, value) })
       : null;
-    this.setup = this.hosts && this.cloud && new ServerSetup({ cache: path.join(options.home, 'cache'), release: options.release, version: options.version, trust: options.trust ?? null, cloud: this.cloud, hosts: this.hosts });
+    this.setup = this.hosts && this.cloud && new ServerSetup({ version: options.version, cloud: this.cloud, hosts: this.hosts });
     this.devices = identity && options.serve ? new Devices(folder, { ...options.serve, address: options.address }, identity, this.cloud!, { version: options.version, talk: TALK, releases: options.releases ?? null, open: (device, say) => this.openDevice(device, say) }) : null;
     this.everywhere = derived(() => {
       const there = this.hosts?.chats.get() ?? [];

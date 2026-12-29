@@ -8,6 +8,7 @@
     "dev": "bun scripts/dev.ts",
     "app": "bun scripts/app.ts",
     "server": "bun scripts/server.ts",
+    "server:pack": "bun scripts/pack-server.ts",
     "shot": "bun scripts/shot.ts",
     "release": "bun scripts/release.ts",
     "pack": "bun scripts/pack.ts",
@@ -20,7 +21,8 @@
     "real:work": "bun test/real-work.ts",
     "real:devtools": "bun test/real-devtools.ts",
     "real:host": "bun test/real-host.ts",
-    "real:import": "bun test/real-import.ts"
+    "real:import": "bun test/real-import.ts",
+    "real:install": "bun test/real-install.ts"
   },
   "dependencies": {
     "@vibeness/ui": "workspace:*",

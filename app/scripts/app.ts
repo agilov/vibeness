@@ -2,7 +2,8 @@
  * Builds the desktop: `bun run app [--version <version>] [--open] [--pack]`. Everything is in `dist/app` and `dist/target`; in `dist/app/new`
  * while the one before is open.
  *
- * `--pack` puts it into `dist/app/pack` as people get it (apps/site/public/install.sh).
+ * `--pack` puts it into `dist/app/pack` as people get it (apps/site/public/install.sh), with the archives for servers. With a key of yours, the
+ * installer learns the public half of it.
  *
  * The release in it is signed with the key in VIBENESS_RELEASE_KEY (the PEM or its file), and the program takes further
  * releases only from there. Without one, that is a key of this checkout.
@@ -12,12 +13,12 @@
  * APPLE_TEAM_ID. Without them the application has a signature that names nobody ("ad hoc"): this Mac runs it, and remembers what it was allowed. A
  * browser that has downloaded it would not let it be opened, `curl` does.
  */
-import { createHash } from 'node:crypto';
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { $ } from 'bun';
 import { publicOf, seal } from '../src/program/releases.ts';
 import { devKey, releaseKey } from './keys.ts';
+import { packServer, sum, teachInstaller } from './pack-server.ts';
 import { buildRelease } from './release.ts';
 
 const ROOT = path.join(import.meta.dir, '..');
@@ -32,6 +33,8 @@ const isNotarised = has('APPLE_API_ISSUER', 'APPLE_API_KEY', 'APPLE_API_KEY_PATH
 if (isNotarised && !isSigned) throw new Error('Apple notarises only what is signed: set APPLE_SIGNING_IDENTITY, too');
 const named = releaseKey();
 const key = named ?? devKey();
+// Before anything is built with a key that the installer would refuse.
+const isTaught = named !== null && process.argv.includes('--pack') && teachInstaller(named);
 
 // Tauri looks for the program of the platform it builds for.
 const platform = (await $`rustc -vV`.text()).match(/host: (\S+)/)![1];
@@ -67,9 +70,10 @@ if (process.platform === 'darwin') {
     mkdirSync(pack, { recursive: true });
     // Without what only this Mac knows about the files.
     await $`tar --no-xattrs --no-mac-metadata -czf ${path.join(pack, name)} -C ${path.dirname(app)} Vibeness.app`.env({ ...process.env, COPYFILE_DISABLE: '1' });
-    const hash = createHash('sha256').update(readFileSync(path.join(pack, name))).digest('hex');
-    writeFileSync(path.join(pack, `${name}.sha256`), `${hash}  ${name}\n`);
-    console.log(`${path.join(pack, name)}\n${hash}`);
+    console.log(`${path.join(pack, name)}\n${sum(path.join(pack, name))}`);
+    console.log((await packServer(path.join(OUT, 'release'), pack)).join('\n'));
+    if (isTaught) console.log('apps/site/public/install.sh knows your key now. Commit it, and publish the site after the release.');
+    if (!named) console.log('Not for others: the installer takes only what is signed with your key (VIBENESS_RELEASE_KEY).');
   }
   if (process.argv.includes('--open')) await $`open ${app}`;
 }

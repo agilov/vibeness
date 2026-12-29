@@ -22,6 +22,8 @@ export interface About {
   protocol: number;
   /** The oldest Bun it runs with. The program brings it, so an older one has to be replaced as a whole. */
   bun?: string;
+  /** What it speaks with hosts (`TALK`). A desktop and a server need the same. */
+  talk?: number;
 }
 
 export interface Manifest extends About {

@@ -87,8 +87,6 @@ export interface CoreConfig {
   agent?: { command: string; args: string[] };
   /** Without a window, for desktops from outside. */
   serve?: Serve;
-  /** Whose releases the program takes, for the servers that this computer sets up. Programs from before do not say it. */
-  trust?: { key: string; unsigned: boolean };
 }
 
 export interface Serve {

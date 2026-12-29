@@ -7,6 +7,7 @@ import path from 'node:path';
 import { writeBuilt } from '../src/base/features.ts';
 import { DOORS, REACT, SHARED, hashOf } from '../src/platform/builder.ts';
 import { bunBuild, bunBuildForDev } from '../src/platform/bun-build.ts';
+import { TALK } from '../src/hosts/link.ts';
 import { OLDEST_BUN, PROTOCOL } from '../src/program/messages.ts';
 
 const ROOT = path.join(import.meta.dir, '..');
@@ -63,8 +64,10 @@ export async function buildRelease(out: string, version: string, forDev = false)
   const src = path.join(ROOT, 'src');
   const imports = await shared(out);
   await bundle({ entrypoints: [path.join(src, 'program/core-main.ts')], outdir: path.join(out, 'core'), naming: 'main.js', target: 'bun' });
-  // For servers that this Vibeness sets up. The one of this computer is compiled.
+  // For servers (apps/site/public/install.sh). The program of the desktop is compiled.
   await bundle({ entrypoints: [path.join(src, 'program/main.ts')], outdir: path.join(out, 'server'), naming: 'program.js', target: 'bun', minify: true });
+  // Through a link, too.
+  writeFileSync(path.join(out, 'server', 'vibeness'), `#!/bin/sh\nhere=$(dirname "$(readlink -f "$0")")\nexec "$here/bun" "$here/program.js" "$@"\n`);
   await bundle({ entrypoints: [path.join(src, 'window/main.tsx')], outdir: path.join(out, 'window'), naming: 'main.js', target: 'browser', external: SHARED });
   await bundle({ entrypoints: [path.join(src, 'window/window.css')], outdir: path.join(out, 'window'), naming: 'window.css' });
   // As a function: what a plain script declares would be in the way of the scripts of the page.
@@ -100,7 +103,7 @@ export async function buildRelease(out: string, version: string, forDev = false)
     });
     writeBuilt(path.join(out, 'built'), { ...built, core: anywhere(built.core), ui: anywhere(built.ui), css: anywhere(built.css) }, readFileSync(path.join(feature(id), 'feature.json'), 'utf8'), id);
   }
-  writeFileSync(path.join(out, 'release.json'), JSON.stringify({ version, protocol: PROTOCOL, bun: OLDEST_BUN }));
+  writeFileSync(path.join(out, 'release.json'), JSON.stringify({ version, protocol: PROTOCOL, bun: OLDEST_BUN, talk: TALK }));
   return out;
 }
 

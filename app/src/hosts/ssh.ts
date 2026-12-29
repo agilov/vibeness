@@ -60,6 +60,16 @@ export const asRoot = ({ password }: Target, command: string): { script: string;
 /** One word for a shell. */
 export const quoted = (text: string): string => `'${text.replaceAll("'", `'\\''`)}'`;
 
+/**
+ * Before a command: programs are found as in a terminal of the user there, and where agents put themselves. What `ssh` runs has only a short PATH.
+ */
+export const FINDS = `
+_own="$(if command -v timeout >/dev/null 2>&1; then _t='timeout 10'; else _t=; fi; ($_t "\${SHELL:-/bin/sh}" -lc 'printf "\\nPATH=%s\\n" "$PATH"' 2>/dev/null) </dev/null | sed -n 's/^PATH=//p' | tail -n 1)"
+PATH="$HOME/.local/bin:\${_own:+$_own:}$PATH"
+export PATH
+unset _own
+`;
+
 /** Answers only for this server. On the way there may be others that ask, such as a jump host from the settings of the user. */
 const ASK = `#!/bin/sh
 set -f
