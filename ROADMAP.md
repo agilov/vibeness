@@ -14,6 +14,7 @@ What the site was meant to say on Dec 29, 2026, and Vibeness cannot do yet. When
   built-in terminal, in the folder of the chat (on its host, if it has one), where the user can answer a question of the command, such as a one-time
   code. When it ends, the command, its output and its exit code go into the chat as context, and the agent goes on from there. To decide: only the user
   presses *Run*; what was typed in is never sent; long output is cut; and what happens in Web DevTools, where there may be no terminal.
+- **The chat as good as those of Claude and Antigravity.** What they have and Vibeness lacks, in order: [docs/CHAT.md](docs/CHAT.md).
 
 Smaller:
 
