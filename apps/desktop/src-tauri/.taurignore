@@ -1,3 +1,0 @@
-# `bun run build` writes here; the window must not restart because of it.
-binaries/
-gen/

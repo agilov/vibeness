@@ -7,7 +7,7 @@
 .search-item { display: flex; align-items: baseline; gap: 10px; padding: 6px 10px; border-radius: var(--radius-sm); color: var(--text-primary); font-size: var(--font-size-md); line-height: var(--leading-md); cursor: pointer; }
 .search-item[aria-selected='true'] { background: var(--bg-hover); }
 .search-item[aria-disabled='true'] { opacity: 0.6; cursor: default; }
-.search-item > svg { flex: none; align-self: flex-start; margin-top: 3px; color: var(--text-muted); }
+.search-item > svg { flex: none; align-self: flex-start; margin-top: 2px; color: var(--text-muted); }
 .search-text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .search-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .search-excerpt { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }

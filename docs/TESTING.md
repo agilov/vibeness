@@ -1,126 +1,23 @@
-# Testing and development worlds
+# Testing
 
-Vibeness takes everything it knows from its surroundings: agent CLIs from `PATH`, logins and chats
-from `HOME`, code from the workspace. A **world** is a set of such surroundings.
-
-- **Real world**: your machine.
-- **Fake world**: a sandbox from `packages/testkit` with its own `HOME`, workspace, git checkout and
-  scriptable `claude`, `codex` and `agy`. Installers, folder dialogs and network tools are fake too.
-
-The app has no test mode. It runs the same code in both worlds, so tests cover the real harness
-detection, process handling and storage.
-
-## Develop Vibeness with Vibeness Web DevTools
+Vibeness takes everything it knows from its surroundings: agents from `PATH`, logins from `HOME`, its own data from a folder.
+So there is no test mode in the product. Tests give the same code other surroundings.
 
 ```bash
-bun run dev                 # start in the real world
-bun run dev:fake            # start in the fake world; real data is never opened
-bun run dev:fake busy       # …with a scenario
+bun run typecheck
+bun run test                            # everything
+bun run --cwd next test composer feed   # some suites, each in a process of its own
+bun run --cwd next shot                 # pictures of every screen
 ```
 
-While Web DevTools is hidden, a small button at the top of the window opens it (also `⌘.`). In the interface the fake world is
-called a **sandbox**: while one is open, the button says so in orange. Open one, and go back to your data, with
-the **Dev** tool in Web DevTools, or from a terminal:
+- `next/test/help.ts` starts a core or the whole program in a temporary home, and has the steps that many tests share.
+- `next/test/fake-agent.mjs` is an agent that does what a message says: `ask`, `permit edit a.ts`, `count 300 20`. Its first lines list
+  all words. A new behaviour of an agent is a new word there.
+- `next/test/fake-bin` has the programs of the agents, for what is asked of them without a chat.
+- The window is tested in Chromium and in WebKit, which is what the application uses on a Mac.
+- `SHOTS=<folder>` lets the suites of the window leave pictures there.
 
-```bash
-bun run world list
-bun run world fake signed-out
-bun run world harness codex missing
-bun run world delay 1500
-bun run world break "License expired"
-bun run world real
-```
+By hand, with your login and a little of your limit: `real`, `real:work`, `real:devtools`, `real:host`, `real:import` in `next`.
 
-```text
-browser ─┬─ Vite :1420 ── Web DevTools ── your real agent, edits this repository
-         └─ gateway :1421 ─┬─ real core   ~/.vibeness
-                           └─ fake core   sandbox in the temp directory
-```
-
-Web DevTools does not go through the gateway. Its agent session stays in the real world and
-continues while the app underneath is switched. The app keeps separate `localStorage` per world.
-
-### What Web DevTools does for you
-
-- It opens **where you left it**: side, width, folded or hidden, also after a restart.
-- **Pick an element**, and the agent gets the file and line that wrote it, and where the components around
-  it are used (React).
-- **Under every answer that changed files** there is a list of them with the differences, and **Undo**. It
-  works from two snapshots in git, before and after the answer, so it sees everything that changed in the
-  project meanwhile, also by somebody else. Later changes in other places of the same files stay; if they
-  are in the same place, nothing is touched.
-- **⌘R** (Ctrl+R) reloads the window, also in the Tauri one. Only in development.
-- The **Dev** tool shows whether the core runs your code, and restarts the window, the core or DevTools.
-- The agent has `page_wait_for_update`: it waits until page and core run the new code, and reports errors.
-
-For a look at any screen without touching your window, `bun run shot` takes pictures in a fake world of its
-own, built from the code on disk:
-
-```bash
-bun run shot                                             # list of screens and scenarios
-bun run shot --screen tasks                              # every step of that screen
-bun run shot --scenario mixed --click "Discount code field" --light --size 1000x700
-```
-
-### Take a chat with you
-
-In the menu of a chat in Vibeness, choose **Move to Web DevTools**. It copies a link; paste that into the empty
-message box of Web DevTools. The same session goes on there, in its own folder and with its own login, and
-leaves Vibeness. Back again: **+** → **Move to Vibeness**. Claude Code and Codex only.
-
-### Changing the app while it runs
-
-You can work on Vibeness from inside `bun run dev` or `bun run tauri:dev` all day. What happens after a change:
-
-| Changed | What happens |
-| --- | --- |
-| `apps/desktop/src/ui`, `packages/ui` | The page updates at once. |
-| `apps/desktop/src/server`, `packages/protocol`, `packages/agent-core` | The core restarts as soon as no agent and no terminal command is running in the app. |
-| `apps/desktop/src-tauri` | `tauri dev` builds and opens the window again. Chats go on. |
-| `vite.config.ts`, `apps/desktop/dev/vite-worlds.ts`, `packages/devtools` (after its build) | Nothing, until `bun run world restart ui`. This ends the turn of the Web DevTools agent. |
-| `apps/desktop/scripts`, the rest of `apps/desktop/dev`, `packages/testkit` | Nothing, until you start `bun run dev` again. |
-
-The core runs from a bundle, not from the sources (`apps/desktop/dev/core-runner.ts`). Code that does not
-build or start leaves the last good core running, and the badge says that the new code is broken. A core
-that crashes is started again. Pages stay open and signed in.
-
-`bun run world status` shows under `core` whether the app runs the code on disk, and if not, why.
-`bun run world restart` does not wait for agents. Open shells close with every restart of the core.
-
-In the fake world, send `[help]` in a chat to see what the fake agent can do: stream slowly, ask for
-permission, crash, answer with Markdown and so on.
-
-## Tests
-
-```bash
-bun run test                # unit tests
-bun run build && bun run test:e2e:chromium
-bun run --cwd apps/desktop test:e2e --project=webkit
-VIBENESS_E2E_BINARY=1 bun run --cwd apps/desktop test:e2e:chromium   # the compiled server
-```
-
-Each desktop E2E test gets its own world and core, so tests run in parallel:
-
-```ts
-import { expect, test } from '../fixtures';
-
-test.use({ scenario: 'signed-out' });
-
-test('asks to sign in', async ({ app, world }) => {
-  await expect(app.page.getByText('claude auth login').first()).toBeVisible();
-  world.setHarness('claude', 'ready');
-});
-```
-
-- New starting state: add it to `packages/testkit/src/scenarios.ts`. Tests, the Dev tool and the
-  CLI pick it up.
-- New agent behaviour: add a marker to `packages/testkit/src/fake-agent.mjs`.
-- Anything an agent can do to a chat, such as crashing or going on after Stop: add it to
-  `packages/testkit/src/session-scenarios.ts`. The desktop and Web DevTools both run it.
-- New selector: add it to `VibenessApp` in `apps/desktop/tests/e2e/fixtures.ts`.
-
-## Websites and the relay
-
-`startRelay()` runs the real relay from `apps/relay` on a free port. `GuestClient` is a website with a
-guest link that can also misbehave: claim another origin or send any tunnel message. When you add
-something a website may do, add an attempt to misuse it to `tests/e2e/app/websites.spec.ts`.
+`bun run --cwd next user <person>` lets a model use the application like a person and write down what it stumbles over. The people are
+in `next/test/user/people.ts`, and what they may allow an agent in `rules.ts`. A night of it: [USER-TEST-2026-12-29.md](USER-TEST-2026-12-29.md).

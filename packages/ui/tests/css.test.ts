@@ -7,7 +7,7 @@ import { SURFACES, THEMES as CHOICES } from '../src/theme';
 /** The rules of docs/THEMES.md. They keep a new theme from needing a change in any component. */
 
 const UI = path.join(import.meta.dir, '../src');
-const APP = path.join(import.meta.dir, '../../../apps/desktop/src/ui/styles');
+const APP = path.join(import.meta.dir, '../../../next');
 
 const parse = (file: string) => postcss.parse(readFileSync(file, 'utf8'), { from: file });
 const cssIn = (dir: string) => readdirSync(dir).filter((f) => f.endsWith('.css')).map((f) => path.join(dir, f));
@@ -19,13 +19,17 @@ function tokensIn(file: string): Set<string> {
 }
 const usedIn = (value: string) => [...value.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]);
 
-const COMPONENTS = [path.join(UI, 'primitives.css'), path.join(UI, 'reset.css'), ...cssIn(APP)];
+const COMPONENTS = [path.join(UI, 'primitives.css'), path.join(UI, 'reset.css'), path.join(APP, 'src/window/parts.css'), ...readdirSync(path.join(APP, 'features')).flatMap((id) => cssIn(path.join(APP, 'features', id)))];
 const THEMES = cssIn(path.join(UI, 'themes'));
 const geometry = tokensIn(path.join(UI, 'tokens/geometry.css'));
 const defaults = tokensIn(path.join(UI, 'tokens/theme.css'));
 
 /** Values set from theme.ts. */
 const FROM_SETTINGS = new Set(['--user-radius', '--user-lines', '--profile-color']);
+/** Sizes that the window sets itself, and the shell around it. */
+const FROM_WINDOW = new Set(['--side', '--own-panel', '--window-controls-inset-left']);
+/** One line in the middle of a box that is as high. */
+const CENTRED = /^\.(pan-sign|desk-count|deck-note)$/;
 
 /** Tokens somebody uses and nobody defaults: each theme has to define them. */
 const required = new Set<string>();
@@ -33,7 +37,7 @@ for (const file of [...COMPONENTS, path.join(UI, 'tokens/theme.css')]) {
   const own = tokensIn(file);
   parse(file).walkDecls((d) => {
     for (const name of usedIn(d.value)) {
-      if (!geometry.has(name) && !defaults.has(name) && !own.has(name)) required.add(name);
+      if (!geometry.has(name) && !defaults.has(name) && !own.has(name) && !FROM_WINDOW.has(name)) required.add(name);
     }
   });
 }
@@ -134,9 +138,9 @@ describe('components', () => {
   });
 
   test('use tokens for type, radii and fonts', () => {
-    expect(COMPONENTS.flatMap((f) => declarations(f, (d) => {
+    expect(COMPONENTS.flatMap((f) => declarations(f, (d, s) => {
       if (d.prop === 'font-size') return !/^(var\(--font-size-|inherit$)/.test(d.value) && 'use --font-size-*';
-      if (d.prop === 'line-height') return !/^(var\(--leading-|inherit$|0$|1$)/.test(d.value) && 'use --leading-*';
+      if (d.prop === 'line-height') return !CENTRED.test(s) && !/^(var\(--leading-|inherit$|0$|1$)/.test(d.value) && 'use --leading-*';
       if (d.prop === 'font-family') return !/^(var\(--font-|inherit$)/.test(d.value) && 'use --font-*';
       if (/radius$/.test(d.prop)) return /(?<![\d.])(?!999|0|1px|2px)\d+px/.test(d.value) && 'use --radius-*';
     }))).toEqual([]);
@@ -149,7 +153,7 @@ describe('components', () => {
         const value = (prop: string) => rule.nodes.findLast((n): n is Declaration => n.type === 'decl' && n.prop === prop)?.value;
         const size = value('font-size')?.match(/--font-size-([\w]+)/)?.[1];
         const leading = value('line-height');
-        if (size && leading !== '1' && leading !== '0' && leading !== `var(--leading-${size})`) problems.push(`${path.basename(file)} ${rule.selector}: ${size} with ${leading}`);
+        if (size && !CENTRED.test(rule.selector) && leading !== '1' && leading !== '0' && leading !== `var(--leading-${size})`) problems.push(`${path.basename(file)} ${rule.selector}: ${size} with ${leading}`);
       });
     }
     expect(problems).toEqual([]);
@@ -164,7 +168,7 @@ describe('components', () => {
 
   test('use only tokens that exist', () => {
     const local = new Set(COMPONENTS.flatMap((f) => [...tokensIn(f)]));
-    const known = (t: string) => local.has(t) || geometry.has(t) || defaults.has(t) || THEMES.every((f) => tokensIn(f).has(t));
+    const known = (t: string) => local.has(t) || FROM_WINDOW.has(t) || geometry.has(t) || defaults.has(t) || THEMES.every((f) => tokensIn(f).has(t));
     expect(COMPONENTS.flatMap((f) => declarations(f, (d) => usedIn(d.value).find((t) => !known(t))))).toEqual([]);
   });
 });

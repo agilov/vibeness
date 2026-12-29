@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
-import { cpSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { generateKeyPairSync } from 'node:crypto';
 import path from 'node:path';
 import { buildRelease } from '../scripts/release.ts';
@@ -21,9 +21,12 @@ const newKey = () => generateKeyPairSync('ed25519').privateKey.export({ type: 'p
 const KEY = newKey();
 let folder: string;
 let built: string;
+/** Copied for every server. Git called in the middle of the tests now and then never came back: Bun 1.3 loses synchronous programs when much goes on. */
+let example: string;
 beforeAll(async () => {
   folder = temp();
   built = await buildRelease(path.join(folder, 'built'), '1.0.0');
+  example = repository(path.join(folder, 'example'), { 'src/far.ts': 'export {};\n' });
 }, 30_000);
 afterAll(() => drop(folder));
 const stops: Array<() => unknown> = [];
@@ -44,7 +47,8 @@ function releaseOf(version: string, key: string | null | undefined = undefined, 
 let count = 0;
 async function serve({ direct, release = built, ...more }: { direct?: string; release?: string } & Partial<ConstructorParameters<typeof Program>[0]> = {}) {
   const home = path.join(folder, `server-${++count}`);
-  const project = repository(path.join(folder, `there-${count}`), { 'src/far.ts': 'export {};\n' });
+  cpSync(example, path.join(folder, `there-${count}`), { recursive: true });
+  const project = realpathSync(path.join(folder, `there-${count}`));
   const program = new Program({ home, release, port: await freePort(), agent: AGENT, serve: { name: 'box', folder: project, direct }, unsigned: true, ...more });
   await program.start();
   stops.push(() => program.stop());
@@ -946,8 +950,10 @@ test('in the terminal of the server: the first link, the list of devices, and re
   })();
   const link = (await until('the link', () => /vb2:\S+/.exec(said), 15_000))[0]!;
   const run = async (...args: string[]) => {
-    const { stdout, stderr, exitCode } = Bun.spawnSync([process.execPath, main, ...args, '--home', home], { env });
-    return { text: stdout.toString() + stderr.toString(), exitCode };
+    // Bun 1.3 now and then never comes back from a synchronous one, with all that goes on in this process.
+    const asked = Bun.spawn([process.execPath, main, ...args, '--home', home], { env, stdout: 'pipe', stderr: 'pipe' });
+    const [out, errors, exitCode] = await Promise.all([new Response(asked.stdout).text(), new Response(asked.stderr).text(), asked.exited]);
+    return { text: out + errors, exitCode };
   };
   expect((await run('devices')).text).toContain('No device may connect');
   const { owner } = await desk();

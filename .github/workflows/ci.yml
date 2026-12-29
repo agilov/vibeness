@@ -14,67 +14,25 @@ concurrency:
 
 jobs:
   check:
-    name: Types, unit tests, build
+    name: Types and tests
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: package.json
-      - run: bun install --frozen-lockfile
-      - run: bun run typecheck
-      - run: bun run test
-      - run: bun run build
-      - name: Bundle the relay without deploying it
-        working-directory: apps/relay
-        run: bun x wrangler deploy --dry-run
-
-  e2e:
-    name: E2E ${{ matrix.package }} (${{ matrix.project }}${{ matrix.binary && ', binary' || '' }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { package: devtools, dir: packages/devtools, project: chromium, browser: chromium }
-          - { package: devtools, dir: packages/devtools, project: firefox, browser: firefox }
-          - { package: devtools, dir: packages/devtools, project: webkit, browser: webkit }
-          - { package: desktop, dir: apps/desktop, project: chromium, browser: chromium }
-          - { package: desktop, dir: apps/desktop, project: webkit, browser: webkit }
-          # Switching worlds under Web DevTools in `bun run dev`.
-          - { package: desktop, dir: apps/desktop, project: dev, browser: chromium }
-          # The compiled server that ships with the app.
-          - { package: desktop, dir: apps/desktop, project: chromium, browser: chromium, binary: '1' }
-    steps:
-      - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: package.json
-      # Playwright runs on Node.
+      # Vite, the fake agents and Playwright run on Node.
       - uses: actions/setup-node@v7
         with:
           node-version: 24
       - run: bun install --frozen-lockfile
-      - run: bun run build
-      - run: bun x playwright install --with-deps ${{ matrix.browser }}
-        working-directory: ${{ matrix.dir }}
-      - run: bun x playwright test --project=${{ matrix.project }}
-        working-directory: ${{ matrix.dir }}
-        env:
-          VIBENESS_E2E_BINARY: ${{ matrix.binary }}
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: playwright-${{ matrix.package }}-${{ matrix.project }}${{ matrix.binary && '-binary' || '' }}
-          path: |
-            ${{ matrix.dir }}/playwright-report/
-            ${{ matrix.dir }}/test-results/
-          retention-days: 7
+      - run: bun run typecheck
+      - run: bun x playwright install --with-deps chromium webkit
+      - run: bun run test
 
-  tauri:
-    name: Tauri shell
+  shell:
+    name: The application around it
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -86,11 +44,5 @@ jobs:
       - run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev libssl-dev
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: apps/desktop/src-tauri
       - run: bun install --frozen-lockfile
-      # The shell embeds the built UI at compile time.
-      - run: bun run build:desktop
-      - run: cargo check --locked
-        working-directory: apps/desktop/src-tauri
+      - run: bun run app

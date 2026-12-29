@@ -10,7 +10,7 @@
 .pan-head::after { content: ''; position: absolute; inset: auto 0 0; height: 1px; pointer-events: none; opacity: var(--line-opacity); background: linear-gradient(90deg, var(--line-tip) 0%, var(--border-strong) 18%, var(--border-strong) 82%, var(--line-tip) 100%); }
 .pan-head > img { flex: none; margin-right: 2px; pointer-events: none; }
 .pan-head > em { flex: none; color: var(--text-muted); font-size: var(--font-size-xs); line-height: var(--leading-xs); font-style: normal; }
-.pan-title { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; height: 26px; padding: 0 6px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-primary); font-size: var(--font-size-md); line-height: var(--leading-md); font-weight: 600; }
+.pan-title { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; height: 26px; padding: 0 6px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-primary); font-size: var(--font-size-md); line-height: var(--leading-md); font-weight: 600; }
 .pan-title > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pan-title > svg { flex: none; color: var(--text-muted); }
 button.pan-title { cursor: pointer; }

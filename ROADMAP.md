@@ -1,5 +1,7 @@
 # Vibeness Roadmap
 
+> Written for the first Vibeness, which is gone (tag `old-app`). The decisions still hold; names of files are those of then.
+
 ## Post-Feature Polish & Engineering Milestones
 
 ### 1. Deep Performance Audit & Stress Testing (Every Corner of the App)
@@ -38,7 +40,7 @@
 - Chats of websites (guest access) never get this MCP.
 - No one-time links for secrets.
 
-**Chats of other harnesses** — done, see [docs/MCP.md](docs/MCP.md)
+**Chats of other harnesses** — done, in the first Vibeness
 - Overview (projects, recent and running chats, one line each) → search (short excerpts with ids) → read a range. Every answer has a size limit and says how to get more. Tool output only on request.
 - Text from other chats is data, not instructions.
 
@@ -51,7 +53,7 @@
 - Hosts: measured hardware plus notes from the person ("the GPU box").
 
 **Task tracker**
-- Done, on one host: task = order + scope + chat + result, each in its own working copy, merged by the user. See `docs/TASKS.md`. Use it on Vibeness itself for a week before adding epics, checklists or anything below.
+- Done, on one host: task = order + scope + chat + result, each in its own working copy, merged by the user. See `next/features/tasks`. Use it on Vibeness itself for a week before adding epics, checklists or anything below.
 - Epic (optional) → task → checklist (optional, plain items). No other nesting.
 - Available to agents of all harnesses on all hosts of the profile. A task may belong to an agent, a harness on a host, or a person.
 - Giving a task to an agent opens a visible chat linked to the task; the result and files come back to the task. The person can stop it. Agents may create tasks, but starting other agents has a depth and budget limit.

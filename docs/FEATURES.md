@@ -1,7 +1,7 @@
 # Architecture: a small program, a core that can be changed, features
 
-**The plan for the next Vibeness** (Dec 27, 2026). A prototype in [`next/`](../next/README.md) shows that it holds
-together; the products do not use it yet. What the prototype does not have is marked *planned*.
+**The architecture of Vibeness** (Dec 27, 2026). It is built in [`next/`](../next/README.md). What is
+not there yet is marked *planned*.
 
 A program that hardly ever changes runs a core that can be replaced at any moment. Nearly everything the user sees is a
 feature: a folder of TypeScript that can be turned off, copied and changed, without the repository, Bun or Node.
@@ -105,7 +105,7 @@ export default feature((v) => {
 });
 ```
 
-(Shortened: the real tasks have working copies, scopes and reviews, see [TASKS.md](TASKS.md).)
+(Shortened: the real tasks have working copies, scopes and reviews, see `next/features/tasks`.)
 
 **What is public holds for ever** ([HUB.md](HUB.md)). The SDK has a door for each promise, and whatever goes through the last two is marked on the
 page of features, unless it is ours:
@@ -510,7 +510,7 @@ release changes the original, an agent gets base, copy and new original, and mer
 
 If the window itself is broken, a small page outside all features names the culprit and offers the way back.
 
-## What the prototype checks
+## What the tests check
 
 `bun test` in `next/`, against a fake agent:
 
@@ -559,15 +559,15 @@ subagents. Not tried: signing in for real, a separate login with real agents, th
 
 1. **Base** and **window** are there: chats, agents, profiles, signing in, feed, composer, sidebar, tasks, terminal. Missing in the base:
    going on with a chat in the agents' own programs.
-2. **Use it every day**, next to the old one and with a home of its own, in a browser or in a window: `bun run --cwd next app --open`
+2. **Use it every day**, with a home of its own, in a browser or in a window: `bun run --cwd next app --open`
    builds `Vibeness Next.app` with the home `~/.vibeness-next`. The shell (`next/shell`) starts the program, shows the page
    at its address and ends it; nothing the user sees is in it. The program does the rest: the PATH of a terminal, a port that
    stays (drafts belong to the address), its end when the shell is gone. The page may move the window and nothing else of
    the system. Not there: a real certificate, and an application that replaces itself.
-   It looks like the desktop of today; `bun run --cwd next shot` takes pictures of every screen to compare. The first start asks for an
+   `bun run --cwd next shot` takes pictures of every screen. The first start asks for an
    agent, a login and a folder.
 3. **On hosts:** tasks and the user's own features.
 4. **Web DevTools** with its own core, then connected.
-5. **Releases:** a key, a place to have them. Then the old app, tools, extensions and the update through git go.
+5. **Releases:** a key, a place to have them.
 
-Kept as they are: `agent-core`, `packages/ui`, the relay, `testkit`, working copies, the search.
+The first Vibeness went on Dec 29, 2026. The tag `old-app` has it.

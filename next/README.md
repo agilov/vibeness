@@ -1,7 +1,7 @@
-# Prototype of the next Vibeness
+# Vibeness
 
-The architecture of [docs/FEATURES.md](../docs/FEATURES.md) in about as little code as it takes. Not a workspace: the
-products do not depend on it, and it writes only to `dist/` and temporary folders; the app has a home of its own.
+The architecture of [docs/FEATURES.md](../docs/FEATURES.md).
+It writes only to `dist/` and temporary folders; the app has a home of its own.
 
 ```bash
 bun run dev          # on http://127.0.0.1:1520/#dev

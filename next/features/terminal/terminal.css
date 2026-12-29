@@ -6,7 +6,7 @@
 .term-tab:hover, .term-tab[data-current='true'] { background: var(--bg-hover); color: var(--text-primary); }
 .term-tab[data-current='true'] { border-color: var(--border); }
 .term-tab button { display: flex; align-items: center; gap: 6px; height: 100%; padding: 0 2px 0 8px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-.term-tab button + button { padding: 0 5px; opacity: 0.6; }
+.term-tab button + button { padding: 0 6px; opacity: 0.6; }
 .term-tab button + button:hover { opacity: 1; }
 .term-tab span { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .term-tab em { color: var(--danger); font-style: normal; font-size: var(--font-size-2xs); line-height: var(--leading-2xs); }

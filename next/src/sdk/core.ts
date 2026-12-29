@@ -106,7 +106,7 @@ export interface AgentKind {
 export const AgentKind = point.map<AgentKind>('base.agent');
 
 /** Finds a program as a terminal would, also when Vibeness was not started from one. */
-export { findBinaryInPath as findProgram } from '../../../packages/agent-core/src/binaries.ts';
+export { findBinaryInPath as findProgram } from '../platform/binaries.ts';
 
 export interface AskOptions {
   /** On top of the variables of Vibeness; null takes one away. */

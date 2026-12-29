@@ -6,11 +6,8 @@ use tauri::ipc::CapabilityBuilder;
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Listener, Manager, Url, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
-// The same in the desktop of today.
-#[path = "../../../apps/desktop/src-tauri/src/links.rs"]
 mod links;
 mod program;
-#[path = "../../../apps/desktop/src-tauri/src/window_controls.rs"]
 mod window_controls;
 
 const WINDOW: &str = "main";
