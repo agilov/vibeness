@@ -7,7 +7,7 @@ import { cell, type Cell } from '../kernel/cell.ts';
 import type { AgentCommand, AgentLine, Agents } from '../program/agents.ts';
 import { check, journalOf, type BroughtChat } from './bring.ts';
 import { answerAsk, cancel, fillIn, nextStep, readLine, type Judgement } from './acp.ts';
-import { CHIP, EMPTY, FORMAT, isActive, replay, statusOf, summaryOf, type Chat, type ChatEvent, type ChatSummary, type Chip, type JournalLine, type Origin, type Rpc } from './chat.ts';
+import { CHIP, EMPTY, FORMAT, formatOf, isActive, NEWEST, replay, statusOf, summaryOf, type Chat, type ChatEvent, type ChatSummary, type Chip, type JournalLine, type Origin, type Rpc } from './chat.ts';
 
 interface Live {
   chat: Chat;
@@ -80,6 +80,13 @@ const INDEX = 3;
 const SLICE_MS = 12;
 /** So long after nobody looks at a chat, only its line in the list stays. */
 const REST_AFTER_MS = 5 * 60_000;
+
+/** The end of a name, with its kind. Disks count bytes, and not letters. */
+function lastBytes(name: string, most: number): string {
+  const letters = [...name];
+  while (Buffer.byteLength(letters.join('')) > most) letters.shift();
+  return letters.join('');
+}
 
 /** The chats. Everything goes through `append`: first the journal, then the deed. */
 export class Chats {
@@ -180,12 +187,12 @@ export class Chats {
     try {
       line = JSON.parse(text) as JournalLine;
       if (line.n !== n || !Array.isArray(line.events)) throw new Error('not a line of a journal');
-      if ((line.v ?? 0) <= FORMAT) live.chat = replay(live.chat, line);
+      if ((line.v ?? 0) <= NEWEST) live.chat = replay(live.chat, line);
       if (live.chat.id !== path.basename(live.file, '.jsonl')) throw new Error('of another chat');
     } catch (error) {
       throw new Error(`The journal is damaged in line ${n}: ${messageOf(error)}`);
     }
-    if ((line.v ?? 0) > FORMAT) throw new Error('A newer Vibeness has written this chat');
+    if ((line.v ?? 0) > NEWEST) throw new Error('A newer Vibeness has written this chat');
     live.lines.push(line);
   }
 
@@ -376,7 +383,7 @@ export class Chats {
 
   private fileAt = (chat: string, id: string) => path.join(this.options.folder, 'files', chat, id);
 
-  private namedAt = (chat: string, id: string, name: string) => `${this.fileAt(chat, id)}-${name.replace(/[^\p{L}\p{N}._-]+/gu, '-').slice(-80)}`;
+  private namedAt = (chat: string, id: string, name: string) => `${this.fileAt(chat, id)}-${lastBytes(name.replace(/[^\p{L}\p{N}._-]+/gu, '-'), 160)}`;
 
   /** Beside the journal: in it, every picture would be read at every start. */
   private keepFile(chat: string, { name, type, data }: NewFile): Chip {
@@ -420,8 +427,13 @@ export class Chats {
     const live = this.writable(id);
     if (['working', 'asks'].includes(statusOf(live.chat))) throw new Error('The agent is at work. Stop it first');
     if (live.chat.agent === agent) return;
-    await this.leave(id);
-    this.append(this.writable(id), [{ type: 'agent', agent }]);
+    if (live.starting) this.giveUp(live, 'Another agent goes on');
+    const run = live.chat.run?.id;
+    // All in one: a message that comes while the process ends must never start the one before, nor give it the limits of the next.
+    this.append(live, [...(run ? [{ type: 'gone' as const, reason: 'Another agent goes on' }] : []), { type: 'agent', agent }]);
+    live.unfollow?.();
+    live.unfollow = null;
+    if (run) await this.options.agents.stop(run);
   }
 
   /** Takes back a message that waits. False when the agent has it already. */
@@ -572,7 +584,7 @@ export class Chats {
   private append(live: Live, events: ChatEvent[], seq?: number): void {
     if (live.removed || this.isClosed) return;
     const format = live.lines.findLast((l) => l.v !== undefined)?.v;
-    const line: JournalLine = { n: live.lines.length + 1, ...(format !== FORMAT && { v: FORMAT }), at: Date.now(), seq, events };
+    const line: JournalLine = { n: live.lines.length + 1, ...(format !== formatOf(events) && { v: formatOf(events) }), at: Date.now(), seq, events };
     appendFileSync(live.file, `${JSON.stringify(line)}\n`);
     const before = summaryOf(live.chat);
     live.lines.push(line);

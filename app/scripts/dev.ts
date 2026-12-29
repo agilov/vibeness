@@ -6,10 +6,12 @@
  * code does not take away the chat in which it is put right. The tool "Development" takes the new one, and opens a sandbox.
  * `--window` opens the window of the application instead of leaving that to a browser.
  */
-import { existsSync, mkdirSync, rmSync, symlinkSync, watch, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, watch, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { hashOf } from '../src/platform/builder.ts';
 import { Program } from '../src/program/program.ts';
+import { lockHome } from '../src/platform/lock.ts';
 import { startProxy } from '../src/devtools/proxy.ts';
 import { siteOf } from './dev/site.ts';
 import { openWindow } from './dev/window.ts';
@@ -29,27 +31,42 @@ const usual = process.env.VIBENESS_HOME ?? path.join(os.homedir(), '.vibeness');
 
 let count = 0;
 let trouble: string | null = null;
+let toolsTrouble: string | null = null;
+/** Of the code that is on its way into the window. */
+let version = '';
 /** In its own process: this one would keep the modules it has read before. */
 async function build(kind: 'app' | 'devtools'): Promise<string | null> {
-  const version = `dev-${++count}`;
+  const name = `dev-${++count}`;
   const out = path.join(DEV, 'releases', `${Date.now()}-${count}`);
-  const child = Bun.spawn(['bun', path.join(ROOT, 'scripts/release.ts'), '--out', out, '--version', version, ...(kind === 'app' ? ['--dev'] : [])], { stdout: 'ignore', stderr: 'pipe' });
+  const child = Bun.spawn(['bun', path.join(ROOT, 'scripts/release.ts'), '--out', out, '--version', name, ...(kind === 'app' ? ['--dev'] : [])], { stdout: 'ignore', stderr: 'pipe' });
   const [said, code] = await Promise.all([new Response(child.stderr).text(), child.exited]);
-  trouble = code === 0 ? null : said.trim().split('\n').slice(0, 30).join('\n').slice(0, 3_000);
-  if (trouble) console.error(trouble);
-  return trouble ? null : out;
+  const wrong = code === 0 ? null : said.trim().split('\n').slice(0, 30).join('\n').slice(0, 3_000);
+  if (wrong) console.error(wrong);
+  if (kind === 'app') [trouble, version] = [wrong, name];
+  else toolsTrouble = wrong;
+  return wrong ? null : out;
 }
 
+// Before anything is deleted: another one may be at work here.
+mkdirSync(home, { recursive: true, mode: 0o700 });
+try {
+  lockHome(home)();
+  Bun.listen({ hostname: '127.0.0.1', port, socket: { data() {} } }).stop(true);
+} catch (error) {
+  console.error(/^Another/.test((error as Error).message) ? (error as Error).message : `Port ${port} is taken. Is another \`bun run dev\` running?`);
+  process.exit(1);
+}
 rmSync(DEV, { recursive: true, force: true });
 const [release, tools] = await Promise.all([build('app'), build('devtools')]);
 if (!release || !tools) process.exit(1);
 
 // A chat goes from one to another through this folder: from here to Web DevTools, and to the application.
-mkdirSync(home, { recursive: true, mode: 0o700 });
 mkdirSync(path.join(usual, 'moves'), { recursive: true, mode: 0o700 });
 // The program would go on with the release of the last time, if that is still there.
 rmSync(path.join(home, 'release.json'), { force: true });
-if (!existsSync(path.join(home, 'moves'))) symlinkSync(path.join(usual, 'moves'), path.join(home, 'moves'));
+const meets = path.join(home, 'moves');
+if (lstatSync(meets, { throwIfNoEntry: false })?.isSymbolicLink()) rmSync(meets);
+if (!existsSync(meets)) symlinkSync(path.join(usual, 'moves'), meets);
 
 const programOf = (at: string, on: number, agent?: { command: string; args: string[] }) => new Program({ release: current, home: at, port: on, agent, token: 'dev', unsigned: true, log: (text) => console.error(`[program] ${text}`) });
 let current = release;
@@ -74,11 +91,18 @@ const inTurn = (work: () => Promise<unknown>) => {
   turn = turn.then(work).then(() => {}, (error) => console.error(error)).finally(() => void going--);
   return turn;
 };
+const watched = [path.join(ROOT, 'src'), path.join(ROOT, 'features'), path.join(REPO, 'packages/ui/src')];
+/** The disk also tells of what was changed before, or was only touched. */
+const codeNow = () => hashOf(readFileSync(path.join(ROOT, 'products.json'), 'utf8'), ...watched.flatMap((folder) => [...new Bun.Glob('**/*').scanSync(folder)].sort().flatMap((file) => [file, readFileSync(path.join(folder, file), 'latin1')])));
+let code = codeNow();
 const changed = () => {
   clearTimeout(timer);
   timer = setTimeout(() => {
     timer = undefined;
     void inTurn(async () => {
+      const now = codeNow();
+      if (now === code) return;
+      code = now;
       const next = await build('app');
       if (!next) return;
       if (!(await program.use(next))) {
@@ -89,11 +113,11 @@ const changed = () => {
       rmSync(current, { recursive: true, force: true });
       current = next;
       site.changed();
-      console.log(`Changed to dev-${count}`);
+      console.log(`Changed to ${version}`);
     });
   }, 150);
 };
-for (const folder of [path.join(ROOT, 'src'), path.join(ROOT, 'features'), path.join(REPO, 'packages/ui/src')]) watch(folder, { recursive: true }, changed);
+for (const folder of watched) watch(folder, { recursive: true }, changed);
 watch(path.join(ROOT, 'products.json'), changed);
 
 // ── A place to try things, with an agent that does what a message says ──
@@ -112,7 +136,7 @@ async function openSandbox(anew: boolean): Promise<string> {
   await Bun.spawn(['git', 'init', '-q', '-b', 'main'], { cwd: shop }).exited;
   const own = programOf(path.join(at, 'home'), free(), { command: 'node', args: [path.join(ROOT, 'test/fake-agent.mjs'), '--offers', 'config'] });
   await own.start();
-  const front = await startProxy({ target: own.url, port: 0, project: REPO, trust: true, trustPage: true, release: toolsNow, agent: more });
+  const front = await startProxy({ target: own.url, port: 0, project: REPO, trust: true, trustPage: true, release: toolsNow, site, agent: more });
   const call = (action: string, args: object) => fetch(`${own.url}/call`, { method: 'POST', headers: { 'x-token': own.token }, body: JSON.stringify({ action, args }) }).then(async (r) => ((await r.json()) as { result: string }).result);
   for (const [title, text] of [['Explain the cart', 'edit src/cart.ts'], ['A team at work', 'team'], ['Run the tests', 'permit command'], ['Change the cart', `permit edit ${path.join(shop, 'src/cart.ts')}`]] as const)
     await call('chats.send', { chat: await call('chats.create', { folder: shop, title, agent: 'base.custom' }), text });
@@ -130,19 +154,27 @@ export interface Dev {
   sandbox(anew: boolean): Promise<string>;
 }
 const dev: Dev = {
-  state: () => ({ code: going > 0 || timer ? 'waiting' : trouble ? 'broken' : 'current', version: `dev-${count}`, trouble, sandbox: sandbox?.url ?? null }),
+  state: () => ({ code: going > 0 || timer ? 'waiting' : trouble ? 'broken' : 'current', version, trouble: trouble ?? (toolsTrouble && `Web DevTools:\n${toolsTrouble}`), sandbox: sandbox?.url ?? null }),
   restart: () => inTurn(async () => void (await program.use(current))),
   /** Not waited for: whoever asks ends with it. */
   renew: () =>
     void inTurn(async () => {
       const next = await build('devtools');
       if (!next) return;
-      const before = toolsNow;
       toolsNow = next;
+      // The one before stays on the disk until the end: the panel may still load from it.
       await proxy.renew(next);
-      rmSync(before, { recursive: true, force: true });
     }),
-  sandbox: openSandbox,
+  sandbox: async (anew) => {
+    let url = '';
+    let wrong: unknown = null;
+    // One after the other, also with the changes of the code.
+    await inTurn(async () => {
+      url = await openSandbox(anew).catch((error) => ((wrong = error), ''));
+    });
+    if (wrong) throw wrong;
+    return url;
+  },
 };
 (globalThis as Record<symbol, unknown>)[Symbol.for('vibeness.dev')] = dev;
 

@@ -10,10 +10,11 @@ const SHOTS = process.env.SHOTS;
 let folder: string;
 let url: string;
 let child: Bun.Subprocess;
+let port: number;
 let app: Remote;
 beforeAll(async () => {
   folder = temp();
-  const port = await freePort();
+  port = await freePort();
   url = `http://127.0.0.1:${port}`;
   child = Bun.spawn(['bun', path.join(import.meta.dir, '../scripts/dev.ts'), '--port', String(port), '--home', path.join(folder, 'dev'), '--agent', `node ${AGENT.args[0]} --offers config`], { env: { ...process.env, VIBENESS_HOME: path.join(folder, 'usual') }, stdout: 'ignore', stderr: 'inherit' });
   await until('dev', async () => (await fetch(`${url}/__vibeness/panel`)).ok, 30_000);
@@ -109,4 +110,22 @@ test('a question can be answered in the panel, and the mode be chosen', async ()
   await panel.locator('.dt-perm-card').getByRole('button', { name: 'Allow' }).click();
   await panel.getByText('You said yes').waitFor();
   await browser.close();
+}, 40_000);
+
+test('a sandbox leaves Web DevTools as they are, and a second dev takes nothing away', async () => {
+  const key = async () => /"token":"(\w+)"/.exec(await (await fetch(`${url}/__vibeness/panel`)).text())![1]!;
+  const tools = new Remote(`${url}/__vibeness`, await key());
+  const [one, two] = await Promise.all([tools.call<string>('dev.sandbox', { anew: false }), tools.call<string>('dev.sandbox', { anew: false })]);
+  expect(one).toBe(two);
+  const sandbox = new Remote(new URL(one).origin, 'dev');
+  expect((await sandbox.states())['base.chats'].map((c: any) => c.title)).toContain('Explain the cart');
+  // The panel still knows where the code is.
+  const stack = `x@${url}/built/${(await app.states())['base.features'].find((f: any) => f.id === 'desktop').hash}/ui.js:900:20`;
+  await until('the line', async () => /^app\//.test((await tools.call<any[]>('page.locate', { stacks: [{ name: '', stack }] }))[0]?.file));
+
+  const start = (...args: string[]) => Bun.spawnSync(['bun', path.join(import.meta.dir, '../scripts/dev.ts'), ...args], { env: { ...process.env, VIBENESS_HOME: path.join(folder, 'usual') }, stderr: 'pipe' });
+  expect(start('--port', String(port), '--home', path.join(folder, 'other')).stderr.toString()).toContain('is taken');
+  expect(start('--port', String(await freePort()), '--home', path.join(folder, 'dev')).stderr.toString()).toContain('Another Vibeness');
+  expect((await fetch(`${url}/assets/shared/react.js`)).ok).toBe(true);
+  expect(existsSync(path.join(folder, 'dev/release.json'))).toBe(true);
 }, 40_000);

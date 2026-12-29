@@ -1,6 +1,9 @@
 /**
  * Runs every suite in a process of its own, some at a time: `bun run test [<suite>…]`. In one process, their builds
  * get in each other's way.
+ *
+ * Bun 1.3 now and then never comes back from a program it has started and waits for (seen in `hosts`, at 100 %). So a suite that takes far too
+ * long is ended and tried once more, and it is told.
  */
 import { cpus } from 'node:os';
 import path from 'node:path';
@@ -8,12 +11,23 @@ import path from 'node:path';
 const folder = path.join(import.meta.dir, '../test');
 const wanted = process.argv.slice(2);
 const suites = [...new Bun.Glob('*.test.ts').scanSync(folder)].map((name) => name.replace('.test.ts', '')).filter((name) => wanted.length === 0 || wanted.includes(name)).sort();
+const LONGEST_MS = 5 * 60_000;
+const tried = new Set<string>();
 let failed = 0;
 const next = async (): Promise<void> => {
   const name = suites.shift();
   if (!name) return;
-  const child = Bun.spawn([process.execPath, 'test', path.join(folder, `${name}.test.ts`)], { stdout: 'pipe', stderr: 'pipe' });
+  let late = false;
+  const child = Bun.spawn([process.execPath, 'test', '--timeout', '20000', path.join(folder, `${name}.test.ts`)], { stdout: 'pipe', stderr: 'pipe' });
+  const timer = setTimeout(() => ((late = true), child.kill('SIGKILL')), LONGEST_MS);
   const [out, errors, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+  clearTimeout(timer);
+  if (late && !tried.has(name)) {
+    console.log(`LATE ${name}: ended after ${LONGEST_MS / 60_000} minutes, and tried again`);
+    tried.add(name);
+    suites.push(name);
+    return next();
+  }
   const count = /^ *(\d+) pass$/m.exec(errors)?.[1] ?? 0;
   console.log(`${code === 0 ? 'ok  ' : 'FAIL'} ${name} (${count})`);
   if (code !== 0) {

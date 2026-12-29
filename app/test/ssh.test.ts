@@ -128,7 +128,7 @@ test('the form begins a chat with /vibe, which knows the server and not the pass
   // A server that hangs says half of it, and that is no server without Vibeness.
   const slow = path.join(folder, 'far/.vibeness/program');
   mkdirSync(slow, { recursive: true });
-  writeFileSync(path.join(slow, 'vibeness'), '#!/bin/sh\nkill -9 $PPID\n', { mode: 0o755 });
+  writeFileSync(path.join(slow, 'vibeness'), '#!/bin/sh\n# Where there is `timeout`, that is between this and the shell.\ncase "$(ps -o comm= -p $PPID)" in *timeout*) kill -9 $(ps -o ppid= -p $PPID);; esac\nkill -9 $PPID\n', { mode: 0o755 });
   writeFileSync(path.join(slow, '../server.json'), '{}');
   expect(await say('tool hosts_look {}')).toContain('did not say everything');
   rmSync(path.join(folder, 'far/.vibeness'), { recursive: true });

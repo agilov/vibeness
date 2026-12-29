@@ -59,7 +59,7 @@ test('an event nobody knows is passed over, a newer format is left alone', async
   expect(linesOf(home, unknown)[0]).toMatchObject({ v: 1 });
   await program.stop();
   appendFileSync(chatFile(home, unknown), line(linesOf(home, unknown).length + 1, { type: 'model', name: 'x' }));
-  appendFileSync(chatFile(home, newer), line(linesOf(home, newer).length + 1, { type: 'text', text: 'x' }, { v: 2 }));
+  appendFileSync(chatFile(home, newer), line(linesOf(home, newer).length + 1, { type: 'text', text: 'x' }, { v: 99 }));
   const before = readFileSync(chatFile(home, newer), 'utf8');
   await begin();
   expect(program.running).toMatchObject({ safe: false });

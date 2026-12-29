@@ -80,7 +80,7 @@ export type ChatEvent =
   | { type: 'want'; option: string; value: string }
   | { type: 'option-set'; option: string; value: string }
   /** Another one goes on with the chat. */
-  | { type: 'agent'; agent: string }
+  | { type: 'agent'; agent: string; login?: string }
   | { type: 'option-refused'; option: string; reason: string }
   | ({ type: 'text'; text: string } & Of)
   | ({ type: 'thought'; text: string } & Of)
@@ -111,6 +111,9 @@ export type Opening = 'resume' | 'load' | 'fork' | 'new';
  * nothing here. Whatever they would misunderstand raises it, and they leave the chat alone.
  */
 export const FORMAT = 1;
+/** What is understood here. Only lines that need it say so: 2 is another agent for a chat, or an older core would go on with the one before. */
+export const NEWEST = 2;
+export const formatOf = (events: ChatEvent[]): number => (events.some((e) => e.type === 'agent') ? 2 : FORMAT);
 
 /** One line of the journal: what one cause has led to, all or nothing. */
 export interface JournalLine {
@@ -227,6 +230,11 @@ export interface Chat {
 }
 
 export const EMPTY: Chat = { id: '', folder: '', title: '', at: 0, profile: 'default', from: null, login: null, agent: null, options: [], commands: [], wants: {}, session: null, copyOf: null, untold: false, messages: [], waiting: [], asks: [], subagents: [], usage: null, run: null };
+
+const isOtherModel = (before: Option[], now: Option[]): boolean => {
+  const [a, b] = [before, now].map((all) => all.find((o) => o.kind === 'model')?.current);
+  return a !== undefined && b !== undefined && a !== b;
+};
 
 export function replay(chat: Chat, line: JournalLine): Chat {
   let next = chat;
@@ -383,7 +391,7 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
     case 'session-failed':
       return run ? { ...chat, run: { ...run, opening: null, can: run.can.filter((how) => how !== e.how) } } : chat;
     case 'options':
-      return heard({ ...chat, run: run && { ...run, offered: true }, options: e.options.map((o) => ({ ...o, refused: chat.options.find((known) => known.id === o.id)?.refused })) });
+      return heard({ ...chat, ...(isOtherModel(chat.options, e.options) && { usage: null }), run: run && { ...run, offered: true }, options: e.options.map((o) => ({ ...o, refused: chat.options.find((known) => known.id === o.id)?.refused })) });
     case 'want': {
       if (!run) return { ...chat, wants: { ...chat.wants, [e.option]: e.value } };
       const { [e.option]: _, ...told } = run.told;
@@ -394,7 +402,7 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
       return heard({ ...change(chat, e.option, { current: e.value, refused: undefined }), ...(chat.options.some((o) => o.id === e.option && o.kind === 'model' && o.current !== e.value) && { usage: null }), run: run && settled(run, e.option) });
     case 'agent':
       // What the one before has offered, and how full it was, is nothing of this one.
-      return { ...chat, agent: e.agent, login: null, session: null, copyOf: null, options: [], commands: [], wants: {}, usage: null };
+      return { ...chat, agent: e.agent, login: e.login ?? null, session: null, copyOf: null, options: [], commands: [], wants: {}, usage: null };
     case 'option-refused':
       return { ...change(chat, e.option, { refused: e.reason }), run: run && settled(run, e.option) };
     case 'text':

@@ -87,3 +87,24 @@ test('what waits can be deleted', async () => {
   await running.owner.call('chats.stop', { chat: id });
   await page.close();
 }, 30_000);
+
+test('a message that comes while the agent is changed is for the new one', async () => {
+  const { id } = await running.say('one');
+  const { owner } = running;
+  // Another of the same kind, from here to the usual one and back would be the same agent.
+  const change = owner.call('chats.change-agent', { chat: id, agent: 'claude.agent' });
+  const sent = owner.call('chats.send', { chat: id, text: 'two' });
+  await Promise.all([change, sent]);
+  await Bun.sleep(200);
+  const events = linesOf(home(), id).flatMap((l) => l.events);
+  const at = events.findIndex((e) => e.type === 'agent');
+  expect(events[at - 1]!.type).toBe('gone');
+  // Nothing of the one before runs after it.
+  let open = 0;
+  for (const e of events.slice(0, at)) open += e.type === 'start' ? 1 : e.type === 'gone' ? -1 : 0;
+  expect(open).toBe(0);
+  expect(chatOf(home(), id).agent).toBe('claude.agent');
+  // An older Vibeness leaves such a chat alone.
+  expect(linesOf(home(), id).find((l) => l.events.some((e) => e.type === 'agent'))!.v).toBe(2);
+  await owner.call('chats.stop', { chat: id }).catch(() => {});
+}, 30_000);

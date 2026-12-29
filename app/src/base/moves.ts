@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { cell, type Cell } from '../kernel/cell.ts';
-import { EMPTY, FORMAT, isActive, replay, type Chat, type JournalLine, type Origin } from './chat.ts';
+import { EMPTY, isActive, NEWEST, replay, type Chat, type JournalLine, type Origin } from './chat.ts';
 import type { Chats } from './chats.ts';
 
 /** An offer lies in a folder that all cores of the user on this computer know. Whoever renames it has the chat. */
@@ -194,12 +194,16 @@ export class Moves {
     const lines = readFileSync(this.journalOf(from, chat), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as JournalLine);
     if (lines.some((l, i) => l.n !== i + 1 || !Array.isArray(l.events))) throw new Error('This chat cannot be read');
     // It would be shown nowhere: not here, and not there any more.
-    if (lines.some((l) => (l.v ?? 0) > FORMAT)) throw new Error('A newer Vibeness has written this chat. Bring this one up to date first');
+    if (lines.some((l) => (l.v ?? 0) > NEWEST)) throw new Error('A newer Vibeness has written this chat. Bring this one up to date first');
     const [created] = lines[0]?.events ?? [];
     if (created?.type !== 'created' || created.id !== chat) throw new Error('This chat cannot be read');
     // What it is now, and not what the offer says of it. Its limits begin anew with it.
     const { title, folder: works, agent, from: origin } = lines.reduce(replay, EMPTY);
-    Object.assign(created, { login: undefined }, settle({ title, folder: works, agent, login: offer.login, profile: offer.profile, from: origin }));
+    const { login, ...settled } = settle({ title, folder: works, agent, login: offer.login, profile: offer.profile, from: origin });
+    Object.assign(created, { login: undefined }, settled);
+    // It belongs to the agent that goes on, and that may have come later.
+    const last = lines.flatMap((l) => l.events).findLast((e) => e.type === 'agent') ?? created;
+    Object.assign(last, { login });
     for (const line of lines) line.events = line.events.filter((e) => e.type !== 'trusted');
     // What was sent to agents that are gone holds keys that open nothing any more.
     for (const { events } of lines) for (const event of events) if (event.type === 'out') event.line = '';

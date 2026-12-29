@@ -269,7 +269,8 @@ test('a host of somebody else runs nothing in the window and does not break it',
   expect(await page.locator('iframe, .desk script, .desk img[src="x"], .desk img[src*="evil.test"]').count()).toBe(0);
   await page.keyboard.press('ControlOrMeta+j');
   await page.getByRole('tab').first().waitFor();
-  await page.keyboard.press('ControlOrMeta+k');
+  // Not with the keys: in a shell, Ctrl+K is for the shell.
+  await page.getByRole('button', { name: 'Search' }).click();
   await page.getByRole('combobox', { name: 'Search' }).fill('anything');
   await page.waitForTimeout(400);
   await page.keyboard.press('Escape');

@@ -65,7 +65,8 @@ const ask = async (text = 'ask') => {
   return chat;
 };
 
-for (const kind of [chromium, firefox, webkit].filter((k) => existsSync(k.executablePath())))
+// The WebKit of Playwright for Linux opens no window from inside a frame, and no browser that people use there is one.
+for (const kind of [chromium, firefox, webkit].filter((k) => existsSync(k.executablePath()) && !(k === webkit && process.platform === 'linux')))
   test(`${kind.name()}: a click on what cannot be seen answers nothing`, async () => {
     const at = (await panel.states()).hello.client.askAt as string;
     const browser = await kind.launch();

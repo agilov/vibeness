@@ -18,6 +18,17 @@ async function bundle(options: Bun.BuildConfig): Promise<void> {
   if (!built.success) throw new Error(built.logs.map(String).join('\n'));
 }
 
+/**
+ * For development, every line knows the way back to its code, and the way has the folder of this very release in it. Without that, what has not
+ * changed is the same as before, and stays as it is in the open window.
+ */
+const settled = (text: string): string =>
+  text.replace(/^\/\/# debugId=.*$/gm, '').replace(/\.shared-\w+/g, '.shared').replace(/(sourceMappingURL=data:application\/json[^,]*;base64,)([A-Za-z0-9+/=]+)/g, (_, head: string, map: string) => {
+    const { sources, debugId, ...rest } = JSON.parse(Buffer.from(map, 'base64').toString()) as { sources: string[]; debugId?: string };
+    const short = sources.map((file) => (/(?:^|\/)((?:features|sdk|src|packages|node_modules)\/.+)$/.exec(file.replace(/^.*\/node_modules\//, 'node_modules/'))?.[1] ?? path.basename(file)));
+    return head + Buffer.from(JSON.stringify({ ...rest, sources: short })).toString('base64');
+  });
+
 /** React as modules with names, which a browser can share between the window and all features. */
 async function shared(out: string): Promise<Record<string, string>> {
   // Inside this folder, where node_modules can be found.
@@ -67,6 +78,8 @@ export async function buildRelease(out: string, version: string, forDev = false)
   for (const name of Object.values(DOORS))
     await bundle({ entrypoints: [path.join(src, 'sdk', sdk[name]!)], outdir: path.join(out, 'sdk'), naming: `${name}.js`, target: name === 'core' || name === 'internal' ? 'node' : 'browser', external: SHARED });
 
+  if (isDev)
+    for (const name of [...new Bun.Glob('{window,sdk}/**/*.js').scanSync(out)]) writeFileSync(path.join(out, name), settled(readFileSync(path.join(out, name), 'utf8')));
   const files = [...new Bun.Glob('**/*').scanSync(path.join(out, 'window'))].sort();
   const windowHash = hashOf(...files.flatMap((name) => [name, readFileSync(path.join(out, 'window', name), 'utf8')]));
   const page = (map: Record<string, string>) =>
@@ -79,7 +92,7 @@ export async function buildRelease(out: string, version: string, forDev = false)
   const feature = (id: string) => path.join(out, 'features', id);
   // Bun names the files in comments, by the way from here to there. The same code has to be the same release, wherever it is built.
   const here = [out, realpathSync(out)].map((folder) => `${path.relative(process.cwd(), folder)}${path.sep}`);
-  const anywhere = (text?: string) => here.reduce((all, way) => all?.replaceAll(way, ''), text);
+  const anywhere = (text?: string) => here.reduce((all, way) => all?.replaceAll(way, ''), text && settled(text));
   for (const id of new Set(Object.values(products).flat())) {
     const built = await (isDev ? bunBuildForDev : bunBuild)(feature(id), {
       sdk: path.join(out, 'sdk'),

@@ -131,10 +131,16 @@ export default feature((v) => {
     return query === null ? [] : found;
   }
 
+  const sentFile = async (chat: string, file: string): Promise<string> => {
+    const response = await fetch(v.base.file(chat, file));
+    // Its words would go to the agent in place of the file.
+    if (!response.ok) throw new Error('A file of this message is not there any more');
+    return asBase64(await response.blob());
+  };
   /** What was sent, as it was written. */
   const draftOf = async (chat: Chat, { parts, chips = [] }: Message): Promise<Draft> => ({
     text: parts.map((p) => (p.type === 'text' ? p.text : '')).join(''),
-    chips: await Promise.all(chips.map(async (c): Promise<NewChip> => (c.kind === 'file' ? { kind: 'file', name: c.name, type: c.type, data: await asBase64(await (await fetch(v.base.file(chat.id, c.id))).blob()) } : c))),
+    chips: await Promise.all(chips.map(async (c): Promise<NewChip> => (c.kind === 'file' ? { kind: 'file', name: c.name, type: c.type, data: await sentFile(chat.id, c.id) } : c))),
   });
 
   /** After an answer that has failed: what may help. */
@@ -172,8 +178,12 @@ export default feature((v) => {
   /** Messages that wait until the agent has finished. */
   function Queue({ chat }: { chat: Chat }) {
     const take = async (id: string) => {
-      const draft = await draftOf(chat, chat.messages.find((m) => m.id === id)!);
-      if (await v.base.call<boolean>('chats.take', { chat: chat.id, message: id })) putBack(chat.id, draft);
+      try {
+        const draft = await draftOf(chat, chat.messages.find((m) => m.id === id)!);
+        if (await v.base.call<boolean>('chats.take', { chat: chat.id, message: id })) putBack(chat.id, draft);
+      } catch (error) {
+        problem.set({ chat: chat.id, text: (error as Error).message });
+      }
     };
     // The next one is on its way when nobody is being answered.
     if (!chat.run?.working || chat.waiting.length === 0) return null;

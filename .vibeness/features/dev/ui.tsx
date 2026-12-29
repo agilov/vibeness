@@ -37,7 +37,7 @@ export default feature((v) => {
           <Button size="sm" title="With a pretended agent and chats of its own. It opens in the browser" onClick={() => open(false)}>Open a sandbox</Button>
           {state.sandbox && <Button size="sm" variant="ghost" onClick={() => open(true)}>Start it over</Button>}
           <Button size="sm" variant="ghost" title="Agents and shells go on" onClick={() => void run('restart')}>Restart the core</Button>
-          <Button size="sm" variant="ghost" title="They keep the code they have begun with, so that a mistake does not take this chat away" onClick={() => void run('renew')}>Take the new Web DevTools</Button>
+          <Button size="sm" variant="ghost" title="They keep the code they have begun with, so that a mistake does not take this chat away. A change in src/base or src/devtools needs a new start of `bun run dev`" onClick={() => void run('renew')}>Take the new Web DevTools</Button>
         </div>
         {error && <p role="alert">{error}</p>}
       </div>

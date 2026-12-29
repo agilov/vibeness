@@ -86,7 +86,7 @@ const EVENTS: { [type in ChatEvent['type']]: Shape } = {
   copy: { of: id },
   'session-failed': { how: one('resume', 'load', 'fork', 'new') },
   options: { options: list(option, 100) },
-  agent: { agent: agentName },
+  agent: { agent: agentName, login: maybe(text(4_000)) },
   want: { option: id, value: id },
   'option-set': { option: id, value: id },
   'option-refused': { option: id, reason: line },
@@ -115,7 +115,7 @@ export function readJournalLine(value: unknown): JournalLine {
   };
 }
 
-const PICTURES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'text/plain'];
+const PICTURES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'text/plain', 'application/octet-stream'];
 /** What a window may be shown under its own address: nothing that a browser would run. */
 export function readFile(value: unknown, data: Buffer | null): { type: string; bytes: Buffer } {
   const { type } = fields({ type: one(...PICTURES) })(value);

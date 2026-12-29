@@ -108,7 +108,7 @@ test('the desktop: chat, tasks, features, a change of the core', async () => {
   await page.getByRole('button', { name: 'Needs attention' }).click();
   await page.locator('[data-feature=bad]').getByText('cannot draw').waitFor();
 
-  await page.keyboard.press('Meta+k');
+  await page.keyboard.press('ControlOrMeta+k');
   await page.getByRole('combobox', { name: 'Search' }).fill('shed');
   await page.getByRole('option').filter({ hasText: 'Tidy the shed' }).first().waitFor();
   await page.keyboard.press('Escape');

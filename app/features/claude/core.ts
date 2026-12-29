@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { AgentKind, askProgram, feature, findProgram, loginIn, PromptContext, type Account, type LoginOf } from '@vibeness/sdk/internal';
 import { listSessions, readSession } from './sessions.ts';
@@ -23,7 +23,8 @@ const MOST_RULES = 40_000;
 function rulesOf(folder: string): string {
   const read = (file: string, deep: number): string => {
     const at = path.join(folder, file);
-    if (path.relative(folder, at).startsWith('..') || !existsSync(at)) return '';
+    // A page can have the agent repeat it, so nothing from outside of the project, also not through a link.
+    if (!statSync(at, { throwIfNoEntry: false })?.isFile() || !realpathSync(at).startsWith(realpathSync(folder) + path.sep)) return '';
     return readFileSync(at, 'utf8').replace(/^@(\S+)[ \t]*$/gm, (line, other: string) => (deep > 0 ? read(other, deep - 1) || line : line));
   };
   return (read('CLAUDE.md', 3) || read('AGENTS.md', 3)).slice(0, MOST_RULES);
@@ -51,7 +52,7 @@ export default feature((v) => {
   }, { name: 'agent', order: -30 });
   // Without the settings of the user and the project, it does not read the rules of the project either. They are only words, so it is told them.
   v.add(PromptContext, (chat) => {
-    if (!chat.from || chat.agent !== 'claude.agent' || chat.messages.length > 0) return null;
+    if (!chat.from || chat.agent !== 'claude.agent' || chat.session !== null) return null;
     const rules = rulesOf(chat.folder);
     return rules && `The rules of this project (CLAUDE.md):\n\n${rules}`;
   }, { name: 'rules' });

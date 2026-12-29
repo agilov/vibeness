@@ -60,6 +60,6 @@ export default feature((v) => {
     }),
   }, { name: 'tools' });
   v.add(AgentTool, { description: 'How to make or change a tool of this project in Vibeness Web DevTools. Read it before you write one.', free: true, input: {}, run: () => `${GUIDE}\n\n${OLD}` }, { name: 'guide' });
-  v.add(PromptContext, (chat) => (chat.messages.length === 0 ? INTRO : null));
+  v.add(PromptContext, (chat) => (chat.session === null ? INTRO : null));
   v.add(PromptContext, (_, message) => (/^\s*\/vibe(\s|$)/.test(message) ? `\`/vibe\` is about the tools of this project in Web DevTools: make or change one as the user says. If they have said nothing more, ask what they would like, with two or three ideas for this project.\n\n${GUIDE}` : null), { name: 'vibe' });
 });
