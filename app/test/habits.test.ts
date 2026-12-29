@@ -299,20 +299,6 @@ for (const [name, kind] of [['webkit', webkit], ['chromium', chromium]] as const
     }
   }, 30_000);
 
-  test(`${name}: what the window has remembered under its former name is still there`, async () => {
-    const id = await chatIn('From before');
-    const { page } = await open();
-    await page.evaluate((chat) => {
-      localStorage.clear();
-      sessionStorage.clear();
-      sessionStorage.setItem('vibeness-next:chat', chat);
-    }, id);
-    await page.reload();
-    await page.locator('.desk-title').getByText('From before').waitFor();
-    expect(await page.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)].filter((key) => key.startsWith('vibeness-next')))).toEqual([]);
-    await page.close();
-  }, 20_000);
-
   test(`${name}: a page of the settings begins at its beginning`, async () => {
     const { page } = await open(1000, 420);
     await openSettings(page, 'Features');

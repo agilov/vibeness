@@ -1,4 +1,3 @@
-import './renamed.ts';
 import { useSyncExternalStore, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { FeatureInfo } from '../base/features.ts';
