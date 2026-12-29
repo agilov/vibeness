@@ -56,9 +56,9 @@ header { position: relative; z-index: 1; display: flex; justify-content: space-b
 
 .hero { flex: 1; position: relative; display: grid; align-items: center; padding-block: 4px clamp(12px, 4vh, 48px); }
 .pitch { position: relative; width: min(600px, 100%); }
-h1 { font-size: clamp(40px, min(4.7vw, 9.2vh), 68px); font-weight: 650; line-height: 1; letter-spacing: -.025em; }
-h1 s { color: var(--soft); white-space: nowrap; text-decoration: line-through var(--red) .07em; }
-h1 em { display: block; color: var(--red); font-style: normal; }
+h1 { font-size: clamp(44px, min(5.6vw, 9.2vh), 80px); font-weight: 650; line-height: 1; letter-spacing: -.025em; }
+h1 s { text-decoration: line-through var(--red) .08em; }
+h1 em { color: var(--red); font-style: normal; }
 .lead { margin-top: clamp(12px, 2.4vh, 24px); font-size: clamp(18px, 2.7vh, 22px); line-height: 1.4; }
 /* The band of the cap. */
 .install { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%; margin-top: clamp(16px, 3.2vh, 32px); padding: 8px 8px 8px 20px; background: linear-gradient(90deg, #e9a13b, var(--gold) 55%, #ffe3a6); border: 2px solid var(--ink); }
@@ -114,7 +114,7 @@ footer nav { display: flex; gap: 24px; }
   .pitch { width: auto; }
   .mark { position: static; translate: none; width: min(60%, 40vh - 160px); margin: 0 auto 4px; }
   .harnesses { display: none; }
-  h1 { font-size: clamp(30px, min(9.4vw, 6.4vh), 60px); }
+  h1 { font-size: clamp(34px, min(10.5vw, 6vh), 60px); }
   .lead { margin-top: 10px; font-size: 17px; }
   .install { width: 100%; margin-top: 14px; padding: 5px 5px 5px 14px; }
   pre { flex: 1; font-size: 14px; }
@@ -144,7 +144,7 @@ footer nav { display: flex; gap: 24px; }
     <g class="hat"><defs><linearGradient id="band" x1="163" y1="600" x2="671" y2="450" gradientUnits="userSpaceOnUse"><stop stop-color="#e9a13b"/><stop offset=".55" stop-color="#f3bd62"/><stop offset="1" stop-color="#ffe3a6"/></linearGradient><linearGradient id="tail" x1="365" y1="0" x2="600" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#7a1220" stop-opacity="0"/><stop offset="1" stop-color="#7a1220"/></linearGradient></defs><polygon points="222,184 364,139 314,282" fill="#e5484d"/><polygon points="364,139 532,232 314,282" fill="#f2686a"/><polygon points="222,184 160,283 314,282" fill="#d93a42"/><polygon points="160,283 210,314 314,282" fill="#a81f2d"/><polygon points="314,282 390,362 200,536" fill="#b82432"/><polygon points="200,536 390,362 470,443 163,550" fill="#93172a"/><polygon points="314,282 532,232 390,362" fill="#cc2f3a"/><polygon points="390,362 532,232 545,430 470,455" fill="#e04a4e"/><polygon points="532,232 606,405 545,430" fill="#bf2a36"/><polygon points="671,504 598,612 365,648 313,628" fill="#a5202f"/><polygon points="163,550 183,672 671,504 629,391" fill="url(#band)"/><g fill="none" stroke="#7a1220"><path d="M532 232 200 536M532 232 545 410M364 139 314 282" stroke-opacity=".45" stroke-width="4.2"/><path d="M222 184 364 139 532 232 314 282M314 282 222 184 160 283 210 314 314 282 200 536M222 184 470 443M532 232 608 397M163 550 629 391 671 504 183 672ZM671 504 598 612" stroke-width="11"/><path d="M598 612 365 648" stroke="url(#tail)" stroke-width="7.7"/></g></g>
   </svg>
   <div class="pitch">
-    <h1><s>Yet Another Harness</s> <em>Freedom</em></h1>
+    <h1>Yet another <s>harness</s>. <em>Freedom.</em></h1>
     <p class="lead">One app for all the coding agents you already use.<br>And it can vibecode itself.</p>
     <div class="install" id="install">
       <pre tabindex="0"><code>curl -fsSL https://vibeness.app/install.sh | bash</code></pre>
