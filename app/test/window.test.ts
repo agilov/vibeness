@@ -145,7 +145,6 @@ test('the panel on a page: chat, picked element, tools', async () => {
   await panel.getByRole('button', { name: /^Tools/ }).click();
   await panel.getByRole('button', { name: 'Greeted 0 times' }).click();
   await panel.getByRole('button', { name: 'Greeted 1 times' }).waitFor();
-  await panel.getByLabel('Page').getByText('A page').waitFor();
   await shot(page, 'panel-tools');
   expect(problems).toEqual([]);
   site.stop();

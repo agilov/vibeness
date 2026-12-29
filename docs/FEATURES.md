@@ -318,7 +318,7 @@ A second window with another list of features (`products.json`), and not a secon
 | Features are built by | Bun | the Vite of the project |
 | Frame | `desktop` | `panel` |
 | Only there | sidebar, search, tasks | `page`: picking elements, pictures, the hands of the agent; `deck`: tools of the project |
-| The same | kernel, base, chat, composer, `changes` (what an answer has changed, with undo), notes | |
+| The same | kernel, base, chat, composer, `changes` (what an answer has changed, with undo) | |
 | Features of the project | *planned* | yes |
 
 **The feed is that of today's desktop**: plan, thoughts and tools in one line, diffs, Markdown, pictures, subagents. It is an ordinary

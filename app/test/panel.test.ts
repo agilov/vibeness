@@ -83,6 +83,13 @@ test('the header: chats with new, rename, remove and undo; the window around it'
   const { panel, page, home, say, shot, box, problems, end } = await begin('header');
   await panel.getByRole('heading', { name: 'What’s up next?' }).waitFor();
   await shot('empty');
+  // Nothing comes along: every tool there is belongs to the project.
+  await panel.getByRole('button', { name: 'Tools', exact: true }).click();
+  const deck = panel.getByRole('dialog', { name: 'Tools' });
+  await deck.getByRole('button', { name: /^Make a tool for this project/ }).waitFor();
+  await shot('deck-empty');
+  expect(await deck.getByRole('region').count()).toBe(0);
+  await deck.getByRole('button', { name: 'Close the tools' }).click();
   await say('first', 'first (1)');
   await panel.getByRole('button', { name: 'New chat' }).click();
   await panel.getByRole('heading', { name: 'What’s up next?' }).waitFor();
@@ -190,10 +197,10 @@ test('a tool that is written into the project is there at once; a broken one say
   writeFeature(tools, 'syntax', { 'ui.tsx': 'export default (' }, { name: 'Syntax' });
   writeFeature(tools, 'starts', { 'core.ts': 'export default () => { throw new Error("no database"); };', ...TOOL('Never') }, { name: 'Starts' });
   writeFeature(tools, 'draws', { 'ui.tsx': `import { feature } from '@vibeness/sdk/window'; import { Card } from '@vibeness/sdk/window'; export default feature((v) => v.add(Card, { title: 'Draws', render: () => { throw new Error('no theme'); } }, { name: 'card' }));` }, { name: 'Draws' });
-  writeFeature(tools, 'notes', TOOL('Other'), { name: 'My notes' });
+  writeFeature(tools, 'voice', TOOL('Other'), { name: 'My voice' });
   await deck.getByRole('region', { name: 'Syntax' }).getByText(/ui\.tsx/).waitFor();
   await deck.getByRole('region', { name: 'Draws' }).getByText('no theme').waitFor();
-  await deck.getByRole('region', { name: 'My notes' }).getByText('There is a feature notes already').waitFor();
+  await deck.getByRole('region', { name: 'My voice' }).getByText('There is a feature voice already').waitFor();
   // Its half in the page works, the one in the dev server does not.
   await deck.getByRole('alert').getByText('no database').waitFor();
   await shot('deck');
@@ -213,9 +220,9 @@ test('a tool that is written into the project is there at once; a broken one say
   expect(heard.tools.map((t: any) => [t.id, t.state, (t.error ?? '').slice(0, 200)])).toEqual([
     ['counter', 'works', ''],
     ['draws', 'broken', expect.stringContaining('no theme')],
-    ['project:notes', 'broken', expect.stringContaining('notes already')],
     ['starts', 'broken', 'no database'],
     ['syntax', 'broken', expect.stringMatching(/ui\.tsx:1/)],
+    ['project:voice', 'broken', expect.stringContaining('voice already')],
   ]);
   expect(JSON.stringify(heard)).not.toContain(site.token);
   expect(heard.tools[0].files).toBe('.vibeness/local/features/counter');

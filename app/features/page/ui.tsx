@@ -1,6 +1,5 @@
 import { Camera, Crop, Crosshair, X } from 'lucide-react';
-import { useState } from 'react';
-import { AboveComposer, Card, cell, CHIP, ComposerAction, ComposerMenu, derived, feature, IconButton, isMac, ToolLook, useLive, type NewChip } from '@vibeness/sdk/window/internal';
+import { AboveComposer, cell, CHIP, ComposerAction, ComposerMenu, derived, feature, IconButton, isMac, ToolLook, useLive, type NewChip } from '@vibeness/sdk/window/internal';
 import { BeforeSend } from '@vibeness/sdk/window/preview';
 import './page.css';
 
@@ -176,17 +175,11 @@ export default feature((v) => {
       </p>
     );
   }
-  function About() {
-    const [title] = useState(() => window.parent.document.title);
-    const folder = useLive(v.app.folder);
-    return <p style={{ margin: 0, overflowWrap: 'anywhere' }}>{title}<br /><small>{folder}</small></p>;
-  }
   v.add(ComposerAction, Pick);
   v.add(AboveComposer, Trouble);
   v.add(ComposerMenu, { title: 'Pick an element', icon: Crosshair, key: 'e', run: pick }, { name: 'pick', order: -3 });
   v.add(ComposerMenu, { title: 'Attach page screenshot', icon: Camera, run: () => say({ picture: 'page' }) }, { name: 'picture', order: -2 });
   v.add(ComposerMenu, { title: 'Screenshot area', icon: Crop, run: () => say({ picture: 'area' }) }, { name: 'area', order: -1 });
-  v.add(Card, { title: 'Page', render: About }, { name: 'card' });
   const toolOf = ({ name, title }: { name?: string; title: string }) => DOING[TOOL.exec(name ?? '')?.[1] ?? ''] ?? DOING[TOOL.exec(title)?.[1] ?? ''];
   v.add(ToolLook, { match: (call) => toolOf(call) !== undefined, label: (call) => toolOf(call)! });
 });

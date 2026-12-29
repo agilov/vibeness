@@ -1,9 +1,8 @@
 import { Button, Input } from '@vibeness/ui';
 import { StickyNote, X } from 'lucide-react';
 import { useState } from 'react';
-import { Card, feature, Panel, useLive } from '@vibeness/sdk/window';
+import { feature, Panel, useLive } from '@vibeness/sdk/window';
 
-/** Shows in the desktop and on a page. Where one of the two frames is missing, nobody reads that addition. */
 export default feature((v) => {
   function View() {
     const notes = useLive(v.live<string[]>('all')) ?? [];
@@ -21,5 +20,4 @@ export default feature((v) => {
     );
   }
   v.add(Panel, { title: 'Notes', icon: StickyNote, render: View }, { name: 'panel', order: 2 });
-  v.add(Card, { title: 'Notes', render: View }, { name: 'card' });
 });

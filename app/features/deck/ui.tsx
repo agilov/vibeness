@@ -165,7 +165,7 @@ export default feature((v) => {
     return (
       <div className="deck-buttons">
         <button type="button" className="deck-chip" data-fresh={news !== null} aria-expanded={now !== null} title={broken ? 'A tool does not work' : 'Tools of this project'} onClick={() => open.set(now ? null : {})}>
-          <Wrench size={12} /><span>Tools</span> <small data-broken={broken}>{all.length}</small>
+          <Wrench size={12} /><span>Tools</span>{all.length > 0 && <small data-broken={broken}>{all.length}</small>}
         </button>
         {chips.map((card) => <Chip key={card.key} card={card} />)}
       </div>
@@ -241,7 +241,7 @@ export default feature((v) => {
       <div className="deck-back" onClick={(e) => e.target === e.currentTarget && close()}>
         <div className="deck" role="dialog" aria-label="Tools">
           <header>
-            <Wrench size={14} /><h2>Tools</h2><small>{all.length}</small>
+            <Wrench size={14} /><h2>Tools</h2><small>{all.length || ''}</small>
             <Button size="sm" variant="outline" onClick={make}><Plus size={13} /> New tool</Button>
             <button type="button" className="deck-icon" aria-label="Close the tools" title="Close (Esc)" onClick={close}><X size={14} /></button>
           </header>
