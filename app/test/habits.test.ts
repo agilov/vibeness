@@ -222,6 +222,28 @@ for (const [name, kind] of [['webkit', webkit], ['chromium', chromium]] as const
     }
   }, 40_000);
 
+  test(`${name}: beside Web DevTools, too, however wide the panel was made`, async () => {
+    const { page } = await open(1512, 800);
+    await openChat(page, 'Asks');
+    await openPanel(page, 'Tasks');
+    const grip = page.getByRole('separator', { name: 'Width of the panel' });
+    for (let i = 0; i < 30; i++) await grip.press('ArrowLeft');
+    // As they make room for themselves (devtools/page/shell.ts).
+    const dock = (style: string) => page.evaluate((to) => void (document.documentElement.style.cssText = to), `box-sizing: border-box; ${style}`);
+    const widthOf = async (what: string) => (await page.locator(what).boundingBox())!.width;
+    for (const [side, taken] of [['right', 400], ['left', 400], ['right', 700]] as const) {
+      await dock(`padding-${side}: ${taken}px`);
+      await until('the window to follow', async () => Math.abs((await widthOf('.desk')) - (1512 - taken)) < 1 && (await widthOf('.desk-chat')) >= 319);
+      expect(await widthOf('.desk-panel')).toBeGreaterThanOrEqual(299);
+    }
+    // The settings are in the middle of the window, and not of the browser.
+    await dock('padding-right: 400px');
+    await openSettings(page, 'Features');
+    const [all, box] = [(await page.locator('.desk').boundingBox())!, (await page.getByRole('dialog', { name: 'Settings' }).boundingBox())!];
+    expect(Math.abs(box.x + box.width / 2 - all.width / 2)).toBeLessThan(2);
+    await page.close();
+  }, 30_000);
+
   test(`${name}: the end of a chat stays in sight, whatever comes below it later`, async () => {
     const id = await chatIn('Long');
     for (let i = 0; i < 3; i++) await running.say(`many lines\n${'and more\n'.repeat(20)}`, id);

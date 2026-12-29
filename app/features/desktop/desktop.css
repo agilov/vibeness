@@ -2,7 +2,8 @@
 .desk {
   --top: 36px;
   /* However wide it was made, something of the chat stays beside it. */
-  --panel: max(300px, min(var(--own-panel, clamp(320px, 34vw, 600px)), 100vw - var(--side) - 320px));
+  --panel: max(300px, min(var(--own-panel, clamp(320px, var(--room) * 0.34, 600px)), var(--room) - var(--side) - 320px));
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -159,7 +160,7 @@
 
 /* ─── The settings ─── */
 /* Below the search (90), which opens above them, too. */
-.desk-set { position: fixed; z-index: 75; inset: 0; display: flex; align-items: center; justify-content: center; padding: 48px 32px 32px; }
+.desk-set { position: absolute; z-index: 75; inset: 0; display: flex; align-items: center; justify-content: center; padding: 48px 32px 32px; }
 .desk-set[data-beside='true'] { right: var(--panel); padding: 48px 16px 16px; }
 /* Not around the box: a filter would hold what is fixed inside of it. */
 .desk-set-back { position: absolute; inset: 0; background: var(--scrim); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
@@ -188,9 +189,7 @@
 .desk-count { min-width: 16px; margin-left: auto; padding: 0 4px; border-radius: var(--radius-sm); background: var(--accent); color: var(--on-accent); font-size: var(--font-size-2xs); line-height: 16px; text-align: center; }
 
 /* Not enough room for three, so the sidebar goes while a panel is open. */
-@media (max-width: 960px) {
-  .desk { --panel: min(var(--own-panel, 400px), 45vw); }
-}
+.desk[data-tight='true'] { --panel: min(var(--own-panel, 400px), var(--room) * 0.45); }
 
 /* A right click on something of a feature, and what comes of it. */
 .desk-off-menu { position: fixed; z-index: 90; width: max-content; max-width: 280px; }

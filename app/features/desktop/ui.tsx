@@ -19,12 +19,16 @@ export default feature((v) => {
   /** 0 when it is folded away. */
   const width = v.kept('width', 270);
   let wide = width.get() || 270;
+  /** Where the window is drawn. Web DevTools may stand beside it, so that is not all of the browser. */
+  const edges = () => document.body.getBoundingClientRect();
+  const room = cell(Math.round(edges().width));
+  /** Not enough for three, however narrow they are. */
+  const isTight = derived(() => room.get() <= 960);
   /** There is no room for the sidebar, the chat and a panel. */
-  const room = cell(window.innerWidth);
-  const isNarrow = derived(() => room.get() <= 960 || room.get() < (width.get() || wide) + LEAST_PANEL + LEAST_CHAT);
-  const onSize = () => room.set(window.innerWidth);
-  window.addEventListener('resize', onSize);
-  v.onStop(() => window.removeEventListener('resize', onSize));
+  const isNarrow = derived(() => isTight.get() || room.get() < (width.get() || wide) + LEAST_PANEL + LEAST_CHAT);
+  const sizes = new ResizeObserver(() => room.set(Math.round(edges().width)));
+  sizes.observe(document.body);
+  v.onStop(() => sizes.disconnect());
   /** The panel is what was opened last, so the sidebar gives way. */
   const givesWay = () => isNarrow.get() && panel.get() !== null;
   const fold = () => {
@@ -35,7 +39,7 @@ export default feature((v) => {
   const setWidth = (next: number) => width.set((wide = Math.round(Math.min(480, Math.max(200, next)))));
   /** 0 until the user has moved its edge: then the window decides. */
   const panelWidth = v.kept('panel-width', 0);
-  const setPanelWidth = (next: number) => panelWidth.set(Math.round(Math.min(window.innerWidth * 0.7, Math.max(300, next))));
+  const setPanelWidth = (next: number) => panelWidth.set(Math.round(Math.min(room.get() * 0.7, Math.max(300, next))));
 
   const newChat = () => {
     // Whoever asks for a chat has had enough of the first steps.
@@ -94,7 +98,7 @@ export default feature((v) => {
 
   /** A line that can be dragged, or moved with the arrow keys. */
   function Edge({ side, label, now, set, onDoubleClick }: { side: 'left' | 'right'; label: string; now: number; set(width: number): void; onDoubleClick(): void }) {
-    const at = (e: PointerEvent) => (side === 'left' ? e.clientX : window.innerWidth - e.clientX);
+    const at = (e: PointerEvent) => (side === 'left' ? e.clientX - edges().left : edges().right - e.clientX);
     const drop = (e: PointerEvent<HTMLDivElement>) => delete e.currentTarget.dataset.dragging;
     return (
       <div
@@ -107,7 +111,8 @@ export default feature((v) => {
           const step = { ArrowLeft: -20, ArrowRight: 20 }[e.key];
           if (!step) return;
           e.preventDefault();
-          set((now || e.currentTarget.parentElement!.offsetWidth) + (side === 'left' ? step : -step));
+          // It may be narrower than it was made.
+          set(e.currentTarget.parentElement!.offsetWidth + (side === 'left' ? step : -step));
         }}
       />
     );
@@ -286,9 +291,11 @@ export default feature((v) => {
     const current = now ? pages.get(now) : undefined;
     const isCovered = current !== undefined;
     const narrow = useLive(isNarrow);
+    const tight = useLive(isTight);
+    const all = useLive(room);
     const side = folded || (narrow && open !== null) ? 0 : width.get() || wide;
     return (
-      <div className="desk" style={{ '--side': `${side}px`, ...(ownWidth > 0 && { '--own-panel': `${ownWidth}px` }) } as CSSProperties}>
+      <div className="desk" data-tight={tight} style={{ '--room': `${all}px`, '--side': `${side}px`, ...(ownWidth > 0 && { '--own-panel': `${ownWidth}px` }) } as CSSProperties}>
         <TopBar side={side} hasTitle={chatId !== null} isCovered={isCovered} />
         <div className="desk-body">
           <Side width={side} isCovered={isCovered} />
