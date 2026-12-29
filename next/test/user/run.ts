@@ -7,7 +7,7 @@
  * Agents may only do there what `rules.ts` lets the user allow. Claude is also kept from writing elsewhere by the system.
  */
 import { spawn } from 'node:child_process';
-import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statfsSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { chromium, webkit } from 'playwright';
@@ -34,6 +34,10 @@ if (option('app') || !existsSync(app)) {
 }
 
 // ── The place ──
+
+// What the agents need is fetched once for all: half a gigabyte for each.
+const { bavail, bsize } = statfsSync(REAL);
+if (bavail * bsize < 5e9) throw new Error('There is too little room on the disk');
 
 rmSync(root, { recursive: true, force: true });
 const home = path.join(root, 'home');
@@ -107,7 +111,7 @@ stub('osascript', `#!/bin/sh\necho "dialog" >> ${out}/opened.log\nsleep 0.4\nech
 const box = path.join(root, 'box.sb');
 writeFileSync(
   box,
-  `(version 1)\n(allow default)\n(deny file-write* (subpath "${REAL}"))\n(allow file-write* (subpath "${root}"))\n(deny file-read* (subpath "${REAL}/Documents") (subpath "${REAL}/Desktop") (subpath "${REAL}/Downloads") (subpath "${REAL}/.ssh") (subpath "${REAL}/.claude") (subpath "${REAL}/.vibeness-next") (subpath "${REAL}/.vibeness"))\n(allow file-read* (subpath "${app}"))\n(deny process-exec (literal "/usr/bin/open") (literal "/usr/bin/osascript"))\n`,
+  `(version 1)\n(allow default)\n(deny file-write* (subpath "${REAL}"))\n(allow file-write* (subpath "${root}") (subpath "${ALL}/npm"))\n(deny file-read* (subpath "${REAL}/Documents") (subpath "${REAL}/Desktop") (subpath "${REAL}/Downloads") (subpath "${REAL}/.ssh") (subpath "${REAL}/.claude") (subpath "${REAL}/.vibeness-next") (subpath "${REAL}/.vibeness"))\n(allow file-read* (subpath "${app}"))\n(deny process-exec (literal "/usr/bin/open") (literal "/usr/bin/osascript"))\n`,
 );
 
 // ── The program ──
@@ -140,7 +144,7 @@ const command = person.web
 const [first, ...rest] = person.agents.includes('codex') ? command : ['/usr/bin/sandbox-exec', '-f', box, ...command];
 const program = spawn(first!, rest, {
   cwd: person.web ? shop : work,
-  env: { HOME: home, USER: os.userInfo().username, LOGNAME: os.userInfo().username, PATH: `${root}/bin:/usr/bin:/bin:/usr/sbin:/sbin`, TMPDIR: path.join(root, 'tmp'), SHELL: '/bin/zsh', LANG: 'en_US.UTF-8', VIBENESS_CLOUD_URL: 'http://127.0.0.1:9' },
+  env: { HOME: home, USER: os.userInfo().username, LOGNAME: os.userInfo().username, PATH: `${root}/bin:/usr/bin:/bin:/usr/sbin:/sbin`, TMPDIR: path.join(root, 'tmp'), SHELL: '/bin/zsh', LANG: 'en_US.UTF-8', VIBENESS_CLOUD_URL: 'http://127.0.0.1:9', npm_config_cache: path.join(ALL, 'npm') },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 let printed = '';
