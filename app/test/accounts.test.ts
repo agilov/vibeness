@@ -90,6 +90,9 @@ test('each agent says who is signed in, for each profile', async () => {
   await expect(owner.call('agents.account', { agent: 'nobody.agent' })).rejects.toThrow('nobody');
   const project = new Remote(running.url, running.core.admit({ kind: 'project', folder: home }));
   await expect(project.call('agents.account', { agent: 'claude.agent' })).rejects.toThrow('owner');
+  // Whether, and not who.
+  const trusted = new Remote(running.url, running.core.admit({ kind: 'project', folder: home, answers: true }));
+  expect(Object.keys(await trusted.call('agents.account', { agent: 'claude.agent' }))).toEqual(['signedIn']);
 });
 
 test('a key of the computer counts only where the login of the computer does', async () => {

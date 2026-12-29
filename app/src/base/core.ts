@@ -865,10 +865,13 @@ export class Core {
     this.offer(null, 'agents.account', {
       feature: null,
       run: ({ agent }: { agent: string }, client, profile) => {
-        if (client.kind !== 'owner') throw new Refused(403, 'Only in the window of the owner');
+        // A page whose scripts may use the agent anyway hears whether, and not who.
+        const isTrusted = client.kind === 'project' && client.answers === true;
+        if (client.kind !== 'owner' && !isTrusted) throw new Refused(403, 'Only in the window of the owner');
         const { feature, value } = this.kindOf(agent);
         // One that fails or is late does not know, such as while the folder of the login is not chosen.
-        return within(10_000, Promise.resolve().then(() => value.account?.(this.loginOf(feature, profile)))).catch(() => null);
+        const account = within(10_000, Promise.resolve().then(() => value.account?.(this.loginOf(feature, profile)))).catch(() => null);
+        return isTrusted ? account.then((known) => known && { signedIn: known.signedIn }) : account;
       },
     });
     this.offer(null, 'chats.create', {

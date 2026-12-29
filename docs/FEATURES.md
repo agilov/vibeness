@@ -348,7 +348,7 @@ Code of the page can get at the key of the panel. That is why it opens one proje
 - **What a page may do with files is what cannot do harm:** `project.place`, `remove` and `restore` take the id of a feature that is there and never a path.
   It renames and removes only chats that a page has begun, and brings back only those.
 - **An error that nobody catches** in a tool is shown at the tool, and the dev server goes on (`Core.blame`). Every other error ends it as it would without us.
-- **A page is not told who is signed in.** Before the first chat the panel says how to install an agent and what to type to sign in.
+- **A page is not told who is signed in**, unless it is trusted (`trustPage`): that one hears whether, and not who. Before the first chat the panel says how to install an agent and what to type to sign in.
 
 **Undo** (`features/changes`) must never cost anybody their work:
 
