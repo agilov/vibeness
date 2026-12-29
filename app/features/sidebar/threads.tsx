@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronRight, FolderPlus, ListFilter, MoreHorizontal, Trash2 } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type KeyboardEvent, type MouseEvent } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { All, type AgentInfo, type ChatSummary, type Entry } from '@vibeness/sdk/window/internal';
 import { INDENT, useDrag } from './drag.ts';
 import type { Row } from './drop.ts';
@@ -135,8 +135,9 @@ export function Threads({ chats, agents, marks, layout, change, chat: active, su
     const fold = (folded: boolean) => change((now) => editGroup(now, row.id, { folded }));
     const by = e.key === 'ArrowUp' ? -1 : 1;
     if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-      change((now) => step(now, row.id, by));
-      requestAnimationFrame(() => focusRow(row.id));
+      // At once: a row that moves loses the focus, and the next key would go nowhere.
+      flushSync(() => change((now) => step(now, row.id, by)));
+      focusRow(row.id);
     } else if (e.altKey || e.metaKey || e.ctrlKey) return;
     else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') focusLine(e.currentTarget, by);
     else if (e.key === 'ArrowRight' && row.group && !row.open) fold(false);
