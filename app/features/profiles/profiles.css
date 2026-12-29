@@ -3,10 +3,11 @@
 .prof kbd, .prof-popover kbd { padding: 1px 6px; border: 1px solid var(--border); border-radius: var(--radius-xs); background: var(--bg-hover); color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--font-size-2xs); line-height: var(--leading-2xs); font-weight: 600; letter-spacing: 0; text-transform: none; }
 
 /* ─── In the top bar ─── */
-.prof-menu { position: relative; }
-.prof-button { display: inline-flex; align-items: center; justify-content: center; width: var(--control-sm); height: var(--control-sm); padding: 0; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; cursor: pointer; transition: background 0.12s ease, border-color 0.12s ease; }
-.prof-button:hover, .prof-button[aria-expanded='true'] { border-color: var(--border); background: var(--bg-hover); }
-.prof-button .prof-dot { width: 12px; height: 12px; }
+/* The name gives way to the buttons beside it; the mark always stays. */
+.prof-menu { position: relative; top: 1px; min-width: var(--control-sm); }
+.prof-button { display: flex; align-items: center; gap: 6px; max-width: 100%; height: var(--control-sm); padding: 0 4px; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); font-size: var(--font-size-sm); line-height: var(--leading-sm); font-weight: 500; cursor: pointer; transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease; }
+.prof-button:hover, .prof-button[aria-expanded='true'] { border-color: var(--border); background: var(--bg-hover); color: var(--text-primary); }
+.prof-label { min-width: 0; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .prof-popover { position: absolute; z-index: 70; top: calc(100% + 6px); left: 0; display: flex; flex-direction: column; gap: 2px; min-width: 214px; padding: 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-popover); box-shadow: var(--shadow-popover); }
 .prof-popover > header { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 6px; color: var(--text-muted); font-size: var(--font-size-xs); line-height: var(--leading-xs); font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
 .prof-line { position: relative; display: flex; align-items: center; border-radius: var(--radius-sm); color: var(--text-secondary); }

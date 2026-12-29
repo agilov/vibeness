@@ -49,7 +49,7 @@ export default feature((v) => {
     if (!own) return null;
     return (
       <div className="prof-menu" ref={ref}>
-        <button type="button" className="prof-button" aria-label={`Profile: ${own.name}`} title={`${own.name} (${KEYS} goes on to the next)`} aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}><Mark {...own} /></button>
+        <button type="button" className="prof-button" aria-label={`Profile: ${own.name}`} title={`${own.name} (${KEYS} goes on to the next)`} aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}><Mark {...own} /><span className="prof-label">{own.name}</span></button>
         {isOpen && (
           <div className="prof-popover" role="menu" aria-label="Profiles">
             <header><span>Profiles</span><kbd>{KEYS}</kbd></header>
