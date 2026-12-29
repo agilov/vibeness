@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "picture": "bun picture/make.ts",
+    "demo": "bun picture/demo.ts",
     "deploy": "wrangler deploy",
     "deploy:old-address": "wrangler deploy --config old-address/wrangler.jsonc"
   },

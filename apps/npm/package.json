@@ -1,7 +1,7 @@
 {
   "name": "vibeness",
   "version": "0.2.0",
-  "description": "Not another harness. Freedom. One app for the coding agents you already use: `npx vibeness` installs it.",
+  "description": "Yet another harness? Freedom. One app for the coding agents you already use: `npx vibeness` installs it.",
   "license": "MIT",
   "type": "module",
   "homepage": "https://vibeness.app",

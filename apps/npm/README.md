@@ -1,6 +1,6 @@
 # Vibeness
 
-**Not another harness. Freedom.** One app for the coding agents you already use: Claude Code, Codex, Antigravity and more.
+**~~Yet another harness~~ Freedom.** One app for the coding agents you already use: Claude Code, Codex, Antigravity and more.
 
 ```bash
 npx vibeness

@@ -28,22 +28,31 @@ a:hover { text-decoration-color: currentColor; }
 code { font-family: var(--mono); font-size: .88em; }
 :focus-visible { outline: 2px solid var(--red); outline-offset: 4px; }
 
-header { position: relative; z-index: 1; display: flex; justify-content: space-between; align-items: center; padding-block: 24px; }
+/* Everything is on the first screen, also on a small one. */
+body { display: flex; flex-direction: column; min-height: 100svh; }
+main { flex: 1; display: flex; flex-direction: column; }
+header { position: relative; z-index: 1; display: flex; justify-content: space-between; align-items: center; padding-block: clamp(12px, 2.4vh, 24px); }
 .brand { display: flex; align-items: center; gap: 12px; font-size: 21px; font-weight: 600; text-decoration: none; }
 
-.hero { position: relative; display: grid; align-items: center; min-height: 640px; padding-block: 32px 96px; }
+.hero { flex: 1; position: relative; display: grid; align-items: center; padding-block: 4px clamp(12px, 4vh, 48px); }
 .pitch { position: relative; width: min(600px, 100%); }
-h1 { font-size: clamp(44px, 6.4vw, 80px); font-weight: 650; line-height: 1; letter-spacing: -.025em; }
-h1 em { color: var(--red); font-style: normal; }
-.lead { margin-top: 24px; font-size: 22px; }
+h1 { font-size: clamp(40px, min(4.7vw, 9.2vh), 68px); font-weight: 650; line-height: 1; letter-spacing: -.025em; }
+h1 s { color: var(--soft); white-space: nowrap; text-decoration: line-through var(--red) .07em; }
+h1 em { display: block; color: var(--red); font-style: normal; }
+.lead { margin-top: clamp(12px, 2.4vh, 24px); font-size: clamp(18px, 2.7vh, 22px); line-height: 1.4; }
 /* The band of the cap. */
-.install { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%; margin-top: 32px; padding: 8px 8px 8px 20px; background: linear-gradient(90deg, #e9a13b, var(--gold) 55%, #ffe3a6); border: 2px solid var(--ink); }
-pre { overflow-x: auto; padding-block: 8px; color: var(--ink); font-size: 16.5px; font-weight: 500; }
-button { flex: none; min-width: 84px; padding: 8px 16px; border: 0; background: var(--ink); color: var(--ground); font: 600 16px/1.5 Saira, sans-serif; cursor: pointer; }
+.install { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%; margin-top: clamp(16px, 3.2vh, 32px); padding: 8px 8px 8px 20px; background: linear-gradient(90deg, #e9a13b, var(--gold) 55%, #ffe3a6); border: 2px solid var(--ink); }
+pre { overflow-x: auto; padding-block: 6px; color: var(--ink); font-size: 16.5px; font-weight: 500; }
+button { flex: none; min-width: 84px; padding: 7px 16px; border: 0; background: var(--ink); color: var(--ground); font: 600 16px/1.5 Saira, sans-serif; cursor: pointer; }
 button:hover { background: var(--red); }
-.note { margin-top: 16px; font-size: 16px; }
+.more { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 16px; }
+.watch { display: inline-flex; align-items: center; gap: 10px; padding: 10px 20px; border: 2px solid var(--ink); font-weight: 600; text-decoration: none; }
+.watch svg { color: var(--red); }
+.watch:hover { background: var(--ink); color: var(--ground); }
+.watch:hover svg { color: var(--gold); }
+.note { font-size: 15px; line-height: 1.45; }
 .note code { color: var(--ink); }
-.mark { position: absolute; top: 47%; right: max(-8%, (1120px - 100vw) / 2); width: min(660px, 50vw + 10px); translate: 0 -50%; overflow: visible; }
+.mark { position: absolute; top: 50%; right: max(-8%, (1120px - 100vw) / 2); width: min(660px, 50vw + 10px, 78vh); translate: 0 -50%; overflow: visible; }
 .rules line { stroke: var(--red); stroke-opacity: .28; stroke-width: 2; stroke-dasharray: 1; }
 .harnesses text { font: 500 23px Saira, sans-serif; fill: var(--soft); }
 
@@ -56,29 +65,45 @@ button:hover { background: var(--red); }
 @keyframes draft { from { stroke-dashoffset: 1; } }
 @keyframes fold { from { opacity: 0; } }
 
-.points { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px 48px; padding: 0; list-style: none; }
-.points li { padding-top: 16px; border-top: 2px solid var(--red); }
-.points h2 { font-size: 21px; font-weight: 600; line-height: 1.25; }
-.points p { margin-top: 8px; font-size: 17px; }
+.points { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); gap: clamp(10px, 2vh, 20px) 40px; padding: 0; list-style: none; }
+.points li { padding-top: clamp(6px, 1.2vh, 10px); border-top: 2px solid var(--red); }
+.points h2 { font-size: 18px; font-weight: 600; line-height: 1.3; }
+.points p { margin-top: 2px; font-size: 15px; line-height: 1.4; }
 
-figure { margin-top: 80px; }
-figure img { display: block; width: 100%; height: auto; border-radius: 12px; box-shadow: 0 24px 60px -24px #3b0b1380; }
-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 32px; margin-top: 64px; padding-block: 24px; border-top: 1px solid var(--rule); font-size: 16px; }
+footer { display: flex; justify-content: space-between; gap: 8px 32px; margin-top: clamp(10px, 2vh, 20px); padding-block: 8px; border-top: 1px solid var(--rule); font-size: 14px; }
 footer nav { display: flex; gap: 24px; }
 
-/* Beside each other, the hat and the command need this much. */
+.film { width: min(1200px, 100vw - 48px, (100vh - 96px) * 1.6); max-width: none; max-height: none; padding: 0; border: 2px solid var(--ink); background: #131318; color: #fff8ec; overflow: visible; }
+.film::backdrop { background: #3b0b13d9; }
+.film video { display: block; width: 100%; aspect-ratio: 8 / 5; }
+.film p { position: absolute; inset: 0; display: grid; place-items: center; }
+.film p[hidden] { display: none; }
+.film form { position: absolute; top: -44px; right: -2px; }
+.film small { position: absolute; top: calc(100% + 8px); left: 0; font-size: 14px; line-height: 1.4; }
+.film button { min-width: 40px; height: 40px; padding: 0; background: none; font-size: 28px; line-height: 1; }
+
+/* The hat takes what the command leaves. */
 @media (max-width: 1160px) {
-  .hero { min-height: 0; padding-block: 8px 72px; }
-  .mark { position: static; translate: none; width: min(74%, 440px); margin: 0 auto 24px; }
-  .pitch { width: auto; }
+  .mark { right: -16px; width: min(100vw - 590px, 78vh); }
+  .harnesses text { font-size: 30px; }
 }
 @media (max-width: 860px) {
   body { font-size: 17px; }
-  .hero { padding-bottom: 56px; }
-  .harnesses text { font-size: 30px; }
-  .lead { margin-top: 16px; font-size: 20px; }
-  .install { width: 100%; padding-left: 16px; }
-  pre { flex: 1; font-size: 15px; }
-  .points { grid-template-columns: minmax(0, 1fr); gap: 28px; }
-  figure { margin-top: 56px; }
+  header { padding-block: 10px; }
+  .hero { align-content: center; padding-block: 0 12px; }
+  .pitch { width: auto; }
+  .mark { position: static; translate: none; width: min(60%, 40vh - 160px); margin: 0 auto 4px; }
+  .harnesses { display: none; }
+  h1 { font-size: clamp(30px, min(9.4vw, 6.4vh), 60px); }
+  .lead { margin-top: 10px; font-size: 17px; }
+  .install { width: 100%; margin-top: 14px; padding: 5px 5px 5px 14px; }
+  pre { flex: 1; font-size: 14px; }
+  .more { gap: 6px 16px; margin-top: 10px; }
+  .watch { padding: 7px 16px; }
+  .note { font-size: 13px; }
+  .points { grid-template-columns: 1fr 1fr; gap: 5px 16px; }
+  .points li { padding-top: 3px; }
+  .points h2 { font-size: 13.5px; text-wrap: wrap; }
+  .points p { display: none; }
+  footer { margin-top: 6px; padding-block: 5px; font-size: 13px; }
 }
