@@ -12,19 +12,21 @@ const folder = path.join(import.meta.dir, '../test');
 const wanted = process.argv.slice(2);
 const suites = [...new Bun.Glob('*.test.ts').scanSync(folder)].map((name) => name.replace('.test.ts', '')).filter((name) => wanted.length === 0 || wanted.includes(name)).sort();
 const LONGEST_MS = 5 * 60_000;
+/** Each has its own second try: one that never came back says nothing about whether it works. */
+const late = new Set<string>();
 const tried = new Set<string>();
 let failed = 0;
 const next = async (): Promise<void> => {
   const name = suites.shift();
   if (!name) return;
-  let late = false;
+  let isLate = false;
   const child = Bun.spawn([process.execPath, 'test', '--timeout', '20000', path.join(folder, `${name}.test.ts`)], { stdout: 'pipe', stderr: 'pipe' });
-  const timer = setTimeout(() => ((late = true), child.kill('SIGKILL')), LONGEST_MS);
+  const timer = setTimeout(() => ((isLate = true), child.kill('SIGKILL')), LONGEST_MS);
   const [out, errors, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
   clearTimeout(timer);
-  if (late && !tried.has(name)) {
+  if (isLate && !late.has(name)) {
     console.log(`LATE ${name}: ended after ${LONGEST_MS / 60_000} minutes, and tried again`);
-    tried.add(name);
+    late.add(name);
     suites.push(name);
     return next();
   }

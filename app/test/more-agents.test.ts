@@ -104,6 +104,9 @@ test('Claude Code and Codex are those of the user, and not those that their adap
   const make = (name: string, does: string) => writeFileSync(path.join(bin, name), `#!/bin/sh\n${does}\n`, { mode: 0o755 });
   for (const name of ['claude', 'codex']) make(name, 'exit 1');
   for (const name of ['claude-agent-acp', 'codex-acp']) make(name, `exec node "${AGENT.args[0]}" "$@"`);
+  // Whoever runs this may be in Claude Code, which sets it.
+  delete process.env.CLAUDE_CODE_EXECUTABLE;
+  delete process.env.CODEX_PATH;
   const usual = process.env.PATH;
   process.env.PATH = `${bin}${path.delimiter}${usual}`;
   const home = path.join(folder, 'own');
