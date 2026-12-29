@@ -257,6 +257,11 @@ for (const [name, kind] of [['webkit', webkit], ['chromium', chromium]] as const
     await log.locator('.chg').waitFor();
     await page.waitForTimeout(200);
     expect(await left()).toBeLessThan(2);
+    // As wide as the messages, however wide the window is.
+    await page.setViewportSize({ width: 1800, height: 600 });
+    const [card, message] = [(await log.locator('.chg').boundingBox())!, (await log.locator('article').last().boundingBox())!];
+    expect([card.x, card.width]).toEqual([message.x, message.width]);
+    await page.setViewportSize({ width: 1280, height: 600 });
     await page.reload();
     await log.locator('.chg').waitFor();
     await page.waitForTimeout(200);

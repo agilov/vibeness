@@ -1,7 +1,8 @@
 /* The place of the feed; everything below is that of the desktop. */
 .feed { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .feed .dt-viewport { gap: 22px; padding: 24px 16px 46px; }
-.feed .dt-viewport > * { width: 100%; max-width: 728px; margin-inline: auto; box-sizing: border-box; }
+/* Also what features put under a message: it stands in an element that takes no part in the layout. */
+.feed .dt-viewport > *, .feed .dt-viewport > [data-of-feature] > * { width: 100%; max-width: 728px; margin-inline: auto; box-sizing: border-box; }
 /* Below the menus of the composer, which open over the feed. */
 .feed .vn-scroll-bottom-btn { bottom: 10px; z-index: 5; }
 .feed article[data-waits='true'] { opacity: 0.55; }
