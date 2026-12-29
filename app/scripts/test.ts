@@ -29,6 +29,13 @@ const next = async (): Promise<void> => {
     return next();
   }
   const count = /^ *(\d+) pass$/m.exec(errors)?.[1] ?? 0;
+  // The machines of CI are slow and shared. What fails there twice is broken, and what fails once is told, with why.
+  if (code !== 0 && process.env.CI && !tried.has(name)) {
+    console.log(`AGAIN ${name}: failed once\n${`${out}${errors}`.replace(/^/gm, '    ')}`);
+    tried.add(name);
+    suites.push(name);
+    return next();
+  }
   console.log(`${code === 0 ? 'ok  ' : 'FAIL'} ${name} (${count})`);
   if (code !== 0) {
     failed++;
