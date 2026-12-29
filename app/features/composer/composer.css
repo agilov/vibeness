@@ -490,6 +490,8 @@
 
 .dt-footer-bar > :last-child { margin-left: auto; }
 
+.dt-footer-right { display: flex; align-items: center; min-width: 0; }
+
 .dt-footer-bar::before {
   content: '';
   position: absolute;
@@ -679,7 +681,6 @@
   background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
   overflow: hidden;
-  transform: translateY(1px);
 }
 
 .dt-context-fill {
