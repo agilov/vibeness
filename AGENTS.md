@@ -1,7 +1,7 @@
 # Vibeness
 
 One app for coding agents. Bun workspaces: `app` (the application, the program behind it and Web DevTools), `packages/ui`
-(the design system), `apps/site` (vibeness.app). The first Vibeness is gone from here: the tag `old-app` has it.
+(the design system), `apps/site` (vibeness.app). `apps/npm` is what `npx vibeness` runs. The first Vibeness is gone from here: the tag `old-app` has it.
 
 - Read [app/README.md](app/README.md) first, and [docs/FEATURES.md](docs/FEATURES.md) for the architecture and its rules.
 - Check a change: `bun run typecheck`, `bun run test`. In `app/`, `bun run test <suite>…` runs some of the suites.

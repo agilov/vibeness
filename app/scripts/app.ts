@@ -1,15 +1,19 @@
 /**
- * Builds the desktop: `bun run app [--open]`. Everything is in `dist/app` and `dist/target`; in `dist/app/new`
+ * Builds the desktop: `bun run app [--version <version>] [--open] [--pack]`. Everything is in `dist/app` and `dist/target`; in `dist/app/new`
  * while the one before is open.
+ *
+ * `--pack` puts it into `dist/app/pack` as people get it (apps/site/public/install.sh).
  *
  * The release in it is signed with the key in VIBENESS_RELEASE_KEY (the PEM or its file), and the program takes further
  * releases only from there. Without one, that is a key of this checkout.
  *
  * Apple: Tauri signs with APPLE_SIGNING_IDENTITY, or with APPLE_CERTIFICATE and APPLE_CERTIFICATE_PASSWORD. It has Apple
  * notarise it with APPLE_API_ISSUER, APPLE_API_KEY and APPLE_API_KEY_PATH, or with APPLE_ID, APPLE_PASSWORD and
- * APPLE_TEAM_ID. Without them the application is not signed; no key chain is searched.
+ * APPLE_TEAM_ID. Without them the application has a signature that names nobody ("ad hoc"): this Mac runs it, and remembers what it was allowed. A
+ * browser that has downloaded it would not let it be opened, `curl` does.
  */
-import { cpSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { $ } from 'bun';
 import { publicOf, seal } from '../src/program/releases.ts';
@@ -33,7 +37,9 @@ const key = named ?? devKey();
 const platform = (await $`rustc -vV`.text()).match(/host: (\S+)/)![1];
 // By the number of commits, a later build is newer than what an earlier one has left in the home.
 const [count, commit] = await Promise.all([$`git rev-list --count HEAD`.cwd(ROOT).text(), $`git rev-parse --short HEAD`.cwd(ROOT).text()]);
-const version = `0.0.1-dev.${count.trim()}.${commit.trim()}`;
+const at = process.argv.indexOf('--version');
+const version = at === -1 ? `0.0.1-dev.${count.trim()}.${commit.trim()}` : process.argv[at + 1]!;
+if (!/^\d+\.\d+\.\d+([-.][\w.-]+)?$/.test(version)) throw new Error(`${version} is no version`);
 await $`${tauri} icon icons/icon.svg --output ${path.join(OUT, 'icons')}`.cwd(SHELL).quiet();
 await Promise.all([
   buildRelease(path.join(OUT, 'release'), version).then((release) => seal(release, key)),
@@ -41,7 +47,8 @@ await Promise.all([
 ]);
 // Cargo copies what is new into the bundle and would leave what is gone.
 rmSync(path.join(TARGET, 'release/release'), { recursive: true, force: true });
-await $`${tauri} build`.cwd(SHELL).env({ ...process.env, CARGO_TARGET_DIR: TARGET });
+const config = { version: version.split('-')[0], ...(process.platform === 'darwin' && !isSigned && { bundle: { macOS: { signingIdentity: '-' } } }) };
+await $`${tauri} build --config ${JSON.stringify(config)}`.cwd(SHELL).env({ ...process.env, CARGO_TARGET_DIR: TARGET });
 
 if (process.platform === 'darwin') {
   // One that is open reads its release from there: it must not be taken away under it, so the new one lies beside it.
@@ -50,8 +57,19 @@ if (process.platform === 'darwin') {
   const app = isOpen ? path.join(OUT, 'new/Vibeness.app') : usual;
   rmSync(app, { recursive: true, force: true });
   cpSync(path.join(TARGET, 'release/bundle/macos/Vibeness.app'), app, { recursive: true, verbatimSymlinks: true });
-  if (isSigned) await $`codesign --verify --deep --strict ${app}`;
+  await $`codesign --verify --deep --strict ${app}`;
   console.log(isOpen ? `${app}\nThe one before is open, and was left as it is.` : app);
-  console.log(`${version}, ${isSigned ? `signed${isNotarised ? ' and notarised' : ', not notarised'}` : 'not signed'}. Takes releases made with ${named ? 'your key' : 'the key of this checkout (dist/dev-key.pem)'}.`);
+  console.log(`${version}, ${isSigned ? `signed${isNotarised ? ' and notarised' : ', not notarised'}` : 'signed for nobody'}. Takes releases made with ${named ? 'your key' : 'the key of this checkout (dist/dev-key.pem)'}.`);
+  if (process.argv.includes('--pack')) {
+    const pack = path.join(OUT, 'pack');
+    const name = `Vibeness-macos-${process.arch}.tar.gz`;
+    rmSync(pack, { recursive: true, force: true });
+    mkdirSync(pack, { recursive: true });
+    // Without what only this Mac knows about the files.
+    await $`tar --no-xattrs --no-mac-metadata -czf ${path.join(pack, name)} -C ${path.dirname(app)} Vibeness.app`.env({ ...process.env, COPYFILE_DISABLE: '1' });
+    const hash = createHash('sha256').update(readFileSync(path.join(pack, name))).digest('hex');
+    writeFileSync(path.join(pack, `${name}.sha256`), `${hash}  ${name}\n`);
+    console.log(`${path.join(pack, name)}\n${hash}`);
+  }
   if (process.argv.includes('--open')) await $`open ${app}`;
 }

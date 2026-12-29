@@ -10,7 +10,7 @@ interface Recognition {
   continuous: boolean;
   interimResults: boolean;
   onresult: ((e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null;
-  onerror: ((e: { error: string }) => void) | null;
+  onerror: ((e: { error: string; message?: string }) => void) | null;
   onend: (() => void) | null;
   start(): void;
   stop(): void;
@@ -18,6 +18,7 @@ interface Recognition {
 }
 type Known = { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition };
 
+const IS_OFF = 'Dictation is turned off on this Mac. Turn it on in System Settings → Keyboard → Dictation, and try again.';
 const REASONS: Record<string, string> = {
   'not-allowed': 'The microphone is not allowed. It can be changed in the settings of the browser or of the system.',
   'service-not-allowed': 'Dictation is turned off in the settings of the system.',
@@ -39,6 +40,8 @@ export default feature((v) => {
     const [heard, setHeard] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const running = useRef<Recognition | null>(null);
+    /** By the user, with the button. */
+    const isStopped = useRef(false);
     const profile = useLive(v.app.profile);
     const id = chat?.id ?? null;
     // What is said belongs to the chat it was begun in.
@@ -69,8 +72,12 @@ export default feature((v) => {
         }
         setHeard(open);
       };
-      recognition.onerror = ({ error: reason }) => {
-        if (reason !== 'aborted' && reason !== 'no-speech') setError(REASONS[reason] ?? `Dictation has ended: ${reason}`);
+      recognition.onerror = ({ error: reason, message }) => {
+        // What was ended here is over already, and nobody has to hear of it.
+        if (running.current !== recognition || isStopped.current || reason === 'no-speech') return;
+        // The microphone may be allowed, and what writes the words down is still turned off. WebKit calls that "aborted".
+        if (/siri|dictation/i.test(message ?? '')) setError(IS_OFF);
+        else setError(REASONS[reason] ?? `Dictation has ended: ${message || reason}`);
       };
       recognition.onend = () => {
         if (running.current !== recognition) return;
@@ -78,6 +85,7 @@ export default feature((v) => {
         setHeard(null);
       };
       running.current = recognition;
+      isStopped.current = false;
       setError(null);
       setHeard('');
       try {
@@ -103,7 +111,11 @@ export default feature((v) => {
     return (
       <span className="voice">
         {(heard || error) && <span className="voice-heard" role={error ? 'alert' : 'status'}>{error ?? heard}</span>}
-        <IconButton label={isOn ? 'Stop dictation' : 'Dictate'} icon={isOn ? MicOff : Mic} isOn={isOn} onClick={() => (isOn ? running.current?.stop() : start())} />
+        <IconButton label={isOn ? 'Stop dictation' : 'Dictate'} icon={isOn ? MicOff : Mic} isOn={isOn} onClick={() => {
+          if (!isOn) return start();
+          isStopped.current = true;
+          running.current?.stop();
+        }} />
       </span>
     );
   }

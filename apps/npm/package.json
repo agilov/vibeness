@@ -1,0 +1,14 @@
+{
+  "name": "vibeness",
+  "version": "0.2.0",
+  "description": "Not another harness. Freedom. One app for the coding agents you already use: `npx vibeness` installs it.",
+  "license": "MIT",
+  "type": "module",
+  "homepage": "https://vibeness.app",
+  "repository": { "type": "git", "url": "git+https://github.com/agilov/vibeness.git", "directory": "apps/npm" },
+  "keywords": ["claude-code", "codex", "antigravity", "coding-agent", "acp", "desktop"],
+  "bin": { "vibeness": "vibeness.mjs" },
+  "files": ["vibeness.mjs", "install.sh"],
+  "engines": { "node": ">=18" },
+  "scripts": { "prepack": "cp ../site/public/install.sh install.sh", "postpack": "rm install.sh" }
+}

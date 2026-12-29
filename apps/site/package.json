@@ -5,6 +5,7 @@
   "description": "Landing page of Vibeness: static files on Cloudflare Workers.",
   "scripts": {
     "dev": "wrangler dev",
+    "picture": "bun picture/make.ts",
     "deploy": "wrangler deploy",
     "deploy:old-address": "wrangler deploy --config old-address/wrangler.jsonc"
   },

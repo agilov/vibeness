@@ -45,7 +45,16 @@ test('what is dictated goes into the message of the chat it was begun in', async
   await page.getByRole('button', { name: 'Dictate' }).click();
   await page.evaluate(() => { const { mic } = window as any; mic.onerror({ error: 'not-allowed' }); mic.onend(); });
   await page.getByRole('alert').getByText('The microphone is not allowed').waitFor();
+  // As WebKit says that nobody writes the words down. The microphone was allowed.
+  await page.getByRole('button', { name: 'Dictate' }).click();
+  await page.evaluate(() => { const { mic } = window as any; mic.onerror({ error: 'aborted', message: 'Siri and Dictation are disabled' }); mic.onend(); });
+  await page.getByRole('alert').getByText('System Settings → Keyboard → Dictation').waitFor();
+  // Whoever ends it hears of no error.
+  await page.getByRole('button', { name: 'Dictate' }).click();
+  await page.evaluate(() => { const { mic } = window as any; mic.stop = () => (mic.onerror({ error: 'aborted' }), mic.onend()); });
+  await page.getByRole('button', { name: 'Stop dictation' }).click();
   await page.getByRole('button', { name: 'Dictate' }).waitFor();
+  expect(await page.getByRole('alert').count()).toBe(0);
   expect(problems).toEqual([]);
 
   const without = await browser.newPage();
