@@ -213,6 +213,7 @@ test('safe mode says so, and an agent that is silent at its start can be stopped
   await page.locator('[data-feature=mine]').getByText('Not running in safe mode').waitFor();
   await page.getByRole('button', { name: 'Leave safe mode' }).waitFor();
   await shot(page, 'safe');
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'New chat' }).click();
   await page.getByLabel('Message', { exact: true }).fill('hello');
   await page.keyboard.press('Enter');
@@ -274,6 +275,7 @@ test('two profiles in the window, and another window beside it', async () => {
   await claude.getByRole('button', { name: `Folder: ${home}` }).waitFor();
   await shot(page, 'feature-settings');
 
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'New chat' }).click();
   await page.getByLabel('Message', { exact: true }).fill('env CLAUDE_CONFIG_DIR');
   await page.keyboard.press('Enter');
@@ -306,7 +308,6 @@ test('a window from an older release loads itself again and keeps what is being 
   const program = new Program({ unsigned: true, home: path.join(folder, 'newer'), release: one, port: await freePort(), agent: AGENT });
   await program.start();
   const { page, problems } = await open(`${program.url}/#${program.token}`);
-  await openSettings(page, 'Features');
   await page.evaluate(() => void ((window as any).same = true));
   await page.getByRole('button', { name: 'New chat' }).click();
   await page.getByLabel('Message', { exact: true }).fill('a draft');
@@ -473,7 +474,7 @@ test('a profile is removed with its chats and shells, and the first one stays', 
   await program.stop();
 }, 30_000);
 
-test('panels: one at a time, kept with the window, and closed for the settings', async () => {
+test('panels: one at a time, kept with the window, and put away for the settings', async () => {
   const program = new Program({ unsigned: true, home: path.join(folder, 'panels'), release: one, port: await freePort(), agent: AGENT });
   await program.start();
   const { page, problems } = await open(`${program.url}/#${program.token}`);
@@ -501,9 +502,28 @@ test('panels: one at a time, kept with the window, and closed for the settings',
   await owner.call('features.set', { id: 'tasks', on: true });
   await page.getByRole('region', { name: 'Tasks', exact: true }).waitFor();
   await openSettings(page, 'Design System');
-  expect(await page.getByRole('region', { name: 'Tasks', exact: true }).count()).toBe(0);
+  // They are above the window, which stays as it is and gets no keys.
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  const tasks = page.getByRole('region', { name: 'Tasks', exact: true });
+  expect(await tasks.count()).toBe(0);
+  expect(await page.locator('.desk-main').evaluate((e) => (e as HTMLElement).inert)).toBe(true);
+  await settings.getByRole('button', { name: 'Close the settings' }).click();
+  await settings.waitFor({ state: 'detached' });
+  await tasks.waitFor();
+  // A click beside them closes them. A panel that is opened from there stands beside them, and stays.
+  await openSettings(page, 'Design System');
+  await page.mouse.click(8, 400);
+  await settings.waitFor({ state: 'detached' });
+  await openSettings(page, 'Design System');
+  await page.keyboard.press('ControlOrMeta+j');
+  const terminal = page.getByRole('region', { name: 'Terminal' });
+  await terminal.waitFor();
+  const [left, right] = [(await settings.boundingBox())!, (await terminal.boundingBox())!];
+  expect(left.x + left.width).toBeLessThanOrEqual(right.x);
+  await settings.getByRole('button', { name: 'Close the settings' }).click();
+  await settings.waitFor({ state: 'detached' });
+  expect(await terminal.isVisible()).toBe(true);
   // Settings are left where they were.
-  await page.getByRole('button', { name: 'Chats', exact: true }).click();
   await page.keyboard.press('ControlOrMeta+,');
   await page.getByRole('heading', { name: 'Design System' }).waitFor();
   // Search is above everything and gives the keyboard back.

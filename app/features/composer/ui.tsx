@@ -247,6 +247,8 @@ export default feature((v) => {
     all.current = items;
     useEffect(() => {
       const onKey = (e: globalThis.KeyboardEvent) => {
+        // The settings are above it.
+        if (v.app.page.get() !== null) return;
         const item = all.current.find((i) => i.key && isShortcut(e, i.key));
         if (!item) return;
         e.preventDefault();

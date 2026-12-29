@@ -84,9 +84,9 @@ test('templates: page, plus menu, slash, search, import and export', async () =>
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export' }).click()]);
   const exported = readFileSync((await download.path())!, 'utf8');
   expect(JSON.parse(exported).templates).toHaveLength(3);
-  await page.locator('input[type=file]').setInputFiles({ name: 't.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify([{ name: 'Explain', text: 'Explain it briefly' }, { name: 'Greet', text: 'Good morning' }])) });
+  await page.locator('.desk-page input[type=file]').setInputFiles({ name: 't.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify([{ name: 'Explain', text: 'Explain it briefly' }, { name: 'Greet', text: 'Good morning' }])) });
   await page.getByText('2 imported').waitFor();
-  await page.locator('input[type=file]').setInputFiles({ name: 't.json', mimeType: 'application/json', buffer: Buffer.from('{') });
+  await page.locator('.desk-page input[type=file]').setInputFiles({ name: 't.json', mimeType: 'application/json', buffer: Buffer.from('{') });
   await page.getByText('This is not a JSON file').waitFor();
 
   // With the search.

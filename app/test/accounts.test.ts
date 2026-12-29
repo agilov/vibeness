@@ -57,11 +57,10 @@ async function open() {
   page.on('pageerror', (e) => problems.push(e.message));
   page.on('console', (m) => m.type() === 'error' && !m.text().includes('ERR_') && problems.push(m.text()));
   await page.goto(`${running.url}/#owner`);
-  await pick(page, 'Work');
+  await pickProfile(page, 'Work');
   await openSettings(page, 'Features');
   return { page, problems };
 }
-const pick = pickProfile;
 const row = (page: Page, id: string) => page.locator(`[data-feature=${id}]`).getByRole('group', { name: 'Login' });
 /** Its line, which says the most important and opens the rest. */
 const line = (page: Page, id: string) => page.locator(`[data-feature=${id}] .mgr-row`);
@@ -133,9 +132,15 @@ test('signing in from the page of features, in the login of the profile', async 
   expect(readFileSync(loginOf('claude'), 'utf8')).toBe('ann@work.example');
   await shot(page, 'signed-in');
   // Another profile, another login.
-  await pick(page, 'Personal');
+  const pick = async (name: string) => {
+    await page.getByRole('button', { name: 'Close the settings' }).click();
+    await pickProfile(page, name);
+    await openSettings(page, 'Features');
+    await unfold(page, 'claude');
+  };
+  await pick('Personal');
   await claude.getByText('Nobody is signed in').waitFor();
-  await pick(page, 'Work');
+  await pick('Work');
   await claude.getByText('Signed in: ann@work.example').waitFor();
   // Somebody has signed out elsewhere: opening the row looks again. So does another login.
   drop(loginOf('claude'));

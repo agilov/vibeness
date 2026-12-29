@@ -34,7 +34,7 @@
   opacity: var(--line-opacity);
   background: linear-gradient(90deg, var(--line-tip) 0%, var(--border) 5%, var(--border) 95%, var(--line-tip) 100%);
 }
-/* A page has no title above it, and no line either. */
+/* A new chat has no title above it, and no line either. */
 .desk-top[data-quiet='true'] { background: transparent; }
 .desk-top[data-quiet='true']::after { display: none; }
 .desk-top[data-quiet='true'] .desk-top-left[data-open='true'] { background: var(--bg-sidebar); }
@@ -91,7 +91,7 @@
 /* ─── The sidebar ─── */
 .desk-body { position: relative; display: flex; flex: 1; min-height: 0; overflow: clip; }
 .desk-side { position: relative; display: flex; flex: none; flex-direction: column; gap: 10px; width: var(--side); padding: 10px; background: var(--bg-sidebar); }
-.desk-side[hidden], .desk-side-body[hidden] { display: none; }
+.desk-side[hidden] { display: none; }
 .desk-side::after {
   content: '';
   position: absolute;
@@ -122,7 +122,7 @@
 }
 .desk-side > footer button:hover { border-color: var(--border); background: var(--bg-hover); color: var(--text-primary); }
 
-.desk-nav { display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+.desk-nav { display: flex; flex: none; flex-direction: column; gap: 12px; box-sizing: border-box; width: 208px; padding: 16px 10px; overflow-y: auto; border-right: 1px solid var(--border); background: var(--bg-sidebar); }
 .desk-nav h2 { margin: 0; padding: 4px 8px; font-size: var(--font-size-md); line-height: var(--leading-md); font-weight: 600; }
 .desk-nav nav { display: flex; flex-direction: column; gap: 4px; }
 .desk-nav button { padding: 0 10px; font-size: var(--font-size-md); line-height: var(--leading-md); font-weight: 500; transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease; }
@@ -156,7 +156,22 @@
 .desk-stage { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .desk-chat[data-empty='true'] .desk-stage { justify-content: center; width: 100%; max-width: 676px; margin: 0 auto; padding: 24px 16px 48px; }
 .desk-stage > h1 { margin: 0 0 24px; font-family: var(--font-display); font-size: var(--font-size-3xl); line-height: var(--leading-3xl); font-weight: 400; letter-spacing: -0.02em; text-align: center; }
-.desk-page { flex: 1; min-height: 0; padding: 20px 32px 56px; overflow-y: auto; scrollbar-gutter: stable; }
+
+/* ─── The settings ─── */
+/* Below the search (90), which opens above them, too. */
+.desk-set { position: fixed; z-index: 75; inset: 0; display: flex; align-items: center; justify-content: center; padding: 48px 32px 32px; }
+.desk-set[data-beside='true'] { right: var(--panel); padding: 48px 16px 16px; }
+/* Not around the box: a filter would hold what is fixed inside of it. */
+.desk-set-back { position: absolute; inset: 0; background: var(--scrim); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+/* The window can still be moved by its top. */
+.desk-set-drag { position: absolute; inset: 0 0 auto; height: var(--top); }
+.desk-set-box { position: relative; display: flex; box-sizing: border-box; width: 100%; max-width: 1040px; height: 100%; max-height: 760px; overflow: hidden; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); outline: none; background: var(--bg-canvas); box-shadow: var(--shadow-dialog); }
+.desk-set-close { position: absolute; z-index: 2; top: 10px; right: 10px; }
+.desk-page { flex: 1; min-width: 0; padding: 24px 48px 48px 32px; overflow-y: auto; scrollbar-gutter: stable; }
+@media (prefers-reduced-motion: no-preference) {
+  .desk-set-back, .desk-set-box { animation: desk-set-in 0.14s ease-out; }
+}
+@keyframes desk-set-in { from { opacity: 0; } }
 
 /* ─── The panel ─── */
 .desk-panel { position: relative; display: flex; flex: none; flex-direction: column; width: var(--panel); border-left: 1px solid var(--border); background: var(--bg-sidebar); }

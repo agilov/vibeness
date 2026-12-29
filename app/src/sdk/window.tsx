@@ -103,7 +103,7 @@ export const Command = point.map<{ title: string; keys?: string; run(): void }>(
 /** What else can be done with a chat. Whoever lists chats shows it in their menu. */
 export const ChatAction = point.map<{ title: string; about?: string; icon: Icon; isFor(chat: ChatSummary): boolean; run(chat: string): void }>('window.chat-action');
 
-/** A page of the settings, in place of the chat and with a line in the sidebar. `v.app.page` holds the key of the open one. */
+/** A page of the settings, which open above the window, with a line in their list. `v.app.page` holds the key of the open one. */
 export const Page = point.map<{ title: string; icon: Icon; render: ComponentType }>('desktop.page');
 /**
  * At the right of the chat, one at a time. `v.app.panel` holds the key of the open one, and any feature may set it. `count` is

@@ -1,5 +1,5 @@
-import { ArrowLeft, PanelLeft, PanelRight, Plus, Settings, Sparkles } from 'lucide-react';
-import { type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { PanelLeft, PanelRight, Plus, Settings, Sparkles, X } from 'lucide-react';
+import { useEffect, useRef, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { All, Banner, cell, Command, Composer, derived, feature, Feed, isShortcut, NO_CHAT, OF, One, Page, Panel, shortcut, TopAction, useDerived, useLive, usePopover } from '@vibeness/sdk/window/internal';
 import { First, OverWindow, Root, Sidebar, Top } from '@vibeness/sdk/window/preview';
 import { FeatureMenu } from './off.tsx';
@@ -26,7 +26,7 @@ export default feature((v) => {
   window.addEventListener('resize', onSize);
   v.onStop(() => window.removeEventListener('resize', onSize));
   /** The panel is what was opened last, so the sidebar gives way. */
-  const givesWay = () => isNarrow.get() && panel.get() !== null && page.get() === null;
+  const givesWay = () => isNarrow.get() && panel.get() !== null;
   const fold = () => {
     if (!givesWay()) return width.set(width.get() ? 0 : wide);
     panel.set(null);
@@ -56,17 +56,35 @@ export default feature((v) => {
   v.onStop(page.subscribe(() => (lastPage = page.get() ?? lastPage)));
   const openSettings = () => {
     const pages = [...v.read(Page).get().keys()];
-    panel.set(null);
     page.set(lastPage && pages.includes(lastPage) ? lastPage : (pages[0] ?? null));
   };
+
+  /**
+   * The panel that was open before the settings, which comes back after them. One that is opened from there, such as the shell in
+   * which an agent is signed in, stands beside them.
+   */
+  let away: string | null = null;
+  let wasOpen = page.get() !== null;
+  v.onStop(page.subscribe(() => {
+    const isOpen = page.get() !== null;
+    if (isOpen === wasOpen) return;
+    wasOpen = isOpen;
+    if (isOpen) {
+      away = panel.get();
+      panel.set(null);
+    } else if (panel.get() === null) panel.set(away);
+  }));
 
   v.add(Command, { title: 'New chat', keys: shortcut('n'), run: newChat }, { name: 'new' });
   v.add(Command, { title: 'Fold the sidebar', keys: shortcut('b'), run: fold }, { name: 'fold' });
   v.add(Command, { title: 'Settings', keys: shortcut(','), run: openSettings }, { name: 'settings' });
   const onKey = (e: globalThis.KeyboardEvent) => {
     const run = isShortcut(e, 'n') ? newChat : isShortcut(e, 'b') ? fold : isShortcut(e, ',') ? openSettings : null;
-    // What is open above a page closes first, and has taken the key then.
-    if (e.key === 'Escape' && !e.defaultPrevented && page.get() !== null) return page.set(null);
+    // What is open above the settings closes first, and has taken the key then.
+    if (e.key === 'Escape' && !e.defaultPrevented && page.get() !== null) {
+      e.preventDefault();
+      return page.set(null);
+    }
     if (!run) return;
     e.preventDefault();
     run();
@@ -122,7 +140,7 @@ export default feature((v) => {
     );
   }
 
-  function TopBar({ side, isChat, hasTitle }: { side: number; isChat: boolean; hasTitle: boolean }) {
+  function TopBar({ side, hasTitle, isCovered }: { side: number; hasTitle: boolean; isCovered: boolean }) {
     const top = useLive(v.read(Top));
     const actions = [...useLive(v.read(TopAction)).values()];
     const chatId = useLive(chosen);
@@ -134,7 +152,7 @@ export default feature((v) => {
     const name = open ? 'Hide the panels' : 'Show the panels';
     return (
       <header className="desk-top" data-quiet={!hasTitle} data-tauri-drag-region>
-        <div className="desk-top-left" data-open={side > 0} data-tauri-drag-region>
+        <div className="desk-top-left" data-open={side > 0} inert={isCovered} data-tauri-drag-region>
           <button type="button" className="desk-icon" data-active={side > 0} aria-label={side ? 'Fold the sidebar' : 'Show the sidebar'} title={`${side ? 'Fold' : 'Show'} the sidebar (${shortcut('b')})`} onClick={fold}><PanelLeft size={15} /></button>
           <All entries={top} props={{}} />
           <div className="desk-top-actions">
@@ -144,20 +162,18 @@ export default feature((v) => {
             <button type="button" className="desk-icon" aria-label="New chat" title={`New chat (${shortcut('n')})`} onClick={newChat}><Plus size={15} /></button>
           </div>
         </div>
-        <div className="desk-top-main" data-tauri-drag-region>
+        <div className="desk-top-main" inert={isCovered} data-tauri-drag-region>
           {hasTitle && <span className="desk-title" data-tauri-drag-region>{title ?? 'New chat'}</span>}
           {safe && <em role="status">Safe mode: your features do not run</em>}
           {!connected && <em>Connecting…</em>}
         </div>
-        {(isChat || open) && (
-          <div className="desk-top-right" data-open={open !== null} data-tauri-drag-region>
-            {open !== null && <PanelPicker />}
-            <button type="button" className="desk-icon desk-toggle" data-active={open !== null} aria-label={count ? `${name}, ${count}` : name} title={count ? `${count} waiting for you` : name} aria-expanded={open !== null} onClick={() => panel.set(open === null ? MENU : null)}>
-              <PanelRight size={16} />
-              {count > 0 && <span className="desk-toggle-count">{count}</span>}
-            </button>
-          </div>
-        )}
+        <div className="desk-top-right" data-open={open !== null} inert={isCovered && open === null} data-tauri-drag-region>
+          {open !== null && <PanelPicker />}
+          <button type="button" className="desk-icon desk-toggle" data-active={open !== null} aria-label={count ? `${name}, ${count}` : name} title={count ? `${count} waiting for you` : name} aria-expanded={open !== null} onClick={() => panel.set(open === null ? MENU : null)}>
+            <PanelRight size={16} />
+            {count > 0 && <span className="desk-toggle-count">{count}</span>}
+          </button>
+        </div>
       </header>
     );
   }
@@ -176,21 +192,43 @@ export default feature((v) => {
     );
   }
 
-  function Side({ width: side, inSettings }: { width: number; inSettings: boolean }) {
+  /** Above the window, which goes on behind it: what is written there, and how far it was scrolled, stays. */
+  function SettingsWindow({ children }: { children: ReactNode }) {
+    const beside = useLive(panel) !== null;
+    const box = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+      const before = document.activeElement;
+      box.current!.focus();
+      return () => {
+        // Somebody writes in the panel beside them.
+        if (document.activeElement && document.activeElement !== document.body) return;
+        // What is behind can take the keyboard again. A draft that is set anew puts it into the message field.
+        if (before instanceof HTMLElement && before !== document.body && before.isConnected) before.focus();
+        else v.app.draft.set({ ...v.app.draft.get() });
+      };
+    }, []);
+    return (
+      <div className="desk-set" data-beside={beside}>
+        {/* The second click of two on the button that has opened it does not close it. */}
+        <div className="desk-set-back" onMouseDown={(e) => e.button === 0 && e.detail < 2 && page.set(null)} />
+        <div className="desk-set-drag" data-tauri-drag-region />
+        <div ref={box} className="desk-set-box" role="dialog" aria-modal="true" aria-label="Settings" tabIndex={-1}>
+          <Navigation />
+          {children}
+          <button type="button" className="desk-icon desk-set-close" aria-label="Close the settings" title="Close (Esc)" onClick={() => page.set(null)}><X size={15} /></button>
+        </div>
+      </div>
+    );
+  }
+
+  function Side({ width: side, isCovered }: { width: number; isCovered: boolean }) {
     const sidebar = useLive(v.read(Sidebar));
     return (
-      <aside className="desk-side" hidden={side === 0}>
+      <aside className="desk-side" hidden={side === 0} inert={isCovered}>
         <Edge side="left" label="Width of the sidebar" now={side} set={setWidth} onDoubleClick={fold} />
-        {/* It stays, with what is folded and how far it was scrolled. */}
-        <div className="desk-side-body" hidden={inSettings}><One entry={sidebar} props={{}} /></div>
-        {inSettings && <div className="desk-side-body"><Navigation /></div>}
-        {/* One button in one place: a second click goes back. */}
+        <div className="desk-side-body"><One entry={sidebar} props={{}} /></div>
         <footer>
-          {inSettings ? (
-            <button type="button" title="Back to the chats (Esc)" onClick={() => page.set(null)}><ArrowLeft size={13} /> Chats</button>
-          ) : (
-            <button type="button" title={`Settings (${shortcut(',')})`} onClick={openSettings}><Settings size={13} /> Settings</button>
-          )}
+          <button type="button" title={`Settings (${shortcut(',')})`} onClick={openSettings}><Settings size={13} /> Settings</button>
         </footer>
       </aside>
     );
@@ -246,19 +284,24 @@ export default feature((v) => {
     const ownWidth = useLive(panelWidth);
     const chatId = useLive(chosen);
     const current = now ? pages.get(now) : undefined;
-    // The settings cannot do without the list of their pages.
+    const isCovered = current !== undefined;
     const narrow = useLive(isNarrow);
-    const side = !current && (folded || (narrow && open !== null)) ? 0 : width.get() || wide;
+    const side = folded || (narrow && open !== null) ? 0 : width.get() || wide;
     return (
       <div className="desk" style={{ '--side': `${side}px`, ...(ownWidth > 0 && { '--own-panel': `${ownWidth}px` }) } as CSSProperties}>
-        <TopBar side={side} isChat={!current} hasTitle={!current && chatId !== null} />
+        <TopBar side={side} hasTitle={chatId !== null} isCovered={isCovered} />
         <div className="desk-body">
-          <Side width={side} inSettings={current !== undefined} />
-          <main className="desk-main" data-stage={!current && !chatId ? 'welcome' : 'chat'}>
-            {current ? <section key={now} className="desk-page" {...{ [OF]: current.feature }}><One entry={{ ...current, value: current.value.render }} props={{}} /></section> : <ChatView />}
+          <Side width={side} isCovered={isCovered} />
+          <main className="desk-main" inert={isCovered} data-stage={chatId ? 'chat' : 'welcome'}>
+            <ChatView />
           </main>
           {open !== null && <OpenPanel name={open} />}
         </div>
+        {current && (
+          <SettingsWindow>
+            <section key={now} className="desk-page" {...{ [OF]: current.feature }}><One entry={{ ...current, value: current.value.render }} props={{}} /></section>
+          </SettingsWindow>
+        )}
         <All entries={over} props={{}} />
         <FeatureMenu v={v} />
       </div>
