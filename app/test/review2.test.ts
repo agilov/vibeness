@@ -234,6 +234,8 @@ for (const kind of [chromium, webkit].filter((k) => existsSync(k.executablePath(
     const side = (await page.locator('.desk-side').boundingBox())!;
     const last = (await page.locator('.desk-top-left').getByRole('button', { name: 'New chat' }).boundingBox())!;
     expect(last.x + last.width).toBeLessThanOrEqual(side.x + side.width);
+    // The name of the first profile fits, too.
+    expect(await page.locator('.prof-label').evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
   }, 15_000);
 
   test(`${name}: what is still being heard when the message is sent does not begin the next one`, async () => {
