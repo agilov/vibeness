@@ -1,0 +1,287 @@
+import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { mkdirSync, rmSync } from 'node:fs';
+import path from 'node:path';
+import { chromium, webkit, type Browser, type Locator, type Page } from 'playwright';
+import { buildRelease } from '../scripts/release.ts';
+import { AGENT, chatOf, drop, openPanel, openSettings, repository, startCore, temp, until } from './help.ts';
+
+// What an artificial user has stumbled over in a night. See docs/USER-TEST-2026-12-29.md.
+const SHOTS = process.env.SHOTS;
+let folder: string;
+let release: string;
+beforeAll(async () => {
+  folder = temp();
+  release = await buildRelease(path.join(folder, 'r'), '1');
+}, 30_000);
+afterAll(() => drop(folder));
+
+/** Two clicks as a hand makes them: the window has the time to change between them. */
+async function twice(page: Page, target: Locator) {
+  const box = (await target.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down({ clickCount: 1 });
+  await page.mouse.up({ clickCount: 1 });
+  await page.waitForTimeout(150);
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
+}
+
+for (const [name, kind] of [['webkit', webkit], ['chromium', chromium]] as const) {
+  let browser: Browser;
+  let running: Awaited<ReturnType<typeof startCore>>;
+  const home = () => path.join(folder, name);
+  const project = () => path.join(home(), 'shop');
+  beforeAll(async () => {
+    browser = await kind.launch();
+    running = await startCore({ release, home: home(), agent: { ...AGENT, args: [...AGENT.args, '--offers', 'config', '--commands', '40'] } });
+    repository(project(), { 'README.md': 'hello\n' });
+  }, 30_000);
+  afterAll(async () => {
+    await browser.close();
+    await running.stop();
+  });
+  const open = async (width = 1280, height = 800) => {
+    const page = await browser.newPage({ viewport: { width, height } });
+    page.setDefaultTimeout(5_000);
+    await page.addInitScript(() => {
+      const w = window as any;
+      delete w.webkitSpeechRecognition;
+      w.SpeechRecognition = class { start() { w.listens = true; } stop() {} abort() {} };
+    });
+    await page.goto(`${running.url}/#owner`);
+    const field = page.getByRole('textbox', { name: 'Message' });
+    await field.waitFor();
+    return { page, field, shot: (what: string) => SHOTS && page.screenshot({ path: path.join(SHOTS, `habits-${name}-${what}.png`) }) };
+  };
+  const chatIn = (title: string, at = project()) => running.owner.call<string>('chats.create', { folder: at, title });
+  const openChat = (page: Page, title: string) => page.locator('[data-row]').filter({ hasText: title }).first().click();
+
+  test(`${name}: a chosen folder stays when the agent or the model is changed`, async () => {
+    await chatIn('In the shop');
+    const { page } = await open();
+    await page.keyboard.press('ControlOrMeta+n');
+    const at = page.getByRole('button', { name: /^Folder:/ });
+    await at.click();
+    await page.getByRole('menuitem', { name: /shop/ }).first().click();
+    await until('the folder', async () => (await at.innerText()).includes('shop'));
+    await page.locator('.vn-harness-trigger').click();
+    const other = page.getByRole('menuitemradio').filter({ hasNotText: 'Custom' }).first();
+    await other.click();
+    await until('the profile', async () => (await running.owner.states())['base.profiles'][0].agent !== undefined);
+    await page.waitForTimeout(300);
+    expect(await at.innerText()).toContain('shop');
+    // The folder of the profile still counts when it is changed itself.
+    await running.owner.call('profiles.change', { id: 'default', folder: folder });
+    await until('the new folder', async () => (await at.innerText()).includes(path.basename(folder)));
+    await running.owner.call('profiles.change', { id: 'default', agent: 'base.custom', folder: home() });
+    await page.close();
+  }, 30_000);
+
+  test(`${name}: what the agent asks for can be read, and while it waits it says so`, async () => {
+    const { page, field, shot } = await open();
+    const id = await chatIn('Asks');
+    await openChat(page, 'Asks');
+    const card = page.locator('.dt-perm-card');
+    const ask = async (words: string) => {
+      await field.fill(words);
+      await field.press('Enter');
+      await card.waitFor();
+    };
+    const lines = () => card.locator('.feed-ask-change pre span').evaluateAll((all) => all.map((e) => `${(e as HTMLElement).dataset.kind ?? ''}:${e.textContent}`));
+    await ask(`permit codex ${path.join(project(), 'src/cart.ts')}`);
+    await card.getByText('src/cart.ts', { exact: true }).waitFor();
+    expect(await lines()).toEqual([':one', 'remove:two', 'add:2', ':three']);
+    const says = page.locator('.dt-activity-label').last();
+    expect(await says.innerText()).toBe('Waiting for your answer');
+    await page.waitForTimeout(1_200);
+    expect(await page.locator('.dt-activity-time').count()).toBe(0);
+    await shot('codex');
+    await card.getByRole('button', { name: 'Deny' }).click();
+    // What was refused does not go on.
+    await until('the next step', async () => (await says.innerText()) === 'Thinking…');
+    await page.getByText('You said no').waitFor();
+
+    await ask(`permit edit ${path.join(project(), 'a.ts')}`);
+    expect(await lines()).toEqual([':let a = 1;', 'remove:let b = 2;', 'add:let b = 3;']);
+    await card.getByText('replace_all: true').waitFor();
+    await shot('edit');
+    await card.getByRole('button', { name: 'Allow' }).click();
+    await page.getByText('You said yes').waitFor();
+
+    await ask('permit plan');
+    await card.getByRole('heading', { name: 'The plan' }).waitFor();
+    expect(await card.getByRole('listitem').allInnerTexts()).toEqual(['Look', 'Change']);
+    await shot('plan');
+    await card.getByRole('button', { name: 'Deny' }).click();
+    await card.waitFor({ state: 'detached' });
+    await until('the end', () => chatOf(home(), id).run?.working === false);
+
+    await ask('permit command');
+    expect(await card.locator('pre').innerText()).toBe('npm test\nnpm run lint');
+    await card.getByText('Runs the tests').waitFor();
+    await card.getByRole('button', { name: 'Deny' }).click();
+    await page.close();
+  }, 40_000);
+
+  test(`${name}: the second click of two is not for what has come under the pointer`, async () => {
+    const id = await chatIn('Short lived');
+    const { page, field } = await open();
+    await openChat(page, 'Short lived');
+    await field.fill('hello');
+    await twice(page, page.getByRole('button', { name: 'Send' }));
+    await until('the answer', () => chatOf(home(), id).messages.length === 2);
+    expect(await page.evaluate(() => (window as any).listens)).toBeUndefined();
+    // On purpose it works, and so does a double click on one and the same thing.
+    await page.waitForTimeout(600);
+    await page.getByRole('button', { name: 'Dictate' }).click();
+    expect(await page.evaluate(() => (window as any).listens)).toBe(true);
+    await page.reload();
+    const groups = async () => JSON.stringify((await running.owner.states())['sidebar.layout'].groups);
+    const before = await groups();
+    const row = page.locator('[data-row]').filter({ hasText: 'Short lived' }).first();
+    await row.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: /Remove|Delete/ }).first().click();
+    await twice(page, page.getByRole('status').getByRole('button', { name: 'Undo' }));
+    await page.locator('[data-row]').filter({ hasText: 'Short lived' }).first().waitFor();
+    await page.waitForTimeout(300);
+    expect(await groups()).toBe(before);
+    expect(await page.locator('.desk-side input').count()).toBe(0);
+    await page.close();
+  }, 30_000);
+
+  test(`${name}: a chat without its folder can be read, and says so in place of the field`, async () => {
+    const copy = path.join(home(), 'copy');
+    mkdirSync(copy, { recursive: true });
+    await running.say('hello', await chatIn('In a copy', copy));
+    const { page, field, shot } = await open();
+    await openChat(page, 'In a copy');
+    await field.waitFor();
+    rmSync(copy, { recursive: true });
+    await page.getByText('The folder of this chat is gone, so it can only be read.').waitFor();
+    expect(await field.count()).toBe(0);
+    await openPanel(page, 'Terminal');
+    await page.getByRole('alert').filter({ hasText: `The folder ${copy} is gone` }).waitFor();
+    await shot('gone');
+    // The next chat has its field, and it works.
+    await openChat(page, 'In the shop');
+    await field.fill('still here');
+    await until('the draft', async () => (await field.innerText()) === 'still here');
+    await field.fill('');
+    await page.close();
+  }, 30_000);
+
+  test(`${name}: in a narrow window the chat has its place beside a panel`, async () => {
+    for (const width of [620, 900, 1000]) {
+      const { page, field, shot } = await open(width, 700);
+      await openChat(page, 'Asks');
+      await openPanel(page, 'Tasks');
+      await page.locator('.desk-panel').waitFor();
+      await shot(`narrow-${width}`);
+      const [chat, panel, box] = [await page.locator('.desk-chat').boundingBox(), await page.locator('.desk-panel').boundingBox(), await field.boundingBox()];
+      expect(chat!.width).toBeGreaterThan(300);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(panel!.x + 1);
+      if (width < 960) {
+        // Who wants the sidebar gets it back, and the panel goes.
+        await page.getByRole('button', { name: 'Show the sidebar' }).click();
+        await page.locator('.desk-panel').waitFor({ state: 'detached' });
+      }
+      expect(await page.locator('.desk-side').isVisible()).toBe(true);
+      await page.close();
+    }
+  }, 40_000);
+
+  test(`${name}: the end of a chat stays in sight, whatever comes below it later`, async () => {
+    const id = await chatIn('Long');
+    for (let i = 0; i < 3; i++) await running.say(`many lines\n${'and more\n'.repeat(20)}`, id);
+    const { page, field } = await open(1280, 600);
+    await openChat(page, 'Long');
+    const log = page.getByRole('log');
+    const left = () => log.evaluate((e) => e.scrollHeight - e.clientHeight - e.scrollTop);
+    await until('the end', async () => (await left()) < 2);
+    await field.fill('write new.txt some words');
+    await field.press('Enter');
+    await log.locator('.chg').waitFor();
+    await page.waitForTimeout(200);
+    expect(await left()).toBeLessThan(2);
+    await page.reload();
+    await log.locator('.chg').waitFor();
+    await page.waitForTimeout(200);
+    expect(await left()).toBeLessThan(2);
+    // Whoever reads further up stays there.
+    await log.hover();
+    await page.mouse.wheel(0, -400);
+    await until('some way up', async () => (await left()) > 200);
+    const at = await left();
+    await running.say('more', id);
+    expect(await left()).toBeGreaterThan(at - 2);
+    // And the button that leads back is below every menu.
+    const down = page.getByRole('button', { name: 'Scroll to bottom' });
+    await down.waitFor();
+    await page.locator('.vn-hm-trigger').click();
+    const menu = page.getByRole('menu', { name: 'Model' });
+    await menu.waitFor();
+    const over = await page.evaluate(() => {
+      const button = document.querySelector('.vn-scroll-bottom-btn')!;
+      const list = document.querySelector<HTMLElement>('.vn-model-menu')!;
+      const box = button.getBoundingClientRect();
+      // The two meet only in a narrow panel, so it is brought there.
+      list.style.position = 'fixed';
+      Object.assign(list.style, { left: `${box.left - 20}px`, top: `${box.top - 20}px`, bottom: 'auto', right: 'auto', height: '200px' });
+      return document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)?.closest('.vn-model-menu') !== null;
+    });
+    expect(over).toBe(true);
+    await page.close();
+  }, 60_000);
+
+  test(`${name}: the list of commands stays below the bar of the window`, async () => {
+    for (const height of [800, 560]) {
+      const { page, field, shot } = await open(1280, height);
+      await page.keyboard.press('ControlOrMeta+n');
+      await field.click();
+      await page.keyboard.type('/');
+      const list = page.getByRole('listbox', { name: 'Commands' });
+      await list.getByRole('option', { name: 'more-20' }).waitFor();
+      await shot(`commands-${height}`);
+      const [box, bar] = [(await list.boundingBox())!, (await page.locator('.desk-top').boundingBox())!];
+      expect(box.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+      expect(box.y + box.height).toBeLessThanOrEqual(height);
+      expect(box.height).toBeGreaterThan(100);
+      await page.keyboard.press('Escape');
+      await field.fill('');
+      await page.close();
+    }
+  }, 30_000);
+
+  test(`${name}: a page of the settings begins at its beginning`, async () => {
+    const { page } = await open(1000, 420);
+    await openSettings(page, 'Features');
+    const at = () => page.locator('.desk-page').evaluate((e) => e.scrollTop);
+    await until('it is scrolled', async () => {
+      await page.locator('.desk-page').evaluate((e) => (e.scrollTop = 300));
+      return (await at()) > 200;
+    });
+    const pages = page.getByRole('navigation', { name: 'Settings' }).getByRole('button');
+    for (const button of await pages.all())
+      if ((await button.innerText()).trim() !== 'Features') {
+        await button.click();
+        expect(await at()).toBe(0);
+      }
+    await page.close();
+  }, 30_000);
+
+  test(`${name}: a long line of a change can be read to its end`, async () => {
+    const id = await chatIn('Wide');
+    await running.say(`write wide.txt ${'a '.repeat(300)}END`, id);
+    const { page } = await open(700, 700);
+    await openChat(page, 'Wide');
+    const card = page.locator('.chg').first();
+    await card.locator('header > button').first().click();
+    await card.getByTitle('wide.txt').click();
+    const line = card.locator('[data-kind=add]');
+    await line.waitFor();
+    const { inner, outer } = await card.locator('pre').evaluate((e) => ({ inner: e.scrollWidth, outer: e.clientWidth }));
+    expect(inner).toBeLessThanOrEqual(outer);
+    expect(await line.innerText()).toContain('END');
+    await page.close();
+  }, 30_000);
+}

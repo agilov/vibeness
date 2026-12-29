@@ -17,11 +17,12 @@ import * as open from './window.tsx';
 
 export * from './window.tsx';
 export { EMPTY as NO_CHAT, isActive, statusOf, wordsOf } from '../base/chat.ts';
+export { askedOf, type Asked, type Line } from '../base/asked.ts';
 export { hostOf } from '../hosts/ids.ts';
 export { CALLED, DRAWING_FAILED, Guard, OF, type Called, type DrawingFailed } from './draw.tsx';
 export { isMac } from './keys.ts';
 export { FolderField } from './folder.tsx';
-export { keepInView, usePopover } from './popover.ts';
+export { keepInView, roomFor, usePopover } from './popover.ts';
 /** What the panel of Web DevTools and the script in the page say to each other. */
 export type { Dock, Picked, ShellState, ToPage, ToPanel } from '../devtools/messages.ts';
 export type { Ask, Chat, Chip, ChatSummary, Message, Option, Part, Rpc, Subagent, SubagentSummary } from '../base/chat.ts';

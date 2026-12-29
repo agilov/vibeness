@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 const MARGIN = 8;
 
 /** The part of the window in which an element is not cut off by what it is in. */
-function roomFor(element: HTMLElement): { left: number; right: number; top: number } {
+export function roomFor(element: HTMLElement): { left: number; right: number; top: number } {
   const room = { left: MARGIN, right: window.innerWidth - MARGIN, top: MARGIN };
   for (let parent = element.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
     if (getComputedStyle(parent).overflowX === 'visible') continue;

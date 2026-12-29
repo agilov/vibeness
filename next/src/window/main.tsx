@@ -29,6 +29,24 @@ if (!given) {
 }
 
 startAppearance();
+{
+  // After the first click of two, something else may have moved under the pointer: "New group" where "Undo" was, the microphone where
+  // "Send" was. The second one was not meant for it.
+  let first: Element | null = null;
+  const controlOf = (at: EventTarget | null) => {
+    const element = at instanceof Element ? at : null;
+    const label = element?.closest('label');
+    return label ? (label.control ?? label) : (element?.closest('button, a, input, select, summary, [role]') ?? null);
+  };
+  window.addEventListener('click', (e: MouseEvent) => {
+    const control = controlOf(e.composedPath()[0] ?? null);
+    if (e.detail < 2) first = control;
+    else if (control !== first && control?.matches('button, a, input, select, summary')) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  }, true);
+}
 const connection = new Connection(given?.base ?? '', token, () => location.reload());
 const loader = new Loader();
 const infos = connection.state<FeatureInfo[]>('base.features');

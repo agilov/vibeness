@@ -31,7 +31,7 @@
 .chg-others > p > button { flex: none; padding: 0 4px; border: 0; background: none; color: var(--accent-text); font-size: var(--font-size-xs); line-height: var(--leading-xs); }
 .chg-others ul { border-top: 0; }
 .chg pre { max-height: 320px; margin: 0; padding: 6px 0; overflow: auto; border-block: 1px solid var(--border); background: var(--bg-code); font-family: var(--font-mono); font-size: var(--font-size-xs); line-height: var(--leading-xs); }
-.chg pre span { display: block; width: max-content; min-width: 100%; box-sizing: border-box; padding: 0 10px; white-space: pre; }
+.chg pre span { display: block; padding: 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .chg pre [data-kind='add'] { background: var(--success-bg); color: var(--success); }
 .chg pre [data-kind='remove'] { background: var(--danger-bg); color: var(--danger); }
 .chg pre [data-kind='place'] { color: var(--text-muted); }

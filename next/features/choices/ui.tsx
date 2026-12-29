@@ -88,19 +88,6 @@ export default feature((v) => {
       }
     }, [isOpen, isUnknown, id]);
 
-    // Shift+Tab in the field goes on to the next mode.
-    const next = mode && mode.choices[(mode.choices.findIndex((c) => c.id === valueOf(mode)) + 1) % mode.choices.length];
-    useEffect(() => {
-      if (!mode || !next) return;
-      const onKey = (e: KeyboardEvent) => {
-        if (e.key !== 'Tab' || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || (e.target as HTMLElement).getAttribute('role') !== 'textbox') return;
-        e.preventDefault();
-        choose({ [mode.id]: next.id });
-      };
-      window.addEventListener('keydown', onKey);
-      return () => window.removeEventListener('keydown', onKey);
-    });
-
     if (!agent) return null;
     const current = valueOf(model);
     const chosen = models.find((m) => m.variants.some((x) => x.id === current));
@@ -165,7 +152,7 @@ export default feature((v) => {
               </div>
               {mode && mode.choices.length > 1 && (
                 <div className="vn-md-modes">
-                  <button type="button" className="vn-hm-older-toggle" aria-expanded={showModes} title="Shift+Tab goes on to the next" onClick={() => setShowModes(!showModes)}><span>Permission mode: {modeNow?.name ?? '–'}</span>{showModes ? <ChevronUp size={12} /> : <ChevronDown size={12} />}</button>
+                  <button type="button" className="vn-hm-older-toggle" aria-expanded={showModes} onClick={() => setShowModes(!showModes)}><span>Permission mode: {modeNow?.name ?? '–'}</span>{showModes ? <ChevronUp size={12} /> : <ChevronDown size={12} />}</button>
                   {showModes && (
                     <div className="vn-md-mode-list">
                       {mode.choices.map((c) => (

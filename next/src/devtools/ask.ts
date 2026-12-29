@@ -1,4 +1,5 @@
 /** What the agent asks, in a frame that no script of the page can reach. See `openAsking`. No React. */
+import { askedOf, type Line } from '../base/asked.ts';
 import { EMPTY, replay, type Chat } from '../base/chat.ts';
 
 const { token } = (window as unknown as { __ASK__: { token: string } }).__ASK__;
@@ -32,22 +33,28 @@ paint();
 document.documentElement.style.height = document.body.style.height = 'auto';
 if (isOwnWindow) document.body.style.padding = '12px';
 
-/** As the agent has written it, with real line breaks: what runs has to be readable. */
-function wordsOf(input: unknown): string {
-  if (typeof input === 'string') return input;
-  if (typeof input !== 'object' || input === null || Array.isArray(input)) return JSON.stringify(input, null, 2);
-  return Object.entries(input).map(([name, value]) => `${name}: ${typeof value === 'string' ? value : JSON.stringify(value, null, 2)}`).join('\n');
+/** What runs, or changes, has to be readable, in the few lines there are. */
+function linesOf(ask: Chat['asks'][number]): Line[] {
+  return askedOf(ask, chat.folder).flatMap((asked): Line[] => {
+    if (asked.type !== 'change') return [{ text: asked.text }];
+    const count = (kind: string) => asked.lines.filter((l) => l.kind === kind).length;
+    // Without colours, too, it has to be clear what comes and what goes.
+    return [{ text: `${asked.path} +${count('add')} −${count('remove')}` }, ...asked.lines.map(({ kind, text }) => ({ kind, text: `${{ add: '+', remove: '-', place: '…' }[kind!] ?? ' '} ${text}` }))];
+  });
 }
+const COLORS = { add: 'color:var(--success)', remove: 'color:var(--danger)', place: 'color:var(--text-muted)' };
 
 function boxOf(ask: Chat['asks'][number]): HTMLElement {
   // It is small enough to be seen as a whole in a small panel: nobody could answer it otherwise.
   const box = make('section', 'margin:0 0 8px;padding:8px 10px;border:1px solid var(--warning-border);border-radius:var(--radius-sm);background:var(--warning-bg)');
-  const words = ask.input === undefined ? '' : wordsOf(ask.input);
+  const lines = linesOf(ask);
+  const words = lines.map((l) => l.text).join('\n');
   // Often the title is the beginning of what follows.
   const isRepeated = words.replace(/\s+/g, ' ').includes(ask.title.replace(/\s+/g, ' '));
   const long = 'overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere';
   const title = make('b', `display:block;font-weight:550;${isRepeated ? 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap' : `max-height:60px;${long}`}`, ask.title);
-  const text = words && make('pre', `margin:6px 0 0;max-height:${isOwnWindow ? '50vh' : '100px'};${long};font:var(--font-size-xs)/var(--leading-xs) var(--font-mono)`, words);
+  const text = words && make('pre', `margin:6px 0 0;max-height:${isOwnWindow ? '50vh' : '100px'};${long};font:var(--font-size-xs)/var(--leading-xs) var(--font-mono)`);
+  if (text) text.append(...lines.map((l) => make('span', `display:block;${l.kind ? COLORS[l.kind] : ''}`, l.text || ' ')));
   const parts = [isRepeated ? null : title, text || null].filter((p) => p !== null);
   box.append(title, ...(text ? [text] : []));
 

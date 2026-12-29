@@ -1,4 +1,4 @@
-import { Mic, Square } from 'lucide-react';
+import { Mic, MicOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { ComposerAction, feature, IconButton, useLive, type Chat } from '@vibeness/sdk/window/internal';
 import { BeforeSend } from '@vibeness/sdk/window/preview';
@@ -18,7 +18,6 @@ interface Recognition {
 }
 type Known = { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition };
 
-const Stop = () => <Square size={12} />;
 const REASONS: Record<string, string> = {
   'not-allowed': 'The microphone is not allowed. It can be changed in the settings of the browser or of the system.',
   'service-not-allowed': 'Dictation is turned off in the settings of the system.',
@@ -104,7 +103,7 @@ export default feature((v) => {
     return (
       <span className="voice">
         {(heard || error) && <span className="voice-heard" role={error ? 'alert' : 'status'}>{error ?? heard}</span>}
-        <IconButton label={isOn ? 'Stop dictation' : 'Dictate'} icon={isOn ? Stop : Mic} isOn={isOn} onClick={() => (isOn ? running.current?.stop() : start())} />
+        <IconButton label={isOn ? 'Stop dictation' : 'Dictate'} icon={isOn ? MicOff : Mic} isOn={isOn} onClick={() => (isOn ? running.current?.stop() : start())} />
       </span>
     );
   }

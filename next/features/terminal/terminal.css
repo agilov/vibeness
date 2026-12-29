@@ -10,5 +10,5 @@
 .term-tab button + button:hover { opacity: 1; }
 .term-tab span { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .term-tab em { color: var(--danger); font-style: normal; font-size: var(--font-size-2xs); line-height: var(--leading-2xs); }
-.term > p { margin: 0; padding: 8px 12px; color: var(--danger); background: var(--bg-popover); }
+.term > p { margin: 0; padding: 8px 12px; color: var(--danger); background: var(--bg-popover); overflow-wrap: anywhere; }
 .term-screen { flex: 1; min-height: 0; padding: 6px 8px 6px 12px; overflow: hidden; }

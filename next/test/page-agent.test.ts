@@ -163,6 +163,23 @@ test('a question can be answered after the agent has been in the page', async ()
   await context.close();
 }, 30_000);
 
+test('in the frame, too, a question says which files would change, and how', async () => {
+  const context = await browser.newContext();
+  const { page, panel, field, chat } = await open(context);
+  await field.fill('permit codex /elsewhere/cart.ts');
+  await field.press('Enter');
+  const frame = panel.frameLocator('iframe[title=Permission]');
+  await frame.getByRole('button', { name: 'Allow' }).waitFor();
+  expect((await frame.locator('pre').innerText()).split('\n')).toEqual(['/elsewhere/cart.ts +1 −1', '  one', '- two', '+ 2', '  three']);
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'page-asks-diff.png') });
+  await frame.getByRole('button', { name: 'Deny' }).scrollIntoViewIfNeeded();
+  await page.waitForTimeout(900);
+  await frame.getByRole('button', { name: 'Deny' }).click();
+  const id = await chat();
+  await until('the answer', () => textOf(chatOf(home, id)) === 'You said no');
+  await context.close();
+}, 30_000);
+
 test('a long question can be answered in a small panel', async () => {
   const context = await browser.newContext({ viewport: { width: 900, height: 420 } });
   const { panel, field, chat } = await open(context);

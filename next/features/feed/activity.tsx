@@ -12,10 +12,15 @@ function duration(ms: number): string {
   return seconds % 60 > 0 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds / 60}m`;
 }
 
-function labelOf(parts: Part[], going: boolean, doing: (call: ToolCall) => string): string {
+/** Nothing goes on until the user has said something. */
+export const ASKS = 'Waiting for your answer';
+
+function labelOf(parts: Part[], going: boolean, asks: boolean, doing: (call: ToolCall) => string): string {
   const calls = parts.filter((p) => p.type === 'tool');
   if (going) {
-    const now = calls.findLast((c) => c.status !== 'completed' && c.status !== 'failed') ?? calls.at(-1);
+    if (asks) return ASKS;
+    // What has ended, or was refused, is not what the agent does now.
+    const now = calls.findLast((c) => c.status !== 'completed' && c.status !== 'failed');
     if (!now) return 'Thinking…';
     return calls.length > 1 ? `${doing(now)} (${calls.length})` : doing(now);
   }
@@ -27,6 +32,8 @@ function labelOf(parts: Part[], going: boolean, doing: (call: ToolCall) => strin
 interface ActivityProps {
   parts: Part[];
   going: boolean;
+  /** The agent waits for the user. */
+  asks: boolean;
   from: number;
   to?: number;
   doing(call: ToolCall): string;
@@ -34,7 +41,7 @@ interface ActivityProps {
 }
 
 /** Thoughts and tools between two texts, closed until somebody wants to know. */
-export function Activity({ parts, going, from, to, doing, children }: ActivityProps) {
+export function Activity({ parts, going, asks, from, to, doing, children }: ActivityProps) {
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -44,13 +51,13 @@ export function Activity({ parts, going, from, to, doing, children }: ActivityPr
     return () => clearInterval(timer);
   }, [going]);
   const ms = (going ? now : (to ?? from)) - from;
-  const label = labelOf(parts, going, doing);
+  const label = labelOf(parts, going, asks, doing);
   return (
     <details className="dt-activity" data-error={parts.some((p) => p.type === 'tool' && p.status === 'failed')} onToggle={(e) => e.target === e.currentTarget && setOpen(e.currentTarget.open)}>
       <summary className="dt-activity-summary">
-        {going && <Dots />}
+        {going && !asks && <Dots />}
         <span className="dt-activity-label" title={label}>{label}</span>
-        {ms >= 1000 && <span className="dt-activity-time">{duration(ms)}</span>}
+        {ms >= 1000 && !(going && asks) && <span className="dt-activity-time">{duration(ms)}</span>}
         <ChevronRight size={13} className="dt-activity-chevron" aria-hidden="true" />
       </summary>
       {open && <div className="dt-activity-rail">{children()}</div>}

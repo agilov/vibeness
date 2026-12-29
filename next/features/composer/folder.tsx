@@ -94,25 +94,33 @@ export function FolderPicker({ folder, recent, onChoose, list }: FolderProps) {
 }
 
 /** Agents and terminals change it, so it is asked for again after them. */
-export function Branch({ folder, news, ask }: { folder: string; news: unknown; ask(folder: string): Promise<string | null> }) {
-  const [found, setFound] = useState<{ folder: string; branch: string | null } | null>(null);
+export interface Place {
+  branch: string | null;
+  /** There is no such folder any more, as with the copy of a task that is closed. */
+  gone: boolean;
+}
+
+/** What is at the folder now. Null while nobody knows, and never that of the folder before. */
+export function usePlace(folder: string, here: string | null, news: unknown, ask: (folder: string) => Promise<Place>): Place | null {
+  const [found, setFound] = useState<{ of: string; place: Place } | null>(null);
+  const of = `${here} ${folder}`;
   useEffect(() => {
     if (!folder) return;
     let late = false;
-    const look = () => void ask(folder).then((branch) => late || setFound({ folder, branch }), () => late || setFound(null));
+    const look = () => void ask(folder).then((place) => late || setFound({ of, place }), () => late || setFound(null));
     look();
     window.addEventListener('focus', look);
     return () => {
       late = true;
       window.removeEventListener('focus', look);
     };
-  }, [folder, news, ask]);
-  // Never the branch of the folder before.
-  if (found?.folder !== folder || !found.branch) return null;
-  return (
-    <>
-      <span className="vn-env-sep" aria-hidden="true">/</span>
-      <span className="vn-footer-cwd vn-footer-branch" title={`Git branch: ${found.branch}`}><GitBranch size={11} /><span>{found.branch}</span></span>
-    </>
-  );
+  }, [of, folder, news, ask]);
+  return found?.of === of ? found.place : null;
 }
+
+export const Branch = ({ name }: { name: string }) => (
+  <>
+    <span className="vn-env-sep" aria-hidden="true">/</span>
+    <span className="vn-footer-cwd vn-footer-branch" title={`Git branch: ${name}`}><GitBranch size={11} /><span>{name}</span></span>
+  </>
+);

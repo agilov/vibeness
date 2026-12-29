@@ -31,7 +31,7 @@ export const OverWindow = point.list<ComponentType>('desktop.over');
 /** The same in Web DevTools, such as the deck. */
 export const OverPanel = point.list<ComponentType>('panel.over');
 /** In place of an empty chat, as long as it is needed, such as before the very first one. */
-export const First = point.list<{ isNeeded: Readable<boolean>; render: ComponentType }>('desktop.first');
+export const First = point.list<{ isNeeded: Readable<boolean>; render: ComponentType; /** Somebody wants the chat now. */ skip?(): void }>('desktop.first');
 /** Above everything in the sidebar. */
 export const SidebarTop = point.list<ComponentType>('sidebar.top');
 /** Below the message field, before the folder: on which computer that is. */

@@ -186,7 +186,7 @@ export function readLine(chat: Chat, raw: string, judge: (toolCall: Row) => Judg
       .filter((o) => !(chat.from && o.kind === 'allow_always'));
     const once = options.find((o) => o.kind === 'allow_once');
     if (once && judge(call) === 'free') return [answerAsk(msg.id, once.id)];
-    return [{ type: 'ask', rpc: msg.id, title: text(call.title) ?? text(call.name) ?? 'Permission', kind: text(call.kind), input: short(call.rawInput ?? call.args), options, of }];
+    return [{ type: 'ask', rpc: msg.id, title: text(call.title) ?? text(call.name) ?? 'Permission', kind: text(call.kind), input: short(call.rawInput ?? call.args), diffs: readOutput(said).diffs ?? (known?.type === 'tool' ? known.diffs : undefined), options, of }];
   }
   // While it loads a session, the agent repeats what is in the journal already.
   if (msg.method === 'session/update' && chat.run?.opening === 'load') return [];

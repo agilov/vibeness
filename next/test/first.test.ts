@@ -3,7 +3,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { chromium, type Browser } from 'playwright';
 import { Program } from '../src/program/program.ts';
-import { drop, freePort, releases, Remote, temp, willPick } from './help.ts';
+import { drop, freePort, releases, Remote, temp, until, willPick } from './help.ts';
 
 const SHOTS = process.env.SHOTS;
 let folder: string;
@@ -97,4 +97,12 @@ test('it can be skipped, and does not come to whoever has chats', async () => {
   await other.page.getByRole('button', { name: 'idle from before' }).waitFor();
   await other.page.getByLabel('Message', { exact: true }).waitFor();
   await other.end();
+
+  // Whoever asks for a chat gets one, wherever they ask.
+  const asks = await begin('asks');
+  await asks.page.getByRole('heading', { name: 'Pick an agent' }).waitFor();
+  await asks.page.keyboard.press('ControlOrMeta+n');
+  await asks.page.getByLabel('Message', { exact: true }).waitFor();
+  await until('the end of the first steps', async () => (await asks.owner.states())['first.done'] === true);
+  await asks.end();
 }, 40_000);

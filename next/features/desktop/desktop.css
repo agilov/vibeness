@@ -1,7 +1,8 @@
 /* The lines are those of the desktop of today, under names of their own. */
 .desk {
   --top: 36px;
-  --panel: clamp(320px, 34vw, 600px);
+  /* However wide it was made, something of the chat stays beside it. */
+  --panel: max(300px, min(var(--own-panel, clamp(320px, 34vw, 600px)), 100vw - var(--side) - 320px));
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -169,10 +170,9 @@
 .desk-choices kbd { margin-left: auto; color: var(--text-muted); font-family: var(--font-ui); font-size: var(--font-size-md); line-height: var(--leading-md); }
 .desk-count { min-width: 16px; margin-left: auto; padding: 0 4px; border-radius: var(--radius-sm); background: var(--accent); color: var(--on-accent); font-size: var(--font-size-2xs); line-height: 16px; text-align: center; }
 
-/* Not enough room beside each other. */
+/* Not enough room for three, so the sidebar goes while a panel is open. */
 @media (max-width: 960px) {
-  .desk { --panel: min(400px, 48vw); }
-  .desk-panel { position: absolute; z-index: 20; inset: 0 0 0 auto; box-shadow: var(--shadow-md); }
+  .desk { --panel: min(var(--own-panel, 400px), 48vw); }
 }
 
 /* A right click on something of a feature, and what comes of it. */

@@ -4,7 +4,7 @@ import { AboveComposer, All, cell, CHIP, Composer, ComposerAction, ComposerComma
 import { BeforeSend, Pasted } from '@vibeness/sdk/window/preview';
 import { Editor, type Word } from './editor.ts';
 import { asBase64, readFiles } from './files.ts';
-import { Branch, FolderPicker, type Listing } from './folder.tsx';
+import { Branch, FolderPicker, usePlace, type Listing, type Place } from './folder.tsx';
 import { matching, Suggest, type Suggestion } from './suggest.tsx';
 import './composer.css';
 
@@ -73,7 +73,22 @@ export default feature((v) => {
 
   // The answers may come from another computer, and only texts can be shown.
   const texts = (value: unknown) => (Array.isArray(value) ? value.filter((t): t is string => typeof t === 'string').slice(0, 500) : []);
-  const branchOf = (folder: string) => v.call('branch', { folder }).then((branch) => (typeof branch === 'string' ? branch : null));
+  const placeOf = (folder: string): Promise<Place> =>
+    v.call('branch', { folder }).then((said) => ({ branch: typeof said === 'string' ? said : null, gone: (said as { gone?: unknown } | null)?.gone === true }));
+  /** A task may be closed beside its chat, and nothing in the chat says so. */
+  function useGoes(folder: string | null): number {
+    const [times, setTimes] = useState(0);
+    useEffect(() => {
+      if (folder === null) return;
+      let was: unknown = true;
+      const timer = setInterval(() => {
+        if (document.hidden) return;
+        void v.call('there', { folder }).then((is) => is !== was && ((was = is), setTimes((n) => n + 1)), () => {});
+      }, 2_000);
+      return () => clearInterval(timer);
+    }, [folder]);
+    return times;
+  }
   const listFolders = async (at: string): Promise<Listing> => {
     const { folder, parent, folders } = await v.call<Listing>('folders', { at });
     return { folder: String(folder), parent: parent && String(parent), folders: texts(folders) };
@@ -212,7 +227,7 @@ export default feature((v) => {
     const actions = useLive(v.read(ComposerAction));
     const pasted = useLive(v.read(Pasted));
     const footer = useLive(v.read(ComposerFooter));
-    const place = useLive(v.read(ComposerPlace));
+    const places = useLive(v.read(ComposerPlace));
     const here = useLive(v.app.here);
     const chats = useLive(v.chats.list);
     const kind = useLive(v.client).kind;
@@ -235,7 +250,12 @@ export default feature((v) => {
     /** Length of the text when it first did not fit into one line. */
     const wrapped = useRef<number | null>(null);
     const broken = chats.find((c) => c.id === chat?.id)?.error;
+    const isOwner = kind === 'owner';
     const works = chat !== null && ['working', 'asks'].includes(statusOf(chat));
+
+    const goes = useGoes(isOwner && chat && here === null ? chat.folder : null);
+    const place = usePlace(isOwner ? folder : '', here, `${works} ${chat?.messages.length} ${goes}`, placeOf);
+    const isGone = chat !== null && place?.gone === true;
 
     const measure = useCallback((draft: Draft) => {
       const at = field.current;
@@ -284,7 +304,7 @@ export default feature((v) => {
         stop();
         made.destroy();
       };
-    }, [broken, measure]);
+    }, [broken, isGone, measure]);
     useEffect(() => {
       if (!picture) return;
       const onKey = (e: globalThis.KeyboardEvent) => {
@@ -381,6 +401,7 @@ export default feature((v) => {
     };
 
     if (broken) return <div className="comp dt-composer-wrap"><p role="alert">{broken}</p></div>;
+    if (isGone) return <div className="comp dt-composer-wrap"><p role="status" className="comp-gone">The folder of this chat is gone, so it can only be read.</p></div>;
     const isWelcome = chat === null;
     const typed = !empty;
     const hint = /^\/(\S+)\s+$/.exec(draftNow.text)?.[1];
@@ -453,10 +474,10 @@ export default feature((v) => {
           <div className="dt-footer-bar">
             <div className="dt-footer-left">
               <div className="vn-env-breadcrumb">
-                <All entries={place} props={{ chat }} />
+                <All entries={places} props={{ chat }} />
                 {/* A page belongs to one project, and there is nothing to choose. */}
-                {kind === 'owner' && <><FolderPicker key={`folder ${here}`} folder={folder} recent={[...new Set([startFolder, ...chats.filter((c) => hostOf(c.id) === here).map((c) => c.folder)])].filter(Boolean).slice(0, 5)} onChoose={isWelcome ? (path) => v.app.folder.set(path) : null} list={listFolders} />
-                <Branch key={`branch ${here}`} folder={folder} news={`${works} ${chat?.messages.length}`} ask={branchOf} /></>}
+                {isOwner && <><FolderPicker key={`folder ${here}`} folder={folder} recent={[...new Set([startFolder, ...chats.filter((c) => hostOf(c.id) === here).map((c) => c.folder)])].filter(Boolean).slice(0, 5)} onChoose={isWelcome ? (path) => v.app.folder.set(path) : null} list={listFolders} />
+                {place?.branch && <Branch name={place.branch} />}</>}
               </div>
             </div>
             <div className="dt-footer-right">

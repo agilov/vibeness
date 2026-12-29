@@ -3,13 +3,14 @@
  * `count <n> <ms>`, `ask`, `tool <name> <json>`, `context`, `remember`,
  * `storm <n>`, `env <name>…`, `crash`, `wants <tool>` (asks for a tool of Vibeness), `plan`, `edit <path>`, `run <command>`,
   * `codex <server> <tool>` (asks as Codex does),
+ * `permit codex|edit|plan|command <path>` (asks as Codex or Claude Code does, before it does nothing),
  * `write <path> <text>` (really does, and says which file), `shell <path> <text>` (does it with a command), `look` (at the picture that was sent), `team` (two subagents, the second asks), `args`; anything else is repeated.
  *
  * `--memory <file>` keeps sessions, `--memory-in <variable>` in the folder it names, as a login does, `--can resume,load,fork` says how to go on with one, `--breaks resume,load` fails at it,
  * `--offers config` or `--offers old` has models and modes, in the way of today or the one before; the model `broken`
  * cannot be set. `settings` says what is set.
  * `--modes <a>,<b>` gives them other names; the first is the one it begins with. `session` repeats how it was started. `--asks agy`
- * asks for tools (`wants`) as Antigravity does.
+ * asks for tools (`wants`) as Antigravity does. `--commands <n>` offers so many more.
  * `--slow <ms>` takes that long for every message while it loads.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -134,6 +135,21 @@ async function turn(sessionId, prompt) {
       ...(option('asks') === 'agy' ? { name: 'call_mcp_tool', rawInput: { ServerName: rest[1] ?? 'vibeness', ToolName: rest[0] } } : { _meta: { claudeCode: { toolName: `mcp__${rest[1] ?? 'vibeness'}__${rest[0]}` } } }),
     });
     write(`You said ${outcome.optionId ?? 'nothing'}`);
+  } else if (word === 'permit') {
+    const toolCallId = `t${prompts}`;
+    const [how, file] = rest;
+    const known = {
+      // It names the files only in the call that it has announced.
+      codex: { title: 'Editing files', kind: 'edit', content: [{ type: 'diff', path: file, oldText: 'one\ntwo\nthree\n', newText: 'one\n2\nthree\n' }] },
+      edit: { title: `Edit ${file}`, kind: 'edit', rawInput: { file_path: file, old_string: 'let a = 1;\nlet b = 2;', new_string: 'let a = 1;\nlet b = 3;', replace_all: true } },
+      plan: { title: 'Approve Plan', kind: 'switch_mode', rawInput: { plan: '# The plan\n\n1. Look\n2. Change' } },
+      command: { title: 'npm test', kind: 'execute', rawInput: { command: 'npm test\nnpm run lint', description: 'Runs the tests' } },
+    }[how];
+    update(sessionId, { sessionUpdate: 'tool_call', toolCallId, status: 'pending', ...known });
+    const { optionId } = await askFor(sessionId, how === 'codex' ? { toolCallId, title: 'Edit files', kind: 'edit' } : { toolCallId, ...known });
+    update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId, status: optionId === 'no' ? 'failed' : 'completed' });
+    await sleep(1_500);
+    write(`You said ${optionId ?? 'nothing'}`);
   } else if (word === 'codex') {
     // As Codex does it: the question names a call that was announced before, and nothing else.
     const [server, tool] = rest;
@@ -189,7 +205,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     const sessionId = `s${Object.keys(sessions).length + 1}`;
     known[sessionId] = [];
     say({ id, result: { sessionId, ...offer() } });
-    update(sessionId, { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'Make room', input: { hint: 'what to keep' } }, { name: 'review' }] });
+    update(sessionId, { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'Make room', input: { hint: 'what to keep' } }, { name: 'review' }, ...Array.from({ length: Number(option('commands') || 0) }, (_, i) => ({ name: `more-${i}`, description: `Does the thing number ${i}` }))] });
   } else if (method === 'session/fork') {
     if (breaks.includes('fork') || !sessions[params.sessionId]) return say({ id, error: { code: -32000, message: 'Cannot fork' } });
     mcp = params.mcpServers[0]?.url;

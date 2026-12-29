@@ -1,7 +1,7 @@
 import { Markdown } from '@vibeness/markdown';
 import { Fragment, memo } from 'react';
 import { CHIP, type Chip, type Message, type Part, type ToolCall } from '@vibeness/sdk/window/internal';
-import { Activity, Dots, Plan, Thought } from './activity.tsx';
+import { Activity, ASKS, Dots, Plan, Thought } from './activity.tsx';
 import type { Picture } from './lightbox.tsx';
 import { ToolCard } from './tool.tsx';
 
@@ -15,6 +15,8 @@ export interface MessageProps {
   waits: boolean;
   /** The agent is at it. */
   going: boolean;
+  /** It waits for the user. */
+  asks: boolean;
   looks: Looks;
   /** Of a file that was sent. */
   addressOf(file: string): string;
@@ -41,8 +43,8 @@ function limitOf(error: string): 'context' | 'limit' | undefined {
   return undefined;
 }
 
-export const Busy = ({ text }: { text: string }) => (
-  <div className="dt-activity-standalone"><Dots /><span>{text}</span></div>
+export const Busy = ({ text, asks }: { text: string; asks: boolean }) => (
+  <div className="dt-activity-standalone">{!asks && <Dots />}<span>{asks ? ASKS : text}</span></div>
 );
 
 function ChipView({ chip, addressOf, onOpenPicture }: { chip: Chip } & Pick<MessageProps, 'addressOf' | 'onOpenPicture'>) {
@@ -72,7 +74,7 @@ function UserMessage({ message, waits, addressOf, onOpenPicture }: MessageProps)
   );
 }
 
-function AgentMessage({ message, going, looks, onOpenSubagent }: MessageProps) {
+function AgentMessage({ message, going, asks, looks, onOpenSubagent }: MessageProps) {
   const groups = inGroups(message.parts);
   return (
     <article className="dt-msg dt-msg-assistant" data-role="agent">
@@ -82,13 +84,13 @@ function AgentMessage({ message, going, looks, onOpenSubagent }: MessageProps) {
           parts[0]!.type === 'text' ? (
             <Markdown key={at} text={parts[0]!.text} />
           ) : (
-            <Activity key={at} parts={parts} going={going && i === groups.length - 1} from={message.at} to={message.doneAt} doing={looks.doing}>
+            <Activity key={at} parts={parts} going={going && i === groups.length - 1} asks={asks} from={message.at} to={message.doneAt} doing={looks.doing}>
               {() => parts.map((part, n) => (part.type === 'tool' ? <ToolCard key={part.id} call={part} going={going} Body={looks.bodyOf(part)} onOpenSubagent={onOpenSubagent} /> : <Thought key={n} text={part.text} />))}
             </Activity>
           ),
         )}
         {message.error && <div role="alert" className="dt-error-banner" data-kind={limitOf(message.error)}>{message.error}</div>}
-        {going && groups.length === 0 && !message.plan && <Busy text="Thinking…" />}
+        {going && groups.length === 0 && !message.plan && <Busy text="Thinking…" asks={asks} />}
       </div>
     </article>
   );

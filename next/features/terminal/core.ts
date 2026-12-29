@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { feature } from '@vibeness/sdk/internal';
 import type { OpenShell, Place, Said } from './types.ts';
 
@@ -57,6 +58,8 @@ export default feature((v) => {
   };
 
   const open = async (profile: string, { folder, cols, rows }: Place, command?: string) => {
+    // The system would blame the shell for it.
+    if (!existsSync(folder)) throw new Error(`The folder ${folder} is gone, so no shell can start in it`);
     const id = await v.terminals.open({ profile, folder, cols, rows });
     shells(profile).set([...shells(profile).get(), { id, folder, ...(command !== undefined && { command }) }]);
     await listen(profile, id);

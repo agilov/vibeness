@@ -15,6 +15,8 @@ export default feature((v) => {
     return done.get() === false && v.chats.list.get().length === 0 && agents.length > 0 && !agents.some((a) => !a.missing && !a.signIn);
   });
 
+  const skip = () => void v.call('finish');
+
   /** Undefined while it is being asked. */
   function useAccounts(agents: AgentInfo[], again: number): Record<string, Account | null | undefined> {
     const [all, setAll] = useState<Record<string, Account | null>>({});
@@ -120,9 +122,9 @@ export default feature((v) => {
             </form>
           </section>
         )}
-        <button type="button" className="first-skip" onClick={() => void v.call('finish')}>Skip</button>
+        <button type="button" className="first-skip" onClick={skip}>Skip</button>
       </div>
     );
   }
-  v.add(First, { isNeeded, render: View });
+  v.add(First, { isNeeded, render: View, skip });
 });

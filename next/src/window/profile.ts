@@ -28,12 +28,13 @@ export function keepProfile({ connection, profiles: own, host, folder, start, ch
     return { ...(agent !== undefined && { agent }), wants: (agent !== undefined && wants[agent]) || {} };
   };
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const takeStart = () => void (same(start.get(), kept()) || start.set(kept()));
   const take = () => {
     if (!isOwner()) return;
     // Nothing is known of that host yet, and a folder of this computer is none of its.
     if (!current()) return void (host.get() !== null && folder.set(''));
     folder.set(current()!.folder);
-    if (!same(start.get(), kept())) start.set(kept());
+    takeStart();
   };
 
   if (remembered.get()) profile.set(remembered.get()!);
@@ -50,9 +51,9 @@ export function keepProfile({ connection, profiles: own, host, folder, start, ch
   let before = '';
   profiles.subscribe(() => {
     if (isGone()) return;
-    // Something else about it, such as its name, does not undo what is being chosen.
-    const now = JSON.stringify(current() && [current()!.folder, kept()]);
-    if (now === before) return;
+    // Something else about it, such as its name or its agent, does not undo the folder that was chosen for the next chat.
+    const now = JSON.stringify([host.get(), profile.get(), current()?.folder]);
+    if (now === before) return void (isOwner() && current() && takeStart());
     before = now;
     take();
   });

@@ -255,11 +255,17 @@ test('what an agent offers is known before the first chat', async () => {
   await page.locator('.choices').getByRole('button', { name: /^Model/ }).click();
   await page.getByRole('menuitemradio', { name: 'BIG' }).click();
   const field = page.getByRole('textbox', { name: 'Message' });
-  // Shift+Tab goes on to the next mode.
+  // Shift+Tab goes back, as everywhere. It must never give the agent more rights.
   await page.getByText('(ASK)').waitFor();
   await field.click();
   await page.keyboard.press('Shift+Tab');
+  expect(await field.evaluate((e) => e === document.activeElement)).toBe(false);
+  expect(await page.getByText('(ASK)').count()).toBe(1);
+  await page.locator('.choices').getByRole('button', { name: /^Model/ }).click();
+  await page.getByRole('button', { name: /^Permission mode/ }).click();
+  await page.getByRole('menuitemradio', { name: 'FREE' }).click();
   await page.getByText('(FREE)').waitFor();
+  await field.click();
   await page.keyboard.type('settings');
   await page.keyboard.press('Enter');
   await page.getByRole('log').getByText('big low free').waitFor();

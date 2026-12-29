@@ -1,6 +1,6 @@
 import { FileCode } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { AgentCommand } from '@vibeness/sdk/window/internal';
+import { roomFor, type AgentCommand } from '@vibeness/sdk/window/internal';
 
 export interface Suggestion {
   key: string;
@@ -37,7 +37,8 @@ export function Suggest({ title, items, empty, chosen, onChoose, onTake }: Sugge
   useLayoutEffect(() => {
     const look = () => {
       const { top, bottom } = shell.current!.parentElement!.getBoundingClientRect();
-      const [above, below] = [top - 10, window.innerHeight - bottom - 10];
+      // The bar of the window is above it, and whatever else cuts it off.
+      const [above, below] = [top - roomFor(shell.current!).top - 8, window.innerHeight - bottom - 10];
       const dir = above >= 150 || above >= below ? 'up' : 'down';
       setPlace({ dir, height: Math.max(110, Math.floor(dir === 'up' ? above : below)) });
     };

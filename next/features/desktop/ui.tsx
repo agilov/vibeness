@@ -15,13 +15,27 @@ export default feature((v) => {
   /** 0 when it is folded away. */
   const width = v.kept('width', 270);
   let wide = width.get() || 270;
-  const fold = () => width.set(width.get() ? 0 : wide);
+  /** There is no room for the sidebar, the chat and a panel. */
+  const small = window.matchMedia('(max-width: 960px)');
+  const isNarrow = cell(small.matches);
+  const onSize = () => isNarrow.set(small.matches);
+  small.addEventListener('change', onSize);
+  v.onStop(() => small.removeEventListener('change', onSize));
+  /** The panel is what was opened last, so the sidebar gives way. */
+  const givesWay = () => isNarrow.get() && panel.get() !== null && page.get() === null;
+  const fold = () => {
+    if (!givesWay()) return width.set(width.get() ? 0 : wide);
+    panel.set(null);
+    width.set(wide);
+  };
   const setWidth = (next: number) => width.set((wide = Math.round(Math.min(480, Math.max(200, next)))));
   /** 0 until the user has moved its edge: then the window decides. */
   const panelWidth = v.kept('panel-width', 0);
   const setPanelWidth = (next: number) => panelWidth.set(Math.round(Math.min(window.innerWidth * 0.7, Math.max(300, next))));
 
   const newChat = () => {
+    // Whoever asks for a chat has had enough of the first steps.
+    for (const { value } of v.read(First).get()) if (value.isNeeded.get()) value.skip?.();
     page.set(null);
     chosen.set(null);
   };
@@ -216,14 +230,15 @@ export default feature((v) => {
     const chatId = useLive(chosen);
     const current = now ? pages.get(now) : undefined;
     // The settings cannot do without the list of their pages.
-    const side = folded && !current ? 0 : width.get() || wide;
+    const narrow = useLive(isNarrow);
+    const side = !current && (folded || (narrow && open !== null)) ? 0 : width.get() || wide;
     return (
-      <div className="desk" style={{ '--side': `${side}px`, ...(ownWidth > 0 && { '--panel': `${ownWidth}px` }) } as CSSProperties}>
+      <div className="desk" style={{ '--side': `${side}px`, ...(ownWidth > 0 && { '--own-panel': `${ownWidth}px` }) } as CSSProperties}>
         <TopBar side={side} isChat={!current} hasTitle={!current && chatId !== null} />
         <div className="desk-body">
           <Side width={side} inSettings={current !== undefined} />
           <main className="desk-main" data-stage={!current && !chatId ? 'welcome' : 'chat'}>
-            {current ? <section className="desk-page" {...{ [OF]: current.feature }}><One entry={{ ...current, value: current.value.render }} props={{}} /></section> : <ChatView />}
+            {current ? <section key={now} className="desk-page" {...{ [OF]: current.feature }}><One entry={{ ...current, value: current.value.render }} props={{}} /></section> : <ChatView />}
           </main>
           {open !== null && <OpenPanel name={open} />}
         </div>
