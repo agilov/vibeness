@@ -9,4 +9,4 @@ blob-report/
 .DS_Store
 *.log
 # Published features come with their packages.
-!next/test/museum/**/node_modules/
+!app/test/museum/**/node_modules/

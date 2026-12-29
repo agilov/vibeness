@@ -1,6 +1,6 @@
 # Architecture: a small program, a core that can be changed, features
 
-**The architecture of Vibeness** (Dec 27, 2026). It is built in [`next/`](../next/README.md). What is
+**The architecture of Vibeness** (Dec 27, 2026). It is built in [`app/`](../app/README.md). What is
 not there yet is marked *planned*.
 
 A program that hardly ever changes runs a core that can be replaced at any moment. Nearly everything the user sees is a
@@ -105,20 +105,20 @@ export default feature((v) => {
 });
 ```
 
-(Shortened: the real tasks have working copies, scopes and reviews, see `next/features/tasks`.)
+(Shortened: the real tasks have working copies, scopes and reviews, see `app/features/tasks`.)
 
 **What is public holds for ever** ([HUB.md](HUB.md)). The SDK has a door for each promise, and whatever goes through the last two is marked on the
 page of features, unless it is ours:
 
-| Import | File in `next/src/sdk` | |
+| Import | File in `app/src/sdk` | |
 | --- | --- | --- |
 | `@vibeness/sdk`, `@vibeness/sdk/window` | `core.ts`, `window.tsx`, `types.ts` | only added to |
 | `@vibeness/sdk/window/preview` | `preview.ts` | places that are being tried |
 | `@vibeness/sdk/internal`, `@vibeness/sdk/window/internal` | `internal.ts`, `window-internal.tsx` | what only our own features need |
 
-- `next/api/1.json` is the list of all public names. `bun run --cwd next api` brings it up to date, and a test compares. After the first release (`api --released`), a name that is gone or
+- `app/api/1.json` is the list of all public names. `bun run --cwd app api` brings it up to date, and a test compares. After the first release (`api --released`), a name that is gone or
   different is an error.
-- `next/test/museum` has features as they were published. They have to work in every later version, and are never changed.
+- `app/test/museum` has features as they were published. They have to work in every later version, and are never changed.
 - **An id stays for ever**: settings, data and chats remember it. Ours are one word, and those that are added from now on `vibeness--<name>`, because somebody may have one of any
   other name. Those that are shared are `<owner>--<name>`. A feature of the user with the id of one of ours does not run.
 - Ids like `chats` or `base` are taken by the base. A place with room for one is ours until the user picks another on the page of features; the panel of Web DevTools has no such
@@ -126,10 +126,10 @@ page of features, unless it is ours:
 - In the core half, whatever a feature asks for is a promise, and whatever it is asked may be one, so that it can have a process of its own one day. How an agent is started
   may take ten seconds, everything else one. Nothing is started for a message that was taken back in the meantime.
 
-`v` is `CoreApi` in `next/src/sdk/core.ts` and `WindowApi` in `next/src/sdk/window.tsx`: add to a point, read one, state,
+`v` is `CoreApi` in `app/src/sdk/core.ts` and `WindowApi` in `app/src/sdk/window.tsx`: add to a point, read one, state,
 actions, chats, timers. That is all; new abilities are new points and not new methods. A feature imports the SDK,
-`@vibeness/ui` (its controls are in `next/src/devtools/package/ui.d.ts`), the icons, React and its own files; a test checks this. An example that uses
-everything is `next/test/museum/1/museum--everything`. The tokens for its styles are in `next/api/1.json`. Styles follow
+`@vibeness/ui` (its controls are in `app/src/devtools/package/ui.d.ts`), the icons, React and its own files; a test checks this. An example that uses
+everything is `app/test/museum/1/museum--everything`. The tokens for its styles are in `app/api/1.json`. Styles follow
 [THEMES.md](THEMES.md).
 
 If the API is not enough: copy the feature and change the copy, or add a point to the core. Patching the core from a
@@ -147,7 +147,7 @@ that makes the new one of the old one, and never changes a step that was there.
 
 ### Settings
 
-A feature **declares** in `feature.json` what can be set: a switch, a text, a number, a choice, a folder or a secret (`Setting` in `next/src/base/profiles.ts` has the fields). The base keeps the
+A feature **declares** in `feature.json` what can be set: a switch, a text, a number, a choice, a folder or a secret (`Setting` in `app/src/base/profiles.ts` has the fields). The base keeps the
 values, the page of features draws them in the row of the feature, and the feature reads them with `v.settings`. It needs no window
 half for that. With `"per": "profile"`, each profile has a value of its own. A folder is chosen in the dialog of the system (`folders.pick`, only in the
 window of the owner); where there is none, its path can be written.
@@ -370,7 +370,7 @@ Code of the page can get at the key of the panel. That is why it opens one proje
 - **The home is not in the project.** A dev server gives away what lies there, and journals are nobody's business. A second dev server of the same project gets a
   home of its own, with other chats.
 - **Agents reach the core at an address beside the dev server**, which also has the questions. It stays when Vite begins anew, and so do the keys.
-- **The package** (`bun run --cwd next devtools`) is the part of a release that the panel needs, with types for tools. Vite 6 to 8.
+- **The package** (`bun run --cwd app devtools`) is the part of a release that the panel needs, with types for tools. Vite 6 to 8.
 
 ### In the page
 
@@ -415,7 +415,7 @@ built. The program has the public key, and nobody else needs to check. Developme
   taken by themselves: the user has gone back from them, or they did not start. One that crashes again and again gives way to the one before.
 - **Update server:** a folder with `latest.json` (the first line of the release) and `vibeness-<version>.release`. It need not be trusted, and nothing
   about the user is sent. None is built in.
-- `bun run --cwd next pack` makes the files, `pack --new-key <file>` the key. An app built without `VIBENESS_RELEASE_KEY` takes only releases of its checkout.
+- `bun run --cwd app pack` makes the files, `pack --new-key <file>` the key. An app built without `VIBENESS_RELEASE_KEY` takes only releases of its checkout.
 - The application itself is signed and notarised if Apple's variables are set. It does not replace itself yet: that ends the agents and takes a click.
 
 ## Import
@@ -427,7 +427,7 @@ not at all, and the same key never makes a second one. `copy` says that the conv
 The feature `import` opens chats of the agents' own programs as copies: `AgentKind.sessions` finds and reads them. Nothing is taken over from the
 Vibeness of today.
 
-`bun run --cwd next real:import claude|codex` checks with the real agents that the memory is there and that the original learns nothing of a copy.
+`bun run --cwd app real:import claude|codex` checks with the real agents that the memory is there and that the original learns nothing of a copy.
 
 ## Moving a chat
 
@@ -459,7 +459,7 @@ leads there (`--direct`), through the relay of Vibeness Cloud once it has signed
   - **The agent never gets the password.** It is in the memory of the core for two hours and goes to `ssh` alone (`hosts/ssh.ts`): not to the model, not
     into the journal, not into a file. After a new start it has to be entered again.
   - **The tools go only to a server that the user has named** in the form or beside `/vibe`: an agent also reads what others have written.
-  - `hosts/setup.ts` brings Bun, by its hash, and the release that runs here, into `~/.vibeness-next/program` of that user, as a service of systemd or with cron.
+  - `hosts/setup.ts` brings Bun, by its hash, and the release that runs here, into `~/.vibeness/program` of that user, as a service of systemd or with cron.
     The way over SSH is trusted, so nobody compares codes; the desktop lets the server into the account by itself (`/api/device/allow`).
 - **Letting a desktop in** without that: both show a code made of all that was said, somebody compares, and says yes on both (`Asking` in `hosts/wire.ts`). A relay that put
   its own key between them would change the code, and cannot try until it fits. Or the server shows a link that works once, for ten minutes; it brings
@@ -482,7 +482,7 @@ leads there (`--direct`), through the relay of Vibeness Cloud once it has signed
 - Not there: tasks, importing and the user's own features on a host; a way between two computers without the relay when they could reach each other;
   letting a new desktop in from one that is trusted already.
 
-`bun run --cwd next real:host claude|codex` checks with real agents that the server is changed under an answer and that the memory stays.
+`bun run --cwd app real:host claude|codex` checks with real agents that the server is changed under an answer and that the memory stays.
 
 ## Safety
 
@@ -512,7 +512,7 @@ If the window itself is broken, a small page outside all features names the culp
 
 ## What the tests check
 
-`bun test` in `next/`, against a fake agent:
+`bun test` in `app/`, against a fake agent:
 
 1. The order of loading changes nothing.
 2. Every optional feature can be off, and the others work.
@@ -559,12 +559,12 @@ subagents. Not tried: signing in for real, a separate login with real agents, th
 
 1. **Base** and **window** are there: chats, agents, profiles, signing in, feed, composer, sidebar, tasks, terminal. Missing in the base:
    going on with a chat in the agents' own programs.
-2. **Use it every day**, with a home of its own, in a browser or in a window: `bun run --cwd next app --open`
-   builds `Vibeness Next.app` with the home `~/.vibeness-next`. The shell (`next/shell`) starts the program, shows the page
+2. **Use it every day**, with a home of its own, in a browser or in a window: `bun run --cwd app app --open`
+   builds `Vibeness.app` with the home `~/.vibeness`. The shell (`app/shell`) starts the program, shows the page
    at its address and ends it; nothing the user sees is in it. The program does the rest: the PATH of a terminal, a port that
    stays (drafts belong to the address), its end when the shell is gone. The page may move the window and nothing else of
    the system. Not there: a real certificate, and an application that replaces itself.
-   `bun run --cwd next shot` takes pictures of every screen. The first start asks for an
+   `bun run --cwd app shot` takes pictures of every screen. The first start asks for an
    agent, a login and a folder.
 3. **On hosts:** tasks and the user's own features.
 4. **Web DevTools** with its own core, then connected.

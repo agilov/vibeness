@@ -7,7 +7,7 @@ import { SURFACES, THEMES as CHOICES } from '../src/theme';
 /** The rules of docs/THEMES.md. They keep a new theme from needing a change in any component. */
 
 const UI = path.join(import.meta.dir, '../src');
-const APP = path.join(import.meta.dir, '../../../next');
+const APP = path.join(import.meta.dir, '../../../app');
 
 const parse = (file: string) => postcss.parse(readFileSync(file, 'utf8'), { from: file });
 const cssIn = (dir: string) => readdirSync(dir).filter((f) => f.endsWith('.css')).map((f) => path.join(dir, f));

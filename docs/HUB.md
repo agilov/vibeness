@@ -33,7 +33,7 @@ Features and data of users will depend on all of this, so it had to change befor
   `ComposerAction`, `ComposerFooter`, `ComposerMenu`, `ComposerCommand`, `MessageFooter`, `ToolLook`, `Shell`, `Card`, `Log`.
 - **Preview:** what replaces whole parts (`Root`, `Feed`, `Composer`, `Sidebar`), and `Top`, `First`, `SidebarTop`, `ComposerPlace`, `BeforeSend`, `Pasted`, `OverWindow`, `OverPanel`.
 - **Internal:** terminals, releases, the list of features, hosts, cloud, the dev server, bringing chats, SSH, logins of others, and `free` for tools.
-- `@vibeness/ui` exports more than is public: that is what `next/src/devtools/package/ui.d.ts` says.
+- `@vibeness/ui` exports more than is public: that is what `app/src/devtools/package/ui.d.ts` says.
 
 - **What a feature gets is a copy** with the public fields and no others, frozen (`src/sdk/shown.ts`). TypeScript alone would not do: whatever is found at run time, somebody uses.
   `base/openly.ts` and `window/openly.tsx` make the public API out of the one of our features. That is also where an older version of it will be made.
@@ -51,11 +51,11 @@ Less at first is the safe side: something can always be added, and never taken a
 2. **`api` goes up only when there is no other way.** Then a small layer makes the old `v` out of the new one. There is none yet, because there is only one version.
 3. **`needs`** is the least version of Vibeness, for features that use an addition. An older app is offered the last version of the feature that fits it.
 4. **A machine keeps the promise, not we.** Two checks for every release:
-   - `next/api/1.json` has every public name with its type, also tokens, icons and fields of `feature.json`. What is gone, different, or new and not optional in something that a feature
+   - `app/api/1.json` has every public name with its type, also tokens, icons and fields of `feature.json`. What is gone, different, or new and not optional in something that a feature
      gives, fails. A type that is wider and still fits everything goes into `api/allowed.json`, as it was and as it is, with the reason;
-   - `next/test/museum`: features as they were published, never touched again, which have to build, start and do their work. Also as they were built at
+   - `app/test/museum`: features as they were published, never touched again, which have to build, start and do their work. Also as they were built at
      the first release: while a change waits for the user, the last build runs, with the SDK of its time inside.
-5. **The first release turns this on:** `bun run --cwd next api --released`. Until then, the list may still change.
+5. **The first release turns this on:** `bun run --cwd app api --released`. Until then, the list may still change.
 6. **Better ways do not remove the old one.** It is marked `@deprecated`, and the hub shows it to the author.
 
 What the machine does not see is the **meaning**: that a list keeps its order, how long something may take. The museum looks at some of it. Times are at least one second for
@@ -77,7 +77,7 @@ test/          starts the feature in a fake Vibeness with a fake agent
 package.json   @vibeness/sdk for types, tests and `check`
 ```
 
-- **The same format for ours, for those of the user, of a project and of the hub.** Ours stay in `next/features`. Sharing one that somebody
+- **The same format for ours, for those of the user, of a project and of the hub.** Ours stay in `app/features`. Sharing one that somebody
   has made for themself is: put it into a repository, give it an owner.
 - `bun run dev`: a fake Vibeness beside the real one, with the feature in it, which follows every change.
 - `bun run check`: exactly what the hub checks. So nobody waits for an answer that a machine could have given.
@@ -178,7 +178,7 @@ declared. The build on the computer of the user from sources that can be read. A
 2. **With the release:** `api --released`, `@vibeness/sdk` on npm, the template.
 3. **After it:** the repository of the hub, the check, the site, *Find more*. First with two or three features that we make ourselves *outside* of our
    repository. If one of them needs something internal, the API is not finished, and we learn it before others do. Three were made that way on Dec 28, 2026, by an agent that knew
-   only the documents (`next/test/outsider`: git status, prompt templates, a budget). They work, and what they lacked is in the API now, or can be added: search results that run a command,
+   only the documents (`app/test/outsider`: git status, prompt templates, a budget). They work, and what they lacked is in the API now, or can be added: search results that run a command,
    tokens of a message, a point for an answer that is done, opening the settings of a feature.
 4. **When there is a need:** a process for each feature, permissions that hold, search on a server.
 

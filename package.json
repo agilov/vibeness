@@ -6,16 +6,16 @@
   "type": "module",
   "description": "Vibeness: one app for coding agents, with Web DevTools and a design system.",
   "workspaces": [
-    "next",
+    "app",
     "apps/site",
     "packages/ui"
   ],
   "scripts": {
-    "dev": "bun run --cwd next dev",
-    "app": "bun run --cwd next app",
-    "shot": "bun run --cwd next shot",
+    "dev": "bun run --cwd app dev",
+    "app": "bun run --cwd app app",
+    "shot": "bun run --cwd app shot",
     "typecheck": "bun run --filter '*' typecheck",
-    "test": "bun run --cwd next test && bun run --cwd packages/ui test"
+    "test": "bun run --cwd app test && bun run --cwd packages/ui test"
   },
   "packageManager": "bun@1.3.11"
 }

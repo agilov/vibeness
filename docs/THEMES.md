@@ -17,7 +17,7 @@ packages/ui/src
   themes/<id>.css       one theme: only tokens, nothing else
   primitives.css        buttons, inputs, cards (.ds-*)
   theme.ts              names of the themes, the user's settings
-next/features/<id>/    the styles of each feature, beside it
+app/features/<id>/    the styles of each feature, beside it
 ```
 
 `theme.ts` writes `data-theme`, `data-mode`, `data-density` and the surfaces to `<html>`. That is the
@@ -39,7 +39,7 @@ the terminal, which is a canvas and reads the `--term-*` tokens.
   hide one, make it transparent.
 - Text has a contrast of at least 4.5 in every theme.
 
-No test compares the screens in all themes. Look at them: `bun run --cwd next shot --theme claude --light`.
+No test compares the screens in all themes. Look at them: `bun run --cwd app shot --theme claude --light`.
 
 ## Add a theme
 
@@ -47,7 +47,7 @@ No test compares the screens in all themes. Look at them: `bun run --cwd next sh
 2. Import it in `styles.css`.
 3. In `theme.ts`, add it to `ThemeId` and `THEMES`. The choice appears in Design System by itself.
 4. Run `bun run --cwd packages/ui test`: it lists missing tokens and weak contrast.
-5. Look at every screen in it with `bun run --cwd next shot --theme <id>`, light and dark.
+5. Look at every screen in it with `bun run --cwd app shot --theme <id>`, light and dark.
 
 For a theme in the style of another app, take the values, not the code. Do not ship its fonts or logos: use a
 system or openly licensed font of the same character.
@@ -71,6 +71,6 @@ chats in the sidebar.
 To compare the themes, take pictures of the same screen in each:
 
 ```bash
-bun run --cwd next shot chat --theme claude
-bun run --cwd next shot chat --theme codex --light
+bun run --cwd app shot chat --theme claude
+bun run --cwd app shot chat --theme codex --light
 ```

@@ -1,0 +1,33 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Vibeness",
+  "version": "0.0.1",
+  "identifier": "dev.vibeness.app",
+  "build": { "frontendDist": "ui" },
+  "app": {
+    "windows": [
+      {
+        "create": false,
+        "title": "Vibeness",
+        "width": 1160,
+        "height": 760,
+        "minWidth": 620,
+        "minHeight": 480,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 16, "y": 22 },
+        "backgroundColor": "#111114"
+      }
+    ],
+    "security": { "csp": null, "capabilities": [] }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app"],
+    "category": "DeveloperTool",
+    "externalBin": ["../dist/app/vibeness"],
+    "resources": { "../dist/app/release/": "release/" },
+    "icon": ["../dist/app/icons/32x32.png", "../dist/app/icons/128x128.png", "../dist/app/icons/icon.icns", "../dist/app/icons/icon.ico"],
+    "macOS": { "minimumSystemVersion": "14.5", "hardenedRuntime": true, "entitlements": "entitlements.plist" }
+  }
+}
