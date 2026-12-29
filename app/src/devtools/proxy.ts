@@ -3,7 +3,7 @@ import http, { type IncomingHttpHeaders, type IncomingMessage, type OutgoingHttp
 import https from 'node:https';
 import net, { type AddressInfo } from 'node:net';
 import tls from 'node:tls';
-import { Transform, type Duplex } from 'node:stream';
+import { Readable, Transform, type Duplex } from 'node:stream';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { bunBuild } from '../platform/bun-build.ts';
 import { viteBuild } from '../platform/vite-build.ts';
@@ -82,29 +82,42 @@ export async function startProxy({ target: address, port, project, trust, site, 
     return headers;
   };
   const pass = (req: IncomingMessage, res: ServerResponse) => {
-    const asked = (isSafe ? https : http).request({ ...at, path: req.url, method: req.method, headers: forTarget(req) }, (answer) => {
-      const headers = forPage(req, answer.headers);
-      const status = answer.statusCode ?? 200;
-      answer.on('error', () => res.destroy());
-      if (req.method !== 'GET' || !/text\/html/.test(answer.headers['content-type'] ?? '')) {
-        res.writeHead(status, headers);
-        return void answer.pipe(res);
-      }
-      const unpack = UNPACK[(answer.headers['content-encoding'] ?? '').toLowerCase()];
-      // Packed in a way that nobody knows here: it goes on as it is, without the panel.
-      if (!unpack) {
-        res.writeHead(status, headers);
-        return void answer.pipe(res);
-      }
-      for (const name of ['content-length', 'content-encoding', 'etag', 'last-modified']) delete headers[name];
-      res.writeHead(status, headers);
-      const plain = unpack();
-      const end = () => void res.destroy();
-      (plain ? answer.pipe(plain).on('error', end) : answer).pipe(withPanel()).on('error', end).pipe(res);
-    });
+    if (typeof Bun !== 'undefined' && req.method === 'GET') return void passOnBun(req, res);
+    const asked = (isSafe ? https : http).request({ ...at, path: req.url, method: req.method, headers: forTarget(req) }, (answer) => give(req, res, answer.statusCode ?? 200, answer.headers, answer));
     asked.on('error', (error) => fail(res, error));
     res.on('close', () => asked.destroy());
     req.pipe(asked);
+  };
+  /**
+   * `http.request` of Bun 1.3 now and then stops in the middle of a large file when the server behind is in this same process, as it is in
+   * `bun run dev`. `fetch` does not. On Node there is no such trouble, and its `fetch` would unpack what is packed.
+   */
+  const passOnBun = async (req: IncomingMessage, res: ServerResponse) => {
+    const gone = new AbortController();
+    res.on('close', () => gone.abort());
+    try {
+      const answer = await fetch(target.origin + req.url, { headers: forTarget(req) as Record<string, string>, redirect: 'manual', signal: gone.signal, decompress: false, tls: { rejectUnauthorized: false } } as RequestInit);
+      const cookies = answer.headers.getSetCookie();
+      const headers: IncomingHttpHeaders = { ...Object.fromEntries(answer.headers), ...(cookies.length > 0 && { 'set-cookie': cookies }) };
+      give(req, res, answer.status, headers, Readable.from(piecesOf(answer)));
+    } catch (error) {
+      if (!gone.signal.aborted) fail(res, error as Error);
+    }
+  };
+  const give = (req: IncomingMessage, res: ServerResponse, status: number, from: IncomingHttpHeaders, answer: Readable) => {
+    const headers = forPage(req, from);
+    answer.on('error', () => res.destroy());
+    // Packed in a way that nobody knows here: it goes on as it is, without the panel.
+    const unpack = req.method === 'GET' && /text\/html/.test(from['content-type'] ?? '') ? UNPACK[(from['content-encoding'] ?? '').toLowerCase()] : undefined;
+    if (!unpack) {
+      res.writeHead(status, headers);
+      return void answer.pipe(res);
+    }
+    for (const name of ['content-length', 'content-encoding', 'etag', 'last-modified']) delete headers[name];
+    res.writeHead(status, headers);
+    const plain = unpack();
+    const end = () => void res.destroy();
+    (plain ? answer.pipe(plain).on('error', end) : answer).pipe(withPanel()).on('error', end).pipe(res);
   };
   await listen(server, 0).catch(async (error) => {
     await devtools.stop();
@@ -162,6 +175,12 @@ export async function startProxy({ target: address, port, project, trust, site, 
     await before.stop();
   };
   return { url: `http://localhost:${(front.address() as AddressInfo).port}/`, renew, stop };
+}
+
+/** Read one by one: `Readable.fromWeb` stops in the middle as `http.request` does. */
+async function* piecesOf(answer: Response): AsyncGenerator<Uint8Array> {
+  const reader = answer.body?.getReader();
+  for (let next = await reader?.read(); next && !next.done; next = await reader!.read()) yield next.value;
 }
 
 const UNPACK: Record<string, (() => Duplex) | (() => null)> = { '': () => null, identity: () => null, gzip: createGunzip, br: createBrotliDecompress, deflate: createInflate };
