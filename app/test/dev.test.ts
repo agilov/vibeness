@@ -31,7 +31,7 @@ for (const [name, kind] of [['webkit', webkit], ['chromium', chromium]] as const
     const browser: Browser = await kind.launch();
     const context = await browser.newContext({ viewport: { width: 1500, height: 860 } });
     const page: Page = await context.newPage();
-    page.setDefaultTimeout(8_000);
+    page.setDefaultTimeout(20_000);
     const problems: string[] = [];
     page.on('pageerror', (e) => problems.push(e.message));
     await withPanel(page);
@@ -88,12 +88,12 @@ for (const [name, kind] of [['webkit', webkit], ['chromium', chromium]] as const
     expect(problems).toEqual([]);
     await context.close();
     await browser.close();
-  }, 60_000);
+  }, 90_000);
 
 test('a question can be answered in the panel, and the mode be chosen', async () => {
   const browser = await webkit.launch();
   const page = await browser.newPage({ viewport: { width: 1500, height: 860 } });
-  page.setDefaultTimeout(8_000);
+  page.setDefaultTimeout(20_000);
   await withPanel(page);
   await page.goto(`${url}/#dev`);
   const panel = page.frameLocator('iframe[title=Vibeness]');

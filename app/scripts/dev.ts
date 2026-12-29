@@ -10,6 +10,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, wa
 import os from 'node:os';
 import path from 'node:path';
 import { hashOf } from '../src/platform/builder.ts';
+import { watchFolder } from '../src/platform/watch.ts';
 import { Program } from '../src/program/program.ts';
 import { lockHome } from '../src/platform/lock.ts';
 import { startProxy } from '../src/devtools/proxy.ts';
@@ -117,7 +118,7 @@ const changed = () => {
     });
   }, 150);
 };
-for (const folder of watched) watch(folder, { recursive: true }, changed);
+for (const folder of watched) watchFolder(folder, changed);
 watch(path.join(ROOT, 'products.json'), changed);
 
 // ── A place to try things, with an agent that does what a message says ──

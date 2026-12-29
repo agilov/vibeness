@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,6 +15,7 @@ import { Hosts } from '../hosts/hosts.ts';
 import { ServerSetup } from '../hosts/setup.ts';
 import { identityIn } from '../hosts/identity.ts';
 import { hashOf } from '../platform/builder.ts';
+import { watchFolder } from '../platform/watch.ts';
 import type { CoreApi as OpenApi } from '../sdk/core.ts';
 import { named } from '../sdk/shown.ts';
 import { openly } from './openly.ts';
@@ -182,7 +183,7 @@ export class Core {
   /** By the name that a window has given itself. All it follows comes through one connection: a browser allows six for all windows. */
   private readonly lines = new Map<string, WindowLine>();
   private readonly clients = new Map<string, Client>();
-  private readonly watchers: FSWatcher[] = [];
+  private readonly watchers: Array<{ close(): void }> = [];
   private readonly open = new Set<ServerResponse>();
   private resolved = new Map<string, Resolved>();
   /** What went wrong in a feature that runs. */
@@ -525,7 +526,7 @@ export class Core {
   private watch(folder: string): void {
     let timer: ReturnType<typeof setTimeout> | undefined;
     this.watchers.push(
-      watch(folder, { recursive: true }, () => {
+      watchFolder(folder, () => {
         clearTimeout(timer);
         timer = setTimeout(() => void this.refresh(), 80);
       }),
