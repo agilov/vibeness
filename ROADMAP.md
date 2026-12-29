@@ -18,6 +18,8 @@ What the site was meant to say on Dec 29, 2026, and Vibeness cannot do yet. When
 
 Smaller:
 
+- Choosing a folder: in the application with the dialog of the system (Finder), beside the recent folders. The list of our own stays for the browser and for folders
+  on a host, where the system cannot look.
 - Chat: a button that copies a block of Markdown in an answer, such as a prompt for another agent, as its source and not as it is shown.
 - Dictation: choose the language (now that of the system), and record sound where nothing writes it down.
 - Web DevTools: tools that import code and packages of the project; a command to install an agent, and not only a link; the proxy under Bun on Linux,
