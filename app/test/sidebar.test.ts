@@ -239,8 +239,10 @@ const tree = (page: Page) =>
     ),
   );
 async function becomes<T>(look: () => Promise<T>, wanted: T): Promise<void> {
-  await until('', async () => Bun.deepEquals(await look(), wanted), 3_000).catch(() => {});
-  expect((await look()) as unknown).toEqual(wanted);
+  // What was seen is what counts: looked at once more, it may be a step further.
+  let seen: unknown;
+  await until('', async () => Bun.deepEquals((seen = await look()), wanted), 3_000).catch(() => {});
+  expect(seen).toEqual(wanted);
 }
 const pick = async (page: Page, title: string, ...names: string[]) => {
   await rowOf(page, title).click({ button: 'right' });
@@ -384,6 +386,9 @@ test('works with the keyboard alone, and shows in another window at once', async
   for (let i = 0; i < 5; i++) await page.keyboard.press(i % 2 ? 'Alt+ArrowUp' : 'Alt+ArrowDown');
   await becomes(() => tree(page), ['second', 'first']);
   await becomes(focused, 'first');
+  // The other window goes through all five, so it looks like that on the way, too. What counts is where it ends.
+  await becomes(() => tree(second.page), ['second', 'first']);
+  await Bun.sleep(500);
   await becomes(() => tree(second.page), ['second', 'first']);
 
   await page.keyboard.press('Shift+F10');
