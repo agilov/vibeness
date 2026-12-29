@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { AgentTool, feature, PromptContext, type Chat, type ToolContent } from '@vibeness/sdk/internal';
-import { FROM_PAGE, LoadedAgain, placeOf, sleep, Tabs, type Tab, type TabInfo } from './tabs.ts';
+import { FROM_PAGE, LoadedAgain, placeOf, RELOAD_MS, sleep, Tabs, type Tab, type TabInfo } from './tabs.ts';
 
 /** A message was sent from this tab. Null if two say so: then nobody knows. */
 interface Use {
@@ -11,8 +11,11 @@ interface Use {
 /** By chat. */
 type Uses = Record<string, Use[]>;
 
-/** The window says from which tab it was a moment after it has sent a message, and the agent may be quicker. */
-const CLAIM_WITHIN_MS = 3_000;
+/**
+ * The window says from which tab it was a moment after it has sent a message, and the agent may be quicker. If the page is loaded again just
+ * then, it says so when it is back.
+ */
+const CLAIM_WITHIN_MS = RELOAD_MS;
 const CLAIM_LATEST_MS = 15_000;
 /** So that a second one who says so is noticed before the first one is believed. */
 const CLAIM_RESTS_MS = 250;
