@@ -1,5 +1,5 @@
 /** The agent in the page: what it can do there, in which tab, and what a page cannot make it do. */
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { chromium, webkit, type Browser, type BrowserContext } from 'playwright';
@@ -35,8 +35,16 @@ afterAll(async () => {
   drop(project);
 });
 
+/** One that a failed test has left open would be another tab of the next one. */
+const opened = new Set<BrowserContext>();
+afterEach(async () => {
+  await Promise.all([...opened].map((context) => context.close().catch(() => {})));
+  opened.clear();
+});
+
 /** A window of its own, with the panel in it, and a chat that only this window writes in. */
 async function open(context: BrowserContext, at = '/shop.html') {
+  opened.add(context);
   const page = await context.newPage();
   page.setDefaultTimeout(6_000);
   await withPanel(page);
