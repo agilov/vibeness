@@ -144,7 +144,9 @@ export function openShell(src: string) {
     const { dock, dockW } = now;
     clearTimeout(leaving);
     if (dock !== 'float' && !now.folded && !now.hidden && innerWidth - dockW >= LEAST_PAGE) {
-      styles.set(`html { box-sizing: border-box !important; padding-${dock}: ${dockW / zoomOf(document.documentElement)}px !important; ${isQuick ? '' : GLIDE} }`);
+      const width = `${dockW / zoomOf(document.documentElement)}px`;
+      // What a page has fixed to the window does not move with that. A page that knows the variable can keep it clear by itself.
+      styles.set(`html { box-sizing: border-box !important; padding-${dock}: ${width} !important; --vibeness-${dock}: ${width}; ${isQuick ? '' : GLIDE} }`);
     } else if (styles.isSet()) {
       styles.set(`html { ${GLIDE} }`);
       leaving = setTimeout(() => styles.remove(), 200);

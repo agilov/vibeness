@@ -37,6 +37,7 @@ the terminal, which is a canvas and reads the `--term-*` tokens.
 - A text size always comes with its line height: `--font-size-sm` with `--leading-sm`.
 - Paddings, gaps and margins are written in place, on a 2px grid. Borders are 1px in every theme; to
   hide one, make it transparent.
+- What is `position: fixed` keeps clear of docked Web DevTools: `inset: 0 var(--vibeness-right, 0px) 0 var(--vibeness-left, 0px)`.
 - Text has a contrast of at least 4.5 in every theme.
 
 No test compares the screens in all themes. Look at them: `bun run --cwd app shot --theme claude --light`.

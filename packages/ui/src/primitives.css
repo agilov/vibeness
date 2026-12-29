@@ -318,9 +318,10 @@
   color: var(--accent);
 }
 
+/* Docked Web DevTools say how much of the window they take. */
 .ds-dialog-backdrop {
   position: fixed;
-  inset: 0;
+  inset: 0 var(--vibeness-right, 0px) 0 var(--vibeness-left, 0px);
   z-index: 210;
   background: var(--scrim);
   backdrop-filter: blur(4px);
@@ -328,10 +329,10 @@
 .ds-dialog-popup {
   position: fixed;
   top: 50%;
-  left: 50%;
+  left: calc(50% + (var(--vibeness-left, 0px) - var(--vibeness-right, 0px)) / 2);
   transform: translate(-50%, -50%);
   z-index: 220;
-  width: min(400px, calc(100vw - 32px));
+  width: min(400px, calc(100vw - var(--vibeness-left, 0px) - var(--vibeness-right, 0px) - 32px));
   padding: 18px;
   border-radius: var(--radius-lg);
   border: 1px solid var(--border-strong);

@@ -25,7 +25,7 @@ function fit(el: HTMLElement): () => void {
   const place = () => {
     el.style.translate = '';
     const box = el.getBoundingClientRect();
-    const x = Math.min(0, window.innerWidth - 8 - box.right);
+    const x = Math.min(0, document.body.getBoundingClientRect().right - 8 - box.right);
     const y = Math.max(8 - box.top, Math.min(0, window.innerHeight - 8 - box.bottom));
     if (x || y) el.style.translate = `${Math.round(x)}px ${Math.round(y)}px`;
   };

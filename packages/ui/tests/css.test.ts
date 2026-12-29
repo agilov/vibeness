@@ -27,7 +27,7 @@ const defaults = tokensIn(path.join(UI, 'tokens/theme.css'));
 /** Values set from theme.ts. */
 const FROM_SETTINGS = new Set(['--user-radius', '--user-lines', '--profile-color']);
 /** Sizes that the window sets itself, and the shell around it. */
-const FROM_WINDOW = new Set(['--room', '--side', '--own-panel', '--window-controls-inset-left']);
+const FROM_WINDOW = new Set(['--room', '--side', '--own-panel', '--window-controls-inset-left', '--vibeness-left', '--vibeness-right']);
 /** One line in the middle of a box that is as high. */
 const CENTRED = /^\.(pan-sign|desk-count|deck-note)$/;
 

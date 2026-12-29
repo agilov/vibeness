@@ -113,6 +113,32 @@ test.skipIf(process.platform === 'linux')('a question can be answered in the pan
   await browser.close();
 }, 40_000);
 
+test('what lies over the window is in the middle of what Web DevTools leave of it', async () => {
+  const browser = await webkit.launch();
+  const page = await browser.newPage({ viewport: { width: 1500, height: 860 } });
+  page.setDefaultTimeout(20_000);
+  await withPanel(page);
+  await page.goto(`${url}/#dev`);
+  const panel = page.frameLocator('iframe[title=Vibeness]');
+  const middle = async () => {
+    const [box, room] = [(await page.locator('.search').boundingBox())!, await page.evaluate(() => document.body.getBoundingClientRect().toJSON() as DOMRect)];
+    return { off: Math.round(Math.abs(box.x + box.width / 2 - (room.left + room.right) / 2)), width: Math.round(room.width) };
+  };
+  for (const side of ['right', 'left', null]) {
+    await panel.getByRole('button', { name: 'Layout' }).click();
+    await panel.getByRole('menuitemradio', { name: side ? `Dock ${side}` : 'Floating window' }).click();
+    await page.waitForTimeout(400);
+    await page.getByRole('button', { name: 'Search' }).click();
+    await page.locator('.search').waitFor();
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `dev-over-${side}.png`) });
+    const { off, width } = await middle();
+    expect(off).toBeLessThanOrEqual(1);
+    expect(width < 1500).toBe(side !== null);
+    await page.keyboard.press('Escape');
+  }
+  await browser.close();
+}, 60_000);
+
 test('a sandbox leaves Web DevTools as they are, and a second dev takes nothing away', async () => {
   const key = async () => /"token":"(\w+)"/.exec(await (await fetch(`${url}/__vibeness/panel`)).text())![1]!;
   const tools = new Remote(`${url}/__vibeness`, await key());

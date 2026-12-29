@@ -4,7 +4,9 @@ const MARGIN = 8;
 
 /** The part of the window in which an element is not cut off by what it is in. */
 export function roomFor(element: HTMLElement): { left: number; right: number; top: number } {
-  const room = { left: MARGIN, right: window.innerWidth - MARGIN, top: MARGIN };
+  // Docked Web DevTools take their place from the page, and not from the window.
+  const page = document.body.getBoundingClientRect();
+  const room = { left: page.left + MARGIN, right: page.right - MARGIN, top: MARGIN };
   for (let parent = element.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
     if (getComputedStyle(parent).overflowX === 'visible') continue;
     const box = parent.getBoundingClientRect();

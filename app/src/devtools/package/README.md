@@ -125,6 +125,18 @@ Chromium says where they are. Another shell sets it on the root of the page, in 
 }
 ```
 
+### What your page fixes to the window
+
+The docked panel takes its place from the page with a padding on `<html>`. What is `position: fixed` belongs to the window, and does not know of that: a
+dialog in the middle would be too far to one side. While it is docked, `<html>` has the width of the panel:
+
+```css
+.dialog-backdrop {
+  position: fixed;
+  inset: 0 var(--vibeness-right, 0px) 0 var(--vibeness-left, 0px);
+}
+```
+
 ## Updating from 0.2
 
 - **Tools** in `.vibeness/devtools/{local,shared}/*.tool.tsx` do not run any more. Nothing is deleted: **Tools** in the panel says how many there are, and **Convert**

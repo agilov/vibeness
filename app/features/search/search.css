@@ -1,4 +1,4 @@
-.search-back { position: fixed; z-index: 90; inset: 0; display: flex; align-items: flex-start; justify-content: center; padding: 12vh 24px 24px; background: var(--scrim); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+.search-back { position: fixed; z-index: 90; inset: 0 var(--vibeness-right, 0px) 0 var(--vibeness-left, 0px); display: flex; align-items: flex-start; justify-content: center; padding: 12vh 24px 24px; background: var(--scrim); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
 .search { display: flex; flex-direction: column; width: 100%; max-width: 640px; max-height: 70vh; overflow: hidden; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--bg-surface); box-shadow: var(--shadow-dialog); }
 .search-field { display: flex; flex: none; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--border); color: var(--text-muted); }
 .search-field input { flex: 1; min-width: 0; padding: 0; border: 0; outline: none; background: transparent; color: var(--text-primary); font-family: inherit; font-size: var(--font-size-lg); line-height: var(--leading-lg); }
