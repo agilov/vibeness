@@ -8,7 +8,7 @@ import { statusOf } from '../src/base/chat.ts';
 import { lockHome } from '../src/platform/lock.ts';
 import { viteBuild } from '../src/platform/vite-build.ts';
 import { Program } from '../src/program/program.ts';
-import { startSite, SITE, withPanel } from './devtools.ts';
+import { copySite, startSite, SITE, withPanel } from './devtools.ts';
 import { accept, AGENT, chatOf, drop, freePort, infoOf, linesOf, releases, Remote, startCore, temp, textOf, until, writeFeature } from './help.ts';
 
 const ODD = (how: string) => ({ command: 'node', args: [path.join(import.meta.dir, 'odd-agent.mjs'), how] });
@@ -57,15 +57,16 @@ test('nothing of a feature runs before it is approved, not even while it is buil
 }, 20_000);
 
 test('a new start of the dev server takes over the agent in the middle of its answer', async () => {
-  const site = await startSite(one, home);
-  stops.push(site.stop);
+  // Of its own: the servers of other suites would begin anew with it.
+  const project = copySite();
+  const site = await startSite(one, home, project);
+  stops.push(() => (site.stop(), drop(project)));
   const panel = () => new Remote(site.core, site.token);
-  const chat = await panel().call<string>('chats.create', { folder: SITE, title: 'x' });
+  const chat = await panel().call<string>('chats.create', { folder: project, title: 'x' });
   await panel().call('chats.send', { chat, text: 'count 400 5' });
   await until('the answer to begin', () => textOf(chatOf(home, chat)).startsWith('1 2'));
-  const config = path.join(SITE, 'vite.config.js');
   const now = new Date();
-  utimesSync(existsSync(config) ? config : path.join(SITE, 'vite.config.mjs'), now, now);
+  utimesSync(path.join(project, 'vite.config.mjs'), now, now);
   await until('the end', () => statusOf(chatOf(home, chat)) === 'idle' && textOf(chatOf(home, chat)).includes('400'), 15_000);
   expect(textOf(chatOf(home, chat)).trim()).toBe(Array.from({ length: 400 }, (_, i) => i + 1).join(' '));
   expect(linesOf(home, chat).map((l) => l.n)).toEqual(linesOf(home, chat).map((_, i) => i + 1));
