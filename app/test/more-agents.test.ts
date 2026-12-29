@@ -97,3 +97,23 @@ test('Codex asks by the id of a call alone: the window says about what, and harm
   process.env.PATH = usual;
   await running.stop();
 }, 30_000);
+
+test('Claude Code and Codex are those of the user, and not those that their adapters bring along', async () => {
+  const bin = path.join(folder, 'own-bin');
+  mkdirSync(bin);
+  const make = (name: string, does: string) => writeFileSync(path.join(bin, name), `#!/bin/sh\n${does}\n`, { mode: 0o755 });
+  for (const name of ['claude', 'codex']) make(name, 'exit 1');
+  for (const name of ['claude-agent-acp', 'codex-acp']) make(name, `exec node "${AGENT.args[0]}" "$@"`);
+  const usual = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${usual}`;
+  const home = path.join(folder, 'own');
+  const running = await startCore({ release, home });
+  for (const [name, variable] of [['claude', 'CLAUDE_CODE_EXECUTABLE'], ['codex', 'CODEX_PATH']] as const) {
+    const chat = await running.owner.call<string>('chats.create', { folder, title: 'x', agent: `${name}.agent` });
+    await running.owner.call('chats.send', { chat, text: `env ${variable}` });
+    await until('the answer', () => statusOf(chatOf(home, chat)) === 'idle' && chatOf(home, chat).messages.length > 1);
+    expect(textOf(chatOf(home, chat))).toBe(path.join(bin, name));
+  }
+  process.env.PATH = usual;
+  await running.stop();
+}, 30_000);

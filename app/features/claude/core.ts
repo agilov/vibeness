@@ -43,11 +43,14 @@ export default feature((v) => {
     careful: { mode: 'default', meta: { claudeCode: { options: { settingSources: [] } } } },
     toolOf: (call) => /^mcp__vibeness__(.+)$/.exec(call._meta?.claudeCode?.toolName ?? '')?.[1] ?? null,
     command: () => {
-      if (!findProgram('claude')) return { missing: 'Claude Code is not installed: https://docs.anthropic.com/en/docs/claude-code' };
+      const claude = findProgram('claude');
+      if (!claude) return { missing: 'Claude Code is not installed: https://docs.anthropic.com/en/docs/claude-code' };
+      // The adapter brings another one along. The user has chosen this one, signed in to it and updates it.
+      const env = { CLAUDE_CODE_EXECUTABLE: process.env.CLAUDE_CODE_EXECUTABLE || claude };
       const adapter = findProgram('claude-agent-acp');
-      if (adapter) return { command: adapter, args: [] };
+      if (adapter) return { command: adapter, args: [], env };
       const npx = findProgram('npx');
-      return npx ? { command: npx, args: ['-y', '@agentclientprotocol/claude-agent-acp'] } : { missing: 'Claude Code needs Node.js here: https://nodejs.org' };
+      return npx ? { command: npx, args: ['-y', '@agentclientprotocol/claude-agent-acp'], env } : { missing: 'Claude Code needs Node.js here: https://nodejs.org' };
     },
   }, { name: 'agent', order: -30 });
   // Without the settings of the user and the project, it does not read the rules of the project either. They are only words, so it is told them.

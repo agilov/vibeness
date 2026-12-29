@@ -180,6 +180,10 @@ Features are the same everywhere, because habits belong to the person, and the p
   The program does that, so it is part of its protocol.
 - **An agent gets the variables of all agents**, because one may start another. If one of them cannot say its own, nothing starts.
   The variables of a feature that is off are missing.
+- **What runs is the program that the user has installed**, unchanged. The adapters of Claude Code and Codex bring another copy along, and are told
+  not to use it (`CLAUDE_CODE_EXECUTABLE`, `CODEX_PATH`). So a chat and a terminal have the same version. If it is too old, the chat says so.
+- **Vibeness never reads a login.** It says which folder an agent is to use and asks the agent who is signed in. The agent signs in by itself, in its own
+  way, and keeps what it gets. No token is read, copied, sent to a host or moved with a chat.
 - **Signing in:** the feature of an agent says how (`signIn`) and who is there (`account`). The page of features shows it for the profile
   of the window, and has the command typed into a shell. It knows no agent by name. Without the terminal, it shows the command.
 - What an agent offers (models, commands) is asked for before the first chat: a session is opened, nothing is said, and the process
