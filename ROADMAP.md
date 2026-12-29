@@ -1,5 +1,26 @@
 # Vibeness Roadmap
 
+## Next
+
+What the site was meant to say on Dec 29, 2026, and Vibeness cannot do yet. When one of these is there, the words on vibeness.app change with it.
+
+- **Agents of different makers work together directly.** Today a chat can go on with another agent, which is told the end of what was said. Missing: they
+  ask and answer each other while both are at work, and the user sees it.
+- **Subagents on other devices and remote hosts, in parallel.** Today chats run on servers, and tasks on this computer only. Missing: tasks and their
+  copies of the repository on a host, and their results back here.
+- **Clever delegation to subagents of other vendors.** Today an agent proposes a task for another one, and the user starts it. Missing: it knows what each
+  is good at and what is left of its limits, and starts it by itself within bounds that the user has set.
+
+Smaller:
+
+- Dictation: choose the language (now that of the system), and record sound where nothing writes it down.
+- Web DevTools: tools that import code and packages of the project; a command to install an agent, and not only a link; the proxy under Bun on Linux,
+  see "Not solved" in [docs/FEATURES.md](docs/FEATURES.md).
+- The application: a certificate of Apple, updates from inside, Intel Macs, Windows and Linux, see [docs/RELEASE.md](docs/RELEASE.md).
+- Files of removed chats stay on the disk.
+
+---
+
 > Written for the first Vibeness, which is gone (tag `old-app`). The decisions still hold; names of files are those of then.
 
 ## Post-Feature Polish & Engineering Milestones
