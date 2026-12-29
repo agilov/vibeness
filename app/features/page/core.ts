@@ -110,16 +110,17 @@ export default feature((v) => {
   };
 
   const run = async (chat: Chat, tool: string, args: unknown, ms = 15_000): Promise<unknown> => {
-    const tab = await tabOf(chat);
-    try {
-      return await tabs.run(tab, tool, args, ms);
-    } catch (error) {
-      if (!(error instanceof LoadedAgain)) throw error;
-      const now = await tabOf(chat);
-      if (LOOKS.includes(tool)) return tabs.run(now, tool, args, ms);
-      // That is what links do.
-      if (tool === 'click') return { clicked: true, wentTo: now.url };
-      throw error;
+    // After a mistake in the code is put right, a dev server may load the page more than once.
+    for (let left = 3; ; left--) {
+      const tab = await tabOf(chat);
+      try {
+        return await tabs.run(tab, tool, args, ms);
+      } catch (error) {
+        if (!(error instanceof LoadedAgain)) throw error;
+        // That is what links do.
+        if (tool === 'click') return { clicked: true, wentTo: (await tabOf(chat)).url };
+        if (!LOOKS.includes(tool) || left === 0) throw error;
+      }
     }
   };
   const say = (result: unknown) => {

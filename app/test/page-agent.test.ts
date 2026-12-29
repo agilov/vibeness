@@ -125,6 +125,11 @@ test('waits for new code, and tells what broke', async () => {
   expect(broken.buildError).toBeTruthy();
   writeFileSync(file, text);
   expect((await ask('wait_for_update')).buildError).toBeUndefined();
+  // Loaded again and again while the agent waits: it still gets an answer.
+  const waits = ask('wait_for_update');
+  await Bun.sleep(700);
+  for (let i = 0; i < 2; i++) await page.reload();
+  expect((await waits).url).toContain(site.url);
   await context.close();
 }, 60_000);
 

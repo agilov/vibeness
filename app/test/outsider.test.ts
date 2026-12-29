@@ -80,7 +80,7 @@ test('templates: page, plus menu, slash, search, import and export', async () =>
   await page.getByText('To fill in: version, language').waitFor();
   await shot('templates-page');
   await page.getByRole('button', { name: 'Save' }).click();
-  await page.getByText('/release-notes').waitFor();
+  await page.getByText('/release-notes', { exact: true }).waitFor();
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export' }).click()]);
   const exported = readFileSync((await download.path())!, 'utf8');
   expect(JSON.parse(exported).templates).toHaveLength(3);
