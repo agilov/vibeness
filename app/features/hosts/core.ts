@@ -1,5 +1,7 @@
 import { AgentKind, AgentTool, asRoot, feature, PromptContext, readTarget, ssh, type Chat, type Seen, type Target } from '@vibeness/sdk/internal';
-import { ask, guide } from './guide.ts';
+import path from 'node:path';
+import { ask, guide, guideToAll } from './guide.ts';
+import { tools } from './tools.ts';
 
 /** Which server a chat is about. That it has a password is known here, and the password only in the memory of this core. */
 interface Job {
@@ -80,7 +82,8 @@ export default feature((v) => {
     if (chat.from || !isVibe(message)) return null;
     if (isTyped) written.set({ ...written.get(), [chat.id]: [...(written.get()[chat.id] ?? []), message].slice(-10) });
     const job = jobs.get()[chat.id];
-    return guide(job ? { name: nameOf(job), hasPassword: job.hasPassword } : null, await agentsHere());
+    const agents = await agentsHere();
+    return job ? guide({ name: nameOf(job), hasPassword: job.hasPassword }, agents) : guideToAll(agents, tools(path.join(v.folder, '../../user-features')));
   });
 
   /**

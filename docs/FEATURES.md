@@ -455,7 +455,8 @@ leads there (`--direct`), through the relay of Vibeness Cloud once it has signed
   agent does the rest, also the agents that the user has here, on a server that has none. It is told what is wanted and not how (`features/hosts/guide.ts`), and
   has the tools of `features/hosts`: it looks (`hosts_look`), puts Vibeness there (`hosts_install`), and connects it
   (`hosts_connect`); `hosts_run` is for what goes wrong. `/vibe` works in any chat, too: it is a message like others, to which the feature adds what the
-  agent has to know.
+  agent has to know. In a chat that no form has begun, that is also how the user's own tools are made (`features/hosts/tools.ts`); the list of the panels
+  has a button for it.
   - **The agent never gets the password.** It is in the memory of the core for two hours and goes to `ssh` alone (`hosts/ssh.ts`): not to the model, not
     into the journal, not into a file. After a new start it has to be entered again.
   - **The tools go only to a server that the user has named** in the form or beside `/vibe`: an agent also reads what others have written.

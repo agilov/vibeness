@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node
 import path from 'node:path';
 import { Program } from '../src/program/program.ts';
 import { startSite, SITE, withPanel } from './devtools.ts';
-import { AGENT, drop, freePort, releases, Remote, repository, startCore, temp, writeFeature, openSettings, openPanel, pickProfile, willPick } from './help.ts';
+import { AGENT, drop, freePort, releases, Remote, repository, startCore, temp, writeFeature, openSettings, openPanel, pickProfile, until, willPick } from './help.ts';
 
 /** Pictures go here when it is set. */
 const SHOTS = process.env.SHOTS;
@@ -489,6 +489,15 @@ test('panels: one at a time, kept with the window, and closed for the settings',
   const owner = new Remote(program.url, program.token);
   await owner.call('features.set', { id: 'tasks', on: false });
   await page.getByRole('region', { name: 'Panels' }).getByRole('button', { name: 'Notes' }).waitFor();
+  // Under them is the way to one of one's own: a new chat, with the words begun. What was typed there stays.
+  const field = page.getByLabel('Message', { exact: true });
+  await field.fill('a clock');
+  await page.getByRole('button', { name: 'Vibecode anything you want now' }).click();
+  await until('the words', async () => (await field.innerText()) === '/vibe make new tool for me: a clock');
+  expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Message');
+  await page.getByRole('button', { name: 'Vibecode anything you want now' }).click();
+  expect(await field.innerText()).toBe('/vibe make new tool for me: a clock');
+  await field.fill('');
   await owner.call('features.set', { id: 'tasks', on: true });
   await page.getByRole('region', { name: 'Tasks', exact: true }).waitFor();
   await openSettings(page, 'Design System');

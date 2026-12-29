@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { asRoot, quoted, readTarget, ssh } from '../src/hosts/ssh.ts';
-import { chatOf, drop, releases, startCore, temp, textOf, until } from './help.ts';
+import { accept, chatOf, drop, releases, startCore, temp, textOf, until, writeFeature } from './help.ts';
 
 let folder: string;
 let release: string;
@@ -170,6 +170,24 @@ test('/vibe in any chat, for a server that the user has written there', async ()
   expect(await say('tool hosts_look {"address":"2001:db8::1","user":"root"}')).toContain('System:');
   expect(await say('tool hosts_look {}')).toContain('System:');
   expect(chatOf(home, id).messages.at(-2)!.context).toEqual([]);
+}, 30_000);
+
+test('/vibe says how a tool is made, and what it shows works', async () => {
+  const home = path.join(folder, 'tools');
+  const core = await startCore({ release, home, hosts: true, trust: { key: '', unsigned: true } });
+  stops.push(core.stop);
+  const { id } = await core.say('/vibe make new tool for me: a counter');
+  const { text } = chatOf(home, id).messages[0]!.context!.find((c) => c.feature === 'hosts')!;
+  const user = path.join(home, 'user-features');
+  expect(text).toContain(`${user}/<id>/`);
+  const [json, ui, own] = [...text.matchAll(/```(?:json|tsx|ts)\n([\s\S]*?)```/g)].map((m) => m[1]!);
+  const manifest = JSON.parse(json!);
+  writeFeature(user, manifest.id, { 'ui.tsx': ui!, 'core.ts': own! }, manifest);
+  await until('the tool', async () => (await core.info(manifest.id))?.needs === 'new');
+  await accept(core.owner, manifest.id);
+  await core.owner.call(`${manifest.id}.add`, { by: 2 });
+  expect((await core.owner.states())[`${manifest.id}.count`]).toBe(2);
+  expect(await core.info(manifest.id)).toMatchObject({ on: true, error: null, ui: expect.any(String) });
 }, 30_000);
 
 test('what a release has for servers runs without being compiled, and takes releases of one key only', () => {

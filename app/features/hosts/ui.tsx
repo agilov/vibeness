@@ -358,7 +358,7 @@ export default feature((v) => {
     );
   }
 
-  v.add(ComposerCommand, { about: 'About Vibeness itself, such as connecting a server that you reach over SSH', hint: 'connect root@203.0.113.7' }, { name: 'vibe' });
+  v.add(ComposerCommand, { about: 'About Vibeness itself: make a tool for it, or connect a server that you reach over SSH', hint: 'make a tool, or connect root@203.0.113.7' }, { name: 'vibe' });
   v.add(ChatMark, Mark);
   v.add(ComposerPlace, Place);
   v.add(AboveComposer, Away);

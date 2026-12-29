@@ -1,14 +1,30 @@
 /** What the user sees as their message. */
 export const ask = (server: string): string => `/vibe Connect my server ${server} to Vibeness as a remote host.`;
 
-/** What `/vibe` tells the agent: what is wanted, what there is for it, and what not to do. How it gets there is up to it. `agents`: those on this computer. */
-export function guide(server: { name: string; hasPassword: boolean } | null, agents: string[]): string {
-  return `The user has written to /vibe: this is about Vibeness itself, the application in which this chat is. It is no command or skill of yours.
+const ABOUT = 'The user has written to /vibe: this is about Vibeness itself, the application in which this chat is. It is no command or skill of yours.';
 
-They want to work on a server of theirs as they do on this computer: Vibeness runs there, it is connected, and the agents that they use here are there and run.
+/** What `/vibe` tells the agent in a chat that is about no server yet: it may be about one, or about a tool of the user. */
+export const guideToAll = (agents: string[], tools: string): string => `${ABOUT}
+
+What they want is in their message. If it is a tool, a panel, a button or another change of the window, the part “Tools in Vibeness” is for you. If it is about a server, “A server of the user” is. If they have said neither, ask what they would like, with two or three ideas.
+
+${tools}
+
+# A server of the user
+
+${server(null, agents)}`;
+
+/** The same in a chat that the form has begun for a server. */
+export const guide = (about: { name: string; hasPassword: boolean }, agents: string[]): string => `${ABOUT}
+
+${server(about, agents)}`;
+
+/** What is wanted, what there is for it, and what not to do. How it gets there is up to it. `agents`: those on this computer. */
+function server(about: { name: string; hasPassword: boolean } | null, agents: string[]): string {
+  return `They want to work on a server of theirs as they do on this computer: Vibeness runs there, it is connected, and the agents that they use here are there and run.
 ${
-  server
-    ? `The server is ${server.name}. The user has entered it in Vibeness, ${server.hasPassword ? 'with the password, which Vibeness keeps for itself' : 'and it lets them in with their SSH key'}.`
+  about
+    ? `The server is ${about.name}. The user has entered it in Vibeness, ${about.hasPassword ? 'with the password, which Vibeness keeps for itself' : 'and it lets them in with their SSH key'}.`
     : 'If the user has named a server (address and user), give these to the tools. If not, ask for them.'
 }
 The agents that they use here: ${agents.join(', ') || 'none'}. On a server that has none of them, install all of these; the user has asked for that. If it has some already, leave them alone and offer the missing ones at the end.

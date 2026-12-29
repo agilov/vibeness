@@ -1,4 +1,4 @@
-import { ArrowLeft, PanelLeft, PanelRight, Plus, Settings } from 'lucide-react';
+import { ArrowLeft, PanelLeft, PanelRight, Plus, Settings, Sparkles } from 'lucide-react';
 import { type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { All, Banner, cell, Command, Composer, derived, feature, Feed, isShortcut, NO_CHAT, OF, One, Page, Panel, shortcut, TopAction, useDerived, useLive, usePopover } from '@vibeness/sdk/window/internal';
 import { First, OverWindow, Root, Sidebar, Top } from '@vibeness/sdk/window/preview';
@@ -7,6 +7,8 @@ import './desktop.css';
 
 /** The key of no panel: the list of them. */
 const MENU = 'menu';
+/** What the user goes on writing. `/vibe` tells the agent how tools are made (hosts/tools.ts). */
+const VIBE = '/vibe make new tool for me: ';
 /** The same numbers are in desktop.css. */
 const [LEAST_PANEL, LEAST_CHAT] = [300, 320];
 
@@ -40,6 +42,14 @@ export default feature((v) => {
     for (const { value } of v.read(First).get()) if (value.isNeeded.get()) value.skip?.();
     page.set(null);
     chosen.set(null);
+  };
+  const vibe = () => {
+    newChat();
+    // Tools of the user are on this computer.
+    v.app.host.set(null);
+    const { text, chips } = v.app.draft.get();
+    // What was typed there already is not lost.
+    v.app.draft.set({ text: text.startsWith(VIBE.trim()) ? text : VIBE + text, chips });
   };
   /** Where the settings were left. */
   let lastPage: string | null = null;
@@ -213,7 +223,12 @@ export default feature((v) => {
     const own = useLive(panelWidth);
     const found = panels.get(name);
     // Without its feature, there are the others. It comes back with it.
-    const inside: ReactNode = found ? <One entry={{ ...found, value: found.value.render }} props={{}} /> : <Choices onChoose={(key) => panel.set(key)} />;
+    const inside: ReactNode = found ? <One entry={{ ...found, value: found.value.render }} props={{}} /> : (
+      <div className="desk-menu">
+        <Choices onChoose={(key) => panel.set(key)} />
+        <button type="button" className="desk-vibe" title="Begins a chat with /vibe" onClick={vibe}><Sparkles size={14} /> Vibecode anything you want now</button>
+      </div>
+    );
     return (
       <section className="desk-panel" {...(found && { [OF]: found.feature })} data-fills={found?.value.fills ?? false} data-menu={!found} aria-label={found?.value.title ?? 'Panels'}>
         <Edge side="right" label="Width of the panel" now={own} set={setPanelWidth} onDoubleClick={() => panelWidth.set(0)} />
