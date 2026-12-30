@@ -9,7 +9,7 @@ share one, and each can have one of its own.
 | --- | --- | --- |
 | **Profile** | logins, a vault, hosts | any number of logins and hosts, exactly one vault |
 | **Login** of an agent | the host that it lives on | used by any number of profiles |
-| **Vault** *(planned)* | – | used by any number of profiles |
+| **Vault** | – | used by any number of profiles |
 | **Host** | the relay | used by any number of profiles |
 | **Relay** *(planned)* | – | one for all of Vibeness: a setting, and not a record of a profile |
 
@@ -30,25 +30,37 @@ An agent and an account: the login **of this computer**, one that is **kept by V
   other one of its own. They are not shared between profiles or named from the desktop.
 - *Planned:* a login by a key of an API. It names a vault and a key in it, so it also works in a profile with another vault, which does not see that vault.
 
-## Vaults *(planned)*
+## Vaults
 
-A list of keys and values.
+A list of keys and values (`base/vaults.ts`; the page and the tools are in `features/vibeness--vault`).
 
-- **One for each profile**, or the same key could be in two and nobody would know which counts. A new profile gets an empty one, or one that is there already.
+- **One for each profile**, or the same key could be in two and nobody would know which counts. A new profile gets an empty one, and can have one that is
+  there already. One outlives its profile, unless it is empty; what nobody has can be deleted.
 - A window shows the names. A value is never shown again once it is saved. An agent learns only the names in the vault of the profile of its chat.
-- On a Mac the values are in the keychain. Elsewhere they are in a file that only the user can read. Vaults separate, they do not protect: agents run as the user.
-- They stay with the user and never go to a host. Every entry has an id and the time of its last change, so that a phone can have a copy later.
+- All is in `data/vaults.json`, only for the user (600). On a Mac the values in it are sealed (AES-256-GCM) with one key, which is in the keychain; elsewhere
+  they are as they were entered. Vaults separate, they do not protect: agents run as the user.
+- The file has the number of its format. One of a later version, or one that cannot be read, is left alone, and the page says why there are no vaults.
+- They stay with the user, and a server has none. Every entry has an id and the time of its last change, so that a phone can have a copy later.
 
 **An agent asks for a secret in a file**, such as `STRIPE_KEY` in `.env`:
 
-1. It calls a tool with the key, the file, the name in the file, and why. The value is in neither the chat nor the answer of the tool.
-2. The user sees all of that on their devices, with the host and the chat, and allows or refuses it. It says that the agent will be able to read the value. If the vault has no such
-   key, the value can be entered right there, and goes into the vault, too.
-3. Vibeness writes the file itself: the line of that name is changed or added, and nothing else. The file is only for the user (600).
+1. It calls `vibeness--vault_write` with the variable, the file, why, and perhaps how the secret is called in the vault (`vibeness--vault_names` tells it the names). The value is in
+   neither the chat nor the answer of the tool.
+2. The user sees all of that above the message field, with the host and the chat, and allows or refuses it. They choose which secret it is, or enter a value,
+   which goes into the vault, too, unless it has one of this name: that one stays. It says that the agent will be able to read the file.
+3. Vibeness writes the file itself: the line of that name is changed or added, and nothing else. The file is only for the user (600). One that is not in UTF-8 is not touched.
 
-- It is allowed once, for this key and this file, and not for long.
-- Only inside of the folder of the project, and not through a link that leads out of it. Never into a file that git tracks; if git would see it, `.gitignore` is offered.
-- No agent has a tool that allows it. If the vault is asleep, the request waits.
+- It is allowed once, for this variable and this file. A request waits for a day, also while the core changes. An agent that does not wait any more gets a message.
+- Only in the folder of the chat, and not through a link that leads out of it. Only files for variables: `.env`, `.env.local`, `prod.env`, `.dev.vars`; no `.envrc`,
+  because a shell runs it, and no examples. Never one that git tracks; what git would take goes into the `.gitignore` beside it first.
+- All of that is looked at when the agent asks, and again before writing. If the file has changed in between, so that another line would be written than the
+  user has seen, nothing is written and the card shows it anew.
+- One card at a time. Whatever changes in a request makes another card of it, without what was entered, and it can be allowed only after a second: a host
+  could else put another request under the pointer.
+- The changes of an answer do not show the file: what git ignores from now on is left out of them, although it was looked at before.
+- No agent has a tool that allows it, and neither has one that a page has begun.
+- **On a host** the request and the file are there and the vault is here: the core of the desktop sends the one value, sealed like everything else, when the
+  user has allowed it. The host is told no names.
 
 ## The relay *(planned)*
 

@@ -59,12 +59,16 @@ const logins = async (core: Remote) => {
   const { logins: all } = (await core.states())['base.logins'] as { logins: Array<{ name: string }> };
   if (all.some((l) => l.name === 'Work')) return;
   for (const [name, who] of [['Work', 'ann@work.example'], ['A client with a rather long name, Inc.', '']] as const) {
-    const id = await core.call<string>('logins.add', { feature: 'claude', name });
-    await core.call('logins.use', { id, profile: 'default', as: name === 'Work' ? 'main' : 'more' });
+    const id = await core.call<string>('base.logins.add', { feature: 'claude', name });
+    await core.call('base.logins.use', { id, profile: 'default', as: name === 'Work' ? 'main' : 'more' });
     await core.call('agents.account', { agent: 'claude.agent', login: id });
     if (who) writeFileSync(path.join(folder, 'home', 'data', 'logins', id, 'login'), who);
   }
-  await core.call('logins.add', { feature: 'codex', name: 'Work' });
+  await core.call('base.logins.add', { feature: 'codex', name: 'Work' });
+};
+const vault = async (core: Remote) => {
+  const { uses } = (await core.states())['base.vaults'] as { uses: Record<string, string> };
+  for (const name of ['OPENAI_API_KEY', 'POSTGRES_PASSWORD', 'STRIPE_KEY']) await core.call('base.vaults.set', { id: uses.default, name, value: 'not a real one' });
 };
 const menu = (page: Page, name: RegExp) => page.locator('.choices').getByRole('button', { name }).click();
 
@@ -156,6 +160,19 @@ const SCREENS: Record<string, (page: Page, core: Remote) => Promise<unknown>> = 
     await logins(core);
     await menu(page, /^Agent/);
     await page.waitForTimeout(300);
+  },
+  vault: async (page, core) => {
+    await vault(core);
+    await settings(page, 'Vault');
+    await page.getByRole('listitem', { name: 'STRIPE_KEY' }).waitFor();
+  },
+  'vault-asks': async (page, core) => {
+    await vault(core);
+    await openChat(page, 'Explain the cart');
+    await page.getByLabel('Message', { exact: true }).fill('tool vibeness--vault_write {"name":"STRIPE_KEY","file":".env","why":"The checkout calls Stripe with it."}');
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Write to file' }).waitFor();
+    await page.waitForTimeout(1_200);
   },
   updates: async (page, core) => {
     await core.call('settings.set', { feature: 'update', name: 'server', value: updates.url.href });

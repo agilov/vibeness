@@ -1,0 +1,1 @@
+{ "id": "vibeness--vault", "name": "Vault", "description": "Your keys and passwords. An agent can ask for one in a file such as .env, and you allow it", "api": 1, "hosts": "there" }

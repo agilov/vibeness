@@ -10,6 +10,7 @@ import type { Client } from '../base/clients.ts';
 import type { FeatureInfo } from '../base/features.ts';
 import type { Profile } from '../base/profiles.ts';
 import type { Terminals } from '../base/terminals.ts';
+import type { VaultInfo } from '../base/vaults.ts';
 import type { Seen, ServerSetup } from '../hosts/setup.ts';
 import { asRoot, FINDS, quoted, readTarget, ssh, type Target } from '../hosts/ssh.ts';
 import type { Cell, Readable } from '../kernel/cell.ts';
@@ -75,9 +76,17 @@ export interface CoreApi extends Omit<open.CoreApi, 'chats' | 'profiles' | 'acti
   hosts: {
     /** Asks this feature on every remote host that is there. Whatever they say is of another computer: look at it before you use it. */
     ask(action: string, args: unknown, profile: string): Promise<Array<{ host: string; value: unknown }>>;
+    /** Asks this feature on one of them, and fails if it does. The same holds for what it says. */
+    tell(host: string, action: string, args: unknown, profile: string): Promise<unknown>;
     /** Makes a server of the user one of them, over SSH. Null where there are none, as on a server itself. */
     setup: Pick<ServerSetup, 'look' | 'install' | 'connect'> | null;
   };
+  /** The secrets of the user, see docs/ENTITIES.md. Null on a server: they stay at the computer of the user. A value is for where the user has allowed it, and for nobody else. */
+  vaults: {
+    of(profile: string): VaultInfo;
+    read(profile: string, name: string): Promise<string>;
+    set(profile: string, name: string, value: string): Promise<void>;
+  } | null;
   profiles: {
     list: Readable<Profile[]>;
     /** What a feature with an agent is asked with (`AgentKind`), without secrets. */
@@ -138,7 +147,8 @@ export interface AgentTool extends Omit<open.AgentTool, 'offered' | 'run'> {
    */
   free?: boolean;
   offered?(chat: Chat): open.MaybePromise<boolean>;
-  run(args: any, chat: Chat): unknown;
+  /** `gone`: nobody hears the answer any more, or this core is about to go and should not be kept waiting. */
+  run(args: any, chat: Chat, gone: AbortSignal): unknown;
 }
 
 /** The same place, with other words for what is put there or comes from there. */

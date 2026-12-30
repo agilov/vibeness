@@ -6,7 +6,7 @@ import { Loader, type Wanted } from '../kernel/loader.ts';
 import { Points, type Choices, type Entry, type Point } from '../kernel/point.ts';
 import type { Scope } from '../kernel/scope.ts';
 import { Root } from '../sdk/preview.ts';
-import { type LoginsInfo, CALLED, DRAWING_FAILED, Guard, One, type Called, type Draft, type DrawingFailed, type WindowApi } from '../sdk/window-internal.tsx';
+import { type LoginsInfo, type VaultsInfo, CALLED, DRAWING_FAILED, Guard, One, type Called, type Draft, type DrawingFailed, type WindowApi } from '../sdk/window-internal.tsx';
 import { startAppearance } from '@vibeness/ui';
 import type { Profile, Settings } from '../base/profiles.ts';
 import type { CloudState } from '../hosts/cloud.ts';
@@ -78,6 +78,7 @@ const page = remembered('page', false);
 const allHosts = connection.state<HostInfo[]>('base.hosts');
 const hosts = derived(() => (allHosts.get() ?? []).filter((h) => h.profiles.includes(connection.profile.get())));
 const logins = connection.state<LoginsInfo>('base.logins');
+const vaults = connection.state<VaultsInfo>('base.vaults');
 const cloud = connection.state<CloudState>('base.cloud');
 const host = remembered('host', false);
 // The settings are about this computer.
@@ -199,6 +200,7 @@ const base: WindowApi['base'] = {
   hosts,
   allHosts: derived(() => allHosts.get() ?? []),
   logins,
+  vaults,
   cloud,
   offered: derived(() => offered.get() ?? NOBODY),
   file: (chat, file) => connection.address(`/file?chat=${chat}&id=${file}`),

@@ -29,9 +29,9 @@ export function loginsPart(v: WindowApi) {
     const [name, setName] = useState(l.name);
     const [asks, setAsks] = useState<{ text: string; denied?: boolean } | null>(null);
     const [error, setError] = useState<string | null>(null);
-    const act = (action: string, args: object = {}) => v.base.call(`logins.${action}`, { id: l.id, ...args }).then(() => setError(null), (e: Error) => setError(e.message));
+    const act = (action: string, args: object = {}) => v.base.call(`base.logins.${action}`, { id: l.id, ...args }).then(() => setError(null), (e: Error) => setError(e.message));
     const remove = (sure: boolean) =>
-      void v.base.call<{ removed: boolean; reasons: string[]; denied?: boolean }>('logins.remove', { id: l.id, sure }).then(({ removed, reasons, denied }) => removed || setAsks({ text: reasons.join(' '), denied }), (e: Error) => setError(e.message));
+      void v.base.call<{ removed: boolean; reasons: string[]; denied?: boolean }>('base.logins.remove', { id: l.id, sure }).then(({ removed, reasons, denied }) => removed || setAsks({ text: reasons.join(' '), denied }), (e: Error) => setError(e.message));
     const signIn = () => void shell!.value.run(agent.signIn!, l.id).then(() => setAgain((n) => n + 1), (e: Error) => setError(e.message));
     const said = account === undefined ? 'Looking…' : account === null ? 'Not known whether somebody is signed in' : account.signedIn ? (account.name ?? 'Signed in') : 'Not signed in';
     return (
@@ -80,7 +80,7 @@ export function loginsPart(v: WindowApi) {
     const [name, setName] = useState('');
     const [folder, setFolder] = useState('');
     const [error, setError] = useState<string | null>(null);
-    const use = (id: string) => v.base.call('logins.use', { id, profile, as: 'more' });
+    const use = (id: string) => v.base.call('base.logins.use', { id, profile, as: 'more' });
     const failed = (e: Error) => setError(e.message);
     const begin = (which: 'own' | 'folder') => {
       close();
@@ -90,7 +90,7 @@ export function loginsPart(v: WindowApi) {
       setError(null);
     };
     const add = async () => {
-      await use(await v.base.call<string>('logins.add', { feature: agent.id.split('.')[0], name, ...(kind === 'folder' && { folder }) }));
+      await use(await v.base.call<string>('base.logins.add', { feature: agent.id.split('.')[0], name, ...(kind === 'folder' && { folder }) }));
       setKind(null);
     };
     return (

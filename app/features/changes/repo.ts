@@ -21,6 +21,8 @@ export interface Snapshot {
   apart: Record<string, string>;
   /** Only the user can read them. */
   private: string[];
+  /** Git has begun to ignore them, so they are nobody's business any more: not that they are gone, and not what is in them. */
+  ignored?: string[];
 }
 export interface Place {
   /** Of the repository. */
@@ -138,6 +140,7 @@ export class Shadow {
     const end = Date.now() + most;
     const left = () => end - Date.now();
     await this.prepare(left);
+    const ignored = await this.leaveIgnored(left);
     const where = inside ? ['--', inside] : [];
     const [touched, found] = await Promise.all([
       this.said(['diff-files', '-z', '--name-only', '--ignore-submodules=all', ...where], { timeout: left() }),
@@ -161,7 +164,32 @@ export class Shadow {
     }
     if (small.length > 0) await this.ours(['update-index', '-z', '--add', '--remove', '--replace', '--stdin'], { input: lines(small), timeout: left() });
     writeFileSync(file, JSON.stringify([...secret]));
-    return { root: this.root, tree: (await this.said(['write-tree', '--missing-ok'], { timeout: left() })).trim(), apart, private: [...secret] };
+    const back = new Set(small);
+    const away = ignored.filter((name) => !back.has(name));
+    if (away.length < ignored.length) this.keepIgnored(away);
+    return { root: this.root, tree: (await this.said(['write-tree', '--missing-ok'], { timeout: left() })).trim(), apart, private: [...secret], ignored: away };
+  }
+
+  /**
+   * A file that we know from before and that is ignored now, such as an `.env` that has just got a secret, would be looked at for
+   * ever: what is in an index is never ignored. What the user has in git stays, as git goes on with it, too.
+   */
+  private async leaveIgnored(left: () => number): Promise<string[]> {
+    const kept = path.join(this.dir, 'ignored.json');
+    const known: string[] = existsSync(kept) ? JSON.parse(readFileSync(kept, 'utf8')) : [];
+    const matched = list(await this.said(['ls-files', '-z', '-c', '-i', '--exclude-standard'], { timeout: left() }));
+    if (matched.length === 0) return known;
+    const theirs = new Set(list(await text(this.root, ['ls-files', '-z', '-c', '-i', '--exclude-standard'], { timeout: left() })));
+    const drop = matched.filter((name) => !theirs.has(name));
+    if (drop.length === 0) return known;
+    const all = [...new Set([...known, ...drop])];
+    // First: a look that is stopped in between must not tell of them as removed.
+    this.keepIgnored(all);
+    await this.ours(['update-index', '--force-remove', '-z', '--stdin'], { input: lines(drop), timeout: left() });
+    return all;
+  }
+  private keepIgnored(names: string[]): void {
+    writeFileSync(path.join(this.dir, 'ignored.json'), JSON.stringify(names));
   }
 
   /** What is another one in the folder, and the bytes of both, each once. */
@@ -175,16 +203,18 @@ export class Shadow {
       }));
       const parts = list(raw);
       const secret = new Set(before.private);
+      const ignored = new Set([...(before.ignored ?? []), ...(after.ignored ?? [])]);
       const files: Changed[] = [];
       for (let i = 0; i + 1 < parts.length; i += 2) {
         const [, was, is, old, now] = /^:(\d+) (\d+) (\w+) (\w+) /.exec(parts[i]!)!;
         const name = parts[i + 1]!;
+        if (ignored.has(name)) continue;
         const isLink = [was, is].some((mode) => mode === '120000' || mode === '160000');
         const version = (mode: string, blob: string): Version | null => (NONE.test(blob) || isLink ? null : { mode: mode === '100755' ? mode : '100644', blob });
         files.push({ path: name, before: version(was!, old!), after: version(is!, now!), ...(counts.get(name) ?? { added: 0, removed: 0, binary: false }), named: false, ...(isLink && { stays: 'link' }), ...(secret.has(name) && { private: true }) });
       }
       // It may have been small before, or be small now. What is known of the other half is of no use then.
-      const large = [...new Set([...Object.keys(before.apart), ...Object.keys(after.apart)])].filter((name) => name.startsWith(inside));
+      const large = [...new Set([...Object.keys(before.apart), ...Object.keys(after.apart)])].filter((name) => name.startsWith(inside) && !ignored.has(name));
       for (const name of large) {
         const at = files.findIndex((f) => f.path === name);
         if (at === -1 && before.apart[name] === after.apart[name]) continue;

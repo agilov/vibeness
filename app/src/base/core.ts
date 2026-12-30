@@ -36,6 +36,8 @@ import { Features, type FeatureInfo, type Origin, type Place, type Resolved } fr
 import { Terminals } from './terminals.ts';
 import { probe } from './probe.ts';
 import { Logins } from './logins.ts';
+import { Vaults } from './vaults.ts';
+import { keychainHere } from '../platform/keychain.ts';
 import { FIRST, Profiles, type Profile, type Settings } from './profiles.ts';
 
 export interface CoreOptions {
@@ -158,6 +160,8 @@ export class Core {
   readonly features: Features;
   readonly profiles: Profiles;
   readonly logins: Logins;
+  /** Null on a server: they stay at the computer of the user. */
+  readonly vaults: Vaults | null;
   /** Of the owner. */
   get token(): string {
     return this.options.token;
@@ -193,6 +197,8 @@ export class Core {
   private readonly answered = new Map<string, Kept>();
   /** Calls of tools and of windows that have no answer yet. */
   private readonly calls = new Set<Promise<unknown>>();
+  /** Tools that wait for the user need not be waited for. */
+  private readonly leaving = new AbortController();
   private updates: Promise<void> = Promise.resolve();
   private nextUpdate: Promise<void> | null = null;
   private secondLook: ReturnType<typeof setTimeout> | undefined;
@@ -212,6 +218,7 @@ export class Core {
     this.features.choices.subscribe(() => this.points.choices.set(this.features.choices.get()));
     this.profiles = new Profiles(options.home, options.serve?.folder);
     this.logins = new Logins(options.home);
+    this.vaults = options.serve ? null : new Vaults(options.home, keychainHere());
     this.chats = new Chats({
       folder: path.join(options.home, 'data', 'chats'),
       agents: options.agents,
@@ -555,6 +562,7 @@ export class Core {
     this.readAnswers();
     this.profiles.open();
     this.logins.open();
+    this.vaults?.open();
     this.offers.set(this.readOffers());
     this.moves.open();
     this.chats.open();
@@ -562,8 +570,12 @@ export class Core {
       this.adoptLogins();
       void this.lookAtAgents();
     });
-    this.profiles.list.subscribe(() => this.adoptLogins());
-    this.adoptLogins();
+    const adopt = () => {
+      this.adoptLogins();
+      for (const profile of this.profiles.list.get()) this.vaults?.adopt(profile);
+    };
+    this.profiles.list.subscribe(adopt);
+    adopt();
     void this.lookAtAgents();
     // Before the features: whoever has an order of the chats needs those of the hosts, too.
     this.hosts?.open();
@@ -592,6 +604,7 @@ export class Core {
    * answer not have left, so it has to be quiet for a moment.
    */
   async finishCalls(ms: number): Promise<void> {
+    this.leaving.abort();
     const end = Date.now() + ms;
     for (let quiet = 0; quiet < 5 && Date.now() < end; quiet = this.calls.size === 0 ? quiet + 1 : 0) await new Promise((r) => setTimeout(r, 10));
   }
@@ -742,7 +755,16 @@ export class Core {
       },
       hosts: {
         ask: async (action, args, profile) => (await this.hosts?.askAll(`${id}.${action}`, args, profile)) ?? [],
+        tell: async (host, action, args, profile) => {
+          if (!this.hosts) throw new Error('There are no hosts here');
+          return this.hosts.call(host, `${id}.${action}`, args, profile);
+        },
         setup: this.setup,
+      },
+      vaults: this.vaults && {
+        of: (profile) => this.vaults!.of(profile),
+        read: (profile, name) => this.vaults!.read(this.vaults!.of(profile).id, name),
+        set: (profile, name, value) => this.vaults!.set(this.vaults!.of(profile).id, name, value),
       },
       profiles: {
         list: followed(this.profiles.list),
@@ -1002,7 +1024,7 @@ export class Core {
       const denied = said.flatMap((s, i) => (s.verdict === 'deny' ? [`${chats[i]!.title}: ${s.reasons.join(' ')}`] : []));
       if (denied.length > 0) return { removed: false, reasons: ['Something in it has to be finished first.', ...denied], denied: true };
       const goes = [chats.length === 1 ? '1 chat' : chats.length > 1 ? `${chats.length} chats` : null, 'its settings'].filter(Boolean).join(' and ');
-      if (!sure) return { removed: false, reasons: [`${name} is removed with ${goes}. This cannot be undone. Its logins stay.`] };
+      if (!sure) return { removed: false, reasons: [`${name} is removed with ${goes}. This cannot be undone. Its logins and its vault stay.`] };
       for (const { id: chat } of chats) {
         this.moves.keep(chat);
         await this.chats.remove(chat);
@@ -1011,6 +1033,7 @@ export class Core {
       await this.hosts?.leave(id);
       this.profiles.remove(id, this.logins.isKept);
       this.logins.leave(id);
+      this.vaults?.leave(id);
       return { removed: true, reasons: [] };
     });
     owner<{ id: string } & Parameters<Profiles['change']>[1]>('profiles.change', ({ id, ...change }) => this.profiles.change(id, change));
@@ -1021,13 +1044,13 @@ export class Core {
       }) as Cell<any>,
       feature: null, onlyWindow: true, view: (value) => value,
     });
-    owner<{ feature: string; name: string; folder?: string }>('logins.add', ({ feature, name, folder }) => {
+    owner<{ feature: string; name: string; folder?: string }>('base.logins.add', ({ feature, name, folder }) => {
       if (!this.hasLogins(feature)) throw new Refused(400, 'This agent cannot keep logins apart');
       return this.logins.add({ feature, name, folder });
     });
-    owner<{ id: string; name: string }>('logins.rename', ({ id, name }) => this.logins.rename(id, name));
-    owner<{ id: string; profile: string; as: 'main' | 'more' | null }>('logins.use', ({ id, profile, as }) => this.withLogins(() => this.logins.use(profile, id, as)));
-    owner<{ id: string; sure?: boolean }>('logins.remove', ({ id, sure }) => {
+    owner<{ id: string; name: string }>('base.logins.rename', ({ id, name }) => this.logins.rename(id, name));
+    owner<{ id: string; profile: string; as: 'main' | 'more' | null }>('base.logins.use', ({ id, profile, as }) => this.withLogins(() => this.logins.use(profile, id, as)));
+    owner<{ id: string; sure?: boolean }>('base.logins.remove', ({ id, sure }) => {
       const { name, kind, feature } = this.logins.get(id);
       if (kind === 'computer') throw new Refused(400, 'The login of this computer is always there');
       const users = this.logins.usersOf(id).map((profile) => this.profiles.get(profile));
@@ -1042,6 +1065,7 @@ export class Core {
       this.withLogins(() => this.logins.remove(id));
       return { removed: true, reasons: [] };
     });
+    if (this.vaults) this.ofVaults(this.vaults, owner);
     // The profile is that of the window, like everything else a window sets.
     owner<{ feature: string; name: string; value: unknown }>('settings.set', ({ feature, name, value }, profile) => this.set(profile, feature, name, value, true));
     owner<{ id: string }>('features.adds', ({ id }) => this.points.of(id));
@@ -1074,6 +1098,18 @@ export class Core {
       owner('devices.list', () => devices.list());
       owner<{ id: string }>('devices.revoke', ({ id }) => devices.revoke(id));
     }
+  }
+
+  // ── Vaults ──
+
+  private ofVaults(vaults: Vaults, owner: <A>(name: string, run: (args: A) => unknown) => void): void {
+    this.share(null, 'base.vaults', { cell: vaults.state as Cell<any>, feature: null, onlyWindow: true, view: (value) => value });
+    owner<{ name: string }>('base.vaults.add', ({ name }) => vaults.add(name));
+    owner<{ id: string; name: string }>('base.vaults.rename', ({ id, name }) => vaults.rename(id, name));
+    owner<{ id: string; profile: string }>('base.vaults.use', ({ id, profile }) => vaults.use(profile, id));
+    owner<{ id: string }>('base.vaults.remove', ({ id }) => vaults.remove(id));
+    owner<{ id: string; name: string; value: string }>('base.vaults.set', ({ id, name, value }) => vaults.set(id, name, value));
+    owner<{ id: string; name: string }>('base.vaults.forget', ({ id, name }) => vaults.forget(id, name));
   }
 
   // ── Other computers ──
@@ -1484,10 +1520,12 @@ export class Core {
     if (method === 'tools/list')
       return answer({ tools: [...(await this.toolsOf(chat))].map(([name, { value }]) => ({ name, description: value.description, inputSchema: { type: 'object', properties: value.input, ...(value.required && { required: value.required }) } })) });
     if (method === 'tools/call') {
+      const closed = new AbortController();
+      res.once('close', () => closed.abort());
       try {
         const tool = (await this.toolsOf(chat, String(params?.name))).get(params?.name);
         if (!tool) throw new Error(`There is no tool ${params?.name}`);
-        const result = await tool.value.run(params.arguments ?? {}, chat);
+        const result = await tool.value.run(params.arguments ?? {}, chat, AbortSignal.any([closed.signal, this.leaving.signal]));
         const parts = (result as Partial<ToolContent> | null | undefined)?.mcp;
         return answer({ content: Array.isArray(parts) ? parts : [{ type: 'text', text: typeof result === 'string' ? result : JSON.stringify(result ?? 'Done') }] });
       } catch (error) {

@@ -56,13 +56,13 @@ test('every profile begins with a login, and two can share one', async () => {
   expect(await where(owner, { profile: work })).toBe(file(`profiles/${work}/private/mine`));
   // The first one gets that of the other, too.
   const { main } = await usesOf(owner, work);
-  await owner.call('logins.use', { id: main, profile: 'default', as: 'main' });
+  await owner.call('base.logins.use', { id: main, profile: 'default', as: 'main' });
   expect(await where(owner)).toBe(file(`profiles/${work}/private/mine`));
   expect((await usesOf(owner)).all).toEqual(['computer-mine', main]);
   // It outlives the profile that it came with, and other things that were kept there do not.
   mkdirSync(file(`profiles/${work}/private/other`), { recursive: true });
   const asked = await owner.call<{ reasons: string[] }>('profiles.remove', { id: work });
-  expect(asked.reasons[0]).toContain('Its logins stay');
+  expect(asked.reasons[0]).toContain('Its logins and its vault stay');
   await owner.call('profiles.remove', { id: work, sure: true });
   expect(readdirSync(file(`profiles/${work}/private`))).toContain('mine');
   expect(existsSync(file(`profiles/${work}/private/other`))).toBe(false);
@@ -85,10 +85,10 @@ test('a chat keeps the login it was begun with', async () => {
   expect((await say(again.owner, 'remember', { chat })).answer).toBe('hello|remember');
   expect(await where(again.owner, { chat })).toBe(file(`logins/${one}`));
   // Also when the profile does not have it any more. But then it can be removed.
-  await again.owner.call('logins.use', { id: one, profile: 'default', as: null });
+  await again.owner.call('base.logins.use', { id: one, profile: 'default', as: null });
   const last = await begin();
   expect(await where(last.owner, { chat })).toBe(file(`logins/${one}`));
-  await last.owner.call('logins.remove', { id: one, sure: true });
+  await last.owner.call('base.logins.remove', { id: one, sure: true });
   expect(existsSync(file(`logins/${one}`))).toBe(false);
   const { owner: after } = await begin();
   expect(await where(after, { chat })).toBe(file(`logins/${two}`));
@@ -102,7 +102,7 @@ test('one chat can have another login than the usual one, if the profile has it'
   const create = (loginId: string) => owner.call<string>('chats.create', { folder: home, title: 'x', agent: 'mine.agent', loginId });
   expect(await where(owner, { chat: await create(one) })).toBe(file(`logins/${one}`));
   expect(await where(owner)).toBe(file(`logins/${two}`));
-  await owner.call('logins.use', { id: one, profile: 'default', as: null });
+  await owner.call('base.logins.use', { id: one, profile: 'default', as: null });
   for (const id of [one, 'l-nowhere']) await expect(create(id)).rejects.toThrow('does not have this login');
 }, 20_000);
 
@@ -110,36 +110,36 @@ test('the only login of a profile stays, and removing says who has it', async ()
   const { owner, core, url } = await begin();
   const work = await owner.call<string>('profiles.add', { name: 'Work' });
   const { main } = await usesOf(owner, work);
-  await expect(owner.call('logins.use', { id: main, profile: work, as: null })).rejects.toThrow('only login');
-  expect(await owner.call<object>('logins.remove', { id: main, sure: true })).toMatchObject({ removed: false, denied: true, reasons: [expect.stringContaining('Work has no other login')] });
-  await owner.call('logins.use', { id: 'computer-mine', profile: work, as: 'more' });
+  await expect(owner.call('base.logins.use', { id: main, profile: work, as: null })).rejects.toThrow('only login');
+  expect(await owner.call<object>('base.logins.remove', { id: main, sure: true })).toMatchObject({ removed: false, denied: true, reasons: [expect.stringContaining('Work has no other login')] });
+  await owner.call('base.logins.use', { id: 'computer-mine', profile: work, as: 'more' });
   expect((await usesOf(owner, work)).main).toBe(main);
-  const asked = await owner.call<{ removed: boolean; reasons: string[] }>('logins.remove', { id: main });
+  const asked = await owner.call<{ removed: boolean; reasons: string[] }>('base.logins.remove', { id: main });
   expect(asked).toMatchObject({ removed: false, reasons: [expect.stringContaining('“Work” is removed with its settings'), expect.stringContaining('usual login of Work'), 'New chats in Work use “This computer” then.'] });
-  expect(await owner.call<object>('logins.remove', { id: main, sure: true })).toMatchObject({ removed: true });
+  expect(await owner.call<object>('base.logins.remove', { id: main, sure: true })).toMatchObject({ removed: true });
   expect((await usesOf(owner, work)).main).toBe('computer-mine');
-  await expect(owner.call('logins.remove', { id: 'computer-mine', sure: true })).rejects.toThrow('always there');
+  await expect(owner.call('base.logins.remove', { id: 'computer-mine', sure: true })).rejects.toThrow('always there');
   // A folder of the user stays as it is, and is one login only.
   const own = path.join(home, 'my-login');
   mkdirSync(own);
   const mine = await newLogin(owner, 'mine', { folder: own });
-  await expect(owner.call('logins.add', { feature: 'mine', name: 'x', folder: own })).rejects.toThrow('already');
-  await expect(owner.call('logins.add', { feature: 'mine', name: 'x', folder: '/not/there' })).rejects.toThrow('no folder');
-  await expect(owner.call('logins.add', { feature: 'antigravity', name: 'x' })).rejects.toThrow('cannot keep');
-  await expect(owner.call('logins.rename', { id: mine, name: ' ' })).rejects.toThrow('name');
-  await owner.call('logins.remove', { id: mine, sure: true });
+  await expect(owner.call('base.logins.add', { feature: 'mine', name: 'x', folder: own })).rejects.toThrow('already');
+  await expect(owner.call('base.logins.add', { feature: 'mine', name: 'x', folder: '/not/there' })).rejects.toThrow('no folder');
+  await expect(owner.call('base.logins.add', { feature: 'antigravity', name: 'x' })).rejects.toThrow('cannot keep');
+  await expect(owner.call('base.logins.rename', { id: mine, name: ' ' })).rejects.toThrow('name');
+  await owner.call('base.logins.remove', { id: mine, sure: true });
   expect(existsSync(own)).toBe(true);
   // Not while an agent is at work with it.
   const busy = await newLogin(owner, 'mine');
   const chat = await owner.call<string>('chats.create', { folder: home, title: 'x', agent: 'mine.agent' });
   await owner.call('chats.send', { chat, text: 'count 300 20' });
   await until('it works', () => chatOf(home, chat).run?.working);
-  expect(await owner.call<object>('logins.remove', { id: busy, sure: true })).toMatchObject({ denied: true, reasons: ['An agent works with it. Stop it first.'] });
+  expect(await owner.call<object>('base.logins.remove', { id: busy, sure: true })).toMatchObject({ denied: true, reasons: ['An agent works with it. Stop it first.'] });
   await owner.call('chats.stop', { chat });
   // Only the window of the owner hears of them.
   const project = new Remote(url, core.admit({ kind: 'project', folder: home }));
   expect(Object.keys(await project.states())).not.toContain('base.logins');
-  await expect(project.call('logins.add', { feature: 'mine', name: 'x' })).rejects.toThrow('owner');
+  await expect(project.call('base.logins.add', { feature: 'mine', name: 'x' })).rejects.toThrow('owner');
 }, 20_000);
 
 test('what was set before there were logins becomes one, and its chats go on', async () => {

@@ -1,0 +1,8 @@
+#!/bin/sh
+# The keychain of a Mac, as far as Vibeness uses it: one key in a file. No test touches that of whoever runs it.
+at="${FAKE_KEYCHAIN:-/nowhere/keychain}"
+[ "$(cat "$at" 2>/dev/null)" = locked ] && exit 36
+case "$1" in
+  find-generic-password) grep -s "^$5 " "$at" | cut -d' ' -f2 | grep . || exit 44 ;;
+  -i) read -r _ _ _ _ name _ key; echo "$name $key" >> "$at" ;;
+esac

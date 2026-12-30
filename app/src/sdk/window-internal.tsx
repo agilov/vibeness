@@ -9,6 +9,7 @@ import type { Client } from '../base/clients.ts';
 import type { FeatureInfo } from '../base/features.ts';
 import type { Profile, Settings } from '../base/profiles.ts';
 import type { Login, Uses } from '../base/logins.ts';
+import type { VaultsInfo } from '../base/vaults.ts';
 import type { CloudState } from '../hosts/cloud.ts';
 import type { HostInfo } from '../hosts/hosts.ts';
 import type { Cell, Readable } from '../kernel/cell.ts';
@@ -28,6 +29,7 @@ export { keepInView, roomFor, usePopover } from './popover.ts';
 export type { Dock, Picked, ShellState, ToPage, ToPanel } from '../devtools/messages.ts';
 export type { Ask, Chat, Chip, ChatSummary, Message, Option, Part, Rpc, Subagent, SubagentSummary } from '../base/chat.ts';
 export type { Setting, Value } from '../base/profiles.ts';
+export type { VaultInfo, VaultsInfo } from '../base/vaults.ts';
 export const point = made;
 export type { Entry, Point, Verdict } from '../kernel/point.ts';
 export type { AgentInfo, Choices, Client, FeatureInfo, HostInfo, Profile, Settings };
@@ -77,6 +79,8 @@ export interface WindowApi extends Omit<open.WindowApi, 'call' | 'chats' | 'app'
     allHosts: Readable<HostInfo[]>;
     /** The logins of agents at this computer, and which profile has which. Nothing in a page. */
     logins: Readable<LoginsInfo | undefined>;
+    /** The vaults, without a value, and which profile has which. Nothing in a page. */
+    vaults: Readable<VaultsInfo | undefined>;
     /** The account at Vibeness Cloud, through which they are reached. */
     cloud: Readable<CloudState | undefined>;
     /** Chats that are being moved to another core. They take no messages. */

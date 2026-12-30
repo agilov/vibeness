@@ -239,6 +239,27 @@ test('no key of a host leaves the core, and a server is told no login or secret'
   expect(files.profiles.map((p: any) => [p.id, p.name, p.folder])).toEqual([['default', 'Personal', server.project], [profile, 'Work', server.project]]);
 }, 20_000);
 
+test('a secret goes into a file on a host when the user allows it, and is nowhere else there', async () => {
+  const { server, here, owner, id, chat } = await pair();
+  const { uses } = (await owner.states())['base.vaults'];
+  await owner.call('base.vaults.set', { id: uses.default, name: 'STRIPE_KEY', value: 'sk-1234' });
+  const far = await chat('x');
+  await owner.call('chats.send', { chat: far, text: 'tool vibeness--vault_write {"name":"API_KEY","file":".env","why":"x"}' });
+  const request = await until('the request', async () => (await owner.states())[`${id}/vibeness--vault.requests`]?.[0]);
+  expect(request).toMatchObject({ chat: there(far), file: '.env', folder: server.project, isOpen: true });
+  // The host knows no name of the vault, and cannot take anything out of it.
+  expect(existsSync(path.join(server.home, 'data/vaults.json'))).toBe(false);
+  const { file, name, isNew, isChange, isOpen } = request;
+  const args = { host: id, id: request.id, file, name, isNew, isChange, isOpen, secret: 'STRIPE_KEY' };
+  await expect(owner.at(id, 'vibeness--vault.allow', args)).rejects.toThrow('Only in the window of the owner');
+  await owner.call('vibeness--vault.allow', args);
+  expect(readFileSync(path.join(server.project, '.env'), 'utf8')).toBe('API_KEY=sk-1234\n');
+  await until('the answer', () => textOf(chatOf(server.home, there(far))).includes('API_KEY is in .env now'));
+  for (const home of [server.home, here.home])
+    for (const file of readdirSync(path.join(home, 'data'), { recursive: true, withFileTypes: true }))
+      if (file.isFile() && file.name !== 'vaults.json') expect(readFileSync(path.join(file.parentPath, file.name), 'utf8')).not.toContain('sk-1234');
+}, 20_000);
+
 // ── What a desktop does there ──
 
 test('chats, files, folders, agents and shells of the host, as if they were here', async () => {

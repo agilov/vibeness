@@ -201,7 +201,7 @@ Features are the same everywhere, because habits belong to the person, and the p
 
 What an agent keeps in its own folder (skills, MCP servers, `CLAUDE.md`) is its own; Vibeness does not write there.
 
-Removing a profile takes its chats, shells and settings, and its logins stay; a task in progress forbids it, and the first profile stays.
+Removing a profile takes its chats, shells and settings, and its logins and its vault stay; a task in progress forbids it, and the first profile stays.
 
 ## Loading
 
@@ -239,6 +239,7 @@ decides, and every window follows its list with its own `sync`.
   data/secrets.json       secrets, readable only for the user
   data/logins.json        logins, and which profile has which; put aside when it is damaged
   data/logins/<id>/       what an agent keeps for one of them
+  data/vaults.json        secrets of the user by name, and which profile has which vault; readable only for the user
   data/profiles/<id>/     features/ (states of this profile)  private/<feature>/ (the login that came with it)
   cache/<hash>/           features that were built here
 <project>/.vibeness/features/<id>/          of the project, committed

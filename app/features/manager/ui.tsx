@@ -87,7 +87,7 @@ export default feature((v) => {
       <div className="mgr-field">
         <span className="mgr-name">Login</span>
         <div role="group" aria-label="Login of this profile">
-          <Select value={main} options={known.logins.filter((l) => l.feature === id).map((l) => ({ value: l.id, label: l.name }))} onValueChange={(login) => void v.base.call('logins.use', { id: login, profile: at, as: 'main' }).then(() => setError(null), (e: Error) => setError(e.message))} />
+          <Select value={main} options={known.logins.filter((l) => l.feature === id).map((l) => ({ value: l.id, label: l.name }))} onValueChange={(login) => void v.base.call('base.logins.use', { id: login, profile: at, as: 'main' }).then(() => setError(null), (e: Error) => setError(e.message))} />
         </div>
         <small>New chats have it. Logins are added and removed under Profiles.</small>
         {error && <p role="alert" className="mgr-needs">{error}</p>}

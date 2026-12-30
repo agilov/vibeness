@@ -147,7 +147,7 @@ test('signing in from the page of features, in the login of the profile', async 
   await unfold(page, 'claude');
   await unfold(page, 'claude');
   await claude.getByText('Nobody is signed in').waitFor();
-  const client = await owner.call<string>('logins.add', { feature: 'claude', name: 'Client' });
+  const client = await owner.call<string>('base.logins.add', { feature: 'claude', name: 'Client' });
   await owner.call('agents.account', { agent: 'claude.agent', login: client }, work);
   writeFileSync(path.join(home, 'data/logins', client, 'login'), 'ann@client.example');
   await page.locator('[data-feature=claude]').getByRole('group', { name: 'Login of this profile' }).getByRole('combobox').click();

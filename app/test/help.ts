@@ -155,8 +155,8 @@ export const infoOf = async (owner: Remote, id: string) => ((await owner.states(
 
 /** Another login for an agent, which becomes the main one of the profile. Without a folder, Vibeness keeps it. */
 export async function newLogin(owner: Remote, feature: string, { profile = 'default', name = 'Another', folder }: { profile?: string; name?: string; folder?: string } = {}): Promise<string> {
-  const id = await owner.call<string>('logins.add', { feature, name, folder });
-  await owner.call('logins.use', { id, profile, as: 'main' });
+  const id = await owner.call<string>('base.logins.add', { feature, name, folder });
+  await owner.call('base.logins.use', { id, profile, as: 'main' });
   return id;
 }
 

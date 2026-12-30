@@ -455,7 +455,7 @@ test('a profile is removed with its chats and shells, and the first one stays', 
   await page.getByRole('group', { name: 'Profiles' }).getByRole('button', { name: 'Work' }).click();
   await page.getByRole('button', { name: 'Remove…' }).click();
   const asks = page.getByRole('alertdialog', { name: 'Remove Work' });
-  await asks.getByText('Work is removed with 1 chat and its settings. This cannot be undone. Its logins stay.').waitFor();
+  await asks.getByText('Work is removed with 1 chat and its settings. This cannot be undone. Its logins and its vault stay.').waitFor();
   await asks.getByRole('button', { name: 'Keep' }).click();
   expect((await owner.states())['base.profiles']).toHaveLength(2);
   await page.getByRole('button', { name: 'Remove…' }).click();
