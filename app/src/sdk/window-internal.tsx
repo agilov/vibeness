@@ -10,7 +10,8 @@ import type { FeatureInfo } from '../base/features.ts';
 import type { Profile, Settings } from '../base/profiles.ts';
 import type { Login, Uses } from '../base/logins.ts';
 import type { VaultsInfo } from '../base/vaults.ts';
-import type { CloudState } from '../hosts/cloud.ts';
+import type { DeviceInfo } from '../hosts/devices.ts';
+import type { RelayState } from '../hosts/own-relay.ts';
 import type { HostInfo } from '../hosts/hosts.ts';
 import type { Cell, Readable } from '../kernel/cell.ts';
 import { point as made, type Choices, type Entry, type Point } from '../kernel/point.ts';
@@ -81,8 +82,10 @@ export interface WindowApi extends Omit<open.WindowApi, 'call' | 'chats' | 'app'
     logins: Readable<LoginsInfo | undefined>;
     /** The vaults, without a value, and which profile has which. Nothing in a page. */
     vaults: Readable<VaultsInfo | undefined>;
-    /** The account at Vibeness Cloud, through which they are reached. */
-    cloud: Readable<CloudState | undefined>;
+    /** The way to and from other computers. */
+    relay: Readable<RelayState | undefined>;
+    /** Who may reach this computer. */
+    devices: Readable<DeviceInfo[] | undefined>;
     /** Chats that are being moved to another core. They take no messages. */
     offered: Readable<string[]>;
     /** The address of a picture that was sent in a chat. */

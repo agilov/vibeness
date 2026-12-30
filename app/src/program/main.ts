@@ -6,13 +6,19 @@
  *
  * `vibeness --serve --release <folder> [--direct https://…] [--name <name>] [--folder <folder>]`
  *
- * On a server: no window, and desktops that were let in may work here. It is reached through Vibeness Cloud once it is signed in
- * there, or at the address of `--direct`, where something with a certificate leads to the port. In another terminal:
- * `vibeness login`, `logout`, `pair [link|direct]`, `devices` and `revoke <device>`, each with `--home` if it is not the usual one.
+ * On a server: no window, and desktops that were let in may work here. It is reached through the relay of the user once it knows
+ * that, or at the address of `--direct`, where something with a certificate leads to the port. In another terminal:
+ * `vibeness relay <link>`, `pair [direct|relay]`, `devices` and `revoke <device>`, each with `--home` if it is not the usual one.
+ *
+ * `vibeness --relay --at http://203.0.113.7:1530 [--port <n>]`
+ *
+ * The relay itself, on a server that is reached from the internet: see `relay/serve.ts`.
  */
 import os from 'node:os';
 import path from 'node:path';
+import { checkRelayUrl, relayText } from '../hosts/own-relay.ts';
 import { isFree, keptPort, likeInTerminal } from '../platform/packaged.ts';
+import { relayKeyIn, startRelay } from '../relay/serve.ts';
 import { Program } from './program.ts';
 import { announce, firstStep, isCommand, run } from './serve.ts';
 
@@ -36,6 +42,23 @@ if (isCommand(command)) {
     },
   );
   process.exit(0);
+}
+if (process.argv.includes('--relay')) {
+  try {
+    const at = option('at');
+    if (!at) throw new Error('Say at which address this server is reached');
+    const url = checkRelayUrl(at);
+    const { protocol, port: said } = new URL(url);
+    const isPlain = protocol === 'http:';
+    const key = relayKeyIn(home);
+    // With a certificate, something in front of it leads here, from this computer.
+    const { port } = startRelay({ key, port: Number(option('port') ?? ((isPlain && (said || 80)) || 1530)), ...(!isPlain && { hostname: '127.0.0.1' }) });
+    console.log(`The relay listens at port ${port} and is reached at ${url}. Its link, for Settings → Remote hosts in Vibeness:\n\n${relayText({ url, key })}`);
+  } catch (error) {
+    console.error(`${error instanceof Error ? error.message : error}\nUsage: vibeness --relay --at <http://its address:1530> [--port <n>] [--home <folder>]`);
+    process.exit(1);
+  }
+  await new Promise(() => {});
 }
 const release = option('release');
 const agent = option('agent')?.split(' ');

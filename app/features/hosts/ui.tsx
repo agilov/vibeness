@@ -1,13 +1,12 @@
-import { Badge, Button, Input, Progress } from '@vibeness/ui';
-import { Cloud, Laptop, Pencil, Plus, RefreshCw, Server, Trash2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Badge, Button, Input, Progress, Switch } from '@vibeness/ui';
+import { Laptop, Pencil, Plus, RefreshCw, Server, Trash2, Waypoints } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { AboveComposer, AgentMark, ChatMark, ComposerCommand, ComposerPlace, feature, hostOf, Menu, Page, Shell, useLive, type Account, type Chat, type ChatSummary, type HostInfo, type MenuItem } from '@vibeness/sdk/window/internal';
 import './hosts.css';
 
 const PAGE = 'hosts.page';
 const STATES: Record<HostInfo['state'], { name: string; variant: 'success' | 'warning' | 'danger' | 'default' }> = {
   online: { name: 'Connected', variant: 'success' },
-  pairing: { name: 'To be confirmed', variant: 'warning' },
   connecting: { name: 'Connecting…', variant: 'default' },
   offline: { name: 'Not connected', variant: 'warning' },
   refused: { name: 'Refused', variant: 'danger' },
@@ -30,7 +29,7 @@ export default feature((v) => {
   }
 
   function Place({ chat }: { chat: Chat | null }) {
-    const hosts = useLive(v.base.hosts).filter((h) => !h.isNew);
+    const hosts = useLive(v.base.hosts);
     const here = useLive(v.app.here);
     const own = hosts.find((h) => h.id === here);
     const name = here === null ? 'Local' : (own?.name ?? 'Remote host');
@@ -137,7 +136,7 @@ export default feature((v) => {
                 <Button type="submit" size="sm" disabled={!name.trim()}>Save</Button>
               </form>
             )}
-            <p title={host.url ?? undefined}>{host.url ?? 'Through Vibeness Cloud'}{host.version && ` · ${host.version}`}{host.platform && ` · ${host.platform}`}</p>
+            <p title={host.url}>{host.way === 'relay' ? `Through ${host.url}` : host.url}{host.version && ` · ${host.version}`}{host.platform && ` · ${host.platform}`}</p>
           </div>
           {host.state !== 'online' && host.state !== 'connecting' && <Button size="icon" variant="ghost" aria-label={`Try ${host.name} again`} title="Try again" onClick={() => act('retry')}><RefreshCw size={13} /></Button>}
           <Button size="icon" variant="ghost" aria-label={`Rename ${host.name}`} title="Rename" onClick={() => setName(host.name)}><Pencil size={13} /></Button>
@@ -159,7 +158,7 @@ export default feature((v) => {
         )}
         {asks && (
           <footer role="alertdialog" aria-label={`Remove ${host.name}`}>
-            <p>Its chats go from this window and stay on the host, where agents go on. To come back, it has to be paired again.</p>
+            <p>Its chats go from this window and stay on the host, where agents go on. To come back, it needs a new link.</p>
             <Button size="sm" variant="ghost" onClick={() => setAsks(false)}>Keep</Button>
             <Button size="sm" variant="destructive" onClick={() => act('remove')}>Remove</Button>
           </footer>
@@ -168,82 +167,143 @@ export default feature((v) => {
     );
   }
 
-  /** Both computers show a number. Whoever sat between them would make it another one. */
-  function Pairing({ host }: { host: HostInfo }) {
-    const [isSame, setSame] = useState(false);
-    const act = (action: string) => void v.base.call(`hosts.${action}`, { id: host.id });
-    useEffect(() => setSame(false), [host.code]);
+  /** A text to be taken to another computer. */
+  function Taken({ label, text, children }: { label: string; text: string; children: ReactNode }) {
+    const [copied, setCopied] = useState(false);
+    useEffect(() => setCopied(false), [text]);
     return (
-      <li className="ds-card hosts-card" aria-label={`Pairing with ${host.name}`}>
-        <h2>{host.code ? `Does ${host.name} show the same code?` : `Pairing with ${host.name}`}</h2>
-        {host.code ? (
-          <>
-            <output className="hosts-code" aria-label="Code">{host.code.slice(0, 3)} {host.code.slice(3)}</output>
-            <p>{isSame ? `Now answer in the terminal of ${host.name}, if you have not yet.` : `Look in its terminal, where vibeness pair or login waits. If the code is another one, cancel: somebody is between the two computers.`}</p>
-          </>
-        ) : host.state === 'refused' ? <p role="alert" className="hosts-trouble">{host.why}.</p> : <p role="status">{host.why ? `${host.why}.` : 'Connecting…'}</p>}
-        <footer>
-          <Button size="sm" variant="ghost" onClick={() => act('remove')}>Cancel</Button>
-          {host.code && <Button size="sm" variant="primary" disabled={isSame} onClick={() => { setSame(true); act('trust'); }}>It is the same</Button>}
-          {host.state === 'refused' && <Button size="sm" variant="primary" onClick={() => act('retry')}>Try again</Button>}
-        </footer>
-      </li>
+      <div className="hosts-taken">
+        <div>
+          <Input readOnly aria-label={label} value={text} onFocus={(e) => e.target.select()} />
+          <Button size="sm" variant="outline" onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true), () => {})}>{copied ? 'Copied' : 'Copy'}</Button>
+        </div>
+        <p>{children}</p>
+      </div>
     );
   }
 
-  function CloudCard({ hosts }: { hosts: HostInfo[] }) {
-    const cloud = useLive(v.base.cloud);
+  function Relay({ isFirst }: { isFirst: boolean }) {
+    const relay = useLive(v.base.relay);
+    const [is, setIs] = useState<'adding' | 'asking' | null>(null);
+    const [given, setGiven] = useState('');
+    const [link, setLink] = useState<string | null>(null);
+    const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const account = cloud?.account ?? null;
-    const act = (action: string, args = {}) => void v.base.call(action, args).then(() => setError(null), (e: Error) => setError(e.message));
-    useEffect(() => {
-      if (account === null) return;
-      const look = () => void (document.visibilityState === 'visible' && v.base.call('cloud.look').catch(() => {}));
-      look();
-      const timer = setInterval(look, 5_000);
-      return () => clearInterval(timer);
-    }, [account]);
-    if (!cloud) return null;
-    const { pending } = cloud;
-    const servers = cloud.servers.filter((s) => !hosts.some((h) => h.node === s.node));
-    const trouble = error ?? cloud.error;
+    if (!relay) return null;
+    const act = async (action: string, args = {}) => {
+      setBusy(true);
+      setError(null);
+      try {
+        const said = await v.base.call<string>(action, args);
+        setLink(action === 'relay.link' ? said : null);
+        setIs(null);
+        setGiven('');
+      } catch (e) {
+        setError((e as Error).message);
+      }
+      setBusy(false);
+    };
     return (
-      <section className="ds-card hosts-card" aria-label="Vibeness Cloud">
+      <section className="ds-card hosts-card" aria-label="Relay">
         <div className="hosts-row">
-          <span className="hosts-icon"><Cloud size={16} /></span>
+          <span className="hosts-icon"><Waypoints size={16} /></span>
           <div>
-            <h2>Vibeness Cloud</h2>
-            <p>{account ?? 'Reaches your servers from everywhere. It cannot read what goes through it'}</p>
+            <h2>Relay</h2>
+            <p>{relay.url ?? 'The way to your servers and to this computer from anywhere. It is yours, and cannot read what goes through it'}</p>
           </div>
-          {account !== null ? <Button size="sm" variant="ghost" onClick={() => act('cloud.logout')}>Sign out</Button> : pending ? <Button size="sm" variant="ghost" onClick={() => act('cloud.cancel')}>Cancel</Button> : <Button size="sm" variant={hosts.length === 0 ? 'primary' : 'outline'} onClick={() => act('cloud.login')}>Sign in</Button>}
+          {relay.url === null ? is === null && <Button size="sm" variant={isFirst ? 'primary' : 'outline'} onClick={() => setIs('adding')}>Add relay</Button> : (
+            <>
+              <Button size="sm" variant="ghost" onClick={() => (link === null ? void act('relay.link') : setLink(null))}>{link === null ? 'Show link' : 'Hide link'}</Button>
+              <Button size="icon" variant="ghost" aria-label="Remove the relay" title="Remove" onClick={() => setIs('asking')}><Trash2 size={13} /></Button>
+            </>
+          )}
         </div>
-        {pending && (
-          <div role="status" className="hosts-confirm">
-            <p>Confirm in the browser that this is your computer. The code there has to be the same:</p>
-            <output className="hosts-code" aria-label="Code">{pending.code}</output>
-            <a className="ds-btn ds-btn-sm ds-btn-primary" href={pending.url} target="_blank" rel="noreferrer">Open the page</a>
-          </div>
+        {link !== null && relay.url !== null && <Taken label="Link of the relay" text={link}>For another server or computer of yours that is to use this relay. The link opens none of your computers.</Taken>}
+        {is === 'adding' && relay.url === null && (
+          <form className="hosts-form" aria-label="Add a relay" onSubmit={(e) => { e.preventDefault(); void act('relay.set', { link: given }); }}>
+            <label>
+              <span>Link of the relay</span>
+              <Input autoFocus placeholder="vbr1:…" spellCheck={false} value={given} onChange={(e) => { setGiven(e.target.value); setError(null); }} />
+            </label>
+            <div className="hosts-steps">
+              <p>There is none yet? It runs on any server that is reached from the internet. No domain and no certificate are needed.</p>
+              <ol>
+                <li>Install Vibeness on the server: <code>curl -fsSL https://vibeness.app/install.sh | bash</code></li>
+                <li>Start the relay there, with the address of the server, and leave it running: <code>vibeness --relay --at http://203.0.113.7:1530</code></li>
+                <li>It shows a link. Enter that one above.</li>
+              </ol>
+            </div>
+            {error && <p role="alert" className="hosts-trouble">{error}.</p>}
+            <footer>
+              <Button type="button" variant="ghost" onClick={() => { setIs(null); setError(null); }}>Cancel</Button>
+              <Button type="submit" variant="primary" loading={busy} disabled={!given.trim() || busy}>Add</Button>
+            </footer>
+          </form>
         )}
-        {trouble && <p role="alert" className="hosts-trouble">{trouble}.</p>}
-        {account !== null && servers.length > 0 && (
-          <ul aria-label="Servers of the account">
-            {servers.map((s) => (
-              <li key={s.node}>
-                <Server size={14} /> <span>{s.name}</span>
-                <small>{s.online ? s.platform : 'Not connected now'}</small>
-                <Button size="sm" variant="outline" disabled={!s.online} aria-label={`Connect to ${s.name}`} onClick={() => act('hosts.pair', { node: s.node })}>Connect</Button>
+        {error && is !== 'adding' && <p role="alert" className="hosts-trouble">{error}.</p>}
+        {is === 'asking' && (
+          <footer role="alertdialog" aria-label="Remove the relay">
+            <p>This computer is not reached through it any more. Hosts that you have added stay connected.</p>
+            <Button size="sm" variant="ghost" onClick={() => setIs(null)}>Keep</Button>
+            <Button size="sm" variant="destructive" onClick={() => void act('relay.remove')}>Remove</Button>
+          </footer>
+        )}
+      </section>
+    );
+  }
+
+  /** The other way round: this computer is a host for others of the user. */
+  function ThisComputer() {
+    const relay = useLive(v.base.relay);
+    const devices = useLive(v.base.devices) ?? [];
+    const [link, setLink] = useState<string | null>(null);
+    const [leaving, setLeaving] = useState<string | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    const count = devices.length;
+    // The link works once: whoever has come has used it.
+    useEffect(() => setLink(null), [count, relay?.isHost]);
+    if (!relay || relay.url === null) return null;
+    const act = (action: string, args = {}) => v.base.call<any>(action, args).then((said) => (setError(null), said), (e: Error) => setError(e.message));
+    const gone = devices.find((d) => d.id === leaving);
+    return (
+      <section className="ds-card hosts-card" aria-label="This computer">
+        <div className="hosts-row">
+          <span className="hosts-icon"><Laptop size={16} /></span>
+          <div>
+            <h2>This computer {relay.isHost && (relay.isReached ? <Badge variant="success">Reachable</Badge> : <Badge variant={relay.trouble ? 'warning' : 'default'}>{relay.trouble ? 'Not reachable' : 'Connecting…'}</Badge>)}</h2>
+            <p>{relay.isHost ? 'Devices that you let in work here as you do, as long as this computer is awake' : 'Work here from another computer of yours'}</p>
+          </div>
+          <Switch aria-label="Reach this computer from elsewhere" checked={relay.isHost} onCheckedChange={(on) => void act('relay.serve', { on })} />
+        </div>
+        {relay.isHost && relay.trouble && <p role="status" className="hosts-trouble">{relay.trouble}. It is tried again by itself.</p>}
+        {relay.isHost && count > 0 && (
+          <ul aria-label="Devices that may connect">
+            {devices.map((d) => (
+              <li key={d.id}>
+                <span>{d.name}</span>
+                <small>{d.online ? 'Connected' : `Last here ${new Date(d.seenAt).toLocaleString()}`}</small>
+                <Button size="sm" variant="ghost" aria-label={`Remove ${d.name}`} onClick={() => setLeaving(d.id)}>Remove</Button>
               </li>
             ))}
           </ul>
         )}
-        {account !== null && cloud.servers.length === 0 && !trouble && <p>No server is in this account yet. Add one above.</p>}
+        {relay.isHost && link === null && !gone && <Button size="sm" variant="outline" disabled={!relay.isReached} onClick={() => void act('devices.link').then((said) => said && setLink(said.link))}><Plus size={13} /> Let a device in</Button>}
+        {relay.isHost && link !== null && <Taken label="Link for a device" text={link}>Enter it on the other computer under Settings → Remote hosts → Add → I have a link. It works once, for ten minutes. Whoever has it can run commands on this computer.</Taken>}
+        {error && <p role="alert" className="hosts-trouble">{error}.</p>}
+        {gone && (
+          <footer role="alertdialog" aria-label={`Remove ${gone.name}`}>
+            <p>{gone.name} is out at once, and needs a new link to come back.</p>
+            <Button size="sm" variant="ghost" onClick={() => setLeaving(null)}>Keep</Button>
+            <Button size="sm" variant="destructive" onClick={() => { setLeaving(null); void act('devices.revoke', { id: gone.id }); }}>Remove</Button>
+          </footer>
+        )}
       </section>
     );
   }
 
   /** The user says where the server is, and an agent does the rest in a chat. */
   function Add({ onDone }: { onDone(): void }) {
-    const cloud = useLive(v.base.cloud);
+    const relay = useLive(v.base.relay);
     const [byLink, setByLink] = useState(false);
     const [address, setAddress] = useState('');
     const [user, setUser] = useState('root');
@@ -251,7 +311,7 @@ export default feature((v) => {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     if (byLink) return <AddByLink onDone={onDone} />;
-    const isIn = cloud?.account !== null && cloud !== undefined;
+    const hasRelay = !!relay?.url;
     const start = async () => {
       setBusy(true);
       setError(null);
@@ -283,13 +343,13 @@ export default feature((v) => {
           </label>
         </div>
         <p>An agent signs in over SSH, puts Vibeness on the server and connects it. You see all of it in a chat. The password is not shown to the agent and not kept.</p>
-        {!isIn && <p role="status" className="hosts-trouble">Sign in to Vibeness Cloud first, below: it is the way to the server afterwards.</p>}
+        {!hasRelay && <p role="status" className="hosts-trouble">Add a relay first, below: it is the way to the server afterwards.</p>}
         {error && <p role="alert" className="hosts-trouble">{error}</p>}
         <footer>
           <Button type="button" variant="ghost" onClick={() => setByLink(true)}>I have a link</Button>
           <span />
           <Button type="button" variant="ghost" onClick={onDone}>Cancel</Button>
-          <Button type="submit" variant="primary" loading={busy} disabled={!address.trim() || !(user.trim() || address.includes('@')) || !isIn || busy}>Connect</Button>
+          <Button type="submit" variant="primary" loading={busy} disabled={!address.trim() || !(user.trim() || address.includes('@')) || !hasRelay || busy}>Connect</Button>
         </footer>
       </form>
     );
@@ -314,9 +374,9 @@ export default feature((v) => {
     return (
       <form className="ds-card hosts-form" aria-label="Add with a link" onSubmit={(e) => { e.preventDefault(); void add(); }}>
         <label>
-          <span>Link from the server</span>
+          <span>Link of the host</span>
           <Input autoFocus placeholder="vb2:…" value={link} onChange={(e) => { setLink(e.target.value); setError(null); }} />
-          <small>The server shows one with <code>vibeness pair link</code>. It works once, for ten minutes. </small>
+          <small>A server shows one with <code>vibeness pair</code>, a computer on this page under This computer. It works once, for ten minutes.</small>
         </label>
         <label>
           <span>Name (optional)</span>
@@ -334,7 +394,7 @@ export default feature((v) => {
   function View() {
     // Of every profile: here is where that is changed, and one that is taken out of this profile must not be gone.
     const hosts = useLive(v.base.allHosts);
-    const servers = useLive(v.base.cloud)?.servers.length ?? 0;
+    const hasRelay = !!useLive(v.base.relay)?.url;
     const [isAdding, setAdding] = useState(false);
     return (
       <div className="hosts">
@@ -343,16 +403,17 @@ export default feature((v) => {
             <h1>Remote hosts</h1>
             <p>Agents work on another computer, and their chats are here with the others. Agents go on there when this one sleeps.</p>
           </div>
-          {!isAdding && <Button variant="primary" onClick={() => setAdding(true)}><Plus size={13} /> Add</Button>}
+          {!isAdding && <Button variant={hasRelay || hosts.length > 0 ? 'primary' : 'outline'} onClick={() => setAdding(true)}><Plus size={13} /> Add</Button>}
         </header>
         {isAdding && <Add onDone={() => setAdding(false)} />}
-        {hosts.length > 0 && <ul className="hosts-list" aria-label="Remote hosts">{hosts.map((h) => (h.isNew ? <Pairing key={h.id} host={h} /> : <Host key={h.id} host={h} />))}</ul>}
-        <CloudCard hosts={hosts} />
-        {hosts.length === 0 && servers === 0 && !isAdding && (
+        {hosts.length > 0 && <ul className="hosts-list" aria-label="Remote hosts">{hosts.map((h) => <Host key={h.id} host={h} />)}</ul>}
+        {hosts.length === 0 && !isAdding && (
           <div className="ds-card hosts-none">
-            <p>There is none yet. All you need is a server with Linux that you reach over SSH. Sign in to Vibeness Cloud, then choose Add: an agent sets it up.</p>
+            <p>There is none yet. All you need is a server with Linux that you reach over SSH. {hasRelay ? 'Choose Add: an agent sets it up.' : 'Add a relay, then choose Add: an agent sets it up.'}</p>
           </div>
         )}
+        <Relay isFirst={hosts.length === 0} />
+        <ThisComputer />
         <p className="hosts-note">Only add computers that are yours: whoever is let in there can run commands on it. Logins and secrets stay where they are, so agents are signed in on each host. Tasks and importing work on this computer only.</p>
       </div>
     );

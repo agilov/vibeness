@@ -160,7 +160,7 @@ export default feature((v) => {
     },
   }, { name: 'install' });
   v.add(AgentTool, {
-    description: 'For /vibe: the last step. Signs the server in to the account of the user at Vibeness Cloud and connects this Vibeness with it.',
+    description: 'For /vibe: the last step. Tells the server the relay of the user and connects this Vibeness with it.',
     free: true, offered, input: server,
     run: (args, chat) => {
       const target = targetOf(chat, args);

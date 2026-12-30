@@ -1,9 +1,8 @@
-import type { Cloud } from './cloud.ts';
 import type { Identity } from './identity.ts';
 import { isNewer } from '../program/releases.ts';
 import { dial, type Address } from './dial.ts';
 import { isRecord } from './untrusted.ts';
-import { Asking, greet, Session, type Pipe, type Welcome } from './wire.ts';
+import { greet, Session, type Pipe, type Welcome } from './wire.ts';
 
 /**
  * What a desktop and a server say to each other once they are of the same kind. Another number, and only the release goes over.
@@ -16,10 +15,9 @@ import { Asking, greet, Session, type Pipe, type Welcome } from './wire.ts';
 export const TALK = 2;
 
 export interface LinkState {
-  /** `outdated`: it is there, and speaks in another way. `pairing`: both show `code`, and somebody has to look whether it is the same. */
-  state: 'connecting' | 'pairing' | 'online' | 'offline' | 'refused' | 'outdated';
+  /** `outdated`: it is there, and speaks in another way. */
+  state: 'connecting' | 'online' | 'offline' | 'refused' | 'outdated';
   why: string | null;
-  code: string | null;
   version: string | null;
   platform: string | null;
   /** What runs there is newer than this. */
@@ -31,11 +29,8 @@ export interface LinkState {
 export interface LinkOptions {
   address: Address;
   identity: Identity;
-  cloud: Cloud | null;
   /** Of the pairing link, until the host has let us in once. */
   secret(): string | undefined;
-  /** Without a link, until both sides have said yes. */
-  asks: boolean;
   /** How this computer calls itself. */
   name: string;
   version: string;
@@ -88,7 +83,7 @@ const MOST_LETTERS = { count: 256 * 1024 * 1024, in: 10_000 };
 
 /** The connection to one host. It comes back by itself, and what was asked in between is asked again, under the same number. */
 export class Link {
-  now: LinkState = { state: 'connecting', why: null, code: null, version: null, platform: null, newer: false, update: null };
+  now: LinkState = { state: 'connecting', why: null, version: null, platform: null, newer: false, update: null };
   private way: Pipe | null = null;
   private session: Session | null = null;
   private retryMs = RETRY_MS.first;
@@ -114,12 +109,10 @@ export class Link {
   connect(): void {
     clearTimeout(this.retry);
     if (this.isClosed || this.way) return;
-    const { address, cloud, identity, name } = this.options;
-    this.isPaired = this.isTrusted = false;
-    const asking = this.options.asks ? Asking.begin() : null;
-    const greeting = greet(identity.seal, address, { name, secret: this.options.secret(), ...(asking && { asks: asking.asks }) });
+    const { address, identity, name } = this.options;
+    const greeting = greet(identity.seal, address, { name, secret: this.options.secret() });
     try {
-      const way = dial(address, cloud, {
+      const way = dial(address, identity, {
         ready: () => {
           way.send(greeting.first);
           // The relay may still take one for present that is not.
@@ -134,17 +127,13 @@ export class Link {
             return;
           }
           const { answer, sealed } = greeting.answered(bytes);
-          if ('refused' in answer) return answer.later && !asking ? this.ended(String(answer.refused).slice(0, 300)) : this.refused(answer.refused);
-          const session: Session = new Session(sealed, way, asking !== null, (value, data) => this.session === session && this.said(value, data));
+          if ('refused' in answer) return answer.later ? this.ended(String(answer.refused).slice(0, 300)) : this.refused(answer.refused);
+          const session: Session = new Session(sealed, way, false, (value, data) => this.session === session && this.said(value, data));
           this.session = session;
           this.heardAt = Date.now();
-          if (!asking) return this.welcomed(answer);
-          if (typeof answer.asked !== 'string') throw new Error('It has not understood');
-          session.say({ asks: asking.half });
-          this.welcome = answer;
-          this.set({ state: 'pairing', why: null, code: Asking.code(sealed.hash, asking.half, answer.asked) });
+          this.welcomed(answer);
         },
-        waits: () => this.set({ state: 'offline', why: 'The server is not connected to Vibeness Cloud' }),
+        waits: () => this.set({ state: 'offline', why: 'It is not connected to the relay' }),
         end: (why) => this.way === way && this.ended(why),
       });
       this.way = way;
@@ -168,27 +157,8 @@ export class Link {
   private refused(reason: unknown): void {
     const why = String(reason).slice(0, 300);
     this.drop();
-    this.set({ state: 'refused', why, code: null });
+    this.set({ state: 'refused', why });
     for (const id of [...this.calls.keys()]) this.settle(this.calls, id, new Error(why));
-  }
-
-  /** Of a host that has not said yes yet, or that nobody here has said yes to. */
-  private welcome: Welcome | null = null;
-  private isPaired = false;
-  private isTrusted = false;
-  /** Somebody has seen the same code on both. */
-  trust(): void {
-    this.isTrusted = true;
-    this.pair();
-  }
-  private pair(): void {
-    const { welcome } = this;
-    if (!welcome || !this.isPaired || !this.isTrusted) return;
-    this.welcome = null;
-    this.options.asks = false;
-    this.session?.trust();
-    this.set({ state: 'connecting', code: null });
-    this.welcomed(welcome);
   }
 
   private welcomed(message: Welcome): void {
@@ -221,11 +191,6 @@ export class Link {
   private said(value: unknown, data: Buffer | null): void {
     if (!isRecord(value)) throw new Error('not a message');
     if (value.refused !== undefined) return this.refused(value.refused);
-    if (this.options.asks) {
-      if (value.paired !== true) throw new Error('nothing was agreed yet');
-      this.isPaired = true;
-      return this.pair();
-    }
     if (typeof value.id === 'number') {
       const answer = 'error' in value ? new Error(String(value.error).slice(0, 2_000)) : { ok: value.ok, data };
       if (!this.settle(this.releaseCalls, value.id, answer)) this.settle(this.calls, value.id, answer);
@@ -273,8 +238,6 @@ export class Link {
     const wasThere = this.now.state === 'online';
     this.drop();
     if (this.isClosed) return;
-    // Another try would show another code, and nobody may be looking any more.
-    if (this.options.asks && this.now.state !== 'offline') return this.set({ state: 'refused', why, code: null });
     // The first try after a loss is quick: a core that is being changed is back at once.
     this.set(wasThere ? { state: 'connecting', why } : { state: 'offline', why });
     clearTimeout(this.retry);
@@ -287,7 +250,7 @@ export class Link {
 
   /** What was dropped on the way shows with the next message, so there has to be one. */
   private look(): void {
-    if (!this.session || this.options.asks) return;
+    if (!this.session) return;
     const silent = Date.now() - this.heardAt;
     const waits = this.calls.size > 0 || this.releaseCalls.size > 0;
     if (silent > (waits ? 3 * SILENT_MS : IDLE_MS + 3 * SILENT_MS)) this.ended('It does not answer any more');
@@ -310,7 +273,7 @@ export class Link {
     return (await this.askFile(value, name, line)).ok;
   }
   askFile(value: Record<string, unknown>, name: string, line?: number): Promise<{ ok: unknown; data: Buffer | null }> {
-    if (this.options.asks || this.now.state === 'refused' || this.now.state === 'outdated') return Promise.reject(new Error(`${name} cannot be used now: ${this.now.why ?? 'It is not paired yet'}`));
+    if (this.now.state === 'refused' || this.now.state === 'outdated') return Promise.reject(new Error(`${name} cannot be used now: ${this.now.why}`));
     return new Promise((resolve, reject) => {
       const id = ++this.count;
       const call: Call = { value: { ...value, id }, line, sent: false, resolve: (ok, data) => resolve({ ok, data }), reject };
@@ -370,14 +333,6 @@ export class Link {
       this.isBringing = false;
       if (this.session !== session && this.session && this.now.version && isNewer(this.options.version, this.now.version)) void this.bring();
     }
-  }
-
-  /** Whatever it is doing, it begins anew now. */
-  again(): void {
-    this.drop();
-    this.retryMs = RETRY_MS.first;
-    this.set({ state: 'connecting', why: null });
-    this.connect();
   }
 
   leave(): void {

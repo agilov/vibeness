@@ -1,12 +1,12 @@
 /**
  * Setting up servers over SSH, by hand: `bun test/real-server.ts [systemd|user|plain|alpine …] [--keep]`. The servers are containers of
- * Docker, the cloud is that of the tests, and the tools are called by the fake agent.
+ * Docker, the relay runs here, and the tools are called by the fake agent.
  */
 import path from 'node:path';
 import { $ } from 'bun';
-import { startCloud } from './cloud.ts';
 import { chatOf, drop, freePort, startCore, temp, textOf, until } from './help.ts';
 import { publish, serve } from './published.ts';
+import { relayHere } from './relay.ts';
 
 const PASSWORD = 'p$ss "w0rd';
 const wanted = process.argv.slice(2).filter((a) => !a.startsWith('--'));
@@ -27,7 +27,7 @@ const real = Bun.which('ssh')!;
 await Bun.write(path.join(folder, 'bin/ssh'), `#!/bin/sh\nexec ${real} -F /dev/null -o UserKnownHostsFile=${folder}/known "$@"\n`);
 await $`chmod 755 ${path.join(folder, 'bin/ssh')}`;
 process.env.PATH = `${folder}/bin:${process.env.PATH}`;
-const cloud = startCloud();
+const relay = relayHere();
 // What is on https://vibeness.app and on GitHub. The desktop is of a newer version than what the servers get, and brings them to it.
 const { key } = await publish(folder);
 const published = await serve(folder);
@@ -36,9 +36,7 @@ Object.assign(process.env, { VIBENESS_INSTALLER: `${base}/install.sh`, VIBENESS_
 const home = path.join(folder, 'desk');
 const desk = await startCore({ release: path.join(folder, 'two.release'), version: '1.1.0', home, hosts: true });
 const { owner } = desk;
-await owner.call('cloud.login');
-cloud.answer((await owner.states())['base.cloud'].pending.code);
-await until('the account', async () => (await owner.states())['base.cloud'].account);
+await owner.call('relay.set', { link: relay.link });
 
 const names: string[] = [];
 await Promise.all(
@@ -116,6 +114,6 @@ await Promise.all(
 if (!process.argv.includes('--keep')) for (const name of names) await $`docker rm -f ${name}`.quiet().nothrow();
 await desk.stop();
 published.stop();
-cloud.stop();
+relay.stop();
 drop(folder);
 process.exit();

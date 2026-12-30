@@ -32,7 +32,7 @@ Features and data of users will depend on all of this, so it had to change befor
 - **Points:** `AgentKind`, `AgentTool`, `PromptContext`, `CanRemoveChat`, `SearchSource`; `Command`, `ChatAction`, `Page`, `Panel`, `TopAction`, `Banner`, `ChatMark`, `AboveComposer`,
   `ComposerAction`, `ComposerFooter`, `ComposerMenu`, `ComposerCommand`, `MessageFooter`, `ToolLook`, `Shell`, `Card`, `Log`.
 - **Preview:** what replaces whole parts (`Root`, `Feed`, `Composer`, `Sidebar`), and `Top`, `First`, `SidebarTop`, `ComposerPlace`, `BeforeSend`, `Pasted`, `OverWindow`, `OverPanel`.
-- **Internal:** terminals, releases, the list of features, hosts, cloud, the dev server, bringing chats, SSH, logins of others, and `free` for tools.
+- **Internal:** terminals, releases, the list of features, hosts, the relay, the dev server, bringing chats, SSH, logins of others, and `free` for tools.
 - `@vibeness/ui` exports more than is public: that is what `app/src/devtools/package/ui.d.ts` says.
 
 - **What a feature gets is a copy** with the public fields and no others, frozen (`src/sdk/shown.ts`). TypeScript alone would not do: whatever is found at run time, somebody uses.

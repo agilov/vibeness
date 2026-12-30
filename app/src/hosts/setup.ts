@@ -5,20 +5,20 @@
  * What puts it there is the script that everybody can run on a server: https://vibeness.app/install.sh (apps/site/public). The server downloads
  * everything by itself, and nothing goes through this computer.
  */
-import type { Cloud } from './cloud.ts';
 import type { Hosts } from './hosts.ts';
+import type { OwnRelay } from './own-relay.ts';
 import { versionFor } from './published.ts';
 import { asRoot, FINDS, quoted, ssh, type Target } from './ssh.ts';
 
 const INSTALLER = 'https://vibeness.app/install.sh';
 /** For builds of one's own, and tests: what the script is told in the same words. */
-const HANDED_ON = ['VIBENESS_FROM', 'VIBENESS_KEY', 'VIBENESS_BUN_FROM', 'VIBENESS_CLOUD_URL'];
+const HANDED_ON = ['VIBENESS_FROM', 'VIBENESS_KEY', 'VIBENESS_BUN_FROM'];
 /** Over a slow line. */
 const MOST_MINUTES = 60;
 
 export interface SetupOptions {
   version: string;
-  cloud: Cloud;
+  relay: OwnRelay;
   hosts: Hosts;
 }
 
@@ -138,27 +138,14 @@ export class ServerSetup {
     return this.look(target);
   }
 
-  /** Into the account and into the list of this computer. The way there is that of SSH, so nobody has to compare codes. */
+  /** To the relay and into the list of this computer. Both links go over SSH, and none of them where another user there could see it. */
   async connect(target: Target, profile: string): Promise<{ id: string; name: string; agents: AgentThere[] }> {
-    const { cloud, hosts } = this.options;
-    const { account } = cloud.state.get();
-    if (account === null) throw new Error('This computer is not signed in to Vibeness Cloud. The user does that under Settings → Remote hosts');
+    const { relay, hosts } = this.options;
+    if (!relay.get()) throw new Error('There is no relay yet, which is the way to the server afterwards. The user adds one under Settings → Remote hosts');
     const call = `p="$(${PROGRAM})"; [ -n "$p" ] || { echo 'Vibeness is not on this server' >&2; exit 1; }; "$p"`;
-    let allowing: Promise<unknown> | null = null;
-    let trouble: Error | null = null;
-    const login = await ssh(target, `${call} login </dev/null`, {
-      ms: 60_000,
-      onOut: (all) => {
-        const [, code] = /link\?code=([A-Z]{4}-[A-Z]{4})/.exec(all) ?? [];
-        if (code) allowing ??= cloud.allow(code).catch((error: Error) => (trouble = error));
-      },
-    });
-    await allowing;
-    if (trouble) throw trouble;
-    const [, email] = /Signed in as (.+)\.$/m.exec(login.out) ?? [];
-    if (!email) throw new Error(`The server could not sign in to Vibeness Cloud: ${(login.errors || login.out).trim().slice(-600) || 'it took too long'}`);
-    if (email !== account) throw new Error(`This server is in another account of Vibeness Cloud (${email}). If it is that of the user, sign it out there with \`vibeness logout\` and connect it again`);
-    const paired = await ssh(target, `${call} pair cloud </dev/null`);
+    const told = await ssh(target, `${call} relay -`, { ms: 60_000, input: Buffer.from(relay.link()) });
+    if (told.code !== 0) throw new Error(`The server could not go to the relay ${relay.get()!.url}: ${(told.errors || told.out).trim().slice(-600) || 'it took too long'}`);
+    const paired = await ssh(target, `${call} pair relay </dev/null`);
     const [link] = /vb2:[\w-]+/.exec(paired.out) ?? [];
     if (!link) throw new Error(`The server has given no link: ${(paired.errors || paired.out).trim().slice(-600)}`);
     const id = await hosts.add(link, profile);

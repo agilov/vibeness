@@ -29,7 +29,7 @@ ${
 }
 The agents that they use here: ${agents.join(', ') || 'none'}. On a server that has none of them, install all of these; the user has asked for that. If it has some already, leave them alone and offer the missing ones at the end.
 
-How you get there is up to you. You reach the server with the Vibeness tools whose names begin with hosts_, and not with your own shell: look says what is there, install puts Vibeness there as a service, connect signs it in to the account of the user and says which agents it has found, and run is for everything else. What takes long says so, and goes on when you call it again.
+How you get there is up to you. You reach the server with the Vibeness tools whose names begin with hosts_, and not with your own shell: look says what is there, install puts Vibeness there as a service, connect tells it the relay of the user, which is the way to it from then on, and says which agents it has found, and run is for everything else. What takes long says so, and goes on when you call it again.
 
 Good to know:
 - install runs https://vibeness.app/install.sh there, and the server downloads everything by itself. If it says that a program or a package is missing, install that and call it again.

@@ -8,7 +8,7 @@ import { cell, derived, type Cell, type Readable } from '../kernel/cell.ts';
 import { Loader, type Wanted } from '../kernel/loader.ts';
 import { Late, Points, within, type Entry, type Point } from '../kernel/point.ts';
 import { Scope } from '../kernel/scope.ts';
-import { Cloud } from '../hosts/cloud.ts';
+import { OwnRelay } from '../hosts/own-relay.ts';
 import { Devices, type Device, type Host, type SayOptions, type ServeOptions } from '../hosts/devices.ts';
 import type { Socket } from '../hosts/direct.ts';
 import { Hosts } from '../hosts/hosts.ts';
@@ -176,7 +176,7 @@ export class Core {
   private readonly actions = new Map<string, Action>();
   private readonly streams = new Map<string, Stream>();
   private readonly terminals: Terminals;
-  private readonly cloud: Cloud | null;
+  private readonly relay: OwnRelay | null;
   private readonly hosts: Hosts | null;
   private readonly setup: ServerSetup | null;
   private readonly devices: Devices | null;
@@ -244,20 +244,19 @@ export class Core {
     this.terminals = new Terminals(options.agents, (profile, login) => this.loginsOf(profile, login === undefined ? undefined : { feature: this.logins.get(login).feature, id: login }));
     const folder = path.join(options.home, 'data');
     const identity = options.hosts || options.serve ? identityIn(folder) : null;
-    this.cloud = identity && new Cloud({
-      folder, identity,
-      kind: options.serve ? 'server' : 'app',
-      name: options.serve?.name ?? os.hostname().replace(/\.local$/, ''),
-      onChange: () => {
-        this.hosts?.reach();
-        this.devices?.reach();
-      },
-    });
+    this.relay = identity && new OwnRelay({ folder, identity, isServer: options.serve !== undefined, onChange: () => this.devices?.reach() });
     this.hosts = identity && options.hosts
-      ? new Hosts({ identity, cloud: this.cloud, home: options.home, release: options.release, version: options.version, profiles: () => this.profiles.list.get(), isWanted: (feature) => this.worksThere(feature), onState: (host, name, value) => this.showState(`${host}/${name}`, value) })
+      ? new Hosts({ identity, home: options.home, release: options.release, version: options.version, profiles: () => this.profiles.list.get(), isWanted: (feature) => this.worksThere(feature), onState: (host, name, value) => this.showState(`${host}/${name}`, value) })
       : null;
-    this.setup = this.hosts && this.cloud && new ServerSetup({ version: options.version, cloud: this.cloud, hosts: this.hosts });
-    this.devices = identity && options.serve ? new Devices(folder, { ...options.serve, address: options.address }, identity, this.cloud!, { version: options.version, talk: TALK, releases: options.releases ?? null, open: (device, say) => this.openDevice(device, say) }) : null;
+    this.setup = this.hosts && this.relay && new ServerSetup({ version: options.version, relay: this.relay, hosts: this.hosts });
+    this.devices = identity && this.relay
+      ? new Devices(folder, { name: os.hostname().replace(/\.local$/, ''), ...options.serve, address: options.address, isServer: options.serve !== undefined }, identity, this.relay, {
+          version: options.version, talk: TALK,
+          // A desktop gets its versions from its user alone.
+          releases: (options.serve && options.releases) || null,
+          open: (device, say) => this.openDevice(device, say),
+        })
+      : null;
     this.everywhere = derived(() => {
       const there = this.hosts?.chats.get() ?? [];
       const here = this.chats.summaries.get();
@@ -617,7 +616,6 @@ export class Core {
     for (const watcher of this.watchers) watcher.close();
     this.moves.close();
     this.chats.release();
-    this.cloud?.close();
     this.hosts?.close();
     await this.loader.sync(new Map());
     this.keepAnswers();
@@ -1071,30 +1069,26 @@ export class Core {
     owner<{ id: string }>('features.adds', ({ id }) => this.points.of(id));
     owner('core.restart', () => this.change(this.options.release));
     owner<{ folder: string }>('release.use', ({ folder }) => this.change(folder));
-    const { cloud, hosts, devices } = this;
-    if (cloud) {
-      this.share(null, 'base.cloud', { cell: cloud.state as Cell<any>, feature: null, onlyWindow: true, view: (value) => value });
-      owner('cloud.login', () => cloud.signIn());
-      owner('cloud.cancel', () => cloud.cancel());
-      owner('cloud.logout', () => cloud.signOut());
-      owner('cloud.look', () => cloud.look());
-      owner('cloud.state', () => cloud.state.get());
+    const { relay, hosts, devices } = this;
+    if (relay) {
+      this.share(null, 'base.relay', { cell: relay.state as Cell<any>, feature: null, onlyWindow: true, view: (value) => value });
+      owner<{ link: string }>('relay.set', ({ link }) => relay.set(String(link)));
+      owner('relay.remove', () => relay.remove());
+      owner('relay.link', () => relay.link());
+      owner<{ on: boolean }>('relay.serve', ({ on }) => relay.serve(on === true));
+      owner('relay.state', () => relay.state.get());
     }
     if (hosts) {
       this.share(null, 'base.hosts', { cell: hosts.list as Cell<any>, feature: null, onlyWindow: true, view: (value) => value });
       owner<{ link: string; name?: string }>('hosts.add', ({ link, name }, profile) => hosts.add(String(link), profile, name));
-      owner<{ node: string }>('hosts.pair', ({ node }, profile) => hosts.pair(node, profile));
-      owner<{ id: string }>('hosts.trust', ({ id }) => hosts.trust(id));
       owner<{ id: string; name: string }>('hosts.rename', ({ id, name }) => hosts.rename(id, name));
       owner<{ id: string; profiles: string[] }>('hosts.assign', ({ id, profiles }) => hosts.assign(id, profiles));
       owner<{ id: string }>('hosts.retry', ({ id }) => hosts.retry(id));
       owner<{ id: string }>('hosts.remove', ({ id }) => hosts.remove(id));
     }
     if (devices) {
-      owner<{ by?: 'direct' | 'cloud' }>('devices.link', ({ by }) => devices.link(by));
-      owner('devices.begin', () => devices.begin());
-      owner('devices.asks', () => devices.asks());
-      owner<{ id: string; allow: boolean }>('devices.decide', ({ id, allow }) => devices.decide(id, allow === true));
+      this.share(null, 'base.devices', { cell: devices.state as Cell<any>, feature: null, onlyWindow: true, view: (value) => value });
+      owner<{ by?: 'direct' | 'relay' }>('devices.link', ({ by }) => devices.link(by));
       owner('devices.list', () => devices.list());
       owner<{ id: string }>('devices.revoke', ({ id }) => devices.revoke(id));
     }
@@ -1171,7 +1165,8 @@ export class Core {
         // It asks the next core, and that one answers.
         if (this.stopped) return;
         if (value?.begin && !stop) {
-          for (const profile of value.begin) this.profiles.join(profile);
+          // A server has none of its own. Those of a desktop are a matter of its user.
+          if (this.options.serve) for (const profile of value.begin) this.profiles.join(profile);
           stop = this.tellStates(client, (m) => say(m.type === 'state' ? { state: m.name, value: m.value } : { gone: m.name }));
           say({ ready: true });
         } else if (value?.ping !== undefined) say({ pong: value.ping });
@@ -1359,7 +1354,7 @@ export class Core {
         const number = req.headers['x-call'];
         const { status, answer } = await this.once(number ? `${req.headers['x-token']} ${number}` : null, async (call) => {
           const asked = (await body(req)) as Asked;
-          if (this.options.serve && !/^(devices|cloud)\./.test(asked.action ?? '')) throw new Refused(404, 'This is a server. Pair a desktop with it');
+          if (this.options.serve && !/^(devices|relay)\./.test(asked.action ?? '')) throw new Refused(404, 'This is a server. Pair a desktop with it');
           return this.act(client, asked, call);
         });
         return json(res, status, answer);

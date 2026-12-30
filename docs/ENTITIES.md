@@ -62,17 +62,19 @@ A list of keys and values (`base/vaults.ts`; the page and the tools are in `feat
 - **On a host** the request and the file are there and the vault is here: the core of the desktop sends the one value, sealed like everything else, when the
   user has allowed it. The host is told no names.
 
-## The relay *(planned)*
+## The relay
 
 There is no Vibeness Cloud any more: no accounts, no payment. The user has a relay of their own, which passes on what is sealed and cannot read it.
 
 - **One for each user.** Work and private life need no second one, because it sees neither. Its address is kept with every host and in every pairing link, and not only in the
   settings, so a second one would change no format.
-- It knows the public key of its owner, and lets in whoever has a pass that is signed with it. It has no database.
-- Two ways to have one: **on a server of the user** that is reached from the internet, set up by an agent, with a certificate for its IP address, so without a domain; or **on
-  Cloudflare Workers**, brought there by Vibeness itself with a token from a vault.
-- This computer can be a host, too, so that a phone sees its chats.
-- Phones cannot be woken by a relay of somebody else: that takes the key of the application. Whether there is a small service for that is open.
+- **It has one key**, which every computer of the user knows. Whoever shows that they know it may use the relay; it has no list and no database. Letting somebody into a computer is the
+  matter of that computer alone.
+- **No certificate and no domain**: the key is never sent, and the rest is sealed. An address such as `http://203.0.113.7:1530` is enough.
+- Two ways to have one: **on a server of the user** that is reached from the internet, or **on Cloudflare Workers**. *Planned:* an agent sets up the first, and Vibeness itself brings
+  the second there with a token.
+- **This computer can be a host, too**, when the user turns that on. A phone will see its chats that way.
+- *Not yet:* notifications, because a phone can only be woken with the key of the application; and allowing a request for a secret from another device.
 
 ## The order
 

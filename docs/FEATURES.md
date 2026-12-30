@@ -239,6 +239,9 @@ decides, and every window follows its list with its own `sync`.
   data/secrets.json       secrets, readable only for the user
   data/logins.json        logins, and which profile has which; put aside when it is damaged
   data/logins/<id>/       what an agent keeps for one of them
+  data/relay.json         the address and the key of the relay, and whether others reach this computer through it
+  data/relay-key.json     only where the relay itself runs: its key
+  data/devices.json       who may come in from outside; put aside on a desktop when it is damaged
   data/vaults.json        secrets of the user by name, and which profile has which vault; readable only for the user
   data/profiles/<id>/     features/ (states of this profile)  private/<feature>/ (the login that came with it)
   cache/<hash>/           features that were built here
@@ -454,11 +457,18 @@ message field over there brings the chat; back it goes in the same way (`base/mo
 ## Servers
 
 The same program without a window: `--serve`. It listens only on its own computer. From outside it is reached at an address with a certificate that
-leads there (`--direct`), through the relay of Vibeness Cloud once it has signed in there (`login`), or through a tunnel.
+leads there (`--direct`), through the relay of the user once it knows that (`relay <link>`), or through a tunnel.
 
-- **One relay, that of the account** (https://cloud.vibeness.app, in a repository of its own). A computer has one identity (`data/identity.json`): a key to
-  sign with, and one to seal with. It signs what it asks the cloud for, so there is no token that could be taken, and its name there (`node`) is a print
-  of the key. The cloud knows which computers belong together and when they are there. Whom a server lets in is not its business.
+- **One relay, that of the user.** There is no account anywhere. The relay is part of the program (`vibeness --relay --at <address>`, `src/relay/serve.ts`) and runs as a Worker on
+  Cloudflare, too (`worker.ts`); the rooms are the same code, and `test/relay.test.ts` holds both against the same tests.
+  - **It needs no certificate**, so neither a domain. What goes through is sealed between the two computers. Its key is never sent: a pass is signed by the computer and has a mac
+    with that key, for one place and two minutes (`relay/pass.ts`). Whoever listens sees who talks with whom and when, and how much. With a certificate in front of it, they see less.
+  - A computer has one identity (`data/identity.json`): a key to sign with, and one to seal with. Its name at the relay (`node`) is a print of the first, so nobody takes the place of
+    another, even with the key of the relay.
+  - The link of a relay (`vbr1:`) has its address and key. Whoever has it can use the relay, and gets into no computer.
+  - Every host keeps the relay that it is reached at, and a pairing link brings it along. So a computer without a relay can use one, and another relay here changes nothing there.
+- **This computer can be a host** (`relay.serve`, off by default): what a server does for devices, a desktop does as well. They see the profiles that both have, bring none along, change no
+  settings, and do not update it. Of two computers that are hosts of each other, each searches only itself when the other one asks.
 - **Adding a server** is a matter of its address, the user and perhaps a password (Settings → Remote hosts → Add). That begins a chat with `/vibe`, and an
   agent does the rest, also the agents that the user has here, on a server that has none. It is told what is wanted and not how (`features/hosts/guide.ts`), and
   has the tools of `features/hosts`: it looks (`hosts_look`), puts Vibeness there (`hosts_install`), and connects it
@@ -470,15 +480,15 @@ leads there (`--direct`), through the relay of Vibeness Cloud once it has signed
   - **The tools go only to a server that the user has named** in the form or beside `/vibe`: an agent also reads what others have written.
   - `hosts/setup.ts` runs https://vibeness.app/install.sh there, as anybody can. The server downloads everything by itself, into `~/.vibeness/program` of
     that user, and has a service of systemd or is started with cron. The script is the only place that knows the Bun for it and its checksums.
-    The way over SSH is trusted, so nobody compares codes; the desktop lets the server into the account by itself (`/api/device/allow`).
+    The way over SSH is trusted: the desktop gives the server its relay and takes the link to it, both through the input and output of a program there, where no other
+    user of that server sees them.
   - **Which version** (`hosts/published.ts`): that of the desktop, if it is published. A build from development gets the newest release or prerelease with the
     same `TALK`, which every release says in its `release.json`. If there is none, the tool says so.
   - **What a server believes**: the installer knows the public half of our key, looks at the signature and at every file before it runs anything of the
     archive, and starts the program with `--key`. So a server takes further releases of ours only. It never gets `--unsigned`: a build from development can
     work with such a server, and cannot change it.
-- **Letting a desktop in** without that: both show a code made of all that was said, somebody compares, and says yes on both (`Asking` in `hosts/wire.ts`). A relay that put
-  its own key between them would change the code, and cannot try until it fits. Or the server shows a link that works once, for ten minutes; it brings
-  the key along. From then on the server knows the desktop by its key. `devices` lists them, and `revoke` ends one at once. A device may do what a desktop needs there, and nothing about other devices, features or settings.
+- **Letting a device in** is done with a link that works once, for ten minutes (`vb2:`). It brings the key of the host along, so whoever carries the messages cannot take its place.
+  From then on the server knows the desktop by its key. `devices` lists them, and `revoke` ends one at once. A device may do what a desktop needs there, and nothing about other devices, features or settings.
 - **The core of the desktop is the way to the hosts**, not the window: a window keeps one connection, no page or feature API gets a key, and what a host
   says is looked at in one place (`hosts/untrusted.ts`). Only text and numbers get through; no address, path or code from there is followed.
 - **Whoever carries the messages can only disturb them.** The seal is Noise IK (`hosts/noise.ts`, held against published vectors): every connection has keys of its
@@ -486,7 +496,7 @@ leads there (`--direct`), through the relay of Vibeness Cloud once it has signed
   number.
 - **A large message does not hold up the others.** Messages go in pieces, those on different lines in turns, and about a megabyte is on its way at most. A line
   is a chat, a shell, a journal that is followed, a file or a release; the rest shares one.
-- **`hosts/wire.ts` never changes once it is out there:** greeting, sealing, pairing and bringing a release over. Everything else is the talk, with a number
+- **`hosts/wire.ts` never changes once it is out there:** greeting, sealing and bringing a release over. Everything else is the talk, with a number
   (`TALK`). If that differs, only the release goes over. `test/hosts-old.ts` stands for the versions that are out there and never changes either.
 - **The desktop brings a server to its own version**, only upwards, under running agents. The program there checks the signature; development builds need
   `--unsigned` on the server, which only somebody who starts it by hand can give it. If it does not start there, the server stays as it was and the page says why.

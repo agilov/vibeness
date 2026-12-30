@@ -9,7 +9,8 @@ import { Root } from '../sdk/preview.ts';
 import { type LoginsInfo, type VaultsInfo, CALLED, DRAWING_FAILED, Guard, One, type Called, type Draft, type DrawingFailed, type WindowApi } from '../sdk/window-internal.tsx';
 import { startAppearance } from '@vibeness/ui';
 import type { Profile, Settings } from '../base/profiles.ts';
-import type { CloudState } from '../hosts/cloud.ts';
+import type { DeviceInfo } from '../hosts/devices.ts';
+import type { RelayState } from '../hosts/own-relay.ts';
 import type { HostInfo } from '../hosts/hosts.ts';
 import { hostOf } from '../hosts/ids.ts';
 import { named } from '../sdk/shown.ts';
@@ -79,7 +80,8 @@ const allHosts = connection.state<HostInfo[]>('base.hosts');
 const hosts = derived(() => (allHosts.get() ?? []).filter((h) => h.profiles.includes(connection.profile.get())));
 const logins = connection.state<LoginsInfo>('base.logins');
 const vaults = connection.state<VaultsInfo>('base.vaults');
-const cloud = connection.state<CloudState>('base.cloud');
+const relay = connection.state<RelayState>('base.relay');
+const devices = connection.state<DeviceInfo[]>('base.devices');
 const host = remembered('host', false);
 // The settings are about this computer.
 const here = derived(() => (page.get() !== null ? null : chat.get() !== null ? hostOf(chat.get()) : host.get()));
@@ -201,7 +203,8 @@ const base: WindowApi['base'] = {
   allHosts: derived(() => allHosts.get() ?? []),
   logins,
   vaults,
-  cloud,
+  relay,
+  devices,
   offered: derived(() => offered.get() ?? NOBODY),
   file: (chat, file) => connection.address(`/file?chat=${chat}&id=${file}`),
   features,

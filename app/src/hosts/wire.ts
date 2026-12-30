@@ -3,12 +3,12 @@
  * other to its own. **None of this changes any more once it is out there**, or a server from before could not be reached: whatever is
  * new belongs into the talk that comes afterwards and has a number (`TALK`). `test/hosts-old.ts` keeps both sides as they were.
  *
- *   device   2, then the first message of `noise.ts` with {name, secret?, asks?}
- *   host     2, then the second with {name, platform, version, talk, asked?}   or   {refused}
+ *   device   2, then the first message of `noise.ts` with {name, secret?}
+ *   host     2, then the second with {name, platform, version, talk}   or   {refused}
  *            {refused, later: true}: nothing is wrong with the device, and it may try again by itself
  *            or only its number, if it does not know that of the device
  *
- * `secret` is that of a pairing link. `asks` and `asked` belong to pairing without one, see `Asking`. Whoever calls has proved who
+ * `secret` is that of a pairing link. Whoever calls has proved who
  * they are only with the next message, so a host does nothing before that. From then on every message is sealed, and one of these:
  *
  *   0, flags, line (2 bytes), a piece       of a message on that line. Flags: 1 more follows, 2 it has data behind its JSON
@@ -21,7 +21,7 @@
  *
  * Messages of this part:  {id, release:'offer', head} → {id, ok:{need}}    {id, release:'part'} with data → {id, ok:{had}}
  *                         {id, release:'use'} → no answer, but another version when it is called again; or, everywhere, {id, error}
- *                         {refused}, and the end       {paired:true}, when the host has said yes to who asked
+ *                         {refused}, and the end
  * Whatever else there is belongs to the talk, and who does not know it passes it over. With `again`, a release that did not start
  * there is tried once more.
  */
@@ -33,15 +33,12 @@ export const WIRE = 2;
 export interface Hello {
   name: string;
   secret?: string;
-  /** What the device will say later is fixed with this. */
-  asks?: string;
 }
 export interface Welcome {
   name: string;
   platform: string;
   version: string;
   talk: number;
-  asked?: string;
 }
 export type Answer = Welcome | { refused: string; later?: true };
 
@@ -223,31 +220,3 @@ export class Session {
 
 /** A line for whatever has to stay in order with others of the same name. Never 0, which is for the rest. */
 export const lineOf = (name: string): number => (createHash('sha256').update(name).digest().readUInt16BE(0) % 0xffff) + 1;
-
-/**
- * Pairing without a link. The keys come from the relay, which could have put its own there and sit between the two. So both show
- * a number made of all that was said, and the person looks whether it is the same. The device fixes its half (`asks`) before it
- * sees that of the host (`asked`), and shows it only afterwards (`{asks}`).
- *
- * That leaves the one in between a guess of one in a million for every time that it asks the host: it learns the number of the host
- * before the host does, and can leave when it is the wrong one. So **every time counts, also those that nobody has seen**, and after
- * a few the host asks no more until somebody there begins anew (`Devices.begin`). A desktop asks only when somebody has clicked.
- */
-export const Asking = {
-  /** Of the device. */
-  begin(): { half: string; asks: string } {
-    const half = randomBytes(32).toString('base64url');
-    return { half, asks: Asking.fixed(half) };
-  },
-  fixed: (half: string): string => createHash('sha256').update(`vibeness asks ${half}`).digest('base64url'),
-  fits: (half: unknown, asks: string): half is string => {
-    if (typeof half !== 'string' || half.length !== 43) return false;
-    const [a, b] = [Buffer.from(Asking.fixed(half)), Buffer.from(asks)];
-    return a.length === b.length && timingSafeEqual(a, b);
-  },
-  /** Six digits. */
-  code: (hash: Uint8Array, device: string, host: string): string => {
-    const n = createHmac('sha256', `${device}.${host}`).update(hash).digest().readUIntBE(0, 6) % 1_000_000;
-    return String(n).padStart(6, '0');
-  },
-};

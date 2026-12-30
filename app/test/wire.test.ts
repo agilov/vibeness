@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { createPrivateKey } from 'node:crypto';
 import { newIdentity } from '../src/hosts/identity.ts';
 import { call, called, Cipher, newSealKeys, type SealKeys, type Sealed } from '../src/hosts/noise.ts';
-import { Asking, greet, greeted, Session } from '../src/hosts/wire.ts';
+import { greet, greeted, Session } from '../src/hosts/wire.ts';
 
 const hex = (text: string) => Buffer.from(text, 'hex');
 /** From the 32 secret bytes alone. */
@@ -180,24 +180,4 @@ test('somebody who takes nothing does not fill the memory', () => {
   for (let n = 0; n < 40 && !here.isClosed(); n++) here.session.say({ x: 'x'.repeat(10_000_000) });
   expect(here.isClosed()).toBe(true);
   expect(here.out.length).toBeLessThanOrEqual(16);
-});
-
-test('the number is the same for both, and another one with somebody between them', () => {
-  const [device, host, middle] = [newIdentity(), newIdentity(), newIdentity()];
-  const meet = (from: typeof device, to: { node: string; key: string }, own: typeof device, asks: string, asked: string) => {
-    const { first, answered } = greet(from.seal, to, { name: 'x', asks });
-    const there = greeted(own.seal, to.node, first)!.answer({ name: 'x', platform: '', version: '1', talk: 1, asked });
-    return [answered(there.bytes).sealed.hash, there.sealed.hash] as const;
-  };
-  const { half, asks } = Asking.begin();
-  const asked = Asking.begin().half;
-  expect(Asking.fits(half, asks)).toBe(true);
-  for (const wrong of [asked, '', null, half.slice(1)]) expect(Asking.fits(wrong, asks)).toBe(false);
-  const [a, b] = meet(device, { node: host.node, key: host.seal.key }, host, asks, asked);
-  expect(Asking.code(a, half, asked)).toBe(Asking.code(b, half, asked));
-  expect(Asking.code(a, half, asked)).toMatch(/^\d{6}$/);
-  // The relay has named its own key as that of the host.
-  const [seenHere] = meet(device, { node: host.node, key: middle.seal.key }, middle, asks, asked);
-  const [, seenThere] = meet(middle, { node: host.node, key: host.seal.key }, host, asks, asked);
-  expect(Asking.code(seenHere, half, asked)).not.toBe(Asking.code(seenThere, half, asked));
 });
