@@ -3,7 +3,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { chromium, type Browser } from 'playwright';
 import { Program } from '../src/program/program.ts';
-import { drop, freePort, releases, Remote, temp, until, willPick } from './help.ts';
+import { drop, freePort, releases, Remote, temp, until, willPick, newLogin } from './help.ts';
 
 const SHOTS = process.env.SHOTS;
 let folder: string;
@@ -42,7 +42,7 @@ async function begin(name: string) {
 test('the first start: an agent, signing in, a folder, and it is over', async () => {
   const { user, owner, page, problems, shot, end } = await begin('new');
   // The fake one keeps its login only in a folder of its own.
-  await owner.call('settings.set', { feature: 'claude', name: 'login', value: 'own' });
+  await newLogin(owner, 'claude');
   await page.getByRole('heading', { name: 'Pick an agent to work with' }).waitFor();
   const claude = page.getByRole('button', { name: /^Claude Code/ });
   await claude.getByText('Not signed in').waitFor();

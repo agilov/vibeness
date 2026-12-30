@@ -8,7 +8,10 @@ import type { AgentInfo } from '../base/core.ts';
 import type { Client } from '../base/clients.ts';
 import type { FeatureInfo } from '../base/features.ts';
 import type { Profile, Settings } from '../base/profiles.ts';
-import type { CloudState } from '../hosts/cloud.ts';
+import type { Login, Uses } from '../base/logins.ts';
+import type { VaultsInfo } from '../base/vaults.ts';
+import type { DeviceInfo } from '../hosts/devices.ts';
+import type { RelayState } from '../hosts/own-relay.ts';
 import type { HostInfo } from '../hosts/hosts.ts';
 import type { Cell, Readable } from '../kernel/cell.ts';
 import { point as made, type Choices, type Entry, type Point } from '../kernel/point.ts';
@@ -27,6 +30,7 @@ export { keepInView, roomFor, usePopover } from './popover.ts';
 export type { Dock, Picked, ShellState, ToPage, ToPanel } from '../devtools/messages.ts';
 export type { Ask, Chat, Chip, ChatSummary, Message, Option, Part, Rpc, Subagent, SubagentSummary } from '../base/chat.ts';
 export type { Setting, Value } from '../base/profiles.ts';
+export type { VaultInfo, VaultsInfo } from '../base/vaults.ts';
 export const point = made;
 export type { Entry, Point, Verdict } from '../kernel/point.ts';
 export type { AgentInfo, Choices, Client, FeatureInfo, HostInfo, Profile, Settings };
@@ -36,6 +40,17 @@ export interface Room {
   point: string;
   /** Features that fill it, the one that does first. */
   features: string[];
+}
+
+/** See docs/ENTITIES.md. */
+export interface LoginInfo extends Omit<Login, 'at'> {
+  /** If it is one of the user. */
+  folder: string | null;
+}
+export interface LoginsInfo {
+  logins: LoginInfo[];
+  /** By profile and feature. */
+  uses: Record<string, Record<string, Uses>>;
 }
 
 export interface WindowApi extends Omit<open.WindowApi, 'call' | 'chats' | 'app' | 'client' | 'profiles' | 'agents'> {
@@ -63,8 +78,14 @@ export interface WindowApi extends Omit<open.WindowApi, 'call' | 'chats' | 'app'
     hosts: Readable<HostInfo[]>;
     /** Also those of the other profiles, for whoever changes that. */
     allHosts: Readable<HostInfo[]>;
-    /** The account at Vibeness Cloud, through which they are reached. */
-    cloud: Readable<CloudState | undefined>;
+    /** The logins of agents at this computer, and which profile has which. Nothing in a page. */
+    logins: Readable<LoginsInfo | undefined>;
+    /** The vaults, without a value, and which profile has which. Nothing in a page. */
+    vaults: Readable<VaultsInfo | undefined>;
+    /** The way to and from other computers. */
+    relay: Readable<RelayState | undefined>;
+    /** Who may reach this computer. */
+    devices: Readable<DeviceInfo[] | undefined>;
     /** Chats that are being moved to another core. They take no messages. */
     offered: Readable<string[]>;
     /** The address of a picture that was sent in a chat. */
@@ -93,6 +114,8 @@ export interface WindowApi extends Omit<open.WindowApi, 'call' | 'chats' | 'app'
     sent: Cell<string | null>;
     /** What else new chats start with. In the window of the owner it is kept in the profile. */
     start: Cell<{ agent?: string; wants: Record<string, string> }>;
+    /** Another login than the main one, for the next chat only. */
+    login: Cell<string | null>;
   };
 }
 
@@ -131,5 +154,7 @@ export const ComposerCommand = known<Adds<typeof open.ComposerCommand>, MapOf<Ad
 export const Card = known<Adds<typeof open.Card>, MapOf<Adds<typeof open.Card>>>(open.Card);
 type InOpenChat = ComponentType<{ chat: Chat }>;
 export const Banner = known<InOpenChat, ListOf<InOpenChat>>(open.Banner);
-export const Shell = known<Adds<typeof open.Shell>, Entry<Adds<typeof open.Shell>> | null>(open.Shell);
+/** `login`: the shell has this one instead of the main one of its agent. */
+type Runs = { run(command: string, login?: string): Promise<void> };
+export const Shell = known<Runs, Entry<Runs> | null>(open.Shell);
 export const Log = known<Adds<typeof open.Log>, Entry<Adds<typeof open.Log>> | null>(open.Log);

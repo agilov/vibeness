@@ -7,7 +7,7 @@ import type { FoundSession } from '../features/import/types.ts';
 import { buildRelease } from '../scripts/release.ts';
 import { CHIP, statusOf } from '../src/base/chat.ts';
 import type { CoreOptions } from '../src/base/core.ts';
-import { accept, AGENT, chatOf, drop, openSettings, Remote, startCore, temp, textOf, until, writeFeature } from './help.ts';
+import { accept, AGENT, chatOf, drop, openSettings, Remote, startCore, temp, textOf, until, writeFeature, newLogin } from './help.ts';
 
 const SHOTS = process.env.SHOTS;
 const NAMES = ['CLAUDE_CONFIG_DIR', 'CODEX_HOME'];
@@ -181,8 +181,7 @@ test('chats of the programs of agents: found by title and folder, and opened as 
   expect((await find('renamed')).found).toHaveLength(1);
   // Each profile sees the login it has.
   const work = await owner.call<string>('profiles.add', { name: 'Work' });
-  await owner.call('settings.set', { feature: 'claude', name: 'path', value: path.join(user, 'work-login') }, work);
-  await owner.call('settings.set', { feature: 'claude', name: 'login', value: 'folder' }, work);
+  await newLogin(owner, 'claude', { profile: work, folder: path.join(user, 'work-login') });
   expect((await find('', work)).found.filter((s) => s.agent === 'claude.agent').map((s) => s.title)).toEqual(['At work']);
 }, 20_000);
 

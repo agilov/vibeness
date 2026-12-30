@@ -8,11 +8,11 @@ import { isActive, type ChatSummary } from '../base/chat.ts';
 import type { Profile } from '../base/profiles.ts';
 import { cell, derived, type Cell } from '../kernel/cell.ts';
 import { headOf, sealedFiles } from '../program/releases.ts';
-import type { Cloud } from './cloud.ts';
 import { checkUrl, type Address } from './dial.ts';
 import type { Identity } from './identity.ts';
 import { idAt } from './ids.ts';
 import { Link, type LinkState } from './link.ts';
+import { checkRelayUrl } from './own-relay.ts';
 import { readLink } from './pairing.ts';
 import type { AgentThere } from './setup.ts';
 import { ANSWERS, readAgents, readChats, readFile, readJournalLine, readName, readProfiles } from './untrusted.ts';
@@ -26,8 +26,6 @@ interface Kept {
   address: Address;
   /** Until it has let us in. */
   secret?: string;
-  /** Neither side has said yes yet. Not kept: after a new start it begins anew. */
-  asks?: true;
 }
 
 /** A host as a window sees it: without its key. */
@@ -35,12 +33,9 @@ export interface HostInfo extends LinkState {
   id: string;
   name: string;
   profiles: string[];
-  way: 'direct' | 'cloud';
-  /** Of one that is reached straight. */
-  url: string | null;
-  node: string;
-  /** It is being paired, and nothing of it is known yet. */
-  isNew: boolean;
+  way: 'direct' | 'relay';
+  /** Its own address, or that of the relay. */
+  url: string;
 }
 
 interface Heard {
@@ -51,7 +46,6 @@ interface Heard {
 
 export interface HostsOptions {
   identity: Identity;
-  cloud: Cloud | null;
   home: string;
   release: string;
   version: string;
@@ -91,7 +85,8 @@ export class Hosts {
   open(): void {
     if (existsSync(this.file)) {
       try {
-        this.kept = JSON.parse(readFileSync(this.file, 'utf8')) as Kept[];
+        // Those of Vibeness Cloud, which is no more, cannot be reached. They are added again with a link.
+        this.kept = (JSON.parse(readFileSync(this.file, 'utf8')) as Kept[]).filter((h) => (h.address?.mode as string) !== 'cloud');
         if (!this.kept.every((h) => h.id && h.address?.key && h.address.node && Array.isArray(h.profiles))) throw new Error('not a list of hosts');
       } catch (error) {
         this.kept = [];
@@ -133,7 +128,7 @@ export class Hosts {
   }
 
   private save(kept: Kept[]): void {
-    this.write(this.file, kept.filter((h) => !h.asks));
+    this.write(this.file, kept);
     this.kept = kept;
     this.show();
   }
@@ -143,17 +138,17 @@ export class Hosts {
 
   private show(): void {
     this.list.set(
-      this.kept.flatMap(({ id, name, profiles, address, asks }) => {
+      this.kept.flatMap(({ id, name, profiles, address }) => {
         const link = this.links.get(id);
-        return link ? [{ id, name, profiles, way: address.mode, url: address.url ?? null, node: address.node, isNew: asks === true, ...link.now }] : [];
+        return link ? [{ id, name, profiles, way: address.mode, url: address.url, ...link.now }] : [];
       }),
     );
   }
 
-  private begin({ id, address, asks }: Kept): Link {
+  private begin({ id, address }: Kept): Link {
     const fresh = new Set<string>();
     const link = new Link({
-      address, version: this.options.version, identity: this.options.identity, cloud: this.options.cloud, asks: asks === true,
+      address, version: this.options.version, identity: this.options.identity,
       name: os.hostname().replace(/\.local$/, ''),
       secret: () => this.kept.find((h) => h.id === id)?.secret,
       profiles: () => this.profilesOf(id),
@@ -161,9 +156,9 @@ export class Hosts {
       on: {
         change: () => this.show(),
         met: (name) => {
-          const { secret, asks, name: own } = this.kept.find((h) => h.id === id) ?? {};
-          if (secret === undefined && !asks) return;
-          this.change(id, { secret: undefined, asks: undefined, name: own || line(name) || 'Host' });
+          const { secret, name: own } = this.kept.find((h) => h.id === id) ?? {};
+          if (secret === undefined) return;
+          this.change(id, { secret: undefined, name: own || line(name) || 'Host' });
         },
         said: (value) => {
           if (typeof value.state === 'string') fresh.add(value.state);
@@ -286,11 +281,12 @@ export class Hosts {
 
   /** With a link that the server has shown. It stays only if the server lets us in. */
   async add(link: string, profile: string, name = ''): Promise<string> {
-    const { mode, url, node, key, secret } = readLink(link);
-    const address: Address = { mode, node, key, ...(url !== undefined && { url: checkUrl(url) }) };
+    const { mode, url, pass, node, key, secret } = readLink(link);
+    if (key === this.options.identity.seal.key) throw new Error('This is the link of this very computer. Enter it on another one');
+    const address: Address = mode === 'relay' ? { mode, node, key, url: checkRelayUrl(url), pass } : { mode, node, key, url: checkUrl(url) };
     const known = this.kept.find((h) => h.address.key === key);
     const host: Kept = known
-      ? { ...known, address, secret, asks: undefined, profiles: [...new Set([...known.profiles, profile])], ...(name.trim() && { name: line(name) }) }
+      ? { ...known, address, secret, profiles: [...new Set([...known.profiles, profile])], ...(name.trim() && { name: line(name) }) }
       : { id: `h-${randomBytes(4).toString('hex')}`, name: line(name), profiles: [profile], address, secret };
     this.stop(host.id);
     this.save([...this.kept.filter((h) => h.id !== host.id), host]);
@@ -313,28 +309,6 @@ export class Hosts {
     this.save(known ? this.kept.map((h) => (h.id === known.id ? known : h)) : this.kept.filter((h) => h.id !== host.id));
     if (known) this.begin(known);
     throw new Error(reason);
-  }
-
-  /** Without a link, one of the account. It stays only when somebody has seen the same code on both computers, and said so on both. */
-  pair(node: string, profile: string): string {
-    const server = this.options.cloud?.state.get().servers.find((s) => s.node === node);
-    if (!server) throw new Error('This server is no longer in the account');
-    const known = this.kept.find((h) => h.address.node === node);
-    if (known && !known.asks) throw new Error(`It is here already, as ${known.name}`);
-    if (known) this.drop(known.id);
-    const host: Kept = { id: `h-${randomBytes(4).toString('hex')}`, name: server.name, profiles: [profile], address: { mode: 'cloud', node, key: server.key }, asks: true };
-    this.save([...this.kept, host]);
-    this.begin(host);
-    return host.id;
-  }
-
-  trust(id: string): void {
-    this.find(id).link.trust();
-  }
-
-  /** Those that are reached through the cloud: this computer has come to an account, or left it. */
-  reach(): void {
-    for (const { id, address } of this.kept) if (address.mode === 'cloud') this.links.get(id)?.again();
   }
 
   rename(id: string, name: string): void {
@@ -360,8 +334,7 @@ export class Hosts {
 
   /** What it has stays there. It forgets this computer if it hears of it. */
   async remove(id: string): Promise<void> {
-    const { kept, link } = this.find(id);
-    if (kept.asks) return this.drop(id);
+    const { link } = this.find(id);
     link.leave();
     await new Promise((r) => setTimeout(r, 100));
     this.drop(id);

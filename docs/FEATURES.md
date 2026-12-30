@@ -165,17 +165,19 @@ folder of another profile.
 | | For all profiles | For each profile |
 | --- | --- | --- |
 | Features | which are on, their code, the order of things | – |
-| Settings | what is a habit of the person | what belongs to an account, such as a login |
+| Settings | what is a habit of the person | what belongs to an account |
 | Data | `v.state`: notes | chats; `v.stateOf`: tasks |
-| Agents | which there are | login, offered models, what new chats begin with |
+| Agents | which there are, their logins | which logins it has, offered models, what new chats begin with |
 
 Features are the same everywhere, because habits belong to the person, and the person does not change with the profile.
 
 - **The core has no active profile.** Every chat names its own, every window is in one, and every call says which. So agents of two
   profiles work at the same time, and a task in the background cannot end up in the wrong one. A feature that starts a chat has
   to say where.
-- **The base does not know what a login is.** A feature with an agent turns its settings into variables (`AgentKind.env`). It gets a
-  private folder for each profile. Claude Code and Codex offer the login of the computer, one of the profile alone, or a folder.
+- **A login is a record of its own** (`base/logins.ts`, [ENTITIES](ENTITIES.md)): that of the computer, one in a folder that Vibeness keeps, or one in a
+  folder of the user. A profile points at any number of them, and one is the main one. A chat remembers which it was begun with (`loginId`).
+- **The base does not know how an agent uses it.** The feature turns the kind and the folder into variables (`AgentKind.env`), as before, so
+  features of the user stay as they are. An agent takes part if it has `AgentKind.login` and no setting `login` of its own.
 - Null in these variables takes one away, or a key in the environment of the computer would win over the login of the profile.
   The program does that, so it is part of its protocol.
 - **An agent gets the variables of all agents**, because one may start another. If one of them cannot say its own, nothing starts.
@@ -184,23 +186,22 @@ Features are the same everywhere, because habits belong to the person, and the p
   not to use it (`CLAUDE_CODE_EXECUTABLE`, `CODEX_PATH`). So a chat and a terminal have the same version. If it is too old, the chat says so.
 - **Vibeness never reads a login.** It says which folder an agent is to use and asks the agent who is signed in. The agent signs in by itself, in its own
   way, and keeps what it gets. No token is read, copied, sent to a host or moved with a chat.
-- **Signing in:** the feature of an agent says how (`signIn`) and who is there (`account`). The page of features shows it for the profile
-  of the window, and has the command typed into a shell. It knows no agent by name. Without the terminal, it shows the command.
+- **Signing in:** the feature of an agent says how (`signIn`) and who is there (`account`). The page of features shows it for the main login of
+  the profile, that of profiles for each one, and has the command typed into a shell. It knows no agent by name. Without the terminal, it shows the command.
 - What an agent offers (models, commands) is asked for before the first chat: a session is opened, nothing is said, and the process
   ends (`base/probe.ts`).
 - An agent without `env` has one login for all profiles, and the window says so. Antigravity is one: it uses the keychain.
-- **Another login begins with the next process.** The session is then unknown there; the agent begins anew, and the window says so.
+- **Another main login is for new chats.** If the login of a chat is removed, the chat goes on with the main one. Its session is unknown there;
+  the agent begins anew, and the window says so.
 - What new chats begin with (agent, model, effort) is kept in the profile and holds for tasks, too. The mode of the profile
   is only for chats that the owner starts, and not for those of a page.
-- **A new profile takes over nothing.** Its agents are signed in and set up anew: `"added"` in the declaration of a setting is what it is
-  in profiles other than the first, and for Claude Code and Codex that is a login of the profile alone. Whoever wants the same login chooses the
-  same folder, or signs in to the same account.
-- One login for each agent in a profile. A second account is a second profile.
+- **A new profile takes over nothing.** Each of its agents begins with a new login; whoever wants one that is there adds it. `"added"` in the
+  declaration of a setting is what it is in profiles other than the first.
 - A panel sees one profile, and cannot ask for another.
 
 What an agent keeps in its own folder (skills, MCP servers, `CLAUDE.md`) is its own; Vibeness does not write there.
 
-Removing a profile takes its chats, shells, settings and the logins kept in it; a task in progress forbids it, and the first profile stays.
+Removing a profile takes its chats, shells and settings, and its logins and its vault stay; a task in progress forbids it, and the first profile stays.
 
 ## Loading
 
@@ -236,7 +237,13 @@ decides, and every window follows its list with its own `sync`.
   files/<id>/             files of a feature that are not data (`v.folder`), such as working copies
   data/profiles.json      profiles and settings; put aside when it is damaged
   data/secrets.json       secrets, readable only for the user
-  data/profiles/<id>/     features/ (states of this profile)  private/<feature>/ (its login)
+  data/logins.json        logins, and which profile has which; put aside when it is damaged
+  data/logins/<id>/       what an agent keeps for one of them
+  data/relay.json         the address and the key of the relay, and whether others reach this computer through it
+  data/relay-here.json    only where the relay itself runs: its key and address
+  data/devices.json       who may come in from outside; put aside on a desktop when it is damaged
+  data/vaults.json        secrets of the user by name, and which profile has which vault; readable only for the user
+  data/profiles/<id>/     features/ (states of this profile)  private/<feature>/ (the login that came with it)
   cache/<hash>/           features that were built here
 <project>/.vibeness/features/<id>/          of the project, committed
 <project>/.vibeness/local/features/<id>/    of one person: git does not see `local/`, by a file in it
@@ -450,11 +457,22 @@ message field over there brings the chat; back it goes in the same way (`base/mo
 ## Servers
 
 The same program without a window: `--serve`. It listens only on its own computer. From outside it is reached at an address with a certificate that
-leads there (`--direct`), through the relay of Vibeness Cloud once it has signed in there (`login`), or through a tunnel.
+leads there (`--direct`), through the relay of the user once it knows that (`relay <link>`), or through a tunnel.
 
-- **One relay, that of the account** (https://cloud.vibeness.app, in a repository of its own). A computer has one identity (`data/identity.json`): a key to
-  sign with, and one to seal with. It signs what it asks the cloud for, so there is no token that could be taken, and its name there (`node`) is a print
-  of the key. The cloud knows which computers belong together and when they are there. Whom a server lets in is not its business.
+- **One relay, that of the user.** There is no account anywhere. The rooms (`src/relay`) are the same code everywhere, and `test/relay.test.ts` holds both places against the same tests:
+  - **On a server**, inside the service that runs there anyway (`hosts/relay-here.ts`, `vibeness relay here <address>`), at port 1530. Behind an address with `https` it listens only on
+    its own computer, for whatever has the certificate. The first server that is added while there is no relay becomes it: the agent does that with `hosts_relay`, and
+    asks before it opens a port. The desktop counts it only once it has reached it from outside.
+  - **At Cloudflare**, as a Worker with a Durable Object for each place (`relay/worker.ts`). Vibeness puts it there itself (`hosts/cloudflare.ts`) with a token that the
+    user makes for that. The token is used once and kept nowhere. A relay that is there already is replaced only when the user says so.
+  - **It needs no certificate**, so neither a domain. What goes through is sealed between the two computers. Its key is never sent: a pass is signed by the computer and has a mac
+    with that key, for one place and two minutes (`relay/pass.ts`). Whoever listens sees who talks with whom and when, and how much. With a certificate in front of it, they see less.
+  - A computer has one identity (`data/identity.json`): a key to sign with, and one to seal with. Its name at the relay (`node`) is a print of the first, so nobody takes the place of
+    another, even with the key of the relay.
+  - The link of a relay (`vbr1:`) has its address and key. Whoever has it can use the relay, and gets into no computer.
+  - Every host keeps the relay that it is reached at, and a pairing link brings it along. So a computer without a relay can use one, and another relay here changes nothing there.
+- **This computer can be a host** (`relay.serve`, off by default): what a server does for devices, a desktop does as well. They see the profiles that both have, bring none along, change no
+  settings, and do not update it. Of two computers that are hosts of each other, each searches only itself when the other one asks.
 - **Adding a server** is a matter of its address, the user and perhaps a password (Settings → Remote hosts → Add). That begins a chat with `/vibe`, and an
   agent does the rest, also the agents that the user has here, on a server that has none. It is told what is wanted and not how (`features/hosts/guide.ts`), and
   has the tools of `features/hosts`: it looks (`hosts_look`), puts Vibeness there (`hosts_install`), and connects it
@@ -466,15 +484,15 @@ leads there (`--direct`), through the relay of Vibeness Cloud once it has signed
   - **The tools go only to a server that the user has named** in the form or beside `/vibe`: an agent also reads what others have written.
   - `hosts/setup.ts` runs https://vibeness.app/install.sh there, as anybody can. The server downloads everything by itself, into `~/.vibeness/program` of
     that user, and has a service of systemd or is started with cron. The script is the only place that knows the Bun for it and its checksums.
-    The way over SSH is trusted, so nobody compares codes; the desktop lets the server into the account by itself (`/api/device/allow`).
+    The way over SSH is trusted: the desktop gives the server its relay and takes the link to it, both through the input and output of a program there, where no other
+    user of that server sees them.
   - **Which version** (`hosts/published.ts`): that of the desktop, if it is published. A build from development gets the newest release or prerelease with the
     same `TALK`, which every release says in its `release.json`. If there is none, the tool says so.
   - **What a server believes**: the installer knows the public half of our key, looks at the signature and at every file before it runs anything of the
     archive, and starts the program with `--key`. So a server takes further releases of ours only. It never gets `--unsigned`: a build from development can
     work with such a server, and cannot change it.
-- **Letting a desktop in** without that: both show a code made of all that was said, somebody compares, and says yes on both (`Asking` in `hosts/wire.ts`). A relay that put
-  its own key between them would change the code, and cannot try until it fits. Or the server shows a link that works once, for ten minutes; it brings
-  the key along. From then on the server knows the desktop by its key. `devices` lists them, and `revoke` ends one at once. A device may do what a desktop needs there, and nothing about other devices, features or settings.
+- **Letting a device in** is done with a link that works once, for ten minutes (`vb2:`). It brings the key of the host along, so whoever carries the messages cannot take its place.
+  From then on the server knows the desktop by its key. `devices` lists them, and `revoke` ends one at once. A device may do what a desktop needs there, and nothing about other devices, features or settings.
 - **The core of the desktop is the way to the hosts**, not the window: a window keeps one connection, no page or feature API gets a key, and what a host
   says is looked at in one place (`hosts/untrusted.ts`). Only text and numbers get through; no address, path or code from there is followed.
 - **Whoever carries the messages can only disturb them.** The seal is Noise IK (`hosts/noise.ts`, held against published vectors): every connection has keys of its
@@ -482,7 +500,7 @@ leads there (`--direct`), through the relay of Vibeness Cloud once it has signed
   number.
 - **A large message does not hold up the others.** Messages go in pieces, those on different lines in turns, and about a megabyte is on its way at most. A line
   is a chat, a shell, a journal that is followed, a file or a release; the rest shares one.
-- **`hosts/wire.ts` never changes once it is out there:** greeting, sealing, pairing and bringing a release over. Everything else is the talk, with a number
+- **`hosts/wire.ts` never changes once it is out there:** greeting, sealing and bringing a release over. Everything else is the talk, with a number
   (`TALK`). If that differs, only the release goes over. `test/hosts-old.ts` stands for the versions that are out there and never changes either.
 - **The desktop brings a server to its own version**, only upwards, under running agents. The program there checks the signature; development builds need
   `--unsigned` on the server, which only somebody who starts it by hand can give it. If it does not start there, the server stays as it was and the page says why.

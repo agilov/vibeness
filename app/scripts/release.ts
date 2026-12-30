@@ -66,6 +66,8 @@ export async function buildRelease(out: string, version: string, forDev = false)
   await bundle({ entrypoints: [path.join(src, 'program/core-main.ts')], outdir: path.join(out, 'core'), naming: 'main.js', target: 'bun' });
   // For servers (apps/site/public/install.sh). The program of the desktop is compiled.
   await bundle({ entrypoints: [path.join(src, 'program/main.ts')], outdir: path.join(out, 'server'), naming: 'program.js', target: 'bun', minify: true });
+  // For the account of the user at Cloudflare (`hosts/cloudflare.ts`).
+  await bundle({ entrypoints: [path.join(src, 'relay/worker.ts')], outdir: path.join(out, 'relay'), naming: 'worker.js', target: 'browser', format: 'esm' });
   // Through a link, too.
   writeFileSync(path.join(out, 'server', 'vibeness'), `#!/bin/sh\nhere=$(dirname "$(readlink -f "$0")")\nexec "$here/bun" "$here/program.js" "$@"\n`);
   await bundle({ entrypoints: [path.join(src, 'window/main.tsx')], outdir: path.join(out, 'window'), naming: 'main.js', target: 'browser', external: SHARED });

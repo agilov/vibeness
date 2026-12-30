@@ -63,7 +63,6 @@ const textIn = (lines: any[]) => lines.map((l) => l.line ?? '').join('');
 
 test('a shell of the user stays while the core changes, and has the logins of its profile', async () => {
   const work = await owner.call<string>('profiles.add', { name: 'Work' });
-  await owner.call('settings.set', { feature: 'claude', name: 'login', value: 'own' }, work);
   const id = await owner.call<string>('shell.open', {}, work);
   let window = open();
   await window.ready;

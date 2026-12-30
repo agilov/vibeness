@@ -17,8 +17,10 @@ export default feature((v) => {
   const settings = () => {
     const { agent, wants } = v.app.start.get();
     if (agent !== undefined && !v.agents.get().some((a) => a.id === agent)) return {};
+    const of = (agent ?? v.agents.get()[0]?.id ?? '').split('.')[0]!;
+    const login = v.app.here.get() === null ? v.base.logins.get()?.uses[v.app.profile.get()]?.[of]?.all.find((id) => id === v.app.login.get()) : undefined;
     // Nothing chosen: the profile says what new chats begin with.
-    return { agent, ...(Object.keys(wants).length > 0 && { wants }) };
+    return { agent, ...(login && { loginId: login }), ...(Object.keys(wants).length > 0 && { wants }) };
   };
 
   /** What did not go well, and in which chat. */
@@ -38,6 +40,7 @@ export default feature((v) => {
     const title = wordsOf({ parts: [{ type: 'text', text }], chips: chips.map((c) => (c.kind === 'file' ? { ...c, id: '' } : c)) });
     const own = v.app.draftOf(null);
     const id = await v.base.call<string>('chats.create', { folder: v.app.folder.get(), title: title.replace(/\s+/g, ' ').trim().slice(0, 60), ...settings() });
+    v.app.login.set(null);
     if (v.app.chat.get() === null && v.app.profile.get() === profile) {
       // What was typed in the meantime is for the chat that has just begun.
       const typed = own.get();

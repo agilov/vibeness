@@ -263,16 +263,18 @@ test('two profiles in the window, and another window beside it', async () => {
   // The window goes there at once.
   await side.getByText('hello from home').waitFor({ state: 'detached' });
 
-  // What is set at a feature is set for this profile.
-  await openSettings(page, 'Features');
-  const claude = page.locator('[data-feature=claude]');
-  await claude.getByRole('button', { name: 'Claude Code' }).click();
-  await claude.getByText('In the profile Work').waitFor();
-  expect(await claude.getByLabel('Folder').count()).toBe(0);
-  await pick('Login', 'In a folder I choose');
-  await claude.getByRole('button', { name: 'Folder: not chosen' }).click();
-  await claude.getByRole('button', { name: `Folder: ${home}` }).waitFor();
-  await shot(page, 'feature-settings');
+  // A login that is chosen here is chosen for this profile.
+  const claude = page.getByRole('group', { name: 'Logins of Claude Code' });
+  await claude.getByRole('button', { name: 'Add a login for Claude Code' }).click();
+  await page.getByRole('menuitem', { name: 'Use an existing folder…' }).click();
+  await claude.getByLabel('Name', { exact: true }).fill('Client');
+  expect(await claude.getByRole('button', { name: 'Add', exact: true }).isDisabled()).toBe(true);
+  await claude.getByRole('button', { name: 'Folder of the login: not chosen' }).click();
+  await claude.getByRole('button', { name: `Folder of the login: ${home}` }).waitFor();
+  await claude.getByRole('button', { name: 'Add', exact: true }).click();
+  await claude.getByRole('radio', { name: /Client/ }).click();
+  await claude.getByRole('radio', { name: /Client/, checked: true }).waitFor();
+  await shot(page, 'profile-logins');
 
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'New chat' }).click();
@@ -435,7 +437,6 @@ test('a profile is removed with its chats and shells, and the first one stays', 
   const work = await owner.call<string>('profiles.add', { name: 'Work', icon: '🧑‍💻 and more', color: '#34d399' });
   expect((await owner.states())['base.profiles'][1]).toMatchObject({ name: 'Work', icon: '🧑‍💻', color: '#34d399' });
   await owner.call('chats.create', { folder: '/tmp', title: 'of the work' }, work);
-  await owner.call('settings.set', { feature: 'claude', name: 'login', value: 'own' }, work);
   await owner.call('agents.account', { agent: 'claude.agent' }, work);
   await owner.call('terminal.open', { folder: '/tmp', cols: 80, rows: 20 }, work);
   await owner.call('terminal.open', { folder: '/tmp', cols: 80, rows: 20 });
@@ -454,7 +455,7 @@ test('a profile is removed with its chats and shells, and the first one stays', 
   await page.getByRole('group', { name: 'Profiles' }).getByRole('button', { name: 'Work' }).click();
   await page.getByRole('button', { name: 'Remove…' }).click();
   const asks = page.getByRole('alertdialog', { name: 'Remove Work' });
-  await asks.getByText('Work is removed with 1 chat and the logins kept in it').waitFor();
+  await asks.getByText('Work is removed with 1 chat and its settings. This cannot be undone. Its logins and its vault stay.').waitFor();
   await asks.getByRole('button', { name: 'Keep' }).click();
   expect((await owner.states())['base.profiles']).toHaveLength(2);
   await page.getByRole('button', { name: 'Remove…' }).click();
@@ -465,7 +466,8 @@ test('a profile is removed with its chats and shells, and the first one stays', 
   expect((await owner.states())['base.profiles']).toHaveLength(1);
   expect((await owner.states())['base.chats']).toEqual([]);
   expect(await shells()).toHaveLength(1);
-  expect(existsSync(logins)).toBe(false);
+  // A login is not part of a profile.
+  expect(existsSync(logins)).toBe(true);
   expect(JSON.parse(readFileSync(path.join(home, 'data/profiles.json'), 'utf8')).settings[work]).toBeUndefined();
   await expect(owner.call('chats.create', { folder: '/tmp', title: 'x' }, work)).rejects.toThrow();
   expect(problems).toEqual([]);

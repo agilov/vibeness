@@ -87,8 +87,8 @@ Smaller:
 - Available to agents of all harnesses on all hosts of the profile. A task may belong to an agent, a harness on a host, or a person.
 - Giving a task to an agent opens a visible chat linked to the task; the result and files come back to the task. The person can stop it. Agents may create tasks, but starting other agents has a depth and budget limit.
 - An agent claims a task for a limited time, so two never work on the same one and a crashed one does not block it.
-- **Where it lives.** One host: the tracker is local. Several hosts: a task stays on its host until it is shared, i.e. given to an agent on another host or put into a shared epic or project. Shared tasks go through the cloud, so a server gets its task while the desktop is asleep.
-- The cloud keeps shared tasks encrypted, like relay traffic: it sees ids, versions and times, not titles or text. Needs a key shared by the hosts of a profile, and removing a host must change that key. The relay stores no content today, so this is a new part.
+- **Where it lives.** One host: the tracker is local. Several hosts: a task stays on its host until it is shared, i.e. given to an agent on another host or put into a shared epic or project. Shared tasks go through the relay of the user, so a server gets its task while the desktop is asleep.
+- The relay keeps shared tasks encrypted, like what goes through it: it sees ids, versions and times, not titles or text. Needs a key shared by the hosts of a profile, and removing a host must change that key. The relay stores no content today, so this is a new part.
 - Files go to an inbox folder of the task, never to an arbitrary path.
 
 **Secrets**

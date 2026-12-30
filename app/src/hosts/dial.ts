@@ -1,11 +1,15 @@
-/** The way from a desktop to a server: straight to its address, or through the relay of the cloud. */
-import type { Cloud } from './cloud.ts';
+/** The way from a desktop to a host: straight to its address, or through a relay. */
+import { appPath } from '../relay/pass.ts';
+import type { Identity } from './identity.ts';
+import { setClock, socketTo } from './own-relay.ts';
 import type { Pipe } from './wire.ts';
 
 export interface Address {
-  mode: 'direct' | 'cloud';
-  /** For `direct`. */
-  url?: string;
+  mode: 'direct' | 'relay';
+  /** Of the host, or of the relay. */
+  url: string;
+  /** Of the relay. */
+  pass?: string;
   /** Its name at the relay. */
   node: string;
   /** Its public key: whoever cannot use the other half is not this host. */
@@ -43,9 +47,8 @@ interface Listener {
   end(why: string): void;
 }
 
-export function dial({ mode, url, node }: Address, cloud: Cloud | null, on: Listener): Pipe {
-  const isCloud = mode === 'cloud';
-  if (isCloud && !cloud?.isIn) throw new Error('It is reached through Vibeness Cloud, and this computer is not signed in there');
+export function dial({ mode, url, pass, node }: Address, identity: Identity, on: Listener): Pipe {
+  const relay = mode === 'relay' ? { url, key: pass! } : null;
   let isOver = false;
   let isReady = false;
   let isAlive = true;
@@ -65,11 +68,11 @@ export function dial({ mode, url, node }: Address, cloud: Cloud | null, on: List
     isReady = true;
     on.ready();
   };
-  const socket = isCloud ? cloud!.socket(`/ws/2/app/${node}`) : new WebSocket(`${url!.replace(/^http/, 'ws')}${DIRECT_PATH}`);
+  const socket = relay ? socketTo(relay, identity, appPath(node)) : new WebSocket(`${url.replace(/^http/, 'ws')}${DIRECT_PATH}`);
   socket.binaryType = 'arraybuffer';
 
   socket.addEventListener('open', () => {
-    if (!isCloud) ready();
+    if (!relay) ready();
     ping = setInterval(() => {
       if (!isAlive) return end('It does not answer any more');
       isAlive = false;
@@ -86,14 +89,14 @@ export function dial({ mode, url, node }: Address, cloud: Cloud | null, on: List
         return end(`The connection was disturbed: ${error instanceof Error ? error.message : error}`);
       }
     }
-    if (!isCloud) return;
+    if (!relay) return;
     let said: { op?: string; online?: boolean; code?: string; message?: string; now?: number } | null;
     try {
       said = JSON.parse(data);
     } catch {
       said = null;
     }
-    if (typeof said !== 'object' || said === null) return end('Vibeness Cloud says what cannot be understood');
+    if (typeof said !== 'object' || said === null) return end('The relay says what cannot be understood');
     const { op, online, code, message, now } = said;
     if (op === 'host') {
       if (online) return isReady ? end('The host has begun anew') : ready();
@@ -101,12 +104,11 @@ export function dial({ mode, url, node }: Address, cloud: Cloud | null, on: List
       clearTimeout(late);
       on.waits();
     } else if (op === 'error') {
-      if (code === 'clock') cloud!.setClock(now);
-      if (code === 'unknown') cloud!.leave('This computer was removed from the account');
+      if (code === 'clock') setClock(relay, now);
       end(String(message).slice(0, 300));
     }
   });
-  socket.addEventListener('close', () => end(isReady ? 'The connection was lost' : `${isCloud ? 'Vibeness Cloud' : 'The host'} cannot be reached`));
+  socket.addEventListener('close', () => end(isReady ? 'The connection was lost' : `${relay ? 'The relay' : 'The host'} cannot be reached`));
   // The end follows.
   socket.addEventListener('error', () => {});
 

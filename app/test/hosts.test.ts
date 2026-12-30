@@ -4,18 +4,16 @@ import { generateKeyPairSync } from 'node:crypto';
 import path from 'node:path';
 import { buildRelease } from '../scripts/release.ts';
 import { statusOf } from '../src/base/chat.ts';
-import { Cloud, type CloudState } from '../src/hosts/cloud.ts';
-import { dial } from '../src/hosts/dial.ts';
 import type { HostInfo } from '../src/hosts/hosts.ts';
 import { newIdentity } from '../src/hosts/identity.ts';
 import { linkText, readLink, type PairingLink } from '../src/hosts/pairing.ts';
-import { Asking, greet } from '../src/hosts/wire.ts';
+import { reachRelay, readRelay, relayText, setClock, type RelayState } from '../src/hosts/own-relay.ts';
 import { Program } from '../src/program/program.ts';
 import { publicOf, seal } from '../src/program/releases.ts';
 import { PROTOCOL } from '../src/program/messages.ts';
-import { startCloud } from './cloud.ts';
-import { AGENT, chatOf, drop, freePort, linesOf, Remote, repository, startCore, temp, textOf, until } from './help.ts';
+import { AGENT, chatOf, drop, freePort, linesOf, Remote, repository, startCore, temp, textOf, until, newLogin } from './help.ts';
 import { oldDevice, oldHost, type OldEnd } from './hosts-old.ts';
+import { relayHere } from './relay.ts';
 
 const newKey = () => generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }) as string;
 const KEY = newKey();
@@ -195,7 +193,7 @@ test('only sealed addresses, and plain ones only on this computer', async () => 
   const link = await (await serve()).link();
   for (const url of ['http://box.example', 'http://127.0.0.1.example', 'ftp://127.0.0.1', 'https://me:word@box.example', 'https://box.example/?a=b', 'file:///etc/passwd'])
     await expect(owner.call('hosts.add', { link: changed(link, { url }) })).rejects.toThrow(/has to begin with https|only have a name/);
-  await expect(owner.call('hosts.add', { link: changed(link, { mode: 'cloud' }) })).rejects.toThrow('not signed in there');
+  await expect(owner.call('hosts.add', { link: changed(link, { mode: 'cloud' as never }) })).rejects.toThrow('older Vibeness');
 });
 
 test('a revoked device is out at once and does not come back', async () => {
@@ -228,15 +226,36 @@ test('no key of a host leaves the core, and a server is told no login or secret'
   const identity = JSON.parse(readFileSync(path.join(here.home, 'data/identity.json'), 'utf8'));
   expect(statSync(path.join(here.home, 'data/identity.json')).mode & 0o077).toBe(0);
   for (const secret of [identity.sign.secret, identity.seal.secret, identity.seal.key, kept.address.key]) expect(all).not.toContain(secret);
-  await owner.call('settings.set', { feature: 'claude', name: 'login', value: 'own' });
+  await newLogin(owner, 'claude');
   await owner.call('settings.set', { feature: 'agents', name: 'x', value: 'y' }).catch(() => {});
   const profile = await owner.call<string>('profiles.add', { name: 'Work', folder: here.home });
-  await owner.call('settings.set', { feature: 'claude', name: 'login', value: 'own' }, profile);
   await owner.call('hosts.assign', { id, profiles: ['default', profile] });
   await owner.online(id);
   const files = JSON.parse(readFileSync(path.join(server.home, 'data/profiles.json'), 'utf8'));
   expect(files.settings).toEqual({});
+  expect(readFileSync(path.join(server.home, 'data/logins.json'), 'utf8')).not.toContain('Another');
   expect(files.profiles.map((p: any) => [p.id, p.name, p.folder])).toEqual([['default', 'Personal', server.project], [profile, 'Work', server.project]]);
+}, 20_000);
+
+test('a secret goes into a file on a host when the user allows it, and is nowhere else there', async () => {
+  const { server, here, owner, id, chat } = await pair();
+  const { uses } = (await owner.states())['base.vaults'];
+  await owner.call('base.vaults.set', { id: uses.default, name: 'STRIPE_KEY', value: 'sk-1234' });
+  const far = await chat('x');
+  await owner.call('chats.send', { chat: far, text: 'tool vibeness--vault_write {"name":"API_KEY","file":".env","why":"x"}' });
+  const request = await until('the request', async () => (await owner.states())[`${id}/vibeness--vault.requests`]?.[0]);
+  expect(request).toMatchObject({ chat: there(far), file: '.env', folder: server.project, isOpen: true });
+  // The host knows no name of the vault, and cannot take anything out of it.
+  expect(existsSync(path.join(server.home, 'data/vaults.json'))).toBe(false);
+  const { file, name, isNew, isChange, isOpen } = request;
+  const args = { host: id, id: request.id, file, name, isNew, isChange, isOpen, secret: 'STRIPE_KEY' };
+  await expect(owner.at(id, 'vibeness--vault.allow', args)).rejects.toThrow('Only in the window of the owner');
+  await owner.call('vibeness--vault.allow', args);
+  expect(readFileSync(path.join(server.project, '.env'), 'utf8')).toBe('API_KEY=sk-1234\n');
+  await until('the answer', () => textOf(chatOf(server.home, there(far))).includes('API_KEY is in .env now'));
+  for (const home of [server.home, here.home])
+    for (const file of readdirSync(path.join(home, 'data'), { recursive: true, withFileTypes: true }))
+      if (file.isFile() && file.name !== 'vaults.json') expect(readFileSync(path.join(file.parentPath, file.name), 'utf8')).not.toContain('sk-1234');
 }, 20_000);
 
 // ── What a desktop does there ──
@@ -400,8 +419,8 @@ test('a device does only what a desktop needs, and nothing else is to be seen on
   stops.push(() => device.close());
   device.say({ begin: [] });
   await until('it is let in', () => device.heard.some((h) => h.ready));
-  expect(device.heard.flatMap((h) => h.state ?? []).sort()).toEqual(['base.agents@default', 'base.chats', 'base.profiles', 'terminal.shells@default']);
-  for (const action of ['devices.link', 'devices.list', 'devices.revoke', 'devices.asks', 'devices.decide', 'cloud.login', 'cloud.logout', 'cloud.state', 'hosts.add', 'features.set', 'features.accept', 'settings.set', 'release.use', 'core.restart', 'profiles.remove', 'profiles.add', 'base.follow'])
+  expect(device.heard.flatMap((h) => h.state ?? []).sort()).toEqual(['base.agents@default', 'base.chats', 'base.profiles', 'terminal.shells@default', 'vibeness--vault.requests']);
+  for (const action of ['devices.link', 'devices.list', 'devices.revoke', 'relay.set', 'relay.remove', 'relay.link', 'relay.serve', 'relay.state', 'hosts.add', 'features.set', 'features.accept', 'settings.set', 'release.use', 'core.restart', 'profiles.remove', 'profiles.add', 'base.follow'])
     expect((await device.ask({ call: action, action, args: { id: 'x' } })).error).toMatch(/Not from another computer|There is no hosts.add on this server/);
   // Nor does it bring anything along but the name of a profile.
   device.say({ begin: [] });
@@ -504,48 +523,24 @@ test('what is left out, repeated, mixed, turned around or changed ends the conne
   expect(heard.map((l) => l.n)).toEqual(heard.map((_, i) => i + 1));
 }, 120_000);
 
-/** A cloud with a server and a desktop in it. */
-async function cloudy() {
-  const cloud = startCloud();
-  stops.push(() => cloud.stop());
+/** A relay, and a server and a desktop that know it. */
+async function related() {
+  const relay = relayHere();
+  stops.push(() => relay.stop());
   const [server, here] = await Promise.all([serve(), desk()]);
-  const account = async (who: Remote) => (who === server.admin ? await who.call<CloudState>('cloud.state') : ((await who.states())['base.cloud'] as CloudState));
-  const signIn = async (who: Remote) => {
-    await who.call('cloud.login');
-    cloud.answer((await account(who)).pending!.code);
-    await until('the account', async () => (await account(who)).account === 'me@example.com');
-  };
-  await Promise.all([signIn(server.admin), signIn(here.owner)]);
-  const node = await until('the server in the list', async () => (await here.owner.call('cloud.look'), (await account(here.owner)).servers.find((s) => s.online)?.node));
-  /** What the terminal of the server shows. */
-  const begin = () => server.admin.call('devices.begin');
-  const asks = () => server.admin.call<{ id: string; name: string; code: string } | null>('devices.asks');
-  return { cloud, server, here, owner: here.owner, account, signIn, node, begin, asks };
+  await Promise.all([server.admin, here.owner].map((who) => who.call('relay.set', { link: relay.link })));
+  const isReached = (who: Remote) => until('the relay', async () => (await who.call<RelayState>('relay.state')).isReached);
+  await isReached(server.admin);
+  return { relay, server, here, owner: here.owner, isReached };
 }
 
-test('through the cloud, with the same code on both: pairing, chats, a change of the core, and a relay that was gone', async () => {
-  const { cloud, server, owner, node, begin, asks } = await cloudy();
-  // Nobody waits there yet, so nobody is asked anything.
-  const early = await owner.call<string>('hosts.pair', { node });
-  await until('the refusal', async () => (await owner.host(early)).state === 'refused');
-  expect((await owner.host(early)).why).toContain('vibeness pair');
-  expect(await server.admin.call('devices.list')).toEqual([]);
-
-  await begin();
-  await asks();
-  const id = await owner.call<string>('hosts.pair', { node });
-  expect(await owner.host(early)).toBeUndefined();
-  const { code } = await until('the code', async () => ((await owner.host(id)).state === 'pairing' ? await owner.host(id) : null));
-  const asked = await until('the question', asks);
-  expect(asked.code).toBe(code!);
-  // One yes is not enough, whoever says it first.
-  await owner.call('hosts.trust', { id });
-  await Bun.sleep(200);
-  expect(await owner.host(id)).toMatchObject({ state: 'pairing', isNew: true });
-  await expect(owner.at(id, 'chats.create', { folder: server.project, title: 'x' })).rejects.toThrow('not paired yet');
-  await server.admin.call('devices.decide', { id: asked.id, allow: true });
+test('through the relay: chats, a change of the core, a large file, and a relay that was gone', async () => {
+  const { relay, server, owner } = await related();
+  const link = await server.link();
+  expect(readLink(link)).toMatchObject({ mode: 'relay', url: relay.url, pass: relay.key });
+  const id = await owner.call<string>('hosts.add', { link });
   await owner.online(id);
-  expect(await owner.host(id)).toMatchObject({ way: 'cloud', url: null, isNew: false, code: null, name: 'box' });
+  expect(await owner.host(id)).toMatchObject({ way: 'relay', url: relay.url, name: 'box' });
 
   const far = await owner.at<string>(id, 'chats.create', { folder: server.project, title: 'far' });
   await owner.call('chats.send', { chat: far, text: 'count 100 10' });
@@ -553,104 +548,140 @@ test('through the cloud, with the same code on both: pairing, chats, a change of
   expect(await server.program.use(releaseOf('1.0.1'))).toBe(true);
   await until('the end', () => textOf(chatOf(server.home, there(far))).trim().endsWith(' 100'), 15_000);
   await owner.online(id);
-  cloud.cut();
+  relay.cut();
   await owner.call('chats.send', { chat: far, text: 'hello' });
   await until('the messages', () => users(server.home, there(far)).length === 2);
   const data = Buffer.alloc(9_000_000, 7).toString('base64');
   await owner.call('chats.send', { chat: far, text: 'look', chips: [{ kind: 'file', name: 'a.png', type: 'image/png', data }] });
   expect(users(server.home, there(far))).toHaveLength(3);
-  const all = Buffer.concat(cloud.seen);
-  for (const word of ['hello', 'count 100', 'chats.send', 'build-server']) expect(all.includes(word)).toBe(false);
+  const all = Buffer.concat(relay.seen);
+  for (const word of ['hello', 'count 100', 'chats.send', 'build-server', relay.key]) expect(all.includes(word)).toBe(false);
+  // The key of the relay is for no window.
+  expect(JSON.stringify(await owner.states())).not.toContain(relay.key);
   await server.program.stop();
-  await until('it is away', async () => (await owner.host(id)).why?.includes('Vibeness Cloud'));
+  await until('it is away', async () => (await owner.host(id)).state === 'offline');
   await expect(owner.call('chats.send', { chat: far, text: 'x' })).rejects.toThrow('not connected');
 }, 60_000);
 
-test('a relay that names another key than that of the server gets nowhere', async () => {
-  const { cloud, owner, server, node, begin, asks } = await cloudy();
-  // It says that its own key is that of the server, and answers in its place.
-  const middle = newIdentity();
-  cloud.lie({ [node]: middle.seal.key });
-  await owner.call('cloud.look');
-  await begin();
-  await asks();
-  const id = await owner.call<string>('hosts.pair', { node });
-  // The server cannot read what was meant for the other key, so without more work the two do not even meet.
-  await until('its end', async () => ['refused', 'offline'].includes((await owner.host(id)).state));
-  expect(await asks()).toBeNull();
-  await expect(owner.at(id, 'chats.create', { folder: server.project, title: 'x' })).rejects.toThrow();
+test('a link through the relay is enough for a desktop that has none, and only once', async () => {
+  const { relay, server } = await related();
+  const link = await server.link('relay');
+  // Whoever answers without the key of the server is not the server, whatever a relay says.
+  const { owner } = await desk();
+  await expect(owner.call('hosts.add', { link: changed(link, { key: newIdentity().seal.key }) })).rejects.toThrow();
   expect(await server.admin.call('devices.list')).toEqual([]);
-}, 20_000);
-
-test('a no on either side leaves nothing', async () => {
-  const { server, here, owner, node, begin, asks } = await cloudy();
-  await begin();
-  await asks();
-  const one = await owner.call<string>('hosts.pair', { node });
-  const asked = await until('the question', asks);
-  await server.admin.call('devices.decide', { id: asked.id, allow: false });
-  await until('the refusal', async () => (await owner.host(one)).state === 'refused');
-  expect((await owner.host(one)).why).toContain('not let in');
-  // Again, and now the desktop gives up although the server has said yes.
-  await asks();
-  await owner.call('hosts.retry', { id: one });
-  const again = await until('the question', asks);
-  expect(again.id).not.toBe(asked.id);
-  await server.admin.call('devices.decide', { id: again.id, allow: true });
-  await Bun.sleep(100);
-  expect((await owner.host(one)).state).toBe('pairing');
-  await owner.call('hosts.remove', { id: one });
-  expect(await owner.hosts()).toEqual([]);
-  expect(existsSync(path.join(here.home, 'data/hosts.json')) ? JSON.parse(readFileSync(path.join(here.home, 'data/hosts.json'), 'utf8')) : []).toEqual([]);
-  await expect(server.admin.call('devices.decide', { id: again.id, allow: true })).rejects.toThrow('given up');
-}, 20_000);
-
-test('whoever sits between the two cannot try codes until one fits', async () => {
-  const { cloud, server, node, begin, asks } = await cloudy();
-  await begin();
-  await asks();
-  // It is in the account, as a relay could be, and leaves as soon as it knows that the code would be another one.
-  const home = path.join(folder, `middle-${++count}`);
-  const middle = new Cloud({ folder: home, identity: newIdentity(), kind: 'app', name: 'middle', onChange() {} });
-  await middle.signIn();
-  cloud.answer(middle.state.get().pending!.code);
-  await until('the account', () => middle.isIn);
-  const key = JSON.parse(readFileSync(path.join(server.home, 'data/identity.json'), 'utf8')).seal.key;
-  const guess = () =>
-    new Promise<string>((resolve) => {
-      const own = newIdentity();
-      const { half, asks } = Asking.begin();
-      const greeting = greet(own.seal, { node, key }, { name: 'middle', asks });
-      const way = dial({ mode: 'cloud', node, key }, middle, {
-        ready: () => way.send(greeting.first),
-        bytes: (bytes) => {
-          const { answer, sealed } = greeting.answered(bytes);
-          resolve('refused' in answer ? answer.refused : Asking.code(sealed.hash, half, answer.asked!));
-          way.close();
-        },
-        waits() {},
-        end: () => resolve('gone'),
-      });
-    });
-  const learned: string[] = [];
-  for (let n = 0; n < 8; n++) {
-    learned.push(await guess());
-    await Bun.sleep(50);
-  }
-  expect(learned.filter((l) => /^\d{6}$/.test(l))).toHaveLength(3);
-  // Whoever waits in the terminal hears of it, and looking there does not give more tries.
-  await expect(asks()).rejects.toThrow('may be trying codes');
-  expect(await guess()).toContain('Nobody waits');
-  await begin();
-  expect(await asks()).toBeNull();
-  expect(await guess()).toMatch(/^\d{6}$/);
+  const id = await owner.call<string>('hosts.add', { link });
+  expect(await owner.host(id)).toMatchObject({ way: 'relay', state: 'online' });
+  expect(await owner.call('relay.state')).toMatchObject({ url: null });
+  await owner.call('hosts.remove', { id });
+  await expect(owner.call('hosts.add', { link })).rejects.toThrow('used already');
+  // A relay with another key is not that of the link.
+  await expect(owner.call('hosts.add', { link: changed(await server.link(), { pass: 'A'.repeat(43) }) })).rejects.toThrow('another key');
+  expect(relay.url).toStartWith('http://');
 }, 30_000);
 
+test('a relay is kept only if it answers, and stays over a new start', async () => {
+  const { relay, server, here, owner, isReached } = await related();
+  expect(statSync(path.join(here.home, 'data/relay.json')).mode & 0o077).toBe(0);
+  const wrong = (change: object) => relayText({ url: relay.url, key: relay.key, ...change });
+  await expect(owner.call('relay.set', { link: 'nothing' })).rejects.toThrow('not a link of a relay');
+  await expect(owner.call('relay.set', { link: relay.link.slice(0, -9) })).rejects.toThrow('not whole');
+  await expect(owner.call('relay.set', { link: wrong({ key: 'A'.repeat(43) }) })).rejects.toThrow('another key');
+  await expect(owner.call('relay.set', { link: wrong({ url: 'http://127.0.0.1:9' }) })).rejects.toThrow('There is no relay');
+  await expect(owner.call('relay.set', { link: wrong({ url: 'https://me:word@box.example' }) })).rejects.toThrow('only a name');
+  // Something else that takes sockets.
+  await expect(owner.call('relay.set', { link: wrong({ url: server.program.url }) })).rejects.toThrow('There is no relay');
+  expect(await owner.call('relay.link')).toBe(relay.link);
+
+  const id = await owner.call<string>('hosts.add', { link: await server.link() });
+  // Without a relay of its own it still knows the way to that host.
+  await owner.call('relay.remove');
+  await owner.online(id);
+  await here.stop();
+  const next = await desk({ home: here.home });
+  await next.owner.online(id);
+  await server.admin.call('relay.remove');
+  await until('it is away', async () => (await next.owner.host(id)).state !== 'online');
+  await server.admin.call('relay.set', { link: relay.link });
+  await isReached(server.admin);
+  await next.owner.call('hosts.retry', { id });
+  await next.owner.online(id);
+}, 40_000);
+
+test('a computer whose clock is wrong is let in all the same', async () => {
+  const { url, key, stop } = relayHere();
+  stops.push(stop);
+  // What it takes for the time of the relay is hours off, as it is with a clock that is wrong.
+  setClock({ url, key }, Date.now() - 3 * 3600_000);
+  await expect(reachRelay({ url, key }, newIdentity(), false)).rejects.toThrow('clock of this computer is wrong');
+  await reachRelay({ url, key }, newIdentity());
+  // From here on it knows.
+  await reachRelay({ url, key }, newIdentity(), false);
+});
+
+// ── A desktop as a host ──
+
+test('a desktop is a host only when its user wants it, and gives the profiles that both have', async () => {
+  const { here, owner, isReached } = await related();
+  const other = await desk();
+  await expect(owner.call('devices.link')).rejects.toThrow('Turn that on first');
+  await owner.call('relay.serve', { on: true });
+  await isReached(owner);
+  const { link } = await owner.call<{ link: string }>('devices.link');
+  await expect(owner.call('hosts.add', { link })).rejects.toThrow();
+  const secret = await owner.call<string>('profiles.add', { name: 'Secret', folder: here.home });
+  const project = realpathSync(repository(path.join(folder, `mine-${++count}`), { 'a.ts': '' }));
+  const [mine, hidden] = await Promise.all([owner.call<string>('chats.create', { folder: project, title: 'mine' }), owner.at<string>(null, 'chats.create', { folder: project, title: 'hidden' }, { profile: secret })]);
+
+  const id = await other.owner.call<string>('hosts.add', { link });
+  await other.owner.online(id);
+  const theirs = await other.owner.call<string>('profiles.add', { name: 'Theirs', folder: other.home });
+  await other.owner.call('hosts.assign', { id, profiles: ['default', theirs] });
+  await until('the chat', async () => (await other.owner.chats()).some((c) => c.id === `${id}~${mine}`));
+  expect((await other.owner.chats()).some((c) => c.id.endsWith(hidden))).toBe(false);
+  // A device brings no profile here.
+  expect(JSON.stringify((await owner.states())['base.profiles'])).not.toContain('Theirs');
+  await other.owner.call('chats.send', { chat: `${id}~${mine}`, text: 'hello' });
+  await until('the answer', () => textOf(chatOf(here.home, mine)).length > 0);
+
+  const [device] = await owner.call<Array<{ id: string; online: boolean }>>('devices.list');
+  expect(device!.online).toBe(true);
+  for (const action of ['relay.set', 'relay.link', 'relay.serve', 'devices.link', 'vaults.set']) await expect(other.owner.at(id, action, {})).rejects.toThrow();
+  await owner.call('relay.serve', { on: false });
+  await until('it is away', async () => (await other.owner.host(id)).state !== 'online');
+  await owner.call('relay.serve', { on: true });
+  await other.owner.call('hosts.retry', { id });
+  await other.owner.online(id);
+  await owner.call('devices.revoke', { id: device!.id });
+  await until('the refusal', async () => (await other.owner.host(id)).state === 'refused');
+}, 40_000);
+
+test('two desktops that are hosts of each other find something, and the search ends', async () => {
+  const { relay, owner, isReached } = await related();
+  const other = await desk();
+  await other.owner.call('relay.set', { link: relay.link });
+  for (const who of [owner, other.owner]) {
+    await who.call('relay.serve', { on: true });
+    await isReached(who);
+  }
+  const linkOf = async (who: Desk) => (await who.call<{ link: string }>('devices.link')).link;
+  const there = await owner.call<string>('hosts.add', { link: await linkOf(other.owner) });
+  const back = await other.owner.call<string>('hosts.add', { link: await linkOf(owner) });
+  await Promise.all([owner.online(there), other.owner.online(back)]);
+  const project = realpathSync(repository(path.join(folder, `both-${++count}`), { 'a.ts': '' }));
+  const chat = await other.owner.call<string>('chats.create', { folder: project, title: 'zebra crossing' });
+  await until('the chat', async () => (await owner.chats()).some((c) => c.id === `${there}~${chat}`));
+  const found = await owner.call<Array<{ chat: string }>>('search.find', { query: 'zebra' });
+  expect(found.map((f) => f.chat)).toEqual([`${there}~${chat}`]);
+  // It is not shown again as one that the host has from here.
+  expect((await owner.chats()).filter((c) => c.id.endsWith(chat))).toHaveLength(1);
+}, 40_000);
+
 test('a relay that talks nonsense is left and tried again, and nothing falls over', async () => {
-  const { cloud, server, owner } = await cloudy();
-  const id = await owner.call<string>('hosts.add', { link: await server.link('cloud') });
+  const { relay, server, owner } = await related();
+  const id = await owner.call<string>('hosts.add', { link: await server.link() });
   const pid = server.program.running!.pid;
-  for (const nonsense of ['{', 'null', '5', '{"op":"join","peer":"x"}', '{"op":"join","peer":-1}', '{"op":"host"}']) cloud.shout(nonsense);
+  for (const nonsense of ['{', 'null', '5', '{"op":"join","peer":"x"}', '{"op":"join","peer":-1}', '{"op":"host"}']) relay.shout(nonsense);
   await Bun.sleep(100);
   await until('it is back', async () => {
     const host = await owner.host(id);
@@ -677,57 +708,6 @@ test('strangers who say nothing do not keep a known desktop out', async () => {
   const { owner } = await desk();
   const id = await owner.call<string>('hosts.add', { link: await server.link() });
   await owner.online(id);
-}, 20_000);
-
-test('a link works through the cloud, too, and only once', async () => {
-  const { server, owner } = await cloudy();
-  const link = await server.link('cloud');
-  expect(readLink(link)).toMatchObject({ mode: 'cloud' });
-  const id = await owner.call<string>('hosts.add', { link });
-  expect(await owner.host(id)).toMatchObject({ way: 'cloud', state: 'online' });
-  await owner.call('hosts.remove', { id });
-  await expect(owner.call('hosts.add', { link })).rejects.toThrow('used already');
-}, 20_000);
-
-test('leaving the account, being removed from it, and coming back', async () => {
-  const { cloud, server, here, owner, account, signIn, node } = await cloudy();
-  const id = await owner.call<string>('hosts.add', { link: await server.link('cloud') });
-  const { node: own } = JSON.parse(readFileSync(path.join(here.home, 'data/identity.json'), 'utf8'));
-  cloud.remove(own);
-  await until('it is noticed', async () => (await account(owner)).account === null, 10_000);
-  expect(await account(owner)).toMatchObject({ error: expect.stringContaining('removed'), servers: [] });
-  await until('the host is away', async () => (await owner.host(id)).why?.includes('not signed in there'));
-  await signIn(owner);
-  await owner.online(id);
-  await server.admin.call('cloud.logout');
-  expect(cloud.devices.has(node)).toBe(false);
-  await until('it is away', async () => (await owner.host(id)).state !== 'online');
-  await signIn(server.admin);
-  await owner.call('hosts.retry', { id });
-  await owner.online(id);
-  // It stays signed in after a new start.
-  await here.stop();
-  const next = await desk({ home: here.home });
-  await next.owner.online(id);
-}, 40_000);
-
-test('signing in: a no, giving up, and a clock that is wrong', async () => {
-  const cloud = startCloud();
-  stops.push(() => cloud.stop());
-  const { owner } = await desk();
-  const state = async () => (await owner.states())['base.cloud'] as CloudState;
-  cloud.setClock(3 * 3600_000);
-  await owner.call('cloud.login');
-  cloud.answer((await state()).pending!.code, false);
-  await until('the no', async () => (await state()).error);
-  expect(await state()).toMatchObject({ account: null, pending: null, error: 'This computer was not let in' });
-  await owner.call('cloud.login');
-  const { code, url } = (await state()).pending!;
-  expect(url).toStartWith(cloud.url);
-  await owner.call('cloud.cancel');
-  cloud.answer(code);
-  await Bun.sleep(2_500);
-  expect(await state()).toMatchObject({ account: null, pending: null, error: null });
 }, 20_000);
 
 // ── A host that is somebody else's ──
@@ -962,7 +942,26 @@ test('in the terminal of the server: the first link, the list of devices, and re
   const [device] = /d-\w+/.exec((await run('devices')).text)!;
   expect((await run('devices')).text).toContain('connected');
   expect((await run('pair')).text).toMatch(/^vb2:/);
-  expect(await run('pair', 'cloud')).toMatchObject({ exitCode: 1, text: expect.stringContaining('in no account') });
+  expect(await run('pair', 'relay')).toMatchObject({ exitCode: 1, text: expect.stringContaining('has no relay') });
+  expect(await run('pair', 'link')).toMatchObject({ exitCode: 1, text: expect.stringContaining('Say only pair') });
+  expect((await run('relay')).text).toContain('has no relay');
+  const relay = relayHere();
+  stops.push(() => relay.stop());
+  expect((await run('relay', relay.link)).text).toContain('reached through the relay now');
+  await until('the relay', async () => (await run('relay')).text.includes(`Reached through ${relay.url}`));
+  expect(readLink((await run('pair', 'relay')).text.split('\n')[0]!).mode).toBe('relay');
+  expect((await run('relay', 'off')).text).toContain('at no relay');
+  // It can be the relay itself, and reaches itself where others do not.
+  expect(await run('relay', 'here')).toMatchObject({ exitCode: 1, text: expect.stringContaining('Say at which address') });
+  const url = `http://203.0.113.7:${await freePort()}`;
+  const [own] = /vbr1:\S+/.exec((await run('relay', 'here', url)).text)!;
+  expect(readRelay(own!).url).toBe(url);
+  await until('the relay', async () => (await run('relay')).text.includes(`Reached through ${url}`));
+  const here = relayText({ url: `http://127.0.0.1:${new URL(url).port}`, key: readRelay(own!).key });
+  await owner.call('relay.set', { link: here });
+  expect((await run('relay', 'here', url)).text).toContain(own!);
+  expect((await run('relay', 'here', 'off')).text).toContain('does not run here any more');
+  await expect(owner.call('relay.set', { link: here })).rejects.toThrow('There is no relay');
   expect((await run('revoke', device!)).text).toContain('may not connect any more');
   await until('the refusal', async () => (await owner.host(id)).state === 'refused');
   expect(statSync(path.join(home, 'server.json')).mode & 0o077).toBe(0);

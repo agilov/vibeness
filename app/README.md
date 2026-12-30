@@ -25,9 +25,13 @@ else. To try an update, serve `dist/pack` on this computer and enter the address
 over SSH, with the same script. What it does and how it is told of other addresses is at its top (`apps/site/public/install.sh`).
 
 A server without a window, for desktops from outside: `vibeness --serve --release <folder> [--direct https://…]`. In another terminal,
-`vibeness login` signs it in to Vibeness Cloud and waits for a desktop of the same account (Settings → Remote hosts); `pair` waits for
-the next one, `pair link` shows a link instead, `devices`, `revoke <device>` and `logout` do what they say. `VIBENESS_CLOUD_URL` is the address
-of another cloud, for tests. `bun test/real-server.ts` sets up servers in containers of Docker.
+`vibeness relay <link>` tells it the relay of the user, `pair` shows a link that lets one device in (Settings → Remote hosts), and `devices` and
+`revoke <device>` do what they say. `bun test/real-server.ts` sets up servers in containers of Docker.
+
+A server that is reached from the internet can be the relay itself: `vibeness relay here http://<its address>:1530` has the service that runs there do that,
+too, and shows the link that goes into Vibeness under Settings → Remote hosts. `vibeness relay here off` ends it. The port has to be open in the firewall.
+An agent does all of it for the first server that is added; the other way, Cloudflare, is on the same page.
+
 `bun run server` builds a program for Linux that needs no
 Bun, with a release and a unit for systemd, into `dist/server`, for whoever wants to set it up by hand.
 

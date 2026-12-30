@@ -11,6 +11,7 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { AGENT, freePort, Remote, repository, until } from '../test/help.ts';
+import { relayHere } from '../test/relay.ts';
 import { PROTOCOL } from '../src/program/messages.ts';
 import { Program } from '../src/program/program.ts';
 import { publicOf, seal } from '../src/program/releases.ts';
@@ -54,6 +55,35 @@ const hosts = async (core: Remote) => {
   await servers[1]!.stop();
   await new Promise((r) => setTimeout(r, 2_500));
 };
+let relay: ReturnType<typeof relayHere> | null = null;
+/** With a relay, over which another computer has been here. */
+const related = async (core: Remote) => {
+  if (relay) return;
+  relay = relayHere();
+  await core.call('relay.set', { link: relay.link });
+  await core.call('relay.serve', { on: true });
+  const { link } = await core.call<{ link: string }>('devices.link');
+  const other = new Program({ home: path.join(folder, 'other'), key: publicOf(key), release, port: await freePort(), agent: AGENT });
+  servers.push(other);
+  await other.start();
+  await new Remote(other.url, other.token).call('hosts.add', { link });
+};
+/** Two accounts more, one with a long name. */
+const logins = async (core: Remote) => {
+  const { logins: all } = (await core.states())['base.logins'] as { logins: Array<{ name: string }> };
+  if (all.some((l) => l.name === 'Work')) return;
+  for (const [name, who] of [['Work', 'ann@work.example'], ['A client with a rather long name, Inc.', '']] as const) {
+    const id = await core.call<string>('base.logins.add', { feature: 'claude', name });
+    await core.call('base.logins.use', { id, profile: 'default', as: name === 'Work' ? 'main' : 'more' });
+    await core.call('agents.account', { agent: 'claude.agent', login: id });
+    if (who) writeFileSync(path.join(folder, 'home', 'data', 'logins', id, 'login'), who);
+  }
+  await core.call('base.logins.add', { feature: 'codex', name: 'Work' });
+};
+const vault = async (core: Remote) => {
+  const { uses } = (await core.states())['base.vaults'] as { uses: Record<string, string> };
+  for (const name of ['OpenAI', 'Postgres of the shop', 'Stripe, test']) await core.call('base.vaults.set', { id: uses.default, name, value: 'not a real one' });
+};
 const menu = (page: Page, name: RegExp) => page.locator('.choices').getByRole('button', { name }).click();
 
 const SCREENS: Record<string, (page: Page, core: Remote) => Promise<unknown>> = {
@@ -77,9 +107,31 @@ const SCREENS: Record<string, (page: Page, core: Remote) => Promise<unknown>> = 
     await settings(page, 'Remote hosts');
     await page.waitForTimeout(800);
   },
+  'hosts-first': (page) => settings(page, 'Remote hosts'),
+  'relay-add': async (page) => {
+    await settings(page, 'Remote hosts');
+    await page.getByRole('button', { name: 'Set up' }).click();
+  },
+  relay: async (page, core) => {
+    await hosts(core);
+    await related(core);
+    await settings(page, 'Remote hosts');
+    const card = page.getByRole('region', { name: 'This computer' });
+    await card.getByRole('button', { name: 'Let a device in' }).click();
+    await card.getByLabel('Link for a device').waitFor();
+    await card.scrollIntoViewIfNeeded();
+  },
+  'relay-away': async (page, core) => {
+    await related(core);
+    relay!.stop();
+    await settings(page, 'Remote hosts');
+    await page.getByText('is tried again by itself').waitFor();
+    await page.getByRole('button', { name: 'Remove the relay' }).click();
+    await page.getByRole('region', { name: 'This computer' }).scrollIntoViewIfNeeded();
+  },
   'hosts-add': async (page) => {
     await settings(page, 'Remote hosts');
-    await page.getByRole('button', { name: 'Add host' }).click();
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
   },
   'hosts-new': async (page, core) => {
     await hosts(core);
@@ -125,6 +177,47 @@ const SCREENS: Record<string, (page: Page, core: Remote) => Promise<unknown>> = 
   design: (page) => settings(page, 'Design System'),
   more: (page) => settings(page, 'More agents'),
   profile: (page) => settings(page, 'Profiles'),
+  logins: async (page, core) => {
+    await logins(core);
+    await settings(page, 'Profiles');
+    await page.getByRole('group', { name: 'Logins of Claude Code' }).getByRole('button', { name: 'More about Work' }).click();
+    await page.getByRole('group', { name: 'Logins of Codex' }).scrollIntoViewIfNeeded();
+    await page.waitForTimeout(600);
+  },
+  'logins-new': async (page, core) => {
+    await logins(core);
+    await settings(page, 'Profiles');
+    await page.getByRole('button', { name: 'Add a login for Claude Code' }).click();
+    await page.getByRole('menuitem', { name: 'Use an existing folder…' }).click();
+    await page.getByRole('button', { name: 'Add a login for Codex' }).click();
+    await page.waitForTimeout(600);
+  },
+  'logins-choose': async (page, core) => {
+    await logins(core);
+    await menu(page, /^Agent/);
+    await page.waitForTimeout(300);
+  },
+  vault: async (page, core) => {
+    await vault(core);
+    await settings(page, 'Vault');
+    await page.getByRole('listitem', { name: 'Stripe, test' }).waitFor();
+  },
+  'vault-asks': async (page, core) => {
+    await vault(core);
+    await openChat(page, 'Explain the cart');
+    await page.getByLabel('Message', { exact: true }).fill('tool vibeness--vault_write {"secret":"Stripe, test","name":"STRIPE_KEY","file":".env","why":"The checkout calls Stripe with it."}');
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Write to file' }).waitFor();
+    await page.waitForTimeout(1_200);
+  },
+  'vault-enter': async (page, core) => {
+    await vault(core);
+    await openChat(page, 'Fix checkout total');
+    await page.getByLabel('Message', { exact: true }).fill('tool vibeness--vault_write {"secret":"Resend, shop","name":"RESEND_API_KEY","file":".env","why":"The shop sends its letters with it."}');
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Write to file' }).waitFor();
+    await page.waitForTimeout(1_200);
+  },
   updates: async (page, core) => {
     await core.call('settings.set', { feature: 'update', name: 'server', value: updates.url.href });
     await settings(page, 'Updates');
@@ -190,7 +283,7 @@ for (const [name, go] of Object.entries(SCREENS)) {
 }
 await browser.close();
 await program.stop();
-for (const server of servers.slice(0, 1)) await server.stop();
+for (const server of servers) await server.stop();
 void updates.stop(true);
 for (const end of ends) await end();
 rmSync(folder, { recursive: true, force: true });

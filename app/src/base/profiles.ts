@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { cell, type Cell } from '../kernel/cell.ts';
@@ -175,8 +175,16 @@ export class Profiles {
     this.save({ profiles: this.list.get().map((p) => (p.id === id ? next : p)) });
   }
 
-  /** Its login and secrets are deleted; what features have kept stays on the disk, as chats do. The id is never used again. */
-  remove(id: string): void {
+  /** What was set in it, whether or not a feature still declares it. */
+  rawOf(profile: string, feature: string): Settings {
+    return this.settings.get()[profile]?.[feature] ?? {};
+  }
+
+  /**
+   * Its secrets are deleted, and folders that features have kept logins in. What `stays` is a login of its own, which others may use. What
+   * else features have kept stays on the disk, as chats do. The id is never used again.
+   */
+  remove(id: string, stays: (at: string) => boolean): void {
     this.get(id);
     if (id === FIRST) throw new Error('The first profile stays: chats that name none belong to it');
     const { [id]: _, ...settings } = this.settings.get();
@@ -184,7 +192,8 @@ export class Profiles {
     this.save({ profiles: this.list.get().filter((p) => p.id !== id), settings });
     this.write('secrets.json', secrets);
     this.secrets.set(secrets);
-    rmSync(this.at(path.join('profiles', id, 'private')), { recursive: true, force: true });
+    const kept = this.at(path.join('profiles', id, 'private'));
+    for (const name of existsSync(kept) ? readdirSync(kept) : []) if (!stays(`profiles/${id}/private/${name}`)) rmSync(path.join(kept, name), { recursive: true, force: true });
   }
 
   /** What holds for a feature in a profile. Secrets are among it, so it is for the core half alone. */
@@ -227,7 +236,7 @@ const looksOf = ({ color, icon, folder }: Partial<Pick<Profile, 'color' | 'icon'
   return { ...(color !== undefined && { color }), ...(icon !== undefined && { icon: sign?.segment ?? '' }), ...(folder !== undefined && { folder: realFolder(folder) }) };
 };
 
-function realFolder(asked: string): string {
+export function realFolder(asked: string): string {
   const folder = asked.trim().replace(/^~(?=$|[\\/])/, os.homedir());
   if (!path.isAbsolute(folder) || !statSync(folder, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`There is no folder ${asked}`);
   return path.resolve(folder);

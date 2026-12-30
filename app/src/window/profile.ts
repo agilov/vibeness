@@ -11,13 +11,14 @@ interface Window {
   host: Cell<string | null>;
   folder: Cell<string>;
   start: WindowApi['app']['start'];
+  login: Cell<string | null>;
   chat: Cell<string | null>;
   /** The profile that the next window begins in. */
   remembered: Cell<string | null>;
 }
 
 /** The window is in one profile. Where new chats start, and with what, is kept there, so that tasks begin in the same way. */
-export function keepProfile({ connection, profiles: own, host, folder, start, chat, remembered }: Window): void {
+export function keepProfile({ connection, profiles: own, host, folder, start, login, chat, remembered }: Window): void {
   const { profile } = connection;
   const isOwner = () => connection.client.get().kind === 'owner';
   /** A host has the same profile with a folder, an agent and models of its own. */
@@ -47,6 +48,7 @@ export function keepProfile({ connection, profiles: own, host, folder, start, ch
     // It is one of the profile before.
     chat.set(null);
     host.set(null);
+    login.set(null);
     take();
   });
   // It may be gone with a home folder that was changed.

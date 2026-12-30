@@ -133,6 +133,23 @@ test('only the folder of the chat, and what the whole repository ignores is igno
   expect([read('web/index.html'), read('backend/keys.txt')]).toEqual(['before\n', 'after\n']);
 });
 
+test('a file that is ignored from now on is let go of: neither its content nor a removal is told', async () => {
+  write('.env', 'A=1\n');
+  await turn(() => {});
+  const changes = await turn(() => {
+    write('.gitignore', '/.env\n');
+    write('.env', 'A=secret\n');
+  });
+  expect(changes.map((c) => c.path)).toEqual(['.gitignore']);
+  expect(await turn(() => write('.env', 'A=another\n'))).toEqual([]);
+  // What the user has in git goes on, ignored or not.
+  write('.gitignore', '/.env\n/a.ts\n');
+  expect((await turn(() => write('a.ts', lines({ 1: 'x' })))).map((c) => c.path)).toEqual(['a.ts']);
+  // Once it is not ignored, it is looked at again; it did not come into being.
+  expect((await turn(() => write('.gitignore', ''))).map((c) => c.path)).toEqual(['.gitignore']);
+  expect((await turn(() => write('.env', 'A=2\n'))).map((c) => c.path)).toEqual(['.env']);
+});
+
 test('line ends are those of the files, whatever git makes of them', async () => {
   for (const [name, set] of [['eol', () => write('.gitattributes', '* text=auto eol=crlf\n')], ['autocrlf', () => git('config', 'core.autocrlf', 'true')]] as const) {
     set();

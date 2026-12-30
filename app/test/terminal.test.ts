@@ -266,7 +266,6 @@ test('each profile has its shells, with its logins and its folder', async () => 
   const at = path.join(folder, 'the work');
   mkdirSync(at, { recursive: true });
   await owner.call('profiles.change', { id: work, folder: at });
-  await owner.call('settings.set', { feature: 'claude', name: 'login', value: 'own' }, work);
   const { page, problems } = await open();
   const pick = async (to: string) => {
     await pickProfile(page, to);

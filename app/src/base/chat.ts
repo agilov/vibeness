@@ -57,8 +57,11 @@ export type SubagentState = 'running' | 'waiting' | 'done' | 'failed' | 'stopped
 type Of = { of?: string };
 
 export type ChatEvent =
-  /** `login`: the folder its agent keeps the login in, for a chat that was moved here from a core with another one. */
-  | { type: 'created'; id: string; folder: string; title: string; agent?: string; profile?: string; from?: Origin | null; login?: string }
+  /**
+   * `login`: the folder its agent keeps the login in, for a chat that was moved here from a core with another one. `loginId`: the one it was
+   * begun with, see `logins.ts`.
+   */
+  | { type: 'created'; id: string; folder: string; title: string; agent?: string; profile?: string; from?: Origin | null; login?: string; loginId?: string }
   /** The owner has said that its agent may work as in any other chat. An older core goes on asking. */
   | { type: 'trusted' }
   | { type: 'renamed'; title: string }
@@ -80,7 +83,7 @@ export type ChatEvent =
   | { type: 'want'; option: string; value: string }
   | { type: 'option-set'; option: string; value: string }
   /** Another one goes on with the chat. */
-  | { type: 'agent'; agent: string; login?: string }
+  | { type: 'agent'; agent: string; login?: string; loginId?: string }
   | { type: 'option-refused'; option: string; reason: string }
   | ({ type: 'text'; text: string } & Of)
   | ({ type: 'thought'; text: string } & Of)
@@ -186,6 +189,8 @@ export interface Chat {
   from: Origin | null;
   /** Where its agent keeps the login, if that is not the one of the profile: the chat has come from another core. */
   login: string | null;
+  /** The login of its agent. Null in chats from before there were any, and for agents that cannot keep them apart. */
+  loginId: string | null;
   /** Key in the point `AgentKind`; null for the first one there is, in chats from before there was any. */
   agent: string | null;
   options: Option[];
@@ -229,7 +234,7 @@ export interface Chat {
   };
 }
 
-export const EMPTY: Chat = { id: '', folder: '', title: '', at: 0, profile: 'default', from: null, login: null, agent: null, options: [], commands: [], wants: {}, session: null, copyOf: null, untold: false, messages: [], waiting: [], asks: [], subagents: [], usage: null, run: null };
+export const EMPTY: Chat = { id: '', folder: '', title: '', at: 0, profile: 'default', from: null, login: null, loginId: null, agent: null, options: [], commands: [], wants: {}, session: null, copyOf: null, untold: false, messages: [], waiting: [], asks: [], subagents: [], usage: null, run: null };
 
 const isOtherModel = (before: Option[], now: Option[]): boolean => {
   const [a, b] = [before, now].map((all) => all.find((o) => o.kind === 'model')?.current);
@@ -336,7 +341,7 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
   const { run } = chat;
   switch (e.type) {
     case 'created':
-      return { ...EMPTY, id: e.id, folder: e.folder, title: e.title, agent: e.agent ?? null, profile: e.profile ?? EMPTY.profile, from: e.from ?? null, login: e.login ?? null, at: line.at };
+      return { ...EMPTY, id: e.id, folder: e.folder, title: e.title, agent: e.agent ?? null, profile: e.profile ?? EMPTY.profile, from: e.from ?? null, login: e.login ?? null, loginId: e.loginId ?? null, at: line.at };
     case 'trusted':
       return { ...chat, from: null };
     case 'renamed':
@@ -402,7 +407,7 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
       return heard({ ...change(chat, e.option, { current: e.value, refused: undefined }), ...(chat.options.some((o) => o.id === e.option && o.kind === 'model' && o.current !== e.value) && { usage: null }), run: run && settled(run, e.option) });
     case 'agent':
       // What the one before has offered, and how full it was, is nothing of this one.
-      return { ...chat, agent: e.agent, login: e.login ?? null, session: null, copyOf: null, options: [], commands: [], wants: {}, usage: null };
+      return { ...chat, agent: e.agent, login: e.login ?? null, loginId: e.loginId ?? null, session: null, copyOf: null, options: [], commands: [], wants: {}, usage: null };
     case 'option-refused':
       return { ...change(chat, e.option, { refused: e.reason }), run: run && settled(run, e.option) };
     case 'text':

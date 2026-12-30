@@ -1,14 +1,16 @@
 /**
- * The side of a server at the relay of the cloud. One connection carries all devices: each has a number there, which stands in front
+ * The side of a host at the relay. One connection carries all devices: each has a number there, which stands in front
  * of its bytes. What they say is not for the relay, so it sees nothing but these.
  *
  *   relay   {op:'ready'}  {op:'join', peer}  {op:'leave', peer}  {op:'error', code, message, now?}      peer (4 bytes), bytes
- *   server  {op:'drop', peer}                                                                         peer (4 bytes), bytes
+ *   host    {op:'drop', peer}                                                                         peer (4 bytes), bytes
  */
-import type { Cloud } from './cloud.ts';
+import { HOST_PATH } from '../relay/pass.ts';
+import type { Identity } from './identity.ts';
+import { setClock, socketTo, type RelayAddress } from './own-relay.ts';
 import type { Pipe } from './wire.ts';
 
-/** What a server makes of somebody who has come. */
+/** What a host makes of somebody who has come. */
 export interface Taken {
   hear(bytes: Uint8Array): void;
   /** They are gone. */
@@ -20,7 +22,8 @@ const RETRY_MS = { first: 1_000, most: 15_000 };
 /** So long after it was reached, the next try begins quickly again. */
 const STEADY_MS = 30_000;
 
-export function serveAt(cloud: Cloud, take: (pipe: Pipe) => Taken, onState: (state: string) => void): { close(): Promise<void> } {
+/** `onState`: null once it is there, or why it is not. */
+export function serveAt(relay: RelayAddress, identity: Identity, take: (pipe: Pipe) => Taken, onState: (trouble: string | null) => void): { close(): Promise<void> } {
   const peers = new Map<number, Taken>();
   let socket: WebSocket | null = null;
   let isClosed = false;
@@ -53,10 +56,11 @@ export function serveAt(cloud: Cloud, take: (pipe: Pipe) => Taken, onState: (sta
 
   const connect = () => {
     if (isClosed) return;
-    const own = cloud.socket('/ws/2/host');
+    const own = socketTo(relay, identity, HOST_PATH);
     own.binaryType = 'arraybuffer';
     socket = own;
     let isAlive = true;
+    let isIn = false;
     let steady: ReturnType<typeof setTimeout> | undefined;
     const ping = setInterval(() => {
       // After sleep, the connection may be gone without a word.
@@ -65,7 +69,7 @@ export function serveAt(cloud: Cloud, take: (pipe: Pipe) => Taken, onState: (sta
       say(own, 'ping');
     }, PING_EVERY_MS);
     /** At once: whoever does not answer any more does not say either that it has closed. */
-    const over = () => {
+    const over = (why?: string) => {
       clearInterval(ping);
       clearTimeout(steady);
       own.close();
@@ -73,6 +77,7 @@ export function serveAt(cloud: Cloud, take: (pipe: Pipe) => Taken, onState: (sta
       socket = null;
       for (const number of [...peers.keys()]) leave(number);
       if (isClosed) return;
+      onState(why ?? (isIn ? 'The connection to the relay was lost' : 'The relay cannot be reached'));
       retry = setTimeout(connect, retryMs);
       retryMs = Math.min(RETRY_MS.most, retryMs * 1.7);
     };
@@ -96,18 +101,16 @@ export function serveAt(cloud: Cloud, take: (pipe: Pipe) => Taken, onState: (sta
       if ((op === 'join' || op === 'leave') && !(Number.isInteger(peer) && peer >= 0 && peer <= 0xffffffff)) return over();
       if (op === 'ready') {
         steady = setTimeout(() => (retryMs = RETRY_MS.first), STEADY_MS);
-        onState('Reached through Vibeness Cloud');
+        isIn = true;
+        onState(null);
       } else if (op === 'join') join(own, peer);
       else if (op === 'leave') leave(peer);
       else if (op === 'error') {
-        if (code === 'clock') cloud.setClock(now);
-        else onState(`Vibeness Cloud: ${String(message).slice(0, 300)}`);
-        if (code === 'unknown') cloud.leave('This computer was removed from the account');
-        // The relay would hold it for a while, for those who come back at once.
-        over();
+        if (code === 'clock') setClock(relay, now);
+        over(String(message).slice(0, 300));
       }
     });
-    own.addEventListener('close', over);
+    own.addEventListener('close', () => over());
     // The end follows.
     own.addEventListener('error', () => {});
   };

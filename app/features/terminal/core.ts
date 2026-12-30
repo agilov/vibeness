@@ -57,10 +57,10 @@ export default feature((v) => {
     await v.terminals.write(id, `${command}; exit\r`);
   };
 
-  const open = async (profile: string, { folder, cols, rows }: Place, command?: string) => {
+  const open = async (profile: string, { folder, cols, rows }: Place, command?: string, login?: string) => {
     // The system would blame the shell for it.
     if (!existsSync(folder)) throw new Error(`The folder ${folder} is gone, so no shell can start in it`);
-    const id = await v.terminals.open({ profile, folder, cols, rows });
+    const id = await v.terminals.open({ profile, login, folder, cols, rows });
     shells(profile).set([...shells(profile).get(), { id, folder, ...(command !== undefined && { command }) }]);
     await listen(profile, id);
     if (command !== undefined) void type(id, command);
@@ -75,7 +75,7 @@ export default feature((v) => {
 
   /** Whoever opens the drawer finds a shell in it. */
   v.action('first', (place: Place, _, profile) => inTurn(profile, async () => void (shells(profile).get().length > 0 || (await open(profile, place)))));
-  v.action('open', ({ command, ...place }: Place & { command?: string }, _, profile) => inTurn(profile, () => open(profile, place, command)));
+  v.action('open', ({ command, login, ...place }: Place & { command?: string; login?: string }, _, profile) => inTurn(profile, () => open(profile, place, command, login)));
   v.action('restart', ({ id, cols, rows }: { id: string; cols: number; rows: number }, _, profile) =>
     inTurn(profile, async () => {
       const next = await open(profile, { folder: find(profile, id).folder, cols, rows });

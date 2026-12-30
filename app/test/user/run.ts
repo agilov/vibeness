@@ -144,7 +144,7 @@ const command = person.web
 const [first, ...rest] = person.agents.includes('codex') ? command : ['/usr/bin/sandbox-exec', '-f', box, ...command];
 const program = spawn(first!, rest, {
   cwd: person.web ? shop : work,
-  env: { HOME: home, USER: os.userInfo().username, LOGNAME: os.userInfo().username, PATH: `${root}/bin:/usr/bin:/bin:/usr/sbin:/sbin`, TMPDIR: path.join(root, 'tmp'), SHELL: '/bin/zsh', LANG: 'en_US.UTF-8', VIBENESS_CLOUD_URL: 'http://127.0.0.1:9', npm_config_cache: path.join(ALL, 'npm') },
+  env: { HOME: home, USER: os.userInfo().username, LOGNAME: os.userInfo().username, PATH: `${root}/bin:/usr/bin:/bin:/usr/sbin:/sbin`, TMPDIR: path.join(root, 'tmp'), SHELL: '/bin/zsh', LANG: 'en_US.UTF-8', npm_config_cache: path.join(ALL, 'npm') },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 let printed = '';
@@ -377,7 +377,7 @@ Notes are what all of this is for. {"kind":"problem"|"confusing"|"ugly"|"idea"|"
 - The person who talks to the agents writes short messages: agents cost money. Ask for small things.
 - An agent asks before it does something. Read it, then allow it once or reject it.
 
-Not today: Vibeness Cloud, remote hosts over SSH, signing in or out. Look at these pages if you like, but do not connect anything.`;
+Not today: a relay, remote hosts over SSH, signing in or out. Look at these pages if you like, but do not connect anything.`;
 
 let conversation: string | null = null;
 let used = { input: 0, cached: 0, output: 0, calls: 0 };

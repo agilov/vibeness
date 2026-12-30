@@ -178,8 +178,8 @@ export default feature((v) => {
   v.add(Command, { title: 'Show or hide the terminal', keys: MAC ? '⌘J' : 'Ctrl+J', run: toggle }, { name: 'toggle' });
 
   v.add(Shell, {
-    run: async (command) => {
-      const id = await v.call<string>('open', { ...place(), command });
+    run: async (command, login) => {
+      const id = await v.call<string>('open', { ...place(), command, login });
       show(id);
       v.app.panel.set(OWN);
       const own = derived(() => shells.get()?.find((s) => s.id === id));

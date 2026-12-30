@@ -6,10 +6,11 @@ import { Loader, type Wanted } from '../kernel/loader.ts';
 import { Points, type Choices, type Entry, type Point } from '../kernel/point.ts';
 import type { Scope } from '../kernel/scope.ts';
 import { Root } from '../sdk/preview.ts';
-import { CALLED, DRAWING_FAILED, Guard, One, type Called, type Draft, type DrawingFailed, type WindowApi } from '../sdk/window-internal.tsx';
+import { type LoginsInfo, type VaultsInfo, CALLED, DRAWING_FAILED, Guard, One, type Called, type Draft, type DrawingFailed, type WindowApi } from '../sdk/window-internal.tsx';
 import { startAppearance } from '@vibeness/ui';
 import type { Profile, Settings } from '../base/profiles.ts';
-import type { CloudState } from '../hosts/cloud.ts';
+import type { DeviceInfo } from '../hosts/devices.ts';
+import type { RelayState } from '../hosts/own-relay.ts';
 import type { HostInfo } from '../hosts/hosts.ts';
 import { hostOf } from '../hosts/ids.ts';
 import { named } from '../sdk/shown.ts';
@@ -77,12 +78,15 @@ chat.subscribe(() => subagent.get()?.chat !== chat.get() && subagent.set(null));
 const page = remembered('page', false);
 const allHosts = connection.state<HostInfo[]>('base.hosts');
 const hosts = derived(() => (allHosts.get() ?? []).filter((h) => h.profiles.includes(connection.profile.get())));
-const cloud = connection.state<CloudState>('base.cloud');
+const logins = connection.state<LoginsInfo>('base.logins');
+const vaults = connection.state<VaultsInfo>('base.vaults');
+const relay = connection.state<RelayState>('base.relay');
+const devices = connection.state<DeviceInfo[]>('base.devices');
 const host = remembered('host', false);
 // The settings are about this computer.
 const here = derived(() => (page.get() !== null ? null : chat.get() !== null ? hostOf(chat.get()) : host.get()));
 connection.here = here;
-const app: WindowApi['app'] = { profile: connection.profile, chat, host, here, subagent, found: cell<{ chat: string; message: number } | null>(null), page, panel: remembered('panel', false), draft, draftOf: (of) => draftOf(of), sent: cell<string | null>(null), folder, start };
+const app: WindowApi['app'] = { profile: connection.profile, chat, host, here, subagent, found: cell<{ chat: string; message: number } | null>(null), page, panel: remembered('panel', false), draft, draftOf: (of) => draftOf(of), sent: cell<string | null>(null), folder, start, login: cell<string | null>(null) };
 
 const profiles = derived(() => connection.state<Profile[]>('base.profiles').get() ?? []);
 const allChats = connection.state<ReturnType<WindowApi['chats']['list']['get']>>('base.chats');
@@ -106,7 +110,7 @@ const offered = connection.state<string[]>('base.offered');
 const ownSettings = connection.own<Record<string, Settings>>('base.settings');
 const settings = derived(() => ownSettings.get() ?? {});
 const NONE: Settings = {};
-keepProfile({ connection, profiles, host, folder, start, chat, remembered: remembered(given ? 'panel-profile' : 'profile') });
+keepProfile({ connection, profiles, host, folder, start, login: app.login, chat, remembered: remembered(given ? 'panel-profile' : 'profile') });
 // A host that was removed, or is not for this profile. Until the list is there, nobody knows.
 hosts.subscribe(() => allHosts.get() && host.get() !== null && !hosts.get().some((h) => h.id === host.get()) && host.set(null));
 // After the profile is known, and before anything is drawn.
@@ -197,7 +201,10 @@ const base: WindowApi['base'] = {
   agentsAt,
   hosts,
   allHosts: derived(() => allHosts.get() ?? []),
-  cloud,
+  logins,
+  vaults,
+  relay,
+  devices,
   offered: derived(() => offered.get() ?? NOBODY),
   file: (chat, file) => connection.address(`/file?chat=${chat}&id=${file}`),
   features,

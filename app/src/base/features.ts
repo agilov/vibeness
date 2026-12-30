@@ -120,7 +120,7 @@ const API = 1;
 export const supports = (api: unknown, current = API): boolean => Number.isInteger(api) && (api as number) >= 1 && (api as number) <= current;
 
 /** Those of the base, whose actions and states have names of the same kind; and what Windows does not take as the name of a file. */
-const TAKEN = /^(?:base|chats|agents|profiles|settings|features|folders|project|core|release|cloud|hosts|devices|mcp|con|prn|aux|nul|com\d|lpt\d)$/;
+const TAKEN = /^(?:base|chats|agents|profiles|settings|features|folders|project|core|release|cloud|relay|hosts|devices|mcp|con|prn|aux|nul|com\d|lpt\d)$/;
 
 /** Words of lower case letters and digits with single dashes between them; two dashes come after the owner. It is the name of a folder, too. */
 export const isId = (id: string): boolean => id.length <= 80 && /^(?:[a-z0-9]+(?:-[a-z0-9]+)*--)?[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id);

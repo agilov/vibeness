@@ -46,7 +46,7 @@ test('1. the order of loading changes nothing', async () => {
     drop(home);
     home = temp();
   }
-  expect(seen[0]!.tools).toBe('notes_add tasks_propose');
+  expect(seen[0]!.tools).toBe('notes_add tasks_propose vibeness--vault_write vibeness--vault_names');
   expect(seen[0]!.found).toEqual(['find me too', 'Find me']);
   expect(seen[1]).toEqual(seen[0]!);
   expect(seen[2]).toEqual(seen[0]!);
@@ -61,7 +61,7 @@ test('2. every optional feature can be off, and the others work', async () => {
     expect(await info(id)).toMatchObject({ on: false, hash: null });
     expect(Object.keys(await owner.states()).some((name) => name.startsWith(`${id}.`))).toBe(false);
     const { answer } = await say('tools');
-    expect(answer).toBe({ tasks: 'notes_add', search: 'notes_add tasks_propose', notes: 'tasks_propose' }[id]!);
+    expect(answer).toBe({ tasks: 'notes_add vibeness--vault_write vibeness--vault_names', search: 'notes_add tasks_propose vibeness--vault_write vibeness--vault_names', notes: 'tasks_propose vibeness--vault_write vibeness--vault_names' }[id]!);
     for (const [other, action, args] of [['tasks', 'tasks.add', { title: 'x', brief: 'x', folder: project }], ['notes', 'notes.add', { text: 'x' }], ['search', 'search.find', { query: 'x' }]] as const) {
       const call = owner.call(action, args);
       if (other === id) await expect(call).rejects.toThrow('There is no action');
@@ -131,16 +131,16 @@ test('a copy takes the place of the original, with its data, and gives it back',
   const text = readFileSync(file, 'utf8');
   writeFileSync(file, text.replace("name: 'add' }", "name: 'write' }"));
   await until('the change', async () => (await info('notes'))?.needs === 'changed');
-  expect((await say('tools')).answer).toBe('notes_add tasks_propose');
+  expect((await say('tools')).answer).toBe('notes_add tasks_propose vibeness--vault_write vibeness--vault_names');
   await accept(owner, 'notes');
-  expect((await say('tools')).answer).toBe('notes_write tasks_propose');
+  expect((await say('tools')).answer).toBe('notes_write tasks_propose vibeness--vault_write vibeness--vault_names');
   expect((await owner.states())['notes.all']).toEqual(['kept']);
   // A copy that no longer builds goes on as it was approved.
   writeFileSync(file, 'export default (');
   await until('the mistake', async () => (await info('notes'))?.needs === 'broken');
-  expect((await say('tools')).answer).toBe('notes_write tasks_propose');
+  expect((await say('tools')).answer).toBe('notes_write tasks_propose vibeness--vault_write vibeness--vault_names');
   await owner.call('features.restore', { id: 'notes' });
-  expect((await say('tools')).answer).toBe('notes_add tasks_propose');
+  expect((await say('tools')).answer).toBe('notes_add tasks_propose vibeness--vault_write vibeness--vault_names');
   expect(await info('notes')).toMatchObject({ origin: 'release', customized: false });
 }, 20_000);
 
@@ -153,7 +153,7 @@ test('tasks use everything and import nothing of the core', async () => {
   const [task] = (await owner.states())['tasks.all'];
   await until('the work', () => textOf(chatOf(home, task.chat)) === '1 2 3 ');
   expect(chatOf(home, task.chat).messages[0]!.context![0]!.text).toContain('“Count”');
-  expect((await say('tools', task.chat)).answer).toBe('notes_add tasks_report');
+  expect((await say('tools', task.chat)).answer).toBe('notes_add tasks_report vibeness--vault_write vibeness--vault_names');
   expect(await owner.call('chats.remove', { chat: task.chat })).toMatchObject({ removed: false, verdict: 'deny' });
   await say('tool tasks_report {"summary":"Counted"}', task.chat);
   expect((await owner.states())['tasks.all'][0]).toMatchObject({ state: 'started', result: { summary: 'Counted' } });

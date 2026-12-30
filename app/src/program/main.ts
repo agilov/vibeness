@@ -6,9 +6,11 @@
  *
  * `vibeness --serve --release <folder> [--direct https://…] [--name <name>] [--folder <folder>]`
  *
- * On a server: no window, and desktops that were let in may work here. It is reached through Vibeness Cloud once it is signed in
- * there, or at the address of `--direct`, where something with a certificate leads to the port. In another terminal:
- * `vibeness login`, `logout`, `pair [link|direct]`, `devices` and `revoke <device>`, each with `--home` if it is not the usual one.
+ * On a server: no window, and desktops that were let in may work here. It is reached through the relay of the user once it knows
+ * that, or at the address of `--direct`, where something with a certificate leads to the port. In another terminal:
+ * `vibeness relay <link>`, `pair [direct|relay]`, `devices` and `revoke <device>`, each with `--home` if it is not the usual one.
+ *
+ * `vibeness relay here http://203.0.113.7:1530` makes this server the relay itself: see `hosts/relay-here.ts`.
  */
 import os from 'node:os';
 import path from 'node:path';
@@ -26,9 +28,10 @@ const option = (name: string) => {
 };
 const home = path.resolve(option('home') ?? process.env.VIBENESS_HOME ?? path.join(os.homedir(), '.vibeness'));
 // Compiled, the first argument is the program itself, too.
-const [, , command, argument] = process.argv;
+const [, , command, ...rest] = process.argv;
+const more = rest.findIndex((one) => one.startsWith('--'));
 if (isCommand(command)) {
-  await run(command, home, argument?.startsWith('--') ? undefined : argument).then(
+  await run(command, home, ...(more === -1 ? rest : rest.slice(0, more))).then(
     (text) => console.log(text),
     (error: Error) => {
       console.error(error.message);

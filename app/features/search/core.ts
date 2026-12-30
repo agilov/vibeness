@@ -80,7 +80,8 @@ export default feature((v) => {
     if (client.kind !== 'owner') throw new Error('Only in the window of the owner');
     const wanted = query.trim().toLowerCase();
     if (!wanted) return [];
-    const there = foundThere(query, profile);
+    // Another computer that looks here asks its hosts itself. Two that are hosts of each other would never end.
+    const there = client.device ? [] : foundThere(query, profile);
     const hits = await ask(() => index.search(query, { profile }, { limit: 20 }));
     // The index knows whole words. Titles are also found while a word is being typed.
     const known = new Set(hits.map((h) => h.key));

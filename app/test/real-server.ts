@@ -1,10 +1,9 @@
 /**
  * Setting up servers over SSH, by hand: `bun test/real-server.ts [systemd|user|plain|alpine …] [--keep]`. The servers are containers of
- * Docker, the cloud is that of the tests, and the tools are called by the fake agent.
+ * Docker, one of them becomes the relay, and the tools are called by the fake agent.
  */
 import path from 'node:path';
 import { $ } from 'bun';
-import { startCloud } from './cloud.ts';
 import { chatOf, drop, freePort, startCore, temp, textOf, until } from './help.ts';
 import { publish, serve } from './published.ts';
 
@@ -27,7 +26,6 @@ const real = Bun.which('ssh')!;
 await Bun.write(path.join(folder, 'bin/ssh'), `#!/bin/sh\nexec ${real} -F /dev/null -o UserKnownHostsFile=${folder}/known "$@"\n`);
 await $`chmod 755 ${path.join(folder, 'bin/ssh')}`;
 process.env.PATH = `${folder}/bin:${process.env.PATH}`;
-const cloud = startCloud();
 // What is on https://vibeness.app and on GitHub. The desktop is of a newer version than what the servers get, and brings them to it.
 const { key } = await publish(folder);
 const published = await serve(folder);
@@ -36,13 +34,15 @@ Object.assign(process.env, { VIBENESS_INSTALLER: `${base}/install.sh`, VIBENESS_
 const home = path.join(folder, 'desk');
 const desk = await startCore({ release: path.join(folder, 'two.release'), version: '1.1.0', home, hosts: true });
 const { owner } = desk;
-await owner.call('cloud.login');
-cloud.answer((await owner.states())['base.cloud'].pending.code);
-await until('the account', async () => (await owner.states())['base.cloud'].account);
 
 const names: string[] = [];
+const kinds = Object.keys(KINDS).filter((kind) => wanted.length === 0 || wanted.includes(kind));
+// One that is not started anew while the others need it, if there is one.
+const relayKind = kinds.find((kind) => !KINDS[kind]!.systemd) ?? kinds[0];
+const relay = Promise.withResolvers<void>();
 await Promise.all(
-  Object.entries(KINDS).filter(([kind]) => wanted.length === 0 || wanted.includes(kind)).map(async ([kind, { user, systemd, alpine }]) => {
+  kinds.map(async (kind) => {
+    const { user, systemd, alpine } = KINDS[kind]!;
     const port = await freePort();
     const name = `vibeness-test-${kind}`;
     names.push(name);
@@ -80,6 +80,13 @@ await Promise.all(
       if (!say(`${kind}: installed`, install.includes('runs there now'), install.includes('runs there now') ? `${Math.round((Date.now() - start) / 1000)} s` : install)) return;
       const again = await tool('tool hosts_install {}');
       say(`${kind}: a second time changes nothing`, again.includes('runs there now'));
+      if (kind === relayKind) {
+        const unreached = await tool('tool hosts_relay {"at":"http://nowhere.invalid:1531"}');
+        say(`${kind}: says that its relay is not reached`, unreached.includes('does not reach it'), unreached);
+        const made = await tool('tool hosts_relay {"at":"http://127.0.0.1:1530"}');
+        say(`${kind}: is the relay`, made.includes('is reached at http://127.0.0.1:1530'), made);
+        relay.resolve();
+      } else await relay.promise;
       const connect = await tool('tool hosts_connect {}');
       say(`${kind}: connected`, connect.includes('Connected'), connect.replaceAll('\n', ' '));
       const host = (await owner.states())['base.hosts'].find((h: any) => h.name === kind);
@@ -110,12 +117,13 @@ await Promise.all(
       }
     } catch (error) {
       say(`${kind}: ${error}`, false);
+    } finally {
+      relay.resolve();
     }
   }),
 );
 if (!process.argv.includes('--keep')) for (const name of names) await $`docker rm -f ${name}`.quiet().nothrow();
 await desk.stop();
 published.stop();
-cloud.stop();
 drop(folder);
 process.exit();

@@ -12,6 +12,8 @@ interface Heard {
 export interface NewTerminal {
   /** Its programs have the logins of this profile. */
   profile: string;
+  /** And this one instead of the main one of its agent. */
+  login?: string;
   folder: string;
   cols: number;
   rows: number;
@@ -22,10 +24,10 @@ export class Terminals {
   private last = 0;
   private readonly heard = new Map<string, Heard>();
 
-  constructor(private readonly processes: Agents, private readonly loginsOf: (profile: string) => Promise<Record<string, string | null>>) {}
+  constructor(private readonly processes: Agents, private readonly loginsOf: (profile: string, login?: string) => Promise<Record<string, string | null>>) {}
 
-  async open({ profile, folder, cols, rows }: NewTerminal): Promise<string> {
-    const logins = await this.loginsOf(profile);
+  async open({ profile, login, folder, cols, rows }: NewTerminal): Promise<string> {
+    const logins = await this.loginsOf(profile, login);
     const id = `terminal-${profile}-${randomUUID()}`;
     const shell = process.env.SHELL || (process.platform === 'win32' ? 'powershell.exe' : process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash');
     await this.processes.start(id, {

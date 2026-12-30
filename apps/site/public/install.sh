@@ -182,7 +182,8 @@ on_linux() {
   if [ "$service" = user ] && [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null || true)" != yes ]; then
     echo "It ends when you sign out, unless somebody with root runs once: loginctl enable-linger $(id -un)"
   fi
-  echo "To reach it from your desktop, run: $(call_it) login"
+  echo "To reach it from your desktop, run: $(call_it) relay <link>. The link is in Vibeness there, under Settings, Remote hosts."
+  echo "Without a relay, this server can be yours, if it is reached from the internet: $(call_it) relay here http://<its address>:1530"
 }
 
 # Whatever has happened, what was there before is there again, and runs.
@@ -370,17 +371,16 @@ quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 
 # What stays the same when a new version comes. Whatever is given now takes the place of what was known.
 write_settings() {
-  local name="${VIBENESS_NAME:-}" cloud="${VIBENESS_CLOUD_URL:-}"
+  local name="${VIBENESS_NAME:-}"
   if [ -f "$base/service.conf" ]; then
     name="${name:-$(unset NAME; . "$base/service.conf"; printf '%s' "${NAME:-}")}"
-    cloud="${cloud:-$(unset CLOUD; . "$base/service.conf"; printf '%s' "${CLOUD:-}")}"
   fi
   if [ -z "$name" ]; then
     name="$(uname -n)"
     name="${name%%.*}"
     if [ "$name" = localhost ]; then name=""; fi
   fi
-  { echo "NAME=$(quote "$name")"; echo "CLOUD=$(quote "$cloud")"; } > "$work/service.conf"
+  echo "NAME=$(quote "$name")" > "$work/service.conf"
 }
 
 # Everything that is run at every start.
@@ -392,7 +392,6 @@ END
   cat <<'END'
 here="$HOME/.vibeness/program"
 . "$HOME/.vibeness/service.conf"
-if [ -n "$CLOUD" ]; then export VIBENESS_CLOUD_URL="$CLOUD"; fi
 # Where agents put themselves. Not every shell looks there.
 export PATH="$HOME/.local/bin:$PATH"
 folder="$HOME"
