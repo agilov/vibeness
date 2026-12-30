@@ -37,12 +37,12 @@ export function loginsPart(v: WindowApi) {
     return (
       <li aria-label={`${agent.title}: ${l.name}`}>
         <div className="prof-login">
-          <label title={isMain ? undefined : `New chats with ${agent.title} have this login`}>
+          <label title={isMain ? undefined : `Use it for new chats with ${agent.title}`}>
             <input type="radio" name={`login ${agent.id}`} checked={isMain} onChange={() => void act('use', { profile, as: 'main' })} />
             <span className="prof-login-name">{l.name}</span>
-            <span className="prof-login-who" title={said}>{said}</span>
+            <span className="prof-login-who" data-out={isMain && account?.signedIn === false} title={said}>{said}</span>
           </label>
-          {agent.signIn && account?.signedIn === false && (shell ? <Button type="button" size="sm" variant="outline" onClick={signIn}>Sign in</Button> : <code>{agent.signIn}</code>)}
+          {agent.signIn && account !== undefined && !account?.signedIn && (shell ? <Button type="button" size="sm" variant={isMain ? 'outline' : 'ghost'} onClick={signIn}>Sign in</Button> : <code>{agent.signIn}</code>)}
           <button type="button" className="prof-login-more" aria-label={`More about ${l.name}`} aria-expanded={isOpen} onClick={() => { setOpen(!isOpen); setAsks(null); setName(l.name); }}><Ellipsis size={14} /></button>
         </div>
         {isOpen && (
@@ -51,18 +51,19 @@ export function loginsPart(v: WindowApi) {
               <Input aria-label="Name of the login" value={name} onChange={(e) => setName(e.target.value)} />
               <Button type="submit" size="sm" variant="outline" disabled={!name.trim() || name.trim() === l.name}>Rename</Button>
             </form>
+            {l.kind === 'computer' && <small className="prof-login-about">The one that {agent.title} has in your terminal, too.</small>}
             {l.folder && <small className="prof-login-folder">{l.folder}</small>}
             {asks ? (
-              <div ref={inSight} role="alertdialog" aria-label={`Remove ${l.name}`} className="prof-login-asks">
+              <div ref={inSight} role="alertdialog" aria-label={`Delete ${l.name}`} className="prof-login-asks">
                 <p>{asks.text}</p>
                 <Button type="button" size="sm" variant="ghost" onClick={() => setAsks(null)}>{asks.denied ? 'OK' : 'Keep'}</Button>
-                {!asks.denied && <Button type="button" size="sm" variant="destructive" onClick={() => { setAsks(null); remove(true); }}>Remove</Button>}
+                {!asks.denied && <Button type="button" size="sm" variant="destructive" onClick={() => { setAsks(null); remove(true); }}>Delete</Button>}
               </div>
             ) : (
               <div className="prof-login-acts">
                 {agent.signIn && account?.signedIn && shell && <Button type="button" size="sm" variant="ghost" onClick={signIn}>Sign in again</Button>}
-                {!isOnly && <Button type="button" size="sm" variant="ghost" title="It stays, also for other profiles" onClick={() => void act('use', { profile, as: null })}>Not in this profile</Button>}
-                {l.kind !== 'computer' && <Button type="button" size="sm" variant="ghost" onClick={() => remove(false)}>Remove…</Button>}
+                {!isOnly && <Button type="button" size="sm" variant="ghost" disabled={isMain} title={isMain ? 'Choose another login for new chats first' : 'The login stays, also for other profiles'} onClick={() => void act('use', { profile, as: null })}>Remove from this profile</Button>}
+                {l.kind !== 'computer' && <Button type="button" size="sm" variant="ghost" onClick={() => remove(false)}>Delete login…</Button>}
               </div>
             )}
           </div>
@@ -94,20 +95,22 @@ export function loginsPart(v: WindowApi) {
     };
     return (
       <>
-        <div className="prof-login-add" ref={ref}>
+        {!kind && <div className="prof-login-add" ref={ref}>
           <button type="button" aria-expanded={isOpen} aria-label={`Add a login for ${agent.title}`} onClick={() => setOpen(!isOpen)}><Plus size={12} /> Add login</button>
           {isOpen && (
             <div ref={keepInView} className="prof-popover" role="menu" aria-label="Add a login">
+              {others.length > 0 && <header>Existing logins</header>}
               {others.map((l) => <button key={l.id} type="button" role="menuitem" className="prof-choice" onClick={() => { close(); void use(l.id).then(() => setError(null), failed); }}>{l.name}</button>)}
               {others.length > 0 && <hr />}
-              <button type="button" role="menuitem" className="prof-choice" onClick={() => begin('own')}>New login</button>
-              <button type="button" role="menuitem" className="prof-choice" onClick={() => begin('folder')}>From a folder of mine</button>
+              <button type="button" role="menuitem" className="prof-choice" onClick={() => begin('own')}>New login…</button>
+              <button type="button" role="menuitem" className="prof-choice" onClick={() => begin('folder')}>Use an existing folder…</button>
             </div>
           )}
-        </div>
+        </div>}
         {kind && (
           <form className="prof-login-new" aria-label={`New login for ${agent.title}`} onSubmit={(e) => { e.preventDefault(); void add().catch(failed); }}>
-            <Input autoFocus aria-label="Name" placeholder="Such as Work or Client" value={name} onChange={(e) => setName(e.target.value)} />
+            <h4>New login for {agent.title}</h4>
+            <Input autoFocus aria-label="Name" placeholder="Name, such as Work or Client" value={name} onChange={(e) => setName(e.target.value)} />
             {kind === 'folder' && <FolderField label="Folder of the login" value={folder} call={v.base.call} onChange={setFolder} />}
             <small>{kind === 'own' ? 'It has its own settings, skills and history. You sign in next.' : `A folder that ${agent.title} uses for its login already.`}</small>
             <div>
@@ -121,7 +124,7 @@ export function loginsPart(v: WindowApi) {
     );
   }
 
-  return function Logins({ profile }: { profile: string }) {
+  return function Logins({ profile, name }: { profile: string; name: string }) {
     const known = useLive(v.base.logins);
     const agents = useLive(v.agents).filter((a) => !a.missing);
     const uses = known?.uses[profile];
@@ -135,8 +138,8 @@ export function loginsPart(v: WindowApi) {
     return (
       <section className="prof-logins" aria-labelledby="prof-logins">
         <header>
-          <h2 id="prof-logins">Logins</h2>
-          <p>New chats have the chosen one. A chat keeps the login it was begun with.</p>
+          <h2 id="prof-logins">Logins in {name}</h2>
+          <p>New chats use the selected login, and existing chats keep theirs. Changes apply at once.</p>
         </header>
         {shown.map(({ agent, own }) => {
           const all = known.logins.filter((l) => l.feature === agent.id.split('.')[0]);
@@ -148,7 +151,7 @@ export function loginsPart(v: WindowApi) {
             </div>
           );
         })}
-        {shared.length > 0 && <p>One login for all profiles: {shared.map((a) => a.title).join(', ')}.</p>}
+        {shared.length > 0 && <p>The same login in every profile: {shared.map((a) => a.title).join(', ')}.</p>}
       </section>
     );
   };

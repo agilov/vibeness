@@ -107,6 +107,8 @@ export interface WindowApi extends Omit<open.WindowApi, 'call' | 'chats' | 'app'
     sent: Cell<string | null>;
     /** What else new chats start with. In the window of the owner it is kept in the profile. */
     start: Cell<{ agent?: string; wants: Record<string, string> }>;
+    /** Another login than the main one, for the next chat only. */
+    login: Cell<string | null>;
   };
 }
 

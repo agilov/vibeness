@@ -22,6 +22,7 @@ An agent and an account: the login **of this computer**, one that is **kept by V
 - **It lives on one host**, because its files are there. Which relay it is reached through follows from the host, so it points at none itself.
 - A profile may have several logins of one agent. One is the **main** one: new chats, terminals and agents that are started by other agents have it.
 - **A chat keeps the login it was begun with.** Its session is in the folder of that login. Another main login changes only what begins afterwards.
+- Beside the message, another login of the profile can be chosen for the next chat alone. That does not change the main one.
 - A login that is gone does not take its chats along: they go on with the main one of their profile, whose agent is told what was said.
 - The login of the computer is always there. The only login that a profile has cannot be taken away from it.
 - An agent that cannot keep logins apart, such as Antigravity, has one for everybody and no record here.

@@ -266,7 +266,7 @@ test('two profiles in the window, and another window beside it', async () => {
   // A login that is chosen here is chosen for this profile.
   const claude = page.getByRole('group', { name: 'Logins of Claude Code' });
   await claude.getByRole('button', { name: 'Add a login for Claude Code' }).click();
-  await page.getByRole('menuitem', { name: 'From a folder of mine' }).click();
+  await page.getByRole('menuitem', { name: 'Use an existing folder…' }).click();
   await claude.getByLabel('Name', { exact: true }).fill('Client');
   expect(await claude.getByRole('button', { name: 'Add', exact: true }).isDisabled()).toBe(true);
   await claude.getByRole('button', { name: 'Folder of the login: not chosen' }).click();

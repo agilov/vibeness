@@ -158,7 +158,7 @@ export default feature((v) => {
           <button type="button" className="prof-add" aria-pressed={now === null} onClick={() => edited.set(null)}><Plus size={12} /> New profile</button>
         </div>
         <Editor key={now ?? 'new'} p={chosen} count={all.length} />
-        {chosen && <Logins key={`logins of ${chosen.id}`} profile={chosen.id} />}
+        {chosen && <Logins key={`logins of ${chosen.id}`} profile={chosen.id} name={chosen.name} />}
       </div>
     );
   }

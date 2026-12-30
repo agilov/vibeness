@@ -95,6 +95,17 @@ test('a chat keeps the login it was begun with', async () => {
   expect(chatOf(home, chat).messages.findLast((m) => m.role === 'user')!.anew).toBe(true);
 }, 40_000);
 
+test('one chat can have another login than the usual one, if the profile has it', async () => {
+  const { owner } = await begin();
+  const one = await newLogin(owner, 'mine', { name: 'One' });
+  const two = await newLogin(owner, 'mine', { name: 'Two' });
+  const create = (loginId: string) => owner.call<string>('chats.create', { folder: home, title: 'x', agent: 'mine.agent', loginId });
+  expect(await where(owner, { chat: await create(one) })).toBe(file(`logins/${one}`));
+  expect(await where(owner)).toBe(file(`logins/${two}`));
+  await owner.call('logins.use', { id: one, profile: 'default', as: null });
+  for (const id of [one, 'l-nowhere']) await expect(create(id)).rejects.toThrow('does not have this login');
+}, 20_000);
+
 test('the only login of a profile stays, and removing says who has it', async () => {
   const { owner, core, url } = await begin();
   const work = await owner.call<string>('profiles.add', { name: 'Work' });
@@ -104,7 +115,7 @@ test('the only login of a profile stays, and removing says who has it', async ()
   await owner.call('logins.use', { id: 'computer-mine', profile: work, as: 'more' });
   expect((await usesOf(owner, work)).main).toBe(main);
   const asked = await owner.call<{ removed: boolean; reasons: string[] }>('logins.remove', { id: main });
-  expect(asked).toMatchObject({ removed: false, reasons: [expect.stringContaining('“Work” is removed with its settings'), expect.stringContaining('main login of Work')] });
+  expect(asked).toMatchObject({ removed: false, reasons: [expect.stringContaining('“Work” is removed with its settings'), expect.stringContaining('usual login of Work'), 'New chats in Work use “This computer” then.'] });
   expect(await owner.call<object>('logins.remove', { id: main, sure: true })).toMatchObject({ removed: true });
   expect((await usesOf(owner, work)).main).toBe('computer-mine');
   await expect(owner.call('logins.remove', { id: 'computer-mine', sure: true })).rejects.toThrow('always there');

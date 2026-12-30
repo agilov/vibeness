@@ -503,7 +503,7 @@ export class Core {
   }
 
   /** What is not said comes from the profile, as far as this client may choose it. */
-  private create({ profile, folder, title, agent, wants, from, call }: NewChat, client: Client): string {
+  private create({ profile, folder, title, agent, loginId, wants, from, call }: NewChat, client: Client): string {
     if (typeof profile !== 'string') throw new Refused(400, 'Say in which profile');
     const { agent: usual, wants: kept } = this.profiles.get(profile);
     const agents = this.agents.get();
@@ -512,9 +512,13 @@ export class Core {
     const { options } = this.offerOf(profile, id);
     const may = ([option]: [string, string]) => this.mayWant(client, options, option);
     if (!Object.entries(wants ?? {}).every(may)) throw new Refused(403, 'Only the owner chooses that');
+    if (loginId !== undefined) {
+      if (client.kind !== 'owner') throw new Refused(403, 'Only the owner chooses that');
+      if (!this.logins.allOf(profile, this.kindOf(id ?? null).feature).some((l) => l.id === loginId)) throw new Refused(404, 'This profile does not have this login');
+    }
     // Whatever a page says about itself: only the owner makes a chat for somebody else.
     const origin = client.kind === 'owner' ? from : client.kind === 'project' && !client.answers ? ({ kind: 'page' } as const) : undefined;
-    return this.chats.create({ profile, folder, title, call, from: origin, agent: id, loginId: this.mainOf(id, profile), wants: wants ?? Object.fromEntries(Object.entries(kept[id ?? ''] ?? {}).filter(may)) });
+    return this.chats.create({ profile, folder, title, call, from: origin, agent: id, loginId: loginId ?? this.mainOf(id, profile), wants: wants ?? Object.fromEntries(Object.entries(kept[id ?? ''] ?? {}).filter(may)) });
   }
 
   /** One of each for every profile, also for those that are added later. */
@@ -1032,8 +1036,9 @@ export class Core {
       if (isBusy) denied.push('An agent works with it. Stop it first.');
       if (denied.length > 0) return { removed: false, reasons: denied, denied: true };
       const goes = kind === 'own' ? 'is removed with its settings and the sessions in it. This cannot be undone.' : 'is taken out of Vibeness. Its folder stays as it is.';
-      const goOn = users.length > 0 ? `Its chats go on with the main login of ${users.map((p) => p.name).join(' and ')}, and the agent is told the end of what was said.` : '';
-      if (!sure) return { removed: false, reasons: [`“${name}” ${goes}`, goOn].filter(Boolean) };
+      const goOn = users.length > 0 ? `Its chats go on with the usual login of ${users.map((p) => p.name).join(' and ')}, and the agent is told the end of what was said.` : '';
+      const next = users.filter((p) => this.logins.mainOf(p.id, feature) === id).map((p) => `New chats in ${p.name} use “${this.logins.allOf(p.id, feature).find((l) => l.id !== id)!.name}” then.`);
+      if (!sure) return { removed: false, reasons: [`“${name}” ${goes}`, goOn, ...next].filter(Boolean) };
       this.withLogins(() => this.logins.remove(id));
       return { removed: true, reasons: [] };
     });

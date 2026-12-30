@@ -83,7 +83,7 @@ const host = remembered('host', false);
 // The settings are about this computer.
 const here = derived(() => (page.get() !== null ? null : chat.get() !== null ? hostOf(chat.get()) : host.get()));
 connection.here = here;
-const app: WindowApi['app'] = { profile: connection.profile, chat, host, here, subagent, found: cell<{ chat: string; message: number } | null>(null), page, panel: remembered('panel', false), draft, draftOf: (of) => draftOf(of), sent: cell<string | null>(null), folder, start };
+const app: WindowApi['app'] = { profile: connection.profile, chat, host, here, subagent, found: cell<{ chat: string; message: number } | null>(null), page, panel: remembered('panel', false), draft, draftOf: (of) => draftOf(of), sent: cell<string | null>(null), folder, start, login: cell<string | null>(null) };
 
 const profiles = derived(() => connection.state<Profile[]>('base.profiles').get() ?? []);
 const allChats = connection.state<ReturnType<WindowApi['chats']['list']['get']>>('base.chats');
@@ -107,7 +107,7 @@ const offered = connection.state<string[]>('base.offered');
 const ownSettings = connection.own<Record<string, Settings>>('base.settings');
 const settings = derived(() => ownSettings.get() ?? {});
 const NONE: Settings = {};
-keepProfile({ connection, profiles, host, folder, start, chat, remembered: remembered(given ? 'panel-profile' : 'profile') });
+keepProfile({ connection, profiles, host, folder, start, login: app.login, chat, remembered: remembered(given ? 'panel-profile' : 'profile') });
 // A host that was removed, or is not for this profile. Until the list is there, nobody knows.
 hosts.subscribe(() => allHosts.get() && host.get() !== null && !hosts.get().some((h) => h.id === host.get()) && host.set(null));
 // After the profile is known, and before anything is drawn.

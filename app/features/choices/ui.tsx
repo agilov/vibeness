@@ -1,6 +1,6 @@
 import { Check, ChevronDown, ChevronRight, ChevronUp, Loader2, RotateCw } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { AgentMark, ComposerFooter, feature, keepInView, statusOf, useLive, usePopover, type AgentInfo, type Chat, type Option } from '@vibeness/sdk/window/internal';
+import { AgentMark, ComposerFooter, feature, keepInView, statusOf, useLive, usePopover, type Account, type AgentInfo, type Chat, type Option } from '@vibeness/sdk/window/internal';
 import { modelsOf, tierOf, usualOf, type Model } from './models.ts';
 import './choices.css';
 
@@ -30,7 +30,7 @@ export default feature((v) => {
     return { agents, agent, model: of('model'), effort: of('effort'), mode: of('mode'), valueOf, choose, chooseAgent };
   }
 
-  /** With several logins of an agent, each is a line of its own. A chat keeps its own, so the one that is chosen here is for all that come. */
+  /** With several logins of an agent, one can be chosen for the next chat alone. The main one is changed in Settings. */
   function useLogins() {
     const known = useLive(v.base.logins);
     const at = useLive(v.app.profile);
@@ -43,24 +43,34 @@ export default feature((v) => {
     };
   }
 
+  function LoginRow({ agent, login, isChosen, onPick }: { agent: AgentInfo; login: { id: string; name: string; isMain: boolean }; isChosen: boolean; onPick(): void }) {
+    const [isOut, setOut] = useState(false);
+    useEffect(() => {
+      let late = false;
+      void v.base.call<Account | null>('agents.account', { agent: agent.id, login: login.id }).then((a) => late || setOut(a?.signedIn === false), () => {});
+      return () => void (late = true);
+    }, [agent.id, login.id]);
+    return (
+      <button type="button" role="menuitemradio" aria-checked={isChosen} className="vn-md-row choices-login-row" data-selected={isChosen} title={login.name} onClick={onPick}>
+        <span className="vn-md-row-main"><span className="vn-md-row-name">{login.name}</span></span>
+        <span className="vn-md-row-right">
+          {isOut ? <span className="vn-md-row-tier choices-out">Not signed in</span> : login.isMain && <span className="vn-md-row-tier">Usual</span>}
+          {isChosen && <Check size={13} className="vn-hm-check" />}
+        </span>
+      </button>
+    );
+  }
+
   function AgentPicker({ agents, agent, onChoose }: { agents: AgentInfo[]; agent: AgentInfo; onChoose(id: string): void }) {
     const { ref, isOpen, setOpen, close } = usePopover();
     const loginsOf = useLogins();
-    const [error, setError] = useState<string | null>(null);
-    const login = loginsOf(agent.id).find((l) => l.isMain);
-    const lines = agents.flatMap((a): Array<{ a: AgentInfo; login?: ReturnType<typeof loginsOf>[number] }> => {
-      const logins = a.missing ? [] : loginsOf(a.id);
-      return logins.length > 0 ? logins.map((l) => ({ a, login: l })) : [{ a }];
-    });
-    const pick = async (a: AgentInfo, l: { id: string; isMain: boolean } | undefined) => {
-      try {
-        if (l && !l.isMain) await v.base.call('logins.use', { id: l.id, profile: v.app.profile.get(), as: 'main' });
-        setError(null);
-        close();
-        if (a.id !== agent.id) onChoose(a.id);
-      } catch (e) {
-        setError((e as Error).message);
-      }
+    const wanted = useLive(v.app.login);
+    const own = loginsOf(agent.id);
+    const login = own.find((l) => l.id === wanted) ?? own.find((l) => l.isMain);
+    const pick = (a: AgentInfo, l?: { id: string; isMain: boolean }) => {
+      close();
+      if (a.id !== agent.id) onChoose(a.id);
+      v.app.login.set(l && !l.isMain ? l.id : null);
     };
     return (
       <div className="vn-hm-wrap" ref={ref}>
@@ -71,16 +81,24 @@ export default feature((v) => {
           <div ref={keepInView} className="vn-hm-popover vn-harness-menu" data-dir="up" role="menu" aria-label="Agent">
             <div className="vn-md-header"><span>Agent</span></div>
             <div className="vn-harness-list">
-              {lines.map(({ a, login: l }) => {
-                const isChosen = a.id === agent.id && (!l || l.isMain);
+              {agents.map((a) => {
+                const logins = a.missing ? [] : loginsOf(a.id);
+                if (logins.length > 0) {
+                  return (
+                    <div key={a.id} role="group" aria-label={a.title}>
+                      <div className="choices-login-of"><AgentMark agent={a} size={14} /><span className="vn-md-row-name">{a.title}</span></div>
+                      {logins.map((l) => <LoginRow key={l.id} agent={a} login={l} isChosen={a.id === agent.id && l.id === login?.id} onPick={() => pick(a, l)} />)}
+                    </div>
+                  );
+                }
+                const isChosen = a.id === agent.id;
                 return (
-                  <button key={`${a.id} ${l?.id}`} type="button" role="menuitemradio" aria-checked={isChosen} className="vn-md-row" data-selected={isChosen} disabled={a.missing !== null} title={a.missing ?? [a.title, l?.name].filter(Boolean).join(' · ')} onClick={() => void pick(a, l)}>
-                    <span className="vn-md-row-main"><AgentMark agent={a} size={14} /><span className="vn-md-row-name">{a.title}</span>{l && <span className="vn-md-row-tier choices-login">{l.name}</span>}{a.missing && <span className="vn-md-row-tier">Not installed</span>}</span>
+                  <button key={a.id} type="button" role="menuitemradio" aria-checked={isChosen} className="vn-md-row" data-selected={isChosen} disabled={a.missing !== null} title={a.missing ?? a.title} onClick={() => pick(a)}>
+                    <span className="vn-md-row-main"><AgentMark agent={a} size={14} /><span className="vn-md-row-name">{a.title}</span>{a.missing && <span className="vn-md-row-tier">Not installed</span>}</span>
                     {isChosen && <span className="vn-md-row-right"><Check size={13} className="vn-hm-check" /></span>}
                   </button>
                 );
               })}
-              {error && <div className="choices-error" role="alert">{error}</div>}
             </div>
           </div>
         )}

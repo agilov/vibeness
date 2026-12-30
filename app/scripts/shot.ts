@@ -148,7 +148,7 @@ const SCREENS: Record<string, (page: Page, core: Remote) => Promise<unknown>> = 
     await logins(core);
     await settings(page, 'Profiles');
     await page.getByRole('button', { name: 'Add a login for Claude Code' }).click();
-    await page.getByRole('menuitem', { name: 'From a folder of mine' }).click();
+    await page.getByRole('menuitem', { name: 'Use an existing folder…' }).click();
     await page.getByRole('button', { name: 'Add a login for Codex' }).click();
     await page.waitForTimeout(600);
   },
