@@ -7,6 +7,7 @@ import type { Chat, ChatSummary, Message, Part } from '../base/chat.ts';
 import type { AgentInfo } from '../base/core.ts';
 import type { Client } from '../base/clients.ts';
 import type { FeatureInfo } from '../base/features.ts';
+import type { LoginThere } from '../base/logins-there.ts';
 import type { Profile, Settings } from '../base/profiles.ts';
 import type { Login, Uses } from '../base/logins.ts';
 import type { VaultsInfo } from '../base/vaults.ts';
@@ -33,7 +34,7 @@ export type { Setting, Value } from '../base/profiles.ts';
 export type { VaultInfo, VaultsInfo } from '../base/vaults.ts';
 export const point = made;
 export type { Entry, Point, Verdict } from '../kernel/point.ts';
-export type { AgentInfo, Choices, Client, FeatureInfo, HostInfo, Profile, Settings };
+export type { AgentInfo, Choices, Client, FeatureInfo, HostInfo, LoginThere, Profile, Settings };
 
 /** A place with room for one, and who would fill it. */
 export interface Room {

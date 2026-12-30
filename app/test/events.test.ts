@@ -22,6 +22,28 @@ afterAll(async () => {
 });
 const last = (chat: string) => chatOf(home, chat).messages.at(-1)!;
 
+test('an agent names its chat, until somebody else does', async () => {
+  const { owner } = running;
+  const titleOf = async (id: string) => ((await owner.states())['base.chats'] as Array<{ id: string; title: string }>).find((c) => c.id === id)!.title;
+  const { id } = await running.say('title  Fix the\n cart ');
+  expect(await titleOf(id)).toBe('Fix the cart');
+  // It may think again. What it was only asked is no name, and neither is what features have added.
+  await running.say('title Mend the cart', id);
+  await running.say('title title Fix the cart', id);
+  await running.say('title <context from="notes">', id);
+  await running.say('title', id);
+  expect(await titleOf(id)).toBe('Mend the cart');
+  await owner.call('chats.rename', { chat: id, title: 'By hand' });
+  await running.say('title Something else', id);
+  expect(await titleOf(id)).toBe('By hand');
+  // One that was called something from the start, such as that of a task.
+  const task = await owner.call<string>('chats.create', { folder: home, title: 'A task' });
+  await running.say('title Something else', task);
+  expect(await titleOf(task)).toBe('A task');
+  // An older core reads it as any other new name.
+  expect(linesOf(home, id).flatMap((l) => l.events).filter((e) => e.type === 'renamed')).toEqual([{ type: 'renamed', title: 'Fix the cart', by: 'agent' }, { type: 'renamed', title: 'Mend the cart', by: 'agent' }, { type: 'renamed', title: 'By hand' }]);
+});
+
 test('a plan, changes of files and a failed command', async () => {
   const { id } = await running.say('plan');
   expect(last(id).plan!.map((e) => e.status)).toEqual(['completed', 'completed', 'in_progress']);

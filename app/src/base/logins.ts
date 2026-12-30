@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { cell, type Cell } from '../kernel/cell.ts';
 import { FIRST, realFolder, type Profile, type Settings } from './profiles.ts';
@@ -45,6 +45,8 @@ const isKept = (value: unknown): value is Kept => {
   const ids = new Set(value.logins.map((l) => l.id));
   return Object.values(value.uses).every((of) => isRecord(of) && Object.values(of).every((u) => isRecord(u) && isTexts(u.all) && u.all.every((id) => ids.has(id)) && u.all.includes(u.main as string) && typeof u.before === 'string'));
 };
+/** Where the login is that has come with a profile. */
+const ownAt = (profile: string, feature: string) => `profiles/${profile}/private/${feature}`;
 const nameOf = (name: unknown): string => {
   const text = String(name ?? '').trim().slice(0, 100);
   if (!text) throw new Error('The login needs a name');
@@ -55,10 +57,12 @@ const nameOf = (name: unknown): string => {
 export class Logins {
   readonly state: Cell<Kept> = cell<Kept>(NONE);
   private isOpen = false;
+  private doubts: Array<{ profile: string; feature: string }> = [];
   private readonly data: string;
   private readonly file: string;
 
-  constructor(home: string) {
+  /** `isServer`: somebody has set it up already, and profiles only come along with the desktops that work there. */
+  constructor(home: string, private readonly isServer = false) {
     this.data = path.join(home, 'data');
     this.file = path.join(this.data, 'logins.json');
   }
@@ -100,8 +104,11 @@ export class Logins {
     if (!this.isOpen || this.state.get().uses[profile]?.[feature]) return;
     const { logins, uses } = this.state.get();
     const usual: Login = logins.find((l) => l.feature === feature && l.kind === 'computer') ?? { id: `computer-${feature}`, feature, name: 'This computer', kind: 'computer', at: '' };
-    const kind = ['computer', 'own', 'folder'].includes(String(was.login)) ? (was.login as Login['kind']) : profile === FIRST ? 'computer' : 'own';
-    const at = kind === 'own' ? `profiles/${profile}/private/${feature}` : kind === 'folder' ? String(was.path ?? '') : '';
+    const isSet = ['computer', 'own', 'folder'].includes(String(was.login));
+    const isOfComputer = profile === FIRST || (this.isServer && !this.hasFiles({ kind: 'own', at: ownAt(profile, feature) }));
+    const kind = isSet ? (was.login as Login['kind']) : isOfComputer ? 'computer' : 'own';
+    if (this.isServer && !isSet && kind === 'own') this.doubts.push({ profile, feature });
+    const at = kind === 'own' ? ownAt(profile, feature) : kind === 'folder' ? String(was.path ?? '') : '';
     // Two profiles that were set to the same folder have had one login all along.
     const own = kind === 'computer' ? usual : ((at && logins.find((l) => l.feature === feature && l.kind === kind && l.at === at)) || { id: `l-${randomUUID().slice(0, 13)}`, feature, name, kind, at });
     this.save({
@@ -126,11 +133,16 @@ export class Logins {
   allOf = (profile: string, feature: string): Login[] => (this.state.get().uses[profile]?.[feature]?.all ?? []).map((id) => this.get(id));
 
   /** Of the login itself. It is made when it is asked for. */
-  folderOf({ kind, at }: Login): string {
+  folderOf({ kind, at }: Pick<Login, 'kind' | 'at'>): string {
     if (kind !== 'own') return at;
     const folder = path.join(this.data, at);
     mkdirSync(folder, { recursive: true, mode: 0o700 });
     return folder;
+  }
+  /** Whether anything is in it. It is not made for that. */
+  hasFiles({ kind, at }: Pick<Login, 'kind' | 'at'>): boolean {
+    const folder = kind === 'own' ? path.join(this.data, at) : at;
+    return existsSync(folder) && readdirSync(folder).length > 0;
   }
   /** Whether this folder below `data` is that of a login. */
   isKept = (at: string): boolean => this.state.get().logins.some((l) => l.kind === 'own' && l.at === at);
@@ -160,6 +172,27 @@ export class Logins {
     if (all.length === 0) throw new Error('This is the only login that the profile has for this agent. Give it another one first');
     const main = as === 'main' ? id : all.includes(own.main) ? own.main : all[0]!;
     this.save({ uses: { ...uses, [profile]: { ...uses[profile], [feature]: { ...own, main, all } } } });
+  }
+
+  /** On a server: that of the server, or the one of this profile alone, which may not be there yet. */
+  choiceOf({ id: profile, name }: Pick<Profile, 'id' | 'name'>, feature: string, kind: 'computer' | 'own'): Login {
+    const at = kind === 'own' ? ownAt(profile, feature) : '';
+    return this.state.get().logins.find((l) => l.feature === feature && l.kind === kind && l.at === at) ?? { id: `l-${randomUUID().slice(0, 13)}`, feature, name, kind, at };
+  }
+  take(profile: string, login: Login): void {
+    const { logins } = this.state.get();
+    if (!logins.some((l) => l.id === login.id)) this.save({ logins: [...logins, login] });
+    this.use(profile, login.id, 'main');
+  }
+  /** Logins from before on a server, of which nobody has said that they are wanted. */
+  takeDoubts(): Array<{ profile: string; feature: string }> {
+    return this.doubts.splice(0);
+  }
+  /** Nothing was ever done with it, so the profile has that of the server. The files stay. */
+  withdraw(profile: string, feature: string): void {
+    const { logins, uses } = this.state.get();
+    const { id: main } = this.choiceOf({ id: profile, name: '' }, feature, 'computer');
+    this.save({ logins: logins.filter((l) => l.id !== uses[profile]![feature]!.main), uses: { ...uses, [profile]: { ...uses[profile], [feature]: { main, all: [main], before: main } } } });
   }
 
   /** The profiles that have it. */

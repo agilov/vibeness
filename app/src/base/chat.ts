@@ -64,7 +64,8 @@ export type ChatEvent =
   | { type: 'created'; id: string; folder: string; title: string; agent?: string; profile?: string; from?: Origin | null; login?: string; loginId?: string }
   /** The owner has said that its agent may work as in any other chat. An older core goes on asking. */
   | { type: 'trusted' }
-  | { type: 'renamed'; title: string }
+  /** `by`: the agent has thought of it. Without it, somebody who has meant it. */
+  | { type: 'renamed'; title: string; by?: 'agent' }
   | { type: 'user'; id: string; text: string; context: Array<{ feature: string; text: string }>; chips?: Chip[]; call?: string }
   /** An agent process was started. `run` is its name at the one who holds it. `mode`: the only one it may work in. */
   | { type: 'start'; run: string; mode?: string }
@@ -184,6 +185,8 @@ export interface Chat {
   id: string;
   folder: string;
   title: string;
+  /** The title is one of the agent, so it may think of another one. */
+  isTitled?: boolean;
   at: number;
   profile: string;
   from: Origin | null;
@@ -345,7 +348,7 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
     case 'trusted':
       return { ...chat, from: null };
     case 'renamed':
-      return { ...chat, title: e.title };
+      return { ...chat, title: e.title, isTitled: e.by === 'agent' };
     case 'user':
       return {
         ...chat,
@@ -485,6 +488,15 @@ const nameOf = (chip: Chip) => (chip.kind === 'path' ? `@${chip.path}` : `[${chi
 export function wordsOf({ parts, chips = [] }: Pick<Message, 'parts' | 'chips'>): string {
   let at = 0;
   return parts.map((p) => (p.type === 'text' ? p.text : '')).join('').replaceAll(CHIP, () => (chips[at] ? nameOf(chips[at++]!) : ''));
+}
+
+/** What a chat is called until somebody or its agent has thought of something better: the beginning of the first message. */
+export const beginningOf = (text: string): string => text.replace(/\s+/g, ' ').trim().slice(0, 60).trim();
+
+/** Whether the agent may name it. A name that somebody has given stays, and so does that of a task or of a chat from elsewhere. */
+export function mayTitle({ title, isTitled, messages }: Chat): boolean {
+  const first = messages.find((m) => m.role === 'user');
+  return isTitled === true || (first !== undefined && beginningOf(wordsOf(first)) === beginningOf(title));
 }
 
 export type ChatStatus = 'idle' | 'working' | 'asks' | 'failed' | 'broken';

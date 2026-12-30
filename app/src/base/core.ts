@@ -38,6 +38,7 @@ import { Features, type FeatureInfo, type Origin, type Place, type Resolved } fr
 import { Terminals } from './terminals.ts';
 import { probe } from './probe.ts';
 import { Logins } from './logins.ts';
+import { CHOICES, LoginsThere, type LoginChoice } from './logins-there.ts';
 import { Vaults } from './vaults.ts';
 import { keychainHere } from '../platform/keychain.ts';
 import { FIRST, Profiles, type Profile, type Settings } from './profiles.ts';
@@ -150,7 +151,7 @@ class Refused extends Error {
 }
 
 /** What a desktop asks of this computer, besides the features that say so. Neither other devices nor what runs here is among it. */
-const FOR_DEVICES = new Set([...['create', 'send', 'stop', 'answer', 'configure', 'change-agent', 'take', 'now', 'remove', 'restore', 'rename'].map((name) => `chats.${name}`), 'agents.ask', 'agents.account', 'base.look', 'profiles.change']);
+const FOR_DEVICES = new Set([...['create', 'send', 'stop', 'answer', 'configure', 'change-agent', 'take', 'now', 'remove', 'restore', 'rename'].map((name) => `chats.${name}`), 'agents.ask', 'agents.account', 'agents.login', 'agents.use-login', 'base.look', 'profiles.change']);
 
 // With the charset: a script in somebody's page would be read in that of the page.
 const MIME: Record<string, string> = { '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.svg': 'image/svg+xml' };
@@ -183,6 +184,10 @@ export class Core {
   private readonly hosts: Hosts | null;
   private readonly setup: ServerSetup | null;
   private readonly devices: Devices | null;
+  /** Only on a server. */
+  private readonly loginsThere: LoginsThere | null;
+  /** The profiles that the desktops have here, by device. */
+  private readonly brought = new Map<string, ReadonlySet<string>>();
   /** Chats of this computer and of the hosts, the newest first. */
   private readonly everywhere: Readable<ChatSummary[]>;
   /** Open windows that must hear of new and vanished states. */
@@ -220,7 +225,10 @@ export class Core {
     this.points.choices.set(this.features.choices.get());
     this.features.choices.subscribe(() => this.points.choices.set(this.features.choices.get()));
     this.profiles = new Profiles(options.home, options.serve?.folder);
-    this.logins = new Logins(options.home);
+    this.logins = new Logins(options.home, options.serve !== undefined);
+    this.loginsThere = options.serve
+      ? new LoginsThere({ logins: this.logins, profiles: this.profiles, kinds: () => [...this.points.read(AgentKind).get().values()], loginOf: (feature, profile) => this.loginOf(feature, profile), has: (feature) => this.hasLogins(feature) })
+      : null;
     this.vaults = options.serve ? null : new Vaults(options.home, keychainHere());
     this.chats = new Chats({
       folder: path.join(options.home, 'data', 'chats'),
@@ -584,6 +592,8 @@ export class Core {
     this.hosts?.open();
     if (this.features.reread()) this.resolved = await this.features.resolve();
     await this.run();
+    // Before an agent goes on: it does so with the login it had.
+    await this.loginsThere?.settle();
     await this.chats.resume();
     await this.options.agents.keep(this.chats.runs);
     this.relayHere?.open();
@@ -954,6 +964,26 @@ export class Core {
         return isTrusted ? account.then((known) => known && { signedIn: known.signedIn }) : account;
       },
     });
+    /** What a desktop may know and choose about logins here: this one thing, and only for the profiles that it has brought along. */
+    const login = <A extends { agent: string }>(name: string, takes: string[], run: (logins: LoginsThere, args: A, profile: string) => unknown) =>
+      this.offer(null, name, {
+        feature: null,
+        run: (args: A, client, profile) => {
+          if (client.kind !== 'owner' || !client.device) throw new Refused(403, 'Only for a server, from the desktop of its owner');
+          if (!this.loginsThere) throw new Refused(403, 'This is no server: which login its agents use is chosen at that computer');
+          if (!this.brought.get(client.device)?.has(profile)) throw new Refused(403, 'This server does not belong to that profile');
+          if (Object.keys(args).some((key) => !takes.includes(key))) throw new Refused(400, 'Nothing else can be set from another computer');
+          return run(this.loginsThere, args, profile);
+        },
+      });
+    const inUse = () => new Set([...[...this.brought.values()].flatMap((ids) => [...ids]), ...this.chats.summaries.get().map((c) => c.profile)]);
+    login<{ agent: string }>('agents.login', ['agent'], (logins, { agent }, profile) => logins.look(this.kindOf(agent), profile, inUse()));
+    login<{ agent: string; login: LoginChoice }>('agents.use-login', ['agent', 'login'], async (logins, { agent, login: choice }, profile) => {
+      if (!CHOICES.includes(choice)) throw new Refused(400, 'There is no such login');
+      const kind = this.kindOf(agent);
+      this.withLogins(() => logins.choose(kind, profile, choice));
+      return logins.look(kind, profile, inUse());
+    });
     this.offer(null, 'chats.create', {
       feature: null,
       run: (chat: Omit<NewChat, 'profile'>, client, profile, call) => {
@@ -1184,10 +1214,14 @@ export class Core {
         if (value?.begin && !stop) {
           // A server has none of its own. Those of a desktop are a matter of its user.
           if (this.options.serve) for (const profile of value.begin) this.profiles.join(profile);
+          this.brought.set(id, new Set((value.begin as Profile[]).map((p) => p.id)));
           stop = this.tellStates(client, (m) => say(m.type === 'state' ? { state: m.name, value: m.value } : { gone: m.name }));
           say({ ready: true });
         } else if (value?.ping !== undefined) say({ pong: value.ping });
-        else if (value?.leave) this.devices!.revoke(id);
+        else if (value?.leave) {
+          this.brought.delete(id);
+          this.devices!.revoke(id);
+        }
         else if (value?.follow !== undefined) void follow(value.follow, value.name, value.args, value.profile).catch((error) => console.error('For a device:', error));
         else if (value?.unfollow !== undefined) {
           parts.get(value.unfollow)?.();

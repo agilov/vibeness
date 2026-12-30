@@ -198,7 +198,7 @@ Features are the same everywhere, because habits belong to the person, and the p
 - What new chats begin with (agent, model, effort) is kept in the profile and holds for tasks, too. The mode of the profile
   is only for chats that the owner starts, and not for those of a page.
 - **A new profile takes over nothing.** Each of its agents begins with a new login; whoever wants one that is there adds it. `"added"` in the
-  declaration of a setting is what it is in profiles other than the first.
+  declaration of a setting is what it is in profiles other than the first. On a server it is the other way round, see [Logins on a server](#logins-on-a-server).
 - A panel sees one profile, and cannot ask for another.
 
 What an agent keeps in its own folder (skills, MCP servers, `CLAUDE.md`) is its own; Vibeness does not write there.
@@ -494,7 +494,8 @@ leads there (`--direct`), through the relay of the user once it knows that (`rel
     archive, and starts the program with `--key`. So a server takes further releases of ours only. It never gets `--unsigned`: a build from development can
     work with such a server, and cannot change it.
 - **Letting a device in** is done with a link that works once, for ten minutes (`vb2:`). It brings the key of the host along, so whoever carries the messages cannot take its place.
-  From then on the server knows the desktop by its key. `devices` lists them, and `revoke` ends one at once. A device may do what a desktop needs there, and nothing about other devices, features or settings.
+  From then on the server knows the desktop by its key. `devices` lists them, and `revoke` ends one at once. A device may do what a desktop needs there, and nothing about other devices, features or settings,
+  apart from which login an agent uses on a server.
 - **The core of the desktop is the way to the hosts**, not the window: a window keeps one connection, no page or feature API gets a key, and what a host
   says is looked at in one place (`hosts/untrusted.ts`). Only text and numbers get through; no address, path or code from there is followed.
 - **Whoever carries the messages can only disturb them.** The seal is Noise IK (`hosts/noise.ts`, held against published vectors): every connection has keys of its
@@ -508,10 +509,31 @@ leads there (`--direct`), through the relay of the user once it knows that (`rel
   `--unsigned` on the server, which only somebody who starts it by hand can give it. If it does not start there, the server stays as it was and the page says why.
 - **Where the window is** (`v.app.here`): at the host of the chat on screen, or of the next one; pages are about this computer. A feature with
   `"hosts": "there"` asks its core half at that host, one with `"both"` asks all of them (`v.hosts.ask`), such as the search.
-- A host belongs to profiles. The same profile is there under the same id, with its name and looks. Logins and secrets never go over: agents are signed in
-  there, in its terminal.
+- A host belongs to profiles. The same profile is there under the same id, with its name and looks. Logins and secrets never go over: agents use the
+  login that is there, or are signed in in its terminal.
 - Not there: tasks, importing and the user's own features on a host; a way between two computers without the relay when they could reach each other;
   letting a new desktop in from one that is trusted already.
+
+### Logins on a server
+
+Somebody has set the server up already: there is a login in `~/.claude`, with skills and MCP servers. So **without a word, every profile uses the login of
+the server** (`computer`), also an added one (`Logins.adopt` with `--serve`). *Sign in there* is for whichever login is
+chosen, because the shell has its variables.
+
+- **The choice** is in Settings → Remote hosts, for each agent, in the profile of the window: the login of the server, or a separate one for this profile.
+  It holds for all agents made with `loginIn`. Antigravity has one login for the whole server, and the page says so.
+- **It holds for new chats.** A chat keeps the login it was begun with, there as here, so nothing that is under way is disturbed. The page says so after a choice.
+- **What is known is shown, and nothing is guessed** (`LoginThere` in `base/logins-there.ts`): which login, who is signed in as far as the agent says it, whether
+  somebody is signed in in the one that was not chosen, and which other profiles in use there have the same one. `hosts_connect` tells an agent the same,
+  with addresses cut short (`a…@work.example`): what it hears goes to a model and into the journal.
+- **From before:** an added profile had a login of its own on servers, too. When the core starts, it looks once into the folder of each such profile for
+  which nothing was chosen: if somebody is signed in there, or something was said, that login stays. If the agent was only started there, it
+  has the login of the server. If nobody can say, it stays as it was. Nothing is moved, copied or deleted.
+- **What a desktop may do:** `agents.login` and `agents.use-login`, and no `settings.set`. They take the agent and `computer` or `own`, nothing else, and only
+  for profiles that this desktop has brought along. A login in a folder that was set on the server by hand is shown without its path; whoever chooses
+  another one from the desktop can set it again only there.
+- **Versions:** a server from before does not know the two, so the page shows who is signed in and says that the choice comes with its update. A desktop from
+  before gets the login of the server and never asks. A desktop that is a host is no server: its user chooses its logins there, and the page says that.
 
 `bun run --cwd app real:host claude|codex` checks with real agents that the server is changed under an answer and that the memory stays.
 
@@ -589,7 +611,7 @@ the SDK kept a variable of its own, so a feature did not notice changes in anoth
 - **npm packages** in features of the user: they work if they are in the folder; nothing installs them yet.
 
 With real agents (Dec 28, 2026) `real` passes for Claude Code, Codex and Antigravity, `real:work` for Claude Code and Codex; Antigravity does not tell of its
-subagents. Not tried: signing in for real, a separate login with real agents, the agents of *More agents*, real dictation, Windows and Linux.
+subagents. Not tried: signing in for real, changing the login on a real server, a separate login with real agents, the agents of *More agents*, real dictation, Windows and Linux.
 
 ## The way there
 

@@ -1,7 +1,7 @@
 import { compact, MOST } from './asked.ts';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { CHIP, type AskOption, type Chat, type ChatEvent, type Diff, type Message, type Opening, type Option, type PlanEntry, type Rpc, type SubagentState, wordsOf } from './chat.ts';
+import { CHIP, type AskOption, type Chat, type ChatEvent, type Diff, type Message, type Opening, type Option, type PlanEntry, type Rpc, type SubagentState, beginningOf, mayTitle, wordsOf } from './chat.ts';
 
 type Row = Record<string, any>;
 
@@ -330,6 +330,13 @@ function readUpdate(update: Row, chat: Chat): ChatEvent[] {
         type: 'plan',
         entries: rows(update.entries).filter((e) => text(e.content)).map((e): PlanEntry => ({ text: e.content, status: PLAN.includes(e.status) ? e.status : 'pending' })),
       }];
+    case 'session_info_update': {
+      const title = text(update.title)?.replace(/\s+/g, ' ').trim().slice(0, 120);
+      if (!title || title === chat.title || !mayTitle(chat)) return [];
+      // Agents that have thought of nothing send what they were asked, sometimes with what features have added to it.
+      const isOnlyAsked = title.startsWith('<') || (title.length >= chat.title.length && beginningOf(title) === beginningOf(wordsOf(chat.messages.find((m) => m.role === 'user')!)));
+      return isOnlyAsked ? [] : [{ type: 'renamed', title, by: 'agent' }];
+    }
     case 'available_commands_update':
       return [{ type: 'commands', commands: rows(update.availableCommands).filter((c) => text(c.name)).map((c) => ({ name: c.name, about: text(c.description), hint: text(c.input?.hint) })) }];
     case 'usage_update':

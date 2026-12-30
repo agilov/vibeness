@@ -26,8 +26,8 @@ An agent and an account: the login **of this computer**, one that is **kept by V
 - A login that is gone does not take its chats along: they go on with the main one of their profile, whose agent is told what was said.
 - The login of the computer is always there. The only login that a profile has cannot be taken away from it.
 - An agent that cannot keep logins apart, such as Antigravity, has one for everybody and no record here.
-- *Not there yet:* choosing among the logins of a host. On a host, a profile has the one that it began with there: the first profile that of the machine, any
-  other one of its own. They are not shared between profiles or named from the desktop.
+- **On a server**, every profile begins with the login of the server. From the desktop, the user chooses between that and a separate one for the profile
+  ([FEATURES](FEATURES.md#logins-on-a-server)). *Not there yet:* more than these two, sharing them between profiles, and naming them from the desktop.
 - *Planned:* a login by a key of an API. It names a vault and a key in it, so it also works in a profile with another vault, which does not see that vault.
 
 ## Vaults

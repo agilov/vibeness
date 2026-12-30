@@ -1,7 +1,7 @@
-import { Badge, Button, Input, Progress, Switch } from '@vibeness/ui';
+import { Badge, Button, Input, Progress, Select, Switch } from '@vibeness/ui';
 import { Laptop, Pencil, Plus, RefreshCw, Server, Trash2, Waypoints } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
-import { AboveComposer, AgentMark, ChatMark, ComposerCommand, ComposerPlace, feature, hostOf, Menu, Page, Shell, useLive, type Account, type Chat, type ChatSummary, type HostInfo, type MenuItem } from '@vibeness/sdk/window/internal';
+import { AboveComposer, AgentMark, ChatMark, ComposerCommand, ComposerPlace, feature, hostOf, Menu, Page, Shell, useLive, type Account, type AgentInfo, type Chat, type ChatSummary, type HostInfo, type LoginThere, type MenuItem, type Profile } from '@vibeness/sdk/window/internal';
 import './hosts.css';
 
 const PAGE = 'hosts.page';
@@ -74,40 +74,93 @@ export default feature((v) => {
 
   // ── The page ──
 
-  /** Who is signed in there. It happens on that computer, in its terminal: no login goes over. */
-  function Agents({ host }: { host: HostInfo }) {
-    const agents = useLive(v.base.agentsAt(host.id)).filter((a) => a.signIn);
+  /** What is known of the login of an agent there. `why`: which one it uses cannot be said from here, and not be changed either. */
+  type Known = { login: LoginThere; isChosen?: true } | { why: string; account: Account | null } | { trouble: string };
+  const whose = (account: Account | null) => (account === null ? 'The agent does not say whether somebody is signed in' : !account.signedIn ? 'Nobody is signed in' : (account.name ?? 'Signed in, and the agent does not say as whom'));
+
+  /** One agent there, in the profile of this window. Signing in happens on that computer, in its terminal: no login goes over. */
+  function AgentThere({ host, agent, profile }: { host: HostInfo; agent: AgentInfo; profile: Profile }) {
     const shell = useLive(v.read(Shell));
-    const [accounts, setAccounts] = useState<Record<string, Account | null>>({});
-    const ids = agents.filter((a) => !a.missing).map((a) => a.id).join();
-    const isThere = host.state === 'online';
+    const all = useLive(v.profiles);
+    const [known, setKnown] = useState<Known | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    const [busy, setBusy] = useState(false);
+    const { id, title, missing } = agent;
     useEffect(() => {
+      if (missing) return;
       let late = false;
-      if (isThere)
-        for (const agent of ids.split(',').filter(Boolean))
-          void v.base.call<Account | null>('agents.account', { agent }, host.id).catch(() => null).then((account) => late || setAccounts((now) => ({ ...now, [agent]: account })));
+      const look = async (): Promise<Known> => {
+        try {
+          return { login: await v.base.call<LoginThere>('agents.login', { agent: id }, host.id) };
+        } catch (e) {
+          const { message } = e as Error;
+          const why = /There is no agents\.login/.test(message) ? `The Vibeness on this server is an older one${host.version ? ` (${host.version})` : ''}. Which login is used can be chosen here once it is updated.` : /This is no server/.test(message) ? 'Which login is used is chosen at that computer.' : null;
+          if (why === null) return { trouble: message };
+          return { why, account: await v.base.call<Account | null>('agents.account', { agent: id }, host.id).catch(() => null) };
+        }
+      };
+      void look().then((found) => late || setKnown(found));
       return () => void (late = true);
-    }, [ids, isThere]);
-    if (!isThere || agents.length === 0) return null;
-    const signIn = (command: string) => {
+    }, [id, missing, host.id, host.version]);
+    const names: Record<string, string> = { computer: 'Login of the server', own: `Separate, for ${profile.name}`, folder: 'Folder chosen on the server' };
+    const choose = async (login: string) => {
+      if (busy || login === 'folder') return;
+      setBusy(true);
+      setError(null);
+      try {
+        setKnown({ login: await v.base.call<LoginThere>('agents.use-login', { agent: id, login }, host.id), isChosen: true });
+      } catch (e) {
+        setError((e as Error).message);
+      }
+      setBusy(false);
+    };
+    const signIn = () => {
       v.app.page.set(null);
       v.app.chat.set(null);
       v.app.host.set(host.id);
-      void shell!.value.run(command);
+      void shell!.value.run(agent.signIn!);
     };
+    const own = known && 'login' in known ? known.login : null;
+    const account = own ? own.account : known && 'account' in known ? known.account : null;
+    const others = own?.shared.map((p) => all.find((o) => o.id === p.id)?.name ?? p.name) ?? [];
     return (
-      <ul aria-label={`Agents on ${host.name}`}>
-        {agents.map((a) => {
-          const account = accounts[a.id];
-          return (
-            <li key={a.id}>
-              <AgentMark agent={a} size={14} /> <span>{a.title}</span>
-              <small>{a.missing ? 'Not installed there' : account === undefined ? 'Looking…' : account === null ? 'It cannot be found out whether it is signed in' : account.signedIn ? `Signed in${account.name ? ` as ${account.name}` : ''}` : 'Not signed in'}</small>
-              {!a.missing && account !== undefined && !account?.signedIn && (shell ? <Button size="sm" variant="outline" onClick={() => signIn(a.signIn!)}>Sign in there</Button> : <code>{a.signIn}</code>)}
-            </li>
-          );
-        })}
-      </ul>
+      <li>
+        <div className="hosts-agent">
+          <AgentMark agent={agent} size={14} /> <span>{title}</span>
+          {own?.login && (
+            <div role="group" aria-label={`Login of ${title}`} aria-busy={busy}>
+              <Select value={own.login} onValueChange={(login) => void choose(login)} options={['computer', 'own', ...(own.login === 'folder' ? ['folder'] : [])].map((value) => ({ value, label: names[value]! }))} />
+            </div>
+          )}
+          {!missing && known && !('trouble' in known) && !account?.signedIn && (shell ? <Button size="sm" variant="outline" onClick={signIn}>Sign in there</Button> : <code>{agent.signIn}</code>)}
+        </div>
+        <small>
+          {missing ? 'Not installed there' : !known ? 'Looking…' : 'trouble' in known ? `It cannot be found out: ${known.trouble}` : `${own ? `${own.login ? names[own.login] : 'One login for the whole server'} · ` : ''}${whose(account)}`}
+        </small>
+        {own?.other && own.login && (
+          <p className="hosts-hint"><span>{names[own.login === 'own' ? 'computer' : 'own']}: {whose(own.other)}.</span> <Button size="sm" variant="ghost" onClick={() => void choose(own.login === 'own' ? 'computer' : 'own')}>Use that one</Button></p>
+        )}
+        {others.length > 0 && (
+          <p className="hosts-hint" role="note"><span>{others.join(', ')} {others.length === 1 ? 'has' : 'have'} the same login there, so its settings and history are shared, too.</span> {own!.login && <Button size="sm" variant="ghost" onClick={() => void choose('own')}>Make it separate</Button>}</p>
+        )}
+        {known && 'isChosen' in known && <p className="hosts-hint" role="status"><span>It holds for new chats. Those that have begun keep the login they were begun with.</span></p>}
+        {error && <p role="alert" className="hosts-trouble">{error}</p>}
+        {known && 'why' in known && <p className="hosts-hint"><span>{known.why}</span></p>}
+      </li>
+    );
+  }
+
+  function Agents({ host }: { host: HostInfo }) {
+    const agents = useLive(v.base.agentsAt(host.id)).filter((a) => a.signIn);
+    const at = useLive(v.app.profile);
+    const all = useLive(v.profiles);
+    const profile = all.find((p) => p.id === at);
+    if (host.state !== 'online' || agents.length === 0 || !profile) return null;
+    return (
+      <div className="hosts-agents">
+        <p>Agents{all.length > 1 && <> in the profile <b>{profile.name}</b></>}. With the login of the server, chats get its MCP servers, skills and permissions.</p>
+        <ul aria-label={`Agents on ${host.name}`}>{agents.map((a) => <AgentThere key={`${at} ${a.id}`} host={host} agent={a} profile={profile} />)}</ul>
+      </div>
     );
   }
 
@@ -483,7 +536,7 @@ export default feature((v) => {
         )}
         <Relay addServer={isAdding ? null : () => setAdding(true)} />
         <ThisComputer />
-        <p className="hosts-note">Only add computers that are yours: whoever is let in there can run commands on it. Logins and secrets stay where they are, so agents are signed in on each host. Tasks and importing work on this computer only.</p>
+        <p className="hosts-note">Only add computers that are yours: whoever is let in there can run commands on it. Logins and secrets stay where they are, so agents are signed in on each host, and use the login that is there. Tasks and importing work on this computer only.</p>
       </div>
     );
   }

@@ -7,13 +7,15 @@ const { env, login } = loginIn('CLAUDE_CONFIG_DIR', '.claude', ['ANTHROPIC_API_K
 async function account(profile: LoginOf): Promise<Account | null> {
   const claude = findProgram('claude');
   const own = env(profile);
-  let status: { loggedIn?: boolean; email?: string; subscriptionType?: string; authMethod?: string } | null = null;
+  let status: { loggedIn?: boolean; email?: string; orgName?: string; subscriptionType?: string; authMethod?: string } | null = null;
   try {
     if (claude) status = JSON.parse((await askProgram(claude, ['auth', 'status'], { env: own })).out);
   } catch {
     // An old version, or it had no time.
   }
-  if (status?.loggedIn) return { signedIn: true, name: [status.email, status.subscriptionType].filter(Boolean).join(' · ') || status.authMethod };
+  // The organization of a single person is only their address again.
+  const org = status?.email && status.orgName?.includes(status.email) ? undefined : status?.orgName;
+  if (status?.loggedIn) return { signedIn: true, name: [status.email, org, status.subscriptionType].filter(Boolean).join(' · ') || status.authMethod };
   if ({ ...process.env, ...own }.ANTHROPIC_API_KEY?.trim()) return { signedIn: true, name: 'ANTHROPIC_API_KEY' };
   return status?.loggedIn === false ? { signedIn: false } : null;
 }

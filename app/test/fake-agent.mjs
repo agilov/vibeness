@@ -1,6 +1,6 @@
 /**
  * An agent that speaks ACP and does what the message says:
- * `count <n> <ms>`, `ask`, `tool <name> <json>`, `context`, `remember`,
+ * `count <n> <ms>`, `ask`, `title <words>` (names the chat), `tool <name> <json>`, `context`, `remember`,
  * `storm <n>`, `env <name>…`, `crash`, `wants <tool>` (asks for a tool of Vibeness), `plan`, `edit <path>`, `run <command>`,
   * `codex <server> <tool>` (asks as Codex does),
  * `permit codex|edit|plan|command <path>` (asks as Codex or Claude Code does, before it does nothing),
@@ -124,6 +124,10 @@ async function turn(sessionId, prompt) {
     set.mode = rest[0];
     update(sessionId, { sessionUpdate: 'current_mode_update', currentModeId: set.mode });
     write('changed');
+  } else if (word === 'title') {
+    // As Claude Code and Codex do it, when their small model has thought of one.
+    update(sessionId, { sessionUpdate: 'session_info_update', title: rest.join(' ') });
+    write('named');
   } else if (word === 'remember') write(known[sessionId].join('|'));
   else if (word === 'env') write(rest.map((name) => process.env[name] ?? '-').join(' '));
   else if (word === 'session') write(JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), ...begun, codex: JSON.parse(process.env.CODEX_CONFIG ?? 'null'), mode: set.mode }));

@@ -5,6 +5,8 @@
  * What puts it there is the script that everybody can run on a server: https://vibeness.app/install.sh (apps/site/public). The server downloads
  * everything by itself, and nothing goes through this computer.
  */
+import type { LoginThere } from '../base/logins-there.ts';
+import type { Account } from '../sdk/types.ts';
 import type { Hosts } from './hosts.ts';
 import { checkRelayUrl, type OwnRelay } from './own-relay.ts';
 import { versionFor } from './published.ts';
@@ -50,7 +52,9 @@ export interface AgentThere {
   title: string;
   missing: boolean;
   /** Null: nobody knows. */
-  signedIn: boolean | null;
+  account: Account | null;
+  /** Null: the Vibeness there is from before, and cannot say which one it uses. */
+  login: LoginThere | null;
 }
 
 const HOME = '$HOME/.vibeness';

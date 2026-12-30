@@ -123,11 +123,15 @@ export function readFile(value: unknown, data: Buffer | null): { type: string; b
   return { type, bytes: data };
 }
 
+const account = fields({ signedIn: flag, name: maybe(line) });
+const there = fields({ login: orNull(one('computer', 'own', 'folder')), account: orNull(account), other: orNull(account), shared: list(fields({ id: name, name: line }), 100) });
 /** To the calls of the base. Those of features are read by their half in the window. */
 export const ANSWERS: Record<string, Read<unknown>> = {
   'chats.create': name,
   'chats.send': id,
   'chats.take': flag,
   'chats.remove': fields({ removed: flag, verdict: one('allow', 'ask', 'deny'), reasons: list(line, 100) }),
-  'agents.account': orNull(fields({ signedIn: flag, name: maybe(line) })),
+  'agents.account': orNull(account),
+  'agents.login': there,
+  'agents.use-login': there,
 };

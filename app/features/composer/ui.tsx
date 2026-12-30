@@ -1,7 +1,7 @@
 import { Button } from '@vibeness/ui';
 import { ArrowUp, Paperclip, Pencil, Plus, SlashSquare, Square, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
-import { AboveComposer, All, cell, CHIP, Composer, ComposerAction, ComposerCommand, ComposerFooter, ComposerMenu, ComposerPlace, feature, hostOf, isMac, isShortcut, keepInView, OF, shortcut, statusOf, useLive, usePopover, wordsOf, type AgentCommand, type Chat, type Draft, type Message, type NewChip } from '@vibeness/sdk/window/internal';
+import { AboveComposer, All, beginningOf, cell, CHIP, Composer, ComposerAction, ComposerCommand, ComposerFooter, ComposerMenu, ComposerPlace, feature, hostOf, isMac, isShortcut, keepInView, OF, shortcut, statusOf, useLive, usePopover, wordsOf, type AgentCommand, type Chat, type Draft, type Message, type NewChip } from '@vibeness/sdk/window/internal';
 import { BeforeSend, Pasted } from '@vibeness/sdk/window/preview';
 import { Editor, type Word } from './editor.ts';
 import { asBase64, readFiles } from './files.ts';
@@ -39,7 +39,7 @@ export default feature((v) => {
     if (!v.app.folder.get() && v.app.here.get() !== null) throw new Error('Nothing is known of this host yet. Wait until it is connected');
     const title = wordsOf({ parts: [{ type: 'text', text }], chips: chips.map((c) => (c.kind === 'file' ? { ...c, id: '' } : c)) });
     const own = v.app.draftOf(null);
-    const id = await v.base.call<string>('chats.create', { folder: v.app.folder.get(), title: title.replace(/\s+/g, ' ').trim().slice(0, 60), ...settings() });
+    const id = await v.base.call<string>('chats.create', { folder: v.app.folder.get(), title: beginningOf(title), ...settings() });
     v.app.login.set(null);
     if (v.app.chat.get() === null && v.app.profile.get() === profile) {
       // What was typed in the meantime is for the chat that has just begun.
@@ -110,6 +110,15 @@ export default feature((v) => {
     });
   };
 
+  const RENAME: OwnCommand = {
+    name: 'rename', about: 'Give this chat another name', hint: 'the new name',
+    run: async (rest, chat) => {
+      const title = rest.replace(/\s+/g, ' ').trim();
+      if (!title) throw new Error('Write the new name behind it: /rename Fix the cart');
+      await v.base.call('chats.rename', { chat, title });
+    },
+  };
+
   function useCommands(chat: Chat | null): OwnCommand[] {
     const agents = useLive(v.agents);
     const { agent } = useLive(v.app.start);
@@ -117,7 +126,9 @@ export default feature((v) => {
     const here = useLive(v.app.here);
     useLive(v.read(ComposerCommand));
     const theirs = chat && chat.commands.length > 0 ? chat.commands : ((agents.find((a) => a.id === (chat ? chat.agent : agent)) ?? agents[0])?.commands ?? []);
-    return [...theirs, ...(here === null ? ownCommands(theirs) : [])];
+    // The same for every agent and at once. Some have one of their own, which would only be heard of after an answer.
+    const others = chat ? theirs.filter((c) => c.name !== 'rename') : theirs;
+    return [...(chat ? [RENAME] : []), ...others, ...(here === null ? ownCommands([...others, RENAME]) : [])];
   }
 
   function useFiles(folder: string, here: string | null, query: string | null): string[] {

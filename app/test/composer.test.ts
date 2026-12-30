@@ -115,6 +115,30 @@ test('commands of the agent are offered with /, and only at the beginning', asyn
   await page.close();
 });
 
+test('a chat is called as its agent says, and /rename has the last word without asking it', async () => {
+  const { page, problems, field } = await open();
+  const side = page.locator('.side');
+  await field.fill('title Mend the cart');
+  await page.keyboard.press('Enter');
+  await side.getByText('Mend the cart', { exact: true }).waitFor();
+  const { chat } = await sent();
+  await until('the end', () => statusOf(chatOf(home(), chat)) === 'idle');
+  const { length } = chatOf(home(), chat).messages;
+  await field.click();
+  await page.keyboard.type('/renam');
+  await page.getByRole('listbox', { name: 'Commands' }).getByRole('option', { name: /rename/ }).waitFor();
+  await page.keyboard.press('Tab');
+  await page.getByText('the new name', { exact: true }).waitFor();
+  await page.keyboard.press('Enter');
+  await page.getByRole('alert').getByText('Write the new name behind it').waitFor();
+  await page.keyboard.type(' foo bar');
+  await page.keyboard.press('Enter');
+  await side.getByText('foo bar', { exact: true }).waitFor();
+  expect(chatOf(home(), chat).messages).toHaveLength(length);
+  expect(problems).toEqual([]);
+  await page.close();
+});
+
 test('lines, chips between words, moving and removing them, and what was pasted', async () => {
   const { page, problems, field } = await open();
   await field.click();

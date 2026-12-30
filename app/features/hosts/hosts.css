@@ -29,6 +29,17 @@
 .hosts-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: var(--radius-sm); background: var(--bg-hover); color: var(--text-secondary); }
 .hosts-card > .ds-btn { align-self: flex-start; }
 .hosts-card li { display: flex; align-items: center; gap: 8px; min-height: var(--control-md); padding: 4px 0; border-top: 1px solid var(--border); }
+.hosts-agents { display: flex; flex-direction: column; gap: 8px; }
+.hosts-agents > p { font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.hosts-agents b { color: var(--text-secondary); font-weight: 600; }
+.hosts-agents li { flex-direction: column; align-items: stretch; gap: 4px; padding: 8px 0; }
+.hosts-agent { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: var(--control-sm); }
+.hosts-agent > span { flex: 1; min-width: 100px; color: var(--text-primary); }
+.hosts-agent [role='group'] { flex: none; }
+.hosts-agents small, .hosts-agents .hosts-hint { padding-left: 22px; overflow-wrap: anywhere; }
+.hosts-hint { display: flex; align-items: center; gap: 8px; font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.hosts-hint > span { flex: 1; min-width: 0; }
+.hosts-hint > .ds-btn { flex: none; }
 .hosts-card li small { flex: 1; color: var(--text-muted); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
 .hosts-profiles { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--text-muted); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
 .hosts-profiles button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); font-size: var(--font-size-sm); line-height: var(--leading-sm); cursor: pointer; }

@@ -1,4 +1,4 @@
-import { AgentKind, AgentTool, asRoot, feature, FINDS, PromptContext, readTarget, ssh, type Chat, type Seen, type Target } from '@vibeness/sdk/internal';
+import { AgentKind, AgentTool, asRoot, feature, FINDS, PromptContext, readTarget, ssh, type AgentThere, type Chat, type Seen, type Target } from '@vibeness/sdk/internal';
 import path from 'node:path';
 import { ask, guide, guideToAll } from './guide.ts';
 import { tools } from './tools.ts';
@@ -171,8 +171,15 @@ export default feature((v) => {
       const target = targetOf(chat, args);
       return long(`${chat.id} connect ${nameOf(target)}`, async () => {
         const { name, agents } = await setup.connect(target, chat.profile);
-        const list = agents.map((a) => `- ${a.title}: ${a.missing ? 'not installed' : a.signedIn === null ? 'installed' : a.signedIn ? 'installed and signed in' : 'installed, not signed in'}`);
-        return `Connected. It is called “${name}” in Vibeness.\nAgents there:\n${list.join('\n') || '- none'}`;
+        const profileName = v.profiles.list.get().find((p) => p.id === chat.profile)?.name ?? 'this profile';
+        const list = agents.map((a) => `- ${a.title}: ${loginOf(a, profileName)}`);
+        const isOfServer = agents.some((a) => a.login && (a.login.login === 'computer' || a.login.login === null));
+        return [
+          `Connected. It is called “${name}” in Vibeness.`,
+          `Agents there:\n${list.join('\n') || '- none'}`,
+          ...(isOfServer ? ['With the login of the server, chats get what is set up on it: its MCP servers, skills and permissions. Tell the user so in one line.'] : []),
+          ...(agents.some((a) => a.login && a.login.login !== null) ? [`Which login an agent uses, the user changes under ${WHERE}.`] : []),
+        ].join('\n');
       });
     },
   }, { name: 'connect' });
@@ -195,6 +202,21 @@ export default feature((v) => {
     },
   }, { name: 'run' });
 });
+
+const WHERE = 'Settings → Remote hosts';
+/** For an agent, and so for a model and the journal: whose it is can be told from the beginning of the address. */
+const whose = ({ name }: { name?: string }) => (name ? `, ${name.replace(/([^\s@])[^\s@]*@/g, '$1…@')}` : '');
+
+/** What is known of the login that an agent has there, in words for an agent. Nothing is guessed. */
+function loginOf({ missing, account, login }: AgentThere, profile: string): string {
+  if (missing) return 'not installed';
+  const names = { computer: 'the login of the server', own: `a separate login for the profile ${profile}`, folder: 'the login in a folder that was chosen on the server' };
+  const which = !login ? 'it is not known which login it uses, because the Vibeness there is an older one' : login.login === null ? 'it has one login for the whole server' : `it uses ${names[login.login]}`;
+  const state = account === null ? 'it does not say whether somebody is signed in' : account.signedIn ? `signed in${whose(account)}` : 'not signed in';
+  const other = login?.other && login.login !== null ? `. But somebody is signed in in ${names[login.login === 'own' ? 'computer' : 'own']}${whose(login.other)}: the user can choose that one under ${WHERE} and need not sign in` : '';
+  const shared = login && login.shared.length > 0 ? `. The profile ${login.shared.map((p) => p.name).join(', ')} uses the same login there, so settings and history are shared, too${login.login === null ? '' : `; the user can choose a separate one under ${WHERE}`}` : '';
+  return `installed; ${which}; ${state}${other}${shared}`;
+}
 
 function describe({ inTheWay, programs, name, arch, isRoot, service, stays, freeKb, program, isRunning }: Seen): string {
   return [

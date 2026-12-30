@@ -5,7 +5,9 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import { isActive, type ChatSummary } from '../base/chat.ts';
+import type { LoginThere } from '../base/logins-there.ts';
 import type { Profile } from '../base/profiles.ts';
+import type { Account } from '../sdk/types.ts';
 import { cell, derived, type Cell } from '../kernel/cell.ts';
 import { headOf, sealedFiles } from '../program/releases.ts';
 import { checkUrl, type Address } from './dial.ts';
@@ -260,8 +262,10 @@ export class Hosts {
     for (let n = 0; n < 50 && listed().length === 0; n++) await new Promise((r) => setTimeout(r, 100));
     return Promise.all(
       listed().filter((a) => a.signIn).map(async (a) => {
-        const account = a.missing ? null : ((await this.call(id, 'agents.account', { agent: a.id }, profile).catch(() => null)) as { signedIn: boolean } | null);
-        return { title: a.title, missing: a.missing !== null, signedIn: account?.signedIn ?? null };
+        const ask = <T>(action: string) => this.call(id, action, { agent: a.id }, profile).catch(() => null) as Promise<T | null>;
+        const login = a.missing ? null : await ask<LoginThere>('agents.login');
+        const account = login ? login.account : a.missing ? null : await ask<Account>('agents.account');
+        return { title: a.title, missing: a.missing !== null, account, login };
       }),
     );
   }
