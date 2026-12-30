@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { buildRelease } from '../scripts/release.ts';
-import { startCore, accept, drop, PLAIN_SHELL, Remote, temp, until, writeFeature, openSettings, pickProfile } from './help.ts';
+import { startCore, accept, drop, PLAIN_SHELL, Remote, temp, until, writeFeature, openSettings, pickProfile, newLogin } from './help.ts';
 
 const SHOTS = process.env.SHOTS;
 const NAMES = ['SHELL', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CONFIG_DIR', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_HOME', 'FAKE_OLD', 'FAKE_AGY'];
@@ -32,7 +32,6 @@ beforeEach(async () => {
   running = await startCore({ release, home });
   ({ owner } = running);
   work = await owner.call<string>('profiles.add', { name: 'Work' });
-  for (const feature of ['claude', 'codex']) await owner.call('settings.set', { feature, name: 'login', value: 'own' }, work);
 });
 afterEach(async () => {
   for (const context of browser.contexts()) await context.close();
@@ -61,7 +60,7 @@ async function open() {
   await openSettings(page, 'Features');
   return { page, problems };
 }
-const row = (page: Page, id: string) => page.locator(`[data-feature=${id}]`).getByRole('group', { name: 'Login' });
+const row = (page: Page, id: string) => page.locator(`[data-feature=${id}]`).getByRole('group', { name: 'Login', exact: true });
 /** Its line, which says the most important and opens the rest. */
 const line = (page: Page, id: string) => page.locator(`[data-feature=${id}] .mgr-row`);
 const unfold = (page: Page, id: string) => page.locator(`[data-feature=${id}] [aria-expanded]`).first().click();
@@ -82,10 +81,8 @@ test('each agent says who is signed in, for each profile', async () => {
   expect(await account('codex', work)).toEqual({ signedIn: true, name: 'an API key' });
   writeFileSync(loginOf('codex'), 'ChatGPT');
   expect(await account('codex', work)).toEqual({ signedIn: true, name: 'ChatGPT' });
-  // A folder that the user has chosen, and one that is not chosen yet.
-  await owner.call('settings.set', { feature: 'claude', name: 'login', value: 'folder' }, work);
-  expect(await account('claude', work)).toBeNull();
-  await owner.call('settings.set', { feature: 'claude', name: 'path', value: home }, work);
+  // A folder that the user has chosen.
+  await newLogin(owner, 'claude', { profile: work, folder: home });
   expect(await account('claude', work)).toEqual({ signedIn: false });
   await expect(owner.call('agents.account', { agent: 'nobody.agent' })).rejects.toThrow('nobody');
   const project = new Remote(running.url, running.core.admit({ kind: 'project', folder: home }));
@@ -150,11 +147,67 @@ test('signing in from the page of features, in the login of the profile', async 
   await unfold(page, 'claude');
   await unfold(page, 'claude');
   await claude.getByText('Nobody is signed in').waitFor();
-  await owner.call('settings.set', { feature: 'claude', name: 'login', value: 'folder' }, work);
-  await claude.getByText('Not known whether somebody is signed in').waitFor();
-  await claude.getByRole('button', { name: 'Sign in' }).click();
-  await claude.getByRole('alert').getByText('The folder of the login is not chosen yet').waitFor();
+  const client = await owner.call<string>('logins.add', { feature: 'claude', name: 'Client' });
+  await owner.call('agents.account', { agent: 'claude.agent', login: client }, work);
+  writeFileSync(path.join(home, 'data/logins', client, 'login'), 'ann@client.example');
+  await page.locator('[data-feature=claude]').getByRole('group', { name: 'Login of this profile' }).getByRole('combobox').click();
+  await page.getByRole('option', { name: 'Client' }).click();
+  await claude.getByText('Signed in: ann@client.example').waitFor();
   expect(problems.filter((p) => !p.includes('500'))).toEqual([]);
+}, 40_000);
+
+test('the logins of a profile: one more, signing in to it, sharing, and which one new chats have', async () => {
+  const { page, problems } = await open();
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Profiles' }).click();
+  const claude = page.getByRole('group', { name: 'Logins of Claude Code' });
+  const login = (name: string) => claude.getByRole('listitem', { name: `Claude Code: ${name}` });
+  await login('Work').getByText('Not signed in').waitFor();
+  await claude.getByRole('button', { name: 'Add a login for Claude Code' }).click();
+  await page.getByRole('menuitem', { name: 'New login' }).click();
+  await claude.getByRole('textbox', { name: 'Name' }).fill('Client');
+  await claude.getByRole('button', { name: 'Add', exact: true }).click();
+  // The terminal has this login, and not the main one.
+  await login('Client').getByRole('button', { name: 'Sign in' }).click();
+  await page.locator('.xterm-rows').getByText('Who are you?').waitFor();
+  await page.keyboard.type('ann@client.example');
+  await page.keyboard.press('Enter');
+  await login('Client').getByText('ann@client.example · max').waitFor();
+  await login('Work').getByText('Not signed in').waitFor();
+  const uses = async () => (await owner.states())['base.logins'].uses[work].claude;
+  const { main, all } = await uses();
+  expect(all).toHaveLength(2);
+  await login('Client').getByRole('radio').click();
+  await until('the main one', async () => (await uses()).main === all[1]);
+  await shot(page, 'logins');
+  // That of the computer is shared by whoever takes it.
+  await claude.getByRole('button', { name: 'Add a login for Claude Code' }).click();
+  await page.getByRole('menuitem', { name: 'This computer' }).click();
+  await login('This computer').waitFor();
+  await login('This computer').getByRole('button', { name: 'More about' }).click();
+  expect(await login('This computer').getByRole('button', { name: 'Remove…' }).count()).toBe(0);
+  await login('This computer').getByRole('button', { name: 'Not in this profile' }).click();
+  await login('This computer').waitFor({ state: 'detached' });
+  await login('Work').getByRole('button', { name: 'More about' }).click();
+  await login('Work').getByRole('textbox').fill('Old work');
+  await login('Work').getByRole('button', { name: 'Rename' }).click();
+  await login('Old work').waitFor();
+  // Beside the message, too.
+  await page.getByRole('button', { name: 'Close the settings' }).click();
+  const agent = page.locator('.choices').getByRole('button', { name: /^Agent/ });
+  await agent.click();
+  await page.getByRole('menuitemradio', { name: 'Claude Code Old work' }).click();
+  await until('the first one again', async () => (await uses()).main === main);
+  await page.locator('.choices').getByRole('button', { name: 'Agent: Claude Code, Old work' }).waitFor();
+  await shot(page, 'chosen');
+  await openSettings(page, 'Profiles');
+  await login('Client').getByRole('button', { name: 'More about' }).click();
+  await login('Client').getByRole('button', { name: 'Remove…' }).click();
+  await login('Client').getByText('This cannot be undone').waitFor();
+  await shot(page, 'removing');
+  await login('Client').getByRole('button', { name: 'Remove', exact: true }).click();
+  await login('Client').waitFor({ state: 'detached' });
+  expect(existsSync(path.join(home, 'data/logins', all[1]))).toBe(false);
+  expect(problems).toEqual([]);
 }, 40_000);
 
 test('without the terminal, the command can be copied', async () => {

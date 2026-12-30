@@ -165,17 +165,19 @@ folder of another profile.
 | | For all profiles | For each profile |
 | --- | --- | --- |
 | Features | which are on, their code, the order of things | – |
-| Settings | what is a habit of the person | what belongs to an account, such as a login |
+| Settings | what is a habit of the person | what belongs to an account |
 | Data | `v.state`: notes | chats; `v.stateOf`: tasks |
-| Agents | which there are | login, offered models, what new chats begin with |
+| Agents | which there are, their logins | which logins it has, offered models, what new chats begin with |
 
 Features are the same everywhere, because habits belong to the person, and the person does not change with the profile.
 
 - **The core has no active profile.** Every chat names its own, every window is in one, and every call says which. So agents of two
   profiles work at the same time, and a task in the background cannot end up in the wrong one. A feature that starts a chat has
   to say where.
-- **The base does not know what a login is.** A feature with an agent turns its settings into variables (`AgentKind.env`). It gets a
-  private folder for each profile. Claude Code and Codex offer the login of the computer, one of the profile alone, or a folder.
+- **A login is a record of its own** (`base/logins.ts`, [ENTITIES](ENTITIES.md)): that of the computer, one in a folder that Vibeness keeps, or one in a
+  folder of the user. A profile points at any number of them, and one is the main one. A chat remembers which it was begun with (`loginId`).
+- **The base does not know how an agent uses it.** The feature turns the kind and the folder into variables (`AgentKind.env`), as before, so
+  features of the user stay as they are. An agent takes part if it has `AgentKind.login` and no setting `login` of its own.
 - Null in these variables takes one away, or a key in the environment of the computer would win over the login of the profile.
   The program does that, so it is part of its protocol.
 - **An agent gets the variables of all agents**, because one may start another. If one of them cannot say its own, nothing starts.
@@ -184,23 +186,22 @@ Features are the same everywhere, because habits belong to the person, and the p
   not to use it (`CLAUDE_CODE_EXECUTABLE`, `CODEX_PATH`). So a chat and a terminal have the same version. If it is too old, the chat says so.
 - **Vibeness never reads a login.** It says which folder an agent is to use and asks the agent who is signed in. The agent signs in by itself, in its own
   way, and keeps what it gets. No token is read, copied, sent to a host or moved with a chat.
-- **Signing in:** the feature of an agent says how (`signIn`) and who is there (`account`). The page of features shows it for the profile
-  of the window, and has the command typed into a shell. It knows no agent by name. Without the terminal, it shows the command.
+- **Signing in:** the feature of an agent says how (`signIn`) and who is there (`account`). The page of features shows it for the main login of
+  the profile, that of profiles for each one, and has the command typed into a shell. It knows no agent by name. Without the terminal, it shows the command.
 - What an agent offers (models, commands) is asked for before the first chat: a session is opened, nothing is said, and the process
   ends (`base/probe.ts`).
 - An agent without `env` has one login for all profiles, and the window says so. Antigravity is one: it uses the keychain.
-- **Another login begins with the next process.** The session is then unknown there; the agent begins anew, and the window says so.
+- **Another main login is for new chats.** If the login of a chat is removed, the chat goes on with the main one. Its session is unknown there;
+  the agent begins anew, and the window says so.
 - What new chats begin with (agent, model, effort) is kept in the profile and holds for tasks, too. The mode of the profile
   is only for chats that the owner starts, and not for those of a page.
-- **A new profile takes over nothing.** Its agents are signed in and set up anew: `"added"` in the declaration of a setting is what it is
-  in profiles other than the first, and for Claude Code and Codex that is a login of the profile alone. Whoever wants the same login chooses the
-  same folder, or signs in to the same account.
-- One login for each agent in a profile. A second account is a second profile.
+- **A new profile takes over nothing.** Each of its agents begins with a new login; whoever wants one that is there adds it. `"added"` in the
+  declaration of a setting is what it is in profiles other than the first.
 - A panel sees one profile, and cannot ask for another.
 
 What an agent keeps in its own folder (skills, MCP servers, `CLAUDE.md`) is its own; Vibeness does not write there.
 
-Removing a profile takes its chats, shells, settings and the logins kept in it; a task in progress forbids it, and the first profile stays.
+Removing a profile takes its chats, shells and settings, and its logins stay; a task in progress forbids it, and the first profile stays.
 
 ## Loading
 
@@ -236,7 +237,9 @@ decides, and every window follows its list with its own `sync`.
   files/<id>/             files of a feature that are not data (`v.folder`), such as working copies
   data/profiles.json      profiles and settings; put aside when it is damaged
   data/secrets.json       secrets, readable only for the user
-  data/profiles/<id>/     features/ (states of this profile)  private/<feature>/ (its login)
+  data/logins.json        logins, and which profile has which; put aside when it is damaged
+  data/logins/<id>/       what an agent keeps for one of them
+  data/profiles/<id>/     features/ (states of this profile)  private/<feature>/ (the login that came with it)
   cache/<hash>/           features that were built here
 <project>/.vibeness/features/<id>/          of the project, committed
 <project>/.vibeness/local/features/<id>/    of one person: git does not see `local/`, by a file in it

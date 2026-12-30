@@ -153,6 +153,13 @@ export async function startCore({ release, home, ...options }: { release: string
 
 export const infoOf = async (owner: Remote, id: string) => ((await owner.states())['base.features'] as FeatureInfo[]).find((f) => f.id === id);
 
+/** Another login for an agent, which becomes the main one of the profile. Without a folder, Vibeness keeps it. */
+export async function newLogin(owner: Remote, feature: string, { profile = 'default', name = 'Another', folder }: { profile?: string; name?: string; folder?: string } = {}): Promise<string> {
+  const id = await owner.call<string>('logins.add', { feature, name, folder });
+  await owner.call('logins.use', { id, profile, as: 'main' });
+  return id;
+}
+
 /** What the button does: approves the version that the window shows. */
 export async function accept(owner: Remote, id: string): Promise<void> {
   const { origin, offered } = await until(`${id} to be offered`, () => infoOf(owner, id));

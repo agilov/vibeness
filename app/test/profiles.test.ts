@@ -4,7 +4,7 @@ import path from 'node:path';
 import { buildRelease } from '../scripts/release.ts';
 import { statusOf } from '../src/base/chat.ts';
 import { Program } from '../src/program/program.ts';
-import { accept, AGENT, chatOf, drop, freePort, Remote, repository, startCore, temp, textOf, until, writeFeature } from './help.ts';
+import { accept, AGENT, chatOf, drop, freePort, Remote, repository, startCore, temp, textOf, until, writeFeature, newLogin } from './help.ts';
 
 let folder: string;
 let release: string;
@@ -52,7 +52,6 @@ test('agents of two profiles run side by side, each with its login', async () =>
   await program.start();
   const owner = new Remote(program.url, program.token);
   const work = await owner.call<string>('profiles.add', { name: 'Work' });
-  await owner.call('settings.set', { feature: 'claude', name: 'login', value: 'own' }, work);
   const asked = 'env CLAUDE_CONFIG_DIR ANTHROPIC_API_KEY OPENAI_API_KEY';
   const [mine, works] = await Promise.all([say(owner, asked, {}), say(owner, asked, { profile: work })]);
   expect(mine.answer).toBe('- of the computer of the computer too');
@@ -61,13 +60,11 @@ test('agents of two profiles run side by side, each with its login', async () =>
   expect(works.answer).toBe(`${own} - -`);
   expect(statSync(own).mode & 0o777).toBe(0o700);
   // A folder the user has chosen. The usual one is the same as no variable at all.
-  await owner.call('settings.set', { feature: 'claude', name: 'login', value: 'folder' }, work);
-  expect((await say(owner, asked, { profile: work })).error).toContain('Claude Code: The folder of the login is not chosen yet');
-  await owner.call('settings.set', { feature: 'claude', name: 'path', value: home }, work);
+  await newLogin(owner, 'claude', { profile: work, folder: home });
   expect((await say(owner, asked, { profile: work })).answer).toBe(`${home} - -`);
   const usual = path.join(process.env.HOME!, '.claude');
   if (!existsSync(usual)) return;
-  await owner.call('settings.set', { feature: 'claude', name: 'path', value: '~/.claude' }, work);
+  await newLogin(owner, 'claude', { profile: work, folder: '~/.claude' });
   expect((await say(owner, asked, { profile: work })).answer).toBe('- - -');
 }, 20_000);
 
@@ -108,15 +105,13 @@ test('settings: declared by the feature, kept by profile, secrets only in the co
   for (const [name, value] of [['login', 'three'], ['loud', 'yes'], ['key', 5]] as const) await expect(set(name, value)).rejects.toThrow('cannot be set');
   await expect(set('unknown', 'x')).rejects.toThrow('no setting');
   await expect(set('login', 'two', 'nowhere')).rejects.toThrow('no profile');
-  await expect(owner.call('settings.set', { feature: 'claude', name: 'path', value: '/not/there' })).rejects.toThrow('no folder');
   const project = new Remote(url, core.admit({ kind: 'project', folder: home }));
   await expect(project.call('settings.set', { feature: 'mine', name: 'loud', value: false })).rejects.toThrow('owner');
 
   // A new one takes over nothing, and its agents have logins of their own.
   const next = await owner.call<string>('profiles.add', { name: 'Next' });
   const now = await owner.states();
-  expect(now[`base.settings@${next}`]).toMatchObject({ mine: { login: 'one', key: false }, claude: { login: 'own' }, codex: { login: 'own' } });
-  expect(now['base.settings'].claude.login).toBe('computer');
+  expect(now[`base.settings@${next}`]).toMatchObject({ mine: { login: 'one', key: false } });
   await expect(project.call('folders.pick', {})).rejects.toThrow();
 
   // They outlive the core, and the feature being off.

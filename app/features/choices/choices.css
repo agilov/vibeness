@@ -371,3 +371,6 @@
 .choices-mode small { color: var(--text-muted); font-size: var(--font-size-xs); line-height: var(--leading-xs); white-space: normal; }
 .choices-error, .choices-none { padding: 6px 10px; color: var(--text-muted); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
 .choices-error { color: var(--danger); }
+/* A name of the user, of any length. */
+.vn-md-row-name:has(+ .choices-login) { flex: none; }
+.vn-dual-picker .choices-login { flex: 0 1 auto; min-width: 0; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

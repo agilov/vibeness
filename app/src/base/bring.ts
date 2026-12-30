@@ -40,6 +40,8 @@ export interface BroughtChat {
   at: number;
   /** May be one that is not there: such a chat can be read. */
   agent?: string;
+  /** The login that has the conversation, see `logins.ts`. */
+  loginId?: string;
   wants?: Record<string, string>;
   /** Who has begun it, if not the owner. Its agent stays as limited as it was. */
   from?: Origin;
@@ -109,7 +111,7 @@ export function* journalOf(chat: BroughtChat, id: string, keep: (chip: NewChip) 
     };
   };
   const { folder, title, agent, profile, from, wants = {}, session, turns, subagents = [], usage } = chat;
-  yield line(chat.at, { type: 'created', id, folder, title, agent, profile, from }, ...Object.entries(wants).map(([option, value]): ChatEvent => ({ type: 'want', option, value })));
+  yield line(chat.at, { type: 'created', id, folder, title, agent, profile, from, loginId: chat.loginId }, ...Object.entries(wants).map(([option, value]): ChatEvent => ({ type: 'want', option, value })));
   yield line(chat.at, { type: 'start', run: 'elsewhere' }, { type: 'ready' }, ...(session === undefined ? [] : [chat.copy ? ({ type: 'copy', of: session } as const) : ({ type: 'session', id: session } as const)]));
   // Before the calls that have started them.
   for (const s of subagents) yield line(s.at, { type: 'subagent', id: s.id, parent: s.parent, title: s.title, state: 'running' });

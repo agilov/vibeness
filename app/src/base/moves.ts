@@ -35,7 +35,10 @@ export interface MovesOptions {
 export type Settle = (offer: { title: string; folder: string; agent: string | null; login: string | null; profile: string; from: Origin | null }) => {
   profile: string;
   from: Origin | null;
+  /** The folder, if no login here is in it. */
   login?: string;
+  /** The one here that is in this folder. */
+  loginId?: string;
 };
 
 const LINK = /^vibeness:\/\/move\/([\w-]{22})$/;
@@ -199,11 +202,11 @@ export class Moves {
     if (created?.type !== 'created' || created.id !== chat) throw new Error('This chat cannot be read');
     // What it is now, and not what the offer says of it. Its limits begin anew with it.
     const { title, folder: works, agent, from: origin } = lines.reduce(replay, EMPTY);
-    const { login, ...settled } = settle({ title, folder: works, agent, login: offer.login, profile: offer.profile, from: origin });
-    Object.assign(created, { login: undefined }, settled);
+    const { login, loginId, ...settled } = settle({ title, folder: works, agent, login: offer.login, profile: offer.profile, from: origin });
+    Object.assign(created, { login: undefined, loginId: undefined }, settled);
     // It belongs to the agent that goes on, and that may have come later.
     const last = lines.flatMap((l) => l.events).findLast((e) => e.type === 'agent') ?? created;
-    Object.assign(last, { login });
+    Object.assign(last, { login, loginId });
     for (const line of lines) line.events = line.events.filter((e) => e.type !== 'trusted');
     // What was sent to agents that are gone holds keys that open nothing any more.
     for (const { events } of lines) for (const event of events) if (event.type === 'out') event.line = '';

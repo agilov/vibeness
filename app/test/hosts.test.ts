@@ -14,7 +14,7 @@ import { Program } from '../src/program/program.ts';
 import { publicOf, seal } from '../src/program/releases.ts';
 import { PROTOCOL } from '../src/program/messages.ts';
 import { startCloud } from './cloud.ts';
-import { AGENT, chatOf, drop, freePort, linesOf, Remote, repository, startCore, temp, textOf, until } from './help.ts';
+import { AGENT, chatOf, drop, freePort, linesOf, Remote, repository, startCore, temp, textOf, until, newLogin } from './help.ts';
 import { oldDevice, oldHost, type OldEnd } from './hosts-old.ts';
 
 const newKey = () => generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }) as string;
@@ -228,14 +228,14 @@ test('no key of a host leaves the core, and a server is told no login or secret'
   const identity = JSON.parse(readFileSync(path.join(here.home, 'data/identity.json'), 'utf8'));
   expect(statSync(path.join(here.home, 'data/identity.json')).mode & 0o077).toBe(0);
   for (const secret of [identity.sign.secret, identity.seal.secret, identity.seal.key, kept.address.key]) expect(all).not.toContain(secret);
-  await owner.call('settings.set', { feature: 'claude', name: 'login', value: 'own' });
+  await newLogin(owner, 'claude');
   await owner.call('settings.set', { feature: 'agents', name: 'x', value: 'y' }).catch(() => {});
   const profile = await owner.call<string>('profiles.add', { name: 'Work', folder: here.home });
-  await owner.call('settings.set', { feature: 'claude', name: 'login', value: 'own' }, profile);
   await owner.call('hosts.assign', { id, profiles: ['default', profile] });
   await owner.online(id);
   const files = JSON.parse(readFileSync(path.join(server.home, 'data/profiles.json'), 'utf8'));
   expect(files.settings).toEqual({});
+  expect(readFileSync(path.join(server.home, 'data/logins.json'), 'utf8')).not.toContain('Another');
   expect(files.profiles.map((p: any) => [p.id, p.name, p.folder])).toEqual([['default', 'Personal', server.project], [profile, 'Work', server.project]]);
 }, 20_000);
 

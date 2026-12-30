@@ -8,6 +8,7 @@ import type { AgentInfo } from '../base/core.ts';
 import type { Client } from '../base/clients.ts';
 import type { FeatureInfo } from '../base/features.ts';
 import type { Profile, Settings } from '../base/profiles.ts';
+import type { Login, Uses } from '../base/logins.ts';
 import type { CloudState } from '../hosts/cloud.ts';
 import type { HostInfo } from '../hosts/hosts.ts';
 import type { Cell, Readable } from '../kernel/cell.ts';
@@ -38,6 +39,17 @@ export interface Room {
   features: string[];
 }
 
+/** See docs/ENTITIES.md. */
+export interface LoginInfo extends Omit<Login, 'at'> {
+  /** If it is one of the user. */
+  folder: string | null;
+}
+export interface LoginsInfo {
+  logins: LoginInfo[];
+  /** By profile and feature. */
+  uses: Record<string, Record<string, Uses>>;
+}
+
 export interface WindowApi extends Omit<open.WindowApi, 'call' | 'chats' | 'app' | 'client' | 'profiles' | 'agents'> {
   /**
    * With `"hosts": "there"` in `feature.json`, that is the half in the core where the window is (`v.app.here`); the same holds
@@ -63,6 +75,8 @@ export interface WindowApi extends Omit<open.WindowApi, 'call' | 'chats' | 'app'
     hosts: Readable<HostInfo[]>;
     /** Also those of the other profiles, for whoever changes that. */
     allHosts: Readable<HostInfo[]>;
+    /** The logins of agents at this computer, and which profile has which. Nothing in a page. */
+    logins: Readable<LoginsInfo | undefined>;
     /** The account at Vibeness Cloud, through which they are reached. */
     cloud: Readable<CloudState | undefined>;
     /** Chats that are being moved to another core. They take no messages. */
@@ -131,5 +145,7 @@ export const ComposerCommand = known<Adds<typeof open.ComposerCommand>, MapOf<Ad
 export const Card = known<Adds<typeof open.Card>, MapOf<Adds<typeof open.Card>>>(open.Card);
 type InOpenChat = ComponentType<{ chat: Chat }>;
 export const Banner = known<InOpenChat, ListOf<InOpenChat>>(open.Banner);
-export const Shell = known<Adds<typeof open.Shell>, Entry<Adds<typeof open.Shell>> | null>(open.Shell);
+/** `login`: the shell has this one instead of the main one of its agent. */
+type Runs = { run(command: string, login?: string): Promise<void> };
+export const Shell = known<Runs, Entry<Runs> | null>(open.Shell);
 export const Log = known<Adds<typeof open.Log>, Entry<Adds<typeof open.Log>> | null>(open.Log);

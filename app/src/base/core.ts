@@ -35,6 +35,7 @@ import { mayWrite, OWNER, seesChat, seesFolder, startsIn, type Client } from './
 import { Features, type FeatureInfo, type Origin, type Place, type Resolved } from './features.ts';
 import { Terminals } from './terminals.ts';
 import { probe } from './probe.ts';
+import { Logins } from './logins.ts';
 import { FIRST, Profiles, type Profile, type Settings } from './profiles.ts';
 
 export interface CoreOptions {
@@ -156,6 +157,7 @@ export class Core {
   private readonly moves: Moves;
   readonly features: Features;
   readonly profiles: Profiles;
+  readonly logins: Logins;
   /** Of the owner. */
   get token(): string {
     return this.options.token;
@@ -209,6 +211,7 @@ export class Core {
     this.points.choices.set(this.features.choices.get());
     this.features.choices.subscribe(() => this.points.choices.set(this.features.choices.get()));
     this.profiles = new Profiles(options.home, options.serve?.folder);
+    this.logins = new Logins(options.home);
     this.chats = new Chats({
       folder: path.join(options.home, 'data', 'chats'),
       agents: options.agents,
@@ -228,10 +231,10 @@ export class Core {
         const { verdict, reasons } = await this.points.read(CanRemoveChat).get()(summaryOf(chat));
         return verdict === 'allow' ? null : reasons.join(' ');
       },
-      loginOf: ({ agent, login, profile }) => login ?? this.loginFolder(agent, profile),
+      loginOf: ({ agent, login, loginId, profile }) => login ?? this.loginFolder(agent, profile, loginId),
       nameOf: (profile) => this.profiles.get(profile).name,
     });
-    this.terminals = new Terminals(options.agents, (profile) => this.loginsOf(profile));
+    this.terminals = new Terminals(options.agents, (profile, login) => this.loginsOf(profile, login === undefined ? undefined : { feature: this.logins.get(login).feature, id: login }));
     const folder = path.join(options.home, 'data');
     const identity = options.hosts || options.serve ? identityIn(folder) : null;
     this.cloud = identity && new Cloud({
@@ -275,7 +278,7 @@ export class Core {
   private async commandFor(chat: Chat): Promise<{ command: AgentCommand; mode?: string }> {
     this.profiles.get(chat.profile);
     const { args, env, ...command } = await this.commandOf(chat.agent);
-    const logins = { ...(await this.loginsOf(chat.profile)), ...(chat.login !== null && this.kindOf(chat.agent).value.login?.env(chat.login)) };
+    const logins = { ...(await this.loginsOf(chat.profile, { feature: this.kindOf(chat.agent).feature, id: chat.loginId })), ...(chat.login !== null && this.kindOf(chat.agent).value.login?.env(chat.login)) };
     const cwd = existsSync(chat.folder) ? chat.folder : this.options.home;
     if (!chat.from) return { command: { ...command, args, env: { ...logins, ...env }, cwd } };
     const { title, careful } = this.kindOf(chat.agent).value;
@@ -329,13 +332,13 @@ export class Core {
 
   /**
    * The variables of all agents, because one may start another. If one cannot say its own, nothing starts: it would
-   * have the login of another profile.
+   * have the login of another profile. They are the main ones of the profile, but for `other`, that of a chat.
    */
-  private async loginsOf(profile: string): Promise<Record<string, string | null>> {
+  private async loginsOf(profile: string, other?: { feature: string; id: string | null }): Promise<Record<string, string | null>> {
     const env: Record<string, string | null> = {};
     for (const { feature, value } of this.points.read(AgentKind).get().values()) {
       try {
-        Object.assign(env, await answered(value.title, () => value.env?.(this.loginOf(feature, profile))));
+        Object.assign(env, await answered(value.title, () => value.env?.(this.loginOf(feature, profile, feature === other?.feature ? other.id : undefined))));
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         throw new Error(reason.startsWith(`${value.title}: `) ? reason : `${value.title}: ${reason}`);
@@ -345,9 +348,9 @@ export class Core {
   }
 
   /** Null: this agent has the same login everywhere, or nobody knows which. */
-  private loginFolder(agent: string | null, profile: string): string | null {
+  private loginFolder(agent: string | null, profile: string, id?: string | null): string | null {
     const { feature, value } = this.kindOf(agent);
-    return value.login?.folder(this.loginOf(feature, profile)) ?? null;
+    return value.login?.folder(this.loginOf(feature, profile, id)) ?? null;
   }
 
   /** A chat from another core goes on with the login it had, or not at all: its session is known only there. */
@@ -355,18 +358,44 @@ export class Core {
     return ({ title, folder, agent, login, profile: name, from }) => {
       if (!seesFolder(client, folder)) throw new Refused(403, `“${title}” works in ${folder}, which is not in this project`);
       if (agent !== null && !this.points.read(AgentKind).get().has(agent)) throw new Refused(409, `The agent of this chat (${agent}) is not here. Turn it on first`);
-      const has = (id: string) => isSameFolder(this.loginFolder(agent, id), login);
+      // Any of its logins, the main one first.
+      const { feature } = agent === null ? { feature: null } : this.kindOf(agent);
+      const idIn = (id: string) => (feature !== null && this.hasLogins(feature) ? [this.logins.of(id, feature), ...this.logins.allOf(id, feature)].find((l) => attempt(() => isSameFolder(this.loginFolder(agent, id, l.id), login)))?.id : undefined);
+      const has = (id: string) => idIn(id) !== undefined || isSameFolder(this.loginFolder(agent, id), login);
       const isSame = login === null || has(profile);
+      const loginId = isSame ? (login === null ? this.mainOf(agent, profile) : idIn(profile)) : undefined;
       // What a page has begun may have been written by anybody, and in a page anybody may go on with it.
-      if (client.kind === 'project') return { profile, from: client.answers ? from : { kind: 'page' }, ...(!isSame && { login: login! }) };
-      if (isSame) return { profile, from };
+      if (client.kind === 'project') return { profile, from: client.answers ? from : { kind: 'page' }, ...(isSame ? { loginId } : { login: login! }) };
+      if (isSame) return { profile, from, loginId };
       const other = this.profiles.list.get().find((p) => attempt(() => has(p.id)));
       throw new Refused(409, other ? `This chat has the login of the profile ${other.name}. Go there and paste the link again` : `No profile has the login of this chat (${login}, “${name}”). Set this folder as the login of its agent in a profile, and paste the link again`);
     };
   }
 
-  private loginOf(feature: string, profile: string): LoginOf {
-    const { profiles } = this;
+  /** Its agent can keep logins apart, and does not do that with settings of its own, as copies from before and features of the user may. */
+  private hasLogins(feature: string): boolean {
+    return [...this.points.read(AgentKind).get().values()].some((entry) => entry.feature === feature && entry.value.login !== undefined) && !this.resolved.get(feature)?.info.settings.some((s) => s.id === 'login');
+  }
+
+  /** Every profile has one for each agent, also a profile or an agent that has just come. */
+  private adoptLogins(): void {
+    const features = new Set([...this.points.read(AgentKind).get().values()].map((entry) => entry.feature).filter((feature) => this.hasLogins(feature)));
+    for (const feature of features) for (const profile of this.profiles.list.get()) this.logins.adopt(feature, profile, this.profiles.rawOf(profile.id, feature));
+  }
+
+  /** What a chat remembers that begins now. */
+  private mainOf(agent: string | null | undefined, profile: string): string | undefined {
+    const kind = this.points.read(AgentKind).get().get(agent ?? '');
+    return kind && this.hasLogins(kind.feature) ? this.logins.of(profile, kind.feature).id : undefined;
+  }
+
+  /** `id`: that of a chat, which may have come before there were any (null). Without one, the main one. */
+  private loginOf(feature: string, profile: string, id?: string | null): LoginOf {
+    const { profiles, logins } = this;
+    if (this.hasLogins(feature)) {
+      const login = logins.of(profile, feature, id);
+      return { settings: { ...this.settingsOf(feature, profile), login: login.kind, path: login.kind === 'folder' ? login.at : '' }, get folder() { return logins.folderOf(login); } };
+    }
     return { settings: this.settingsOf(feature, profile), get folder() { return profiles.privateFolder(profile, feature); } };
   }
 
@@ -431,9 +460,10 @@ export class Core {
     const key = `${profile} ${agent}`;
     let asked = this.asked.get(key);
     if (!asked) {
+      const loginId = this.mainOf(agent, profile) ?? null;
       asked = Promise.all([this.commandOf(agent), this.loginsOf(profile)])
         .then(([command, logins]) => probe(this.options.agents, { ...command, cwd: this.options.home, env: { ...logins, ...command.env } }, 60_000))
-        .then((chat) => this.keepOffer({ ...chat, agent, profile }))
+        .then((chat) => this.keepOffer({ ...chat, agent, profile, loginId }))
         .finally(() => this.asked.delete(key));
       this.asked.set(key, asked);
     }
@@ -442,18 +472,34 @@ export class Core {
 
   private offerOf = (profile: string, agent: string | undefined): Offer => ({ ...NOTHING, ...this.offers.get()[profile]?.[agent ?? ''] });
 
-  private keepOffer({ agent, profile, options, commands }: Chat): void {
+  private keepOffer({ agent, profile, loginId, options, commands }: Chat): void {
     const id = agent ?? this.agents.get()[0]?.id;
     if (!id) return;
+    // Another account may have other models, and new chats have the main one.
+    const main = this.mainOf(id, profile);
+    if (main !== undefined && this.logins.of(profile, this.kindOf(id).feature, loginId).id !== main) return;
     const before = this.offerOf(profile, id);
     // One comes after the other.
     const known: Offer = { options: options.length > 0 ? options.map(({ refused: _, ...option }) => ({ ...option })) : before.options, commands: commands.length > 0 ? commands : before.commands };
     const offers = this.offers.get();
     if (JSON.stringify(before) === JSON.stringify(known)) return;
-    const next = { ...offers, [profile]: { ...offers[profile], [id]: known } };
+    this.saveOffers({ ...offers, [profile]: { ...offers[profile], [id]: known } });
+  }
+
+  private saveOffers(next: Offers): void {
     writeFileSync(`${this.offersFile}.tmp`, JSON.stringify(next));
     renameSync(`${this.offersFile}.tmp`, this.offersFile);
     this.offers.set(next);
+  }
+
+  /** Whatever changes the main login of a profile. The next one may offer something else, so it is asked again. */
+  private withLogins(change: () => void): void {
+    const mains = () => new Map(this.profiles.list.get().flatMap(({ id }) => [...this.points.read(AgentKind).get().keys()].map((agent) => [`${id} ${agent}`, this.mainOf(agent, id)] as const)));
+    const before = mains();
+    change();
+    const now = mains();
+    const offers = Object.fromEntries(Object.entries(this.offers.get()).map(([profile, of]) => [profile, Object.fromEntries(Object.entries(of).filter(([agent]) => before.get(`${profile} ${agent}`) === now.get(`${profile} ${agent}`)))]));
+    if (JSON.stringify(offers) !== JSON.stringify(this.offers.get())) this.saveOffers(offers);
   }
 
   /** What is not said comes from the profile, as far as this client may choose it. */
@@ -468,7 +514,7 @@ export class Core {
     if (!Object.entries(wants ?? {}).every(may)) throw new Refused(403, 'Only the owner chooses that');
     // Whatever a page says about itself: only the owner makes a chat for somebody else.
     const origin = client.kind === 'owner' ? from : client.kind === 'project' && !client.answers ? ({ kind: 'page' } as const) : undefined;
-    return this.chats.create({ profile, folder, title, call, from: origin, agent: id, wants: wants ?? Object.fromEntries(Object.entries(kept[id ?? ''] ?? {}).filter(may)) });
+    return this.chats.create({ profile, folder, title, call, from: origin, agent: id, loginId: this.mainOf(id, profile), wants: wants ?? Object.fromEntries(Object.entries(kept[id ?? ''] ?? {}).filter(may)) });
   }
 
   /** One of each for every profile, also for those that are added later. */
@@ -504,10 +550,16 @@ export class Core {
   async start(): Promise<void> {
     this.readAnswers();
     this.profiles.open();
+    this.logins.open();
     this.offers.set(this.readOffers());
     this.moves.open();
     this.chats.open();
-    this.points.read(AgentKind).subscribe(() => void this.lookAtAgents());
+    this.points.read(AgentKind).subscribe(() => {
+      this.adoptLogins();
+      void this.lookAtAgents();
+    });
+    this.profiles.list.subscribe(() => this.adoptLogins());
+    this.adoptLogins();
     void this.lookAtAgents();
     // Before the features: whoever has an order of the chats needs those of the hosts, too.
     this.hosts?.open();
@@ -681,7 +733,7 @@ export class Core {
         leave: (chat) => chats.leave(chat),
         bring: async (chat) => {
           this.profiles.get(chat.profile);
-          return chats.bring(chat);
+          return chats.bring({ ...chat, loginId: this.mainOf(chat.agent, chat.profile) });
         },
       },
       hosts: {
@@ -808,7 +860,7 @@ export class Core {
     chat<{ chat: string; agent: string }>('change-agent', ({ chat, agent }) => {
       const { value } = this.kindOf(agent);
       if (this.chats.get(chat).from && !value.careful) throw new Refused(403, `${value.title} cannot be told to ask before it does something, so a page cannot use it`);
-      return this.chats.changeAgent(chat, agent);
+      return this.chats.changeAgent(chat, agent, this.mainOf(agent, this.chats.get(chat).profile));
     });
     chat<{ chat: string; message: string }>('take', ({ chat, message }) => this.chats.takeBack(chat, message));
     chat<{ chat: string; message: string }>('now', ({ chat, message }) => this.chats.sendNow(chat, message));
@@ -862,13 +914,13 @@ export class Core {
     this.offer(null, 'base.look', { feature: null, run: () => this.lookAtAgents() });
     this.offer(null, 'agents.account', {
       feature: null,
-      run: ({ agent }: { agent: string }, client, profile) => {
+      run: ({ agent, login }: { agent: string; login?: string }, client, profile) => {
         // A page whose scripts may use the agent anyway hears whether, and not who.
         const isTrusted = client.kind === 'project' && client.answers === true;
         if (client.kind !== 'owner' && !isTrusted) throw new Refused(403, 'Only in the window of the owner');
         const { feature, value } = this.kindOf(agent);
         // One that fails or is late does not know, such as while the folder of the login is not chosen.
-        const account = within(10_000, Promise.resolve().then(() => value.account?.(this.loginOf(feature, profile)))).catch(() => null);
+        const account = within(10_000, Promise.resolve().then(() => value.account?.(this.loginOf(feature, profile, isTrusted ? undefined : login)))).catch(() => null);
         return isTrusted ? account.then((known) => known && { signedIn: known.signedIn }) : account;
       },
     });
@@ -945,18 +997,46 @@ export class Core {
       const said = await Promise.all(chats.map((c) => this.points.read(CanRemoveChat).get()(c)));
       const denied = said.flatMap((s, i) => (s.verdict === 'deny' ? [`${chats[i]!.title}: ${s.reasons.join(' ')}`] : []));
       if (denied.length > 0) return { removed: false, reasons: ['Something in it has to be finished first.', ...denied], denied: true };
-      const goes = [chats.length === 1 ? '1 chat' : chats.length > 1 ? `${chats.length} chats` : null, 'the logins kept in it'].filter(Boolean).join(' and ');
-      if (!sure) return { removed: false, reasons: [`${name} is removed with ${goes}. This cannot be undone.`] };
+      const goes = [chats.length === 1 ? '1 chat' : chats.length > 1 ? `${chats.length} chats` : null, 'its settings'].filter(Boolean).join(' and ');
+      if (!sure) return { removed: false, reasons: [`${name} is removed with ${goes}. This cannot be undone. Its logins stay.`] };
       for (const { id: chat } of chats) {
         this.moves.keep(chat);
         await this.chats.remove(chat);
       }
       await this.terminals.closeAll(id);
       await this.hosts?.leave(id);
-      this.profiles.remove(id);
+      this.profiles.remove(id, this.logins.isKept);
+      this.logins.leave(id);
       return { removed: true, reasons: [] };
     });
     owner<{ id: string } & Parameters<Profiles['change']>[1]>('profiles.change', ({ id, ...change }) => this.profiles.change(id, change));
+    this.share(null, 'base.logins', {
+      cell: derived(() => {
+        const { logins, uses } = this.logins.state.get();
+        return { logins: logins.map(({ at, ...login }) => ({ ...login, folder: login.kind === 'folder' ? at : null })), uses };
+      }) as Cell<any>,
+      feature: null, onlyWindow: true, view: (value) => value,
+    });
+    owner<{ feature: string; name: string; folder?: string }>('logins.add', ({ feature, name, folder }) => {
+      if (!this.hasLogins(feature)) throw new Refused(400, 'This agent cannot keep logins apart');
+      return this.logins.add({ feature, name, folder });
+    });
+    owner<{ id: string; name: string }>('logins.rename', ({ id, name }) => this.logins.rename(id, name));
+    owner<{ id: string; profile: string; as: 'main' | 'more' | null }>('logins.use', ({ id, profile, as }) => this.withLogins(() => this.logins.use(profile, id, as)));
+    owner<{ id: string; sure?: boolean }>('logins.remove', ({ id, sure }) => {
+      const { name, kind, feature } = this.logins.get(id);
+      if (kind === 'computer') throw new Refused(400, 'The login of this computer is always there');
+      const users = this.logins.usersOf(id).map((profile) => this.profiles.get(profile));
+      const denied = users.filter((p) => this.logins.allOf(p.id, feature).length === 1).map((p) => `${p.name} has no other login for this agent. Give it another one first.`);
+      const isBusy = this.chats.summaries.get().some((c) => ['working', 'asks'].includes(c.status) && this.chats.get(c.id).loginId === id);
+      if (isBusy) denied.push('An agent works with it. Stop it first.');
+      if (denied.length > 0) return { removed: false, reasons: denied, denied: true };
+      const goes = kind === 'own' ? 'is removed with its settings and the sessions in it. This cannot be undone.' : 'is taken out of Vibeness. Its folder stays as it is.';
+      const goOn = users.length > 0 ? `Its chats go on with the main login of ${users.map((p) => p.name).join(' and ')}, and the agent is told the end of what was said.` : '';
+      if (!sure) return { removed: false, reasons: [`“${name}” ${goes}`, goOn].filter(Boolean) };
+      this.withLogins(() => this.logins.remove(id));
+      return { removed: true, reasons: [] };
+    });
     // The profile is that of the window, like everything else a window sets.
     owner<{ feature: string; name: string; value: unknown }>('settings.set', ({ feature, name, value }, profile) => this.set(profile, feature, name, value, true));
     owner<{ id: string }>('features.adds', ({ id }) => this.points.of(id));

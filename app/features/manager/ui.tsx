@@ -76,6 +76,25 @@ export default feature((v) => {
     );
   }
 
+  /** Which login this profile works with. The page of profiles has the rest: more than one, new ones, and names. */
+  function MainLogin({ id }: { id: string }) {
+    const known = useLive(v.base.logins);
+    const at = useLive(v.app.profile);
+    const [error, setError] = useState<string | null>(null);
+    const main = known?.uses[at]?.[id]?.main;
+    if (!known || !main) return null;
+    return (
+      <div className="mgr-field">
+        <span className="mgr-name">Login</span>
+        <div role="group" aria-label="Login of this profile">
+          <Select value={main} options={known.logins.filter((l) => l.feature === id).map((l) => ({ value: l.id, label: l.name }))} onValueChange={(login) => void v.base.call('logins.use', { id: login, profile: at, as: 'main' }).then(() => setError(null), (e: Error) => setError(e.message))} />
+        </div>
+        <small>New chats have it. Logins are added and removed under Profiles.</small>
+        {error && <p role="alert" className="mgr-needs">{error}</p>}
+      </div>
+    );
+  }
+
   /** Undefined while it is being asked. `again` is anything after which to look again. */
   function useAccount(agent: AgentInfo | undefined, again: string): Account | null | undefined {
     const connected = useLive(v.connected);
@@ -138,7 +157,7 @@ export default feature((v) => {
   }
 
   function Row({ f, error }: { f: FeatureInfo; error: string | null }) {
-    const settings = JSON.stringify(useLive(v.base.settings)[f.id]);
+    const settings = JSON.stringify([useLive(v.base.settings)[f.id], useLive(v.base.logins)?.uses[useLive(v.app.profile)]?.[f.id]?.main]);
     const agents = useLive(v.agents).filter((a) => a.id.split('.')[0] === f.id);
     const [adds, setAdds] = useState<Array<{ point: string; key: string }> | null>(null);
     // What needs the user is open by itself.
@@ -181,6 +200,7 @@ export default feature((v) => {
                 {f.paused && <p className="mgr-needs">Not running in safe mode</p>}
                 {f.needs && f.needs !== 'broken' && <p className="mgr-needs">{NEEDS[f.needs]}</p>}
                 {error && <pre role="alert">{error}</pre>}
+                {agents.some((a) => !a.missing) && <MainLogin id={f.id} />}
                 {agents.map((a) => <Login key={a.id} agent={a} account={account} onEnd={() => setEnded((n) => n + 1)} />)}
                 <Fields f={f} />
                 {rooms.map((r) => {

@@ -30,23 +30,57 @@ export default feature((v) => {
     return { agents, agent, model: of('model'), effort: of('effort'), mode: of('mode'), valueOf, choose, chooseAgent };
   }
 
+  /** With several logins of an agent, each is a line of its own. A chat keeps its own, so the one that is chosen here is for all that come. */
+  function useLogins() {
+    const known = useLive(v.base.logins);
+    const at = useLive(v.app.profile);
+    // Those of a host are not known here.
+    const isHere = useLive(v.app.here) === null;
+    return (agent: string) => {
+      const uses = isHere ? known?.uses[at]?.[agent.split('.')[0]!] : undefined;
+      if (!known || !uses || uses.all.length < 2) return [];
+      return uses.all.flatMap((id) => known.logins.filter((l) => l.id === id)).map(({ id, name }) => ({ id, name, isMain: id === uses.main }));
+    };
+  }
+
   function AgentPicker({ agents, agent, onChoose }: { agents: AgentInfo[]; agent: AgentInfo; onChoose(id: string): void }) {
     const { ref, isOpen, setOpen, close } = usePopover();
+    const loginsOf = useLogins();
+    const [error, setError] = useState<string | null>(null);
+    const login = loginsOf(agent.id).find((l) => l.isMain);
+    const lines = agents.flatMap((a): Array<{ a: AgentInfo; login?: ReturnType<typeof loginsOf>[number] }> => {
+      const logins = a.missing ? [] : loginsOf(a.id);
+      return logins.length > 0 ? logins.map((l) => ({ a, login: l })) : [{ a }];
+    });
+    const pick = async (a: AgentInfo, l: { id: string; isMain: boolean } | undefined) => {
+      try {
+        if (l && !l.isMain) await v.base.call('logins.use', { id: l.id, profile: v.app.profile.get(), as: 'main' });
+        setError(null);
+        close();
+        if (a.id !== agent.id) onChoose(a.id);
+      } catch (e) {
+        setError((e as Error).message);
+      }
+    };
     return (
       <div className="vn-hm-wrap" ref={ref}>
-        <button type="button" className="vn-hm-trigger vn-harness-trigger" data-open={isOpen} aria-expanded={isOpen} aria-label={`Agent: ${agent.title}`} onClick={() => setOpen(!isOpen)}>
-          <AgentMark agent={agent} size={13} /><span>{agent.title}</span><ChevronDown size={11} className="vn-hm-trigger-caret" />
+        <button type="button" className="vn-hm-trigger vn-harness-trigger" data-open={isOpen} aria-expanded={isOpen} aria-label={`Agent: ${agent.title}${login ? `, ${login.name}` : ''}`} onClick={() => setOpen(!isOpen)}>
+          <AgentMark agent={agent} size={13} /><span>{agent.title}</span>{login && <span className="vn-hm-trigger-tier choices-login">{login.name}</span>}<ChevronDown size={11} className="vn-hm-trigger-caret" />
         </button>
         {isOpen && (
           <div ref={keepInView} className="vn-hm-popover vn-harness-menu" data-dir="up" role="menu" aria-label="Agent">
             <div className="vn-md-header"><span>Agent</span></div>
             <div className="vn-harness-list">
-              {agents.map((a) => (
-                <button key={a.id} type="button" role="menuitemradio" aria-checked={a.id === agent.id} className="vn-md-row" data-selected={a.id === agent.id} disabled={a.missing !== null} title={a.missing ?? a.title} onClick={() => { close(); onChoose(a.id); }}>
-                  <span className="vn-md-row-main"><AgentMark agent={a} size={14} /><span className="vn-md-row-name">{a.title}</span>{a.missing && <span className="vn-md-row-tier">Not installed</span>}</span>
-                  {a.id === agent.id && <span className="vn-md-row-right"><Check size={13} className="vn-hm-check" /></span>}
-                </button>
-              ))}
+              {lines.map(({ a, login: l }) => {
+                const isChosen = a.id === agent.id && (!l || l.isMain);
+                return (
+                  <button key={`${a.id} ${l?.id}`} type="button" role="menuitemradio" aria-checked={isChosen} className="vn-md-row" data-selected={isChosen} disabled={a.missing !== null} title={a.missing ?? [a.title, l?.name].filter(Boolean).join(' · ')} onClick={() => void pick(a, l)}>
+                    <span className="vn-md-row-main"><AgentMark agent={a} size={14} /><span className="vn-md-row-name">{a.title}</span>{l && <span className="vn-md-row-tier choices-login">{l.name}</span>}{a.missing && <span className="vn-md-row-tier">Not installed</span>}</span>
+                    {isChosen && <span className="vn-md-row-right"><Check size={13} className="vn-hm-check" /></span>}
+                  </button>
+                );
+              })}
+              {error && <div className="choices-error" role="alert">{error}</div>}
             </div>
           </div>
         )}
@@ -67,6 +101,8 @@ export default feature((v) => {
     const models = useMemo(() => modelsOf(model), [model]);
     const id = agent?.id;
     const isPanel = useLive(v.client).kind === 'project';
+    const loginsOf = useLogins();
+    const login = chat && loginsOf(chat.agent ?? '').find((l) => l.id === chat.loginId)?.name;
     const isAsking = id !== undefined && asking.has(`${v.app.profile.get()} ${id}`);
 
     const ask = (agentId: string) => {
@@ -127,10 +163,10 @@ export default feature((v) => {
 
     return (
       <div className="vn-dual-picker choices" data-refused={Boolean(refused)} title={refused ? `${refused.name}: ${refused.refused}` : undefined}>
-        {!chat && agents.length > 1 && <AgentPicker agents={agents} agent={agent} onChoose={chooseAgent} />}
+        {!chat && (agents.length > 1 || loginsOf(agent.id).length > 0) && <AgentPicker agents={agents} agent={agent} onChoose={chooseAgent} />}
         <div className="vn-hm-wrap" ref={ref}>
-          <button type="button" className="vn-hm-trigger" data-open={isOpen} aria-expanded={isOpen} aria-label={`Model: ${name}`} title={agent.title} onClick={() => setOpen(!isOpen)}>
-            {chat && <span className="choices-agent" title={agent.title}><AgentMark agent={agent} size={13} /></span>}
+          <button type="button" className="vn-hm-trigger" data-open={isOpen} aria-expanded={isOpen} aria-label={`Model: ${name}`} title={[agent.title, login].filter(Boolean).join(' · ')} onClick={() => setOpen(!isOpen)}>
+            {chat && <span className="choices-agent" title={[agent.title, login].filter(Boolean).join(' · ')}><AgentMark agent={agent} size={13} /></span>}
             {isAsking && !chosen && <Loader2 size={13} className="vn-hm-spin" aria-hidden="true" />}
             <span className="vn-hm-trigger-model">{name}</span>
             {tier && tier !== 'Default' && <span className="vn-hm-trigger-tier">{tier}</span>}

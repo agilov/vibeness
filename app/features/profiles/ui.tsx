@@ -3,6 +3,7 @@ import { Check, Pencil, Plus, UsersRound } from 'lucide-react';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { cell, feature, FolderField, Page, useLive, usePopover, type Profile } from '@vibeness/sdk/window/internal';
 import { Top } from '@vibeness/sdk/window/preview';
+import { loginsPart } from './logins.tsx';
 import './profiles.css';
 
 const COLORS = ['#8b5cf6', '#38bdf8', '#34d399', '#f59e0b', '#f472b6', '#fb7185'];
@@ -15,6 +16,7 @@ const Mark = ({ icon, color }: Pick<Profile, 'icon' | 'color'>) => (icon ? <span
 
 /** The base keeps the profiles; here they are switched and changed. Without this, a window stays in the one it is in. */
 export default feature((v) => {
+  const Logins = loginsPart(v);
   /** The one on the page; null for a new one. */
   const edited = cell<string | null>(v.app.profile.get());
   const edit = (id: string | null) => {
@@ -29,6 +31,8 @@ export default feature((v) => {
   paint();
   v.onStop(v.profiles.subscribe(paint));
   v.onStop(v.app.profile.subscribe(paint));
+  // Whoever goes to another profile and opens the page means that one.
+  v.onStop(v.app.profile.subscribe(() => edited.set(v.app.profile.get())));
 
   const onKey = (e: KeyboardEvent) => {
     const all = v.profiles.get();
@@ -96,7 +100,7 @@ export default feature((v) => {
         <label className="prof-field">
           <span>Profile name</span>
           <Input autoFocus={!p} value={draft.name} placeholder="Work, Personal, Client…" onChange={(e) => patch({ name: e.target.value })} />
-          <small>Chats, tasks and logins of a profile stay in it. {p ? 'Which login an agent uses is set in Features.' : 'Agents are signed in and set up anew in it, in Features.'} Switch with <kbd>{KEYS}</kbd>.</small>
+          <small>Chats and tasks of a profile stay in it. {!p && 'Agents begin with a new login in it, or share one that you have. '}Switch with <kbd>{KEYS}</kbd>.</small>
         </label>
         <div className="prof-field" role="group" aria-label="Colour">
           <span>Accent color</span>
@@ -140,7 +144,6 @@ export default feature((v) => {
 
   function View() {
     const all = useLive(v.profiles);
-    const shared = useLive(v.agents).filter((a) => a.oneLogin && !a.missing);
     const now = useLive(edited);
     const chosen = all.find((p) => p.id === now) ?? null;
     // Lost in another window.
@@ -154,8 +157,8 @@ export default feature((v) => {
           {all.map((p) => <button key={p.id} type="button" aria-pressed={p.id === now} onClick={() => edited.set(p.id)}><Mark {...p} /> {p.name}</button>)}
           <button type="button" className="prof-add" aria-pressed={now === null} onClick={() => edited.set(null)}><Plus size={12} /> New profile</button>
         </div>
-        {shared.length > 0 && <p>One login for all profiles: {shared.map((a) => a.title).join(', ')}.</p>}
         <Editor key={now ?? 'new'} p={chosen} count={all.length} />
+        {chosen && <Logins key={`logins of ${chosen.id}`} profile={chosen.id} />}
       </div>
     );
   }

@@ -32,6 +32,8 @@ export interface NewChat {
   agent?: string;
   wants?: Record<string, string>;
   from?: Origin;
+  /** Of its agent, see `logins.ts`. */
+  loginId?: string;
   /** The call that has asked for it. */
   call?: string;
 }
@@ -287,13 +289,13 @@ export class Chats {
     return () => void live.followers.delete(on);
   }
 
-  create({ profile, folder, title, agent, wants = {}, from, call }: NewChat): string {
+  create({ profile, folder, title, agent, wants = {}, from, loginId, call }: NewChat): string {
     // The same call makes the same chat.
     const id = call ? `c-${call.slice(0, 32)}` : randomUUID();
     if (this.has(id)) return id;
     const live: Live = { chat: EMPTY, lines: [], file: path.join(this.options.folder, `${id}.jsonl`), followers: new Set(), unfollow: null, broken: null, patience: null };
     this.live.set(id, live);
-    this.append(live, [{ type: 'created', id, folder, title, agent, profile, from }, ...Object.entries(wants).map(([option, value]): ChatEvent => ({ type: 'want', option, value }))]);
+    this.append(live, [{ type: 'created', id, folder, title, agent, profile, from, loginId }, ...Object.entries(wants).map(([option, value]): ChatEvent => ({ type: 'want', option, value }))]);
     return id;
   }
 
@@ -423,14 +425,14 @@ export class Chats {
   }
 
   /** Somebody else goes on. The new one is told the end of what was said, as after a session that was lost. */
-  async changeAgent(id: string, agent: string): Promise<void> {
+  async changeAgent(id: string, agent: string, loginId?: string): Promise<void> {
     const live = this.writable(id);
     if (['working', 'asks'].includes(statusOf(live.chat))) throw new Error('The agent is at work. Stop it first');
     if (live.chat.agent === agent) return;
     if (live.starting) this.giveUp(live, 'Another agent goes on');
     const run = live.chat.run?.id;
     // All in one: a message that comes while the process ends must never start the one before, nor give it the limits of the next.
-    this.append(live, [...(run ? [{ type: 'gone' as const, reason: 'Another agent goes on' }] : []), { type: 'agent', agent }]);
+    this.append(live, [...(run ? [{ type: 'gone' as const, reason: 'Another agent goes on' }] : []), { type: 'agent', agent, loginId }]);
     live.unfollow?.();
     live.unfollow = null;
     if (run) await this.options.agents.stop(run);

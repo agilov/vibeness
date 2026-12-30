@@ -54,6 +54,18 @@ const hosts = async (core: Remote) => {
   await servers[1]!.stop();
   await new Promise((r) => setTimeout(r, 2_500));
 };
+/** Two accounts more, one with a long name. */
+const logins = async (core: Remote) => {
+  const { logins: all } = (await core.states())['base.logins'] as { logins: Array<{ name: string }> };
+  if (all.some((l) => l.name === 'Work')) return;
+  for (const [name, who] of [['Work', 'ann@work.example'], ['A client with a rather long name, Inc.', '']] as const) {
+    const id = await core.call<string>('logins.add', { feature: 'claude', name });
+    await core.call('logins.use', { id, profile: 'default', as: name === 'Work' ? 'main' : 'more' });
+    await core.call('agents.account', { agent: 'claude.agent', login: id });
+    if (who) writeFileSync(path.join(folder, 'home', 'data', 'logins', id, 'login'), who);
+  }
+  await core.call('logins.add', { feature: 'codex', name: 'Work' });
+};
 const menu = (page: Page, name: RegExp) => page.locator('.choices').getByRole('button', { name }).click();
 
 const SCREENS: Record<string, (page: Page, core: Remote) => Promise<unknown>> = {
@@ -125,6 +137,26 @@ const SCREENS: Record<string, (page: Page, core: Remote) => Promise<unknown>> = 
   design: (page) => settings(page, 'Design System'),
   more: (page) => settings(page, 'More agents'),
   profile: (page) => settings(page, 'Profiles'),
+  logins: async (page, core) => {
+    await logins(core);
+    await settings(page, 'Profiles');
+    await page.getByRole('group', { name: 'Logins of Claude Code' }).getByRole('button', { name: 'More about Work' }).click();
+    await page.getByRole('group', { name: 'Logins of Codex' }).scrollIntoViewIfNeeded();
+    await page.waitForTimeout(600);
+  },
+  'logins-new': async (page, core) => {
+    await logins(core);
+    await settings(page, 'Profiles');
+    await page.getByRole('button', { name: 'Add a login for Claude Code' }).click();
+    await page.getByRole('menuitem', { name: 'From a folder of mine' }).click();
+    await page.getByRole('button', { name: 'Add a login for Codex' }).click();
+    await page.waitForTimeout(600);
+  },
+  'logins-choose': async (page, core) => {
+    await logins(core);
+    await menu(page, /^Agent/);
+    await page.waitForTimeout(300);
+  },
   updates: async (page, core) => {
     await core.call('settings.set', { feature: 'update', name: 'server', value: updates.url.href });
     await settings(page, 'Updates');
