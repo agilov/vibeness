@@ -3,7 +3,7 @@ export interface Request {
   id: string;
   /** Without the host that it is on. */
   chat: string;
-  /** What the agent believes it is called in the vault. */
+  /** What the agent wants: a name in the vault, or what it would be called there. */
   secret: string;
   /** Of the variable in the file. */
   name: string;

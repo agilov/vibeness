@@ -1,4 +1,4 @@
-import { Button, Select } from '@vibeness/ui';
+import { Button, Input, Select } from '@vibeness/ui';
 import { KeyRound } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useLive, type WindowApi } from '@vibeness/sdk/window/internal';
@@ -27,6 +27,7 @@ export function requestPart(v: WindowApi) {
     const names = vault?.secrets.map((s) => s.name) ?? [];
     const [picked, setPicked] = useState<string | null>(null);
     const [value, setValue] = useState('');
+    const [called, setCalled] = useState(r.secret);
     const [isBusy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [isRead, setRead] = useState(false);
@@ -35,30 +36,38 @@ export function requestPart(v: WindowApi) {
       return () => clearTimeout(timer);
     }, []);
     if (!vault) return null;
-    const from = picked !== null && (picked === ENTER || names.includes(picked)) ? picked : (names.find((n) => n === r.secret) ?? names.find((n) => n === r.name) ?? ENTER);
+    const asked = names.find((n) => n === r.secret) ?? names.find((n) => n.toLowerCase() === r.secret.toLowerCase());
+    const from = picked !== null && (picked === ENTER || names.includes(picked)) ? picked : (asked ?? ENTER);
     const isEntered = from === ENTER;
     // The one in the vault may be for another place, so it stays.
-    const isOnlyHere = isEntered && names.includes(r.name);
+    const isOnlyHere = isEntered && names.includes(called.trim());
     const where = host === null ? null : (hosts.find((h) => h.id === host)?.name ?? 'a remote host');
     const act = (work: Promise<unknown>) => {
       setBusy(true);
       setError(null);
       void work.catch((e: Error) => setError(e.message)).finally(() => setBusy(false));
     };
-    const allow = () => act(v.call('allow', { host, id: r.id, file: r.file, name: r.name, isNew: r.isNew, isChange: r.isChange, isOpen: r.isOpen, secret: isEntered ? r.name : from, ...(isEntered && { value }) }, null).then(() => setValue('')));
-    const canAllow = isRead && !isBusy && !(isEntered && value === '');
+    const allow = () => act(v.call('allow', { host, id: r.id, file: r.file, name: r.name, isNew: r.isNew, isChange: r.isChange, isOpen: r.isOpen, secret: isEntered ? called.trim() : from, ...(isEntered && { value }) }, null).then(() => setValue('')));
+    const canAllow = isRead && !isBusy && !(isEntered && (value === '' || !called.trim()));
     return (
       <form className="vault-ask" role="group" aria-label={`${r.name} for ${r.file}`} onSubmit={(e) => { e.preventDefault(); if (canAllow) allow(); }}>
-        <header><KeyRound size={15} /><h3>Put <code>{isEntered ? r.name : from}</code> into <code>{r.file}</code>{!isEntered && from !== r.name && <> as <code>{r.name}</code></>}?</h3></header>
+        <header><KeyRound size={15} /><h3>Put {isEntered ? 'a secret' : `“${from}”`} into <code>{r.file}</code> as <code>{r.name}</code>?</h3></header>
         <p className="vault-why">{r.why}</p>
         <dl>
           <dt>File</dt>
           <dd><code>{r.folder}/{r.file}</code>{where && ` on ${where}`}<small data-strong={r.isChange}>{r.isNew ? 'A new file' : r.isChange ? `Replaces the present value of ${r.name} in this file` : 'One line is added'}{r.isOpen && '. It goes into .gitignore, too, so that git does not commit it'}</small></dd>
           <dt>{!isEntered ? `From vault ${vault.name}` : 'Secret'}</dt>
           <dd role="group" aria-label="Secret">
+            {names.length > 0 && !asked && <small>The agent asks for “{r.secret}”, which is not in the vault</small>}
             {names.length > 0 && <Select value={from} options={[...names.map((n) => ({ value: n, label: n })), { value: ENTER, label: 'Enter a value…' }]} onValueChange={setPicked} />}
             {isEntered && <SecretInput aria-label={`Value of ${r.name}`} placeholder={`Value of ${r.name}`} value={value} onValue={setValue} />}
-            {isEntered && <small>{isOnlyHere ? `Only for this file: the vault “${vault.name}” keeps the ${r.name} that it has` : `It is kept in the vault “${vault.name}”, too`}</small>}
+            {isEntered && (
+              <label>
+                <span>Keep in the vault “{vault.name}” as</span>
+                <Input value={called} maxLength={100} autoComplete="off" onChange={(e) => setCalled(e.target.value)} />
+                <small data-strong={isOnlyHere}>{isOnlyHere ? 'There is one of this name, and it stays as it is. Give this one another name to keep both' : 'A name for you. The file gets the variable that the agent has chosen'}</small>
+              </label>
+            )}
           </dd>
         </dl>
         <p>The agent can read the value in this file afterwards.</p>

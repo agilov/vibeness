@@ -55,7 +55,7 @@ test('every profile has one vault, two can share it, and no window is told a val
   const own = first.uses[work]!;
   await owner.call('base.vaults.set', { id: own, name: 'STRIPE_KEY', value: 'sk-1234' });
   expect(JSON.stringify(await owner.states())).not.toContain('sk-1234');
-  for (const [name, value] of [['two words', 'x'], ['A', '']]) await expect(owner.call('base.vaults.set', { id: own, name, value })).rejects.toThrow();
+  for (const [name, value] of [['two\nlines', 'x'], ['A', '']]) await expect(owner.call('base.vaults.set', { id: own, name, value })).rejects.toThrow();
   await owner.call('base.vaults.use', { id: own, profile: 'default' });
   await expect(owner.call('base.vaults.remove', { id: own })).rejects.toThrow('A profile has this vault');
   // It outlives its profile, and an empty one does not.
@@ -137,8 +137,16 @@ test('the user enters what the vault does not have, or refuses', async () => {
   await again.allow({ value: 'only-here' });
   await again.answer();
   expect(readFileSync(path.join(project, '.env'), 'utf8')).toContain('TOKEN=only-here #');
-  const third = await asks(owner, project, { name: 'THIRD', file: '.env', secret: 'TOKEN', why: 'x' });
-  await third.allow();
+  const third = await asks(owner, project, { name: 'THIRD', file: '.env', secret: 'Token of the shop, test', why: 'x' });
+  await third.allow({ value: "it's new" });
+  expect((await vaultsOf(owner)).vaults[0]!.secrets.map((s) => s.name)).toEqual(['TOKEN', 'Token of the shop, test']);
+  // The same one under the name that another file needs.
+  const fourth = await asks(owner, project, { name: 'SHOP_TOKEN', file: '.env', secret: 'Token of the shop, test', why: 'x' });
+  await fourth.allow();
+  await fourth.answer();
+  expect(readFileSync(path.join(project, '.env'), 'utf8')).toContain('SHOP_TOKEN="it\'s new"');
+  const { uses } = await vaultsOf(owner);
+  for (const name of ['', ' ', 'two\nlines', 'x'.repeat(101)]) await expect(owner.call('base.vaults.set', { id: uses.default, name, value: 'x' })).rejects.toThrow(/needs a name|one line/);
   await third.answer();
   expect(readFileSync(path.join(project, '.env'), 'utf8')).toContain('THIRD="it\'s new"');
   const two = await asks(owner, project, { name: 'OTHER', file: '.env', why: 'x' });
@@ -146,7 +154,7 @@ test('the user enters what the vault does not have, or refuses', async () => {
   expect(await two.answer()).toContain('does not want OTHER');
   const names = await owner.call<string>('chats.create', { folder: project, title: 'x' });
   await owner.call('chats.send', { chat: names, text: 'tool vibeness--vault_names {}' });
-  await until('the names', () => textOf(chatOf(home, names)).includes('TOKEN'));
+  await until('the names', () => textOf(chatOf(home, names)).includes('Token of the shop, test'));
 });
 
 test('a request outlives the core and the call of the agent, which is told of it', async () => {

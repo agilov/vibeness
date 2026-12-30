@@ -82,7 +82,7 @@ const logins = async (core: Remote) => {
 };
 const vault = async (core: Remote) => {
   const { uses } = (await core.states())['base.vaults'] as { uses: Record<string, string> };
-  for (const name of ['OPENAI_API_KEY', 'POSTGRES_PASSWORD', 'STRIPE_KEY']) await core.call('base.vaults.set', { id: uses.default, name, value: 'not a real one' });
+  for (const name of ['OpenAI', 'Postgres of the shop', 'Stripe, test']) await core.call('base.vaults.set', { id: uses.default, name, value: 'not a real one' });
 };
 const menu = (page: Page, name: RegExp) => page.locator('.choices').getByRole('button', { name }).click();
 
@@ -200,12 +200,20 @@ const SCREENS: Record<string, (page: Page, core: Remote) => Promise<unknown>> = 
   vault: async (page, core) => {
     await vault(core);
     await settings(page, 'Vault');
-    await page.getByRole('listitem', { name: 'STRIPE_KEY' }).waitFor();
+    await page.getByRole('listitem', { name: 'Stripe, test' }).waitFor();
   },
   'vault-asks': async (page, core) => {
     await vault(core);
     await openChat(page, 'Explain the cart');
-    await page.getByLabel('Message', { exact: true }).fill('tool vibeness--vault_write {"name":"STRIPE_KEY","file":".env","why":"The checkout calls Stripe with it."}');
+    await page.getByLabel('Message', { exact: true }).fill('tool vibeness--vault_write {"secret":"Stripe, test","name":"STRIPE_KEY","file":".env","why":"The checkout calls Stripe with it."}');
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Write to file' }).waitFor();
+    await page.waitForTimeout(1_200);
+  },
+  'vault-enter': async (page, core) => {
+    await vault(core);
+    await openChat(page, 'Fix checkout total');
+    await page.getByLabel('Message', { exact: true }).fill('tool vibeness--vault_write {"secret":"Resend, shop","name":"RESEND_API_KEY","file":".env","why":"The shop sends its letters with it."}');
     await page.keyboard.press('Enter');
     await page.getByRole('button', { name: 'Write to file' }).waitFor();
     await page.waitForTimeout(1_200);

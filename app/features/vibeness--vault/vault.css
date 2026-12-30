@@ -13,12 +13,10 @@
 .vault-which > .ds-input { flex: 1; min-width: 0; }
 .vault-add { display: flex; align-items: flex-start; gap: 8px; }
 .vault-add > .ds-input, .vault-add > .ds-textarea { flex: 1; min-width: 0; }
-.vault-add > .ds-input:first-child { font-family: var(--font-mono); }
 .vault-list { display: flex; flex-direction: column; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-md); list-style: none; }
 .vault-list li + li { border-top: 1px solid var(--border); }
 .vault-line { display: flex; align-items: center; gap: 4px; min-height: 40px; padding: 0 4px 0 12px; font-size: var(--font-size-sm); line-height: var(--leading-sm); }
 .vault-line > :first-child { flex: 1; min-width: 0; overflow: hidden; color: var(--text-primary); text-overflow: ellipsis; white-space: nowrap; }
-.vault-line code { font-family: var(--font-mono); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
 .vault-line time { flex: none; margin-right: 8px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .vault-more { display: flex; align-items: center; gap: 8px; padding: 0 12px 12px; }
 .vault-more > .ds-input, .vault-more > .ds-textarea, .vault-more > p { flex: 1; min-width: 0; }
@@ -38,6 +36,7 @@
 .vault-ask dt:last-of-type { padding-top: 6px; }
 .vault-ask dd { display: flex; flex-direction: column; gap: 6px; margin: 0; color: var(--text-primary); }
 .vault-ask dd[role='group'] > .ds-select-trigger { width: 100%; }
+.vault-ask label { display: flex; flex-direction: column; gap: 4px; color: var(--text-muted); }
 .vault-ask small { color: var(--text-muted); font-size: var(--font-size-xs); line-height: var(--leading-xs); }
 .vault-ask small[data-strong='true'] { color: var(--warning); }
 .vault-ask > p { margin: 0; color: var(--text-primary); }

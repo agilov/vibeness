@@ -58,9 +58,11 @@ const nameOf = (name: unknown): string => {
   if (!text) throw new Error('The vault needs a name');
   return text;
 };
+/** As the user calls it, for people. Which variable it goes into is a matter of each file. */
 const secretName = (name: unknown): string => {
   const text = String(name ?? '').trim();
-  if (!/^[A-Za-z_]\w{0,99}$/.test(text)) throw new Error('The name of a secret has letters, digits and _, such as STRIPE_KEY');
+  if (!text) throw new Error('The secret needs a name');
+  if (text.length > 100 || /\p{C}/u.test(text)) throw new Error('The name of a secret is one line of at most 100 characters');
   return text;
 };
 
@@ -182,7 +184,7 @@ export class Vaults {
     if (text.length > LONGEST_SECRET) throw new Error('This is too long for a secret');
     const id = this.get(vault).secrets.find((s) => s.name === called)?.id ?? `s-${randomUUID().slice(0, 13)}`;
     const value = await this.seal(id, text);
-    this.change(vault, (all) => [...all.filter((s) => s.id !== id && s.name !== called), { id, name: called, at: Date.now(), value }].sort((a, b) => (a.name < b.name ? -1 : 1)));
+    this.change(vault, (all) => [...all.filter((s) => s.id !== id && s.name !== called), { id, name: called, at: Date.now(), value }].sort((a, b) => a.name.localeCompare(b.name)));
   }
   forget(vault: string, name: string): void {
     this.change(vault, (all) => all.filter((s) => s.name !== name));

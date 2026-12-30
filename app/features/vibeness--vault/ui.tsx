@@ -39,7 +39,7 @@ export default feature((v) => {
     return (
       <li aria-label={name}>
         <div className="vault-line">
-          <code title={name}>{name}</code>
+          <span title={name}>{name}</span>
           <time>{day(at)}</time>
           <Button type="button" size="sm" variant="ghost" onClick={() => setNow(now === 'replace' ? null : 'replace')}>Replace</Button>
           <Button type="button" size="sm" variant="ghost" onClick={() => setNow(now === 'remove' ? null : 'remove')}>Delete</Button>
@@ -73,7 +73,7 @@ export default feature((v) => {
     return (
       <>
         <form className="vault-add" aria-label="Add a secret" onSubmit={add}>
-          <Input aria-label="Name" autoComplete="off" spellCheck={false} placeholder="Name, such as STRIPE_KEY" value={name} onChange={(e) => setName(e.target.value.replace(/[\s-]/g, '_'))} />
+          <Input aria-label="Name" autoComplete="off" spellCheck={false} placeholder="Name, such as “Stripe, test”" value={name} onChange={(e) => setName(e.target.value)} />
           <SecretInput aria-label="Value" placeholder="Value" value={value} onValue={setValue} />
           <Button type="submit" variant="primary" disabled={!name.trim() || value === '' || has}><Plus size={13} /> Add</Button>
         </form>

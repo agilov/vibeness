@@ -36,6 +36,8 @@ A list of keys and values (`base/vaults.ts`; the page and the tools are in `feat
 
 - **One for each profile**, or the same key could be in two and nobody would know which counts. A new profile gets an empty one, and can have one that is
   there already. One outlives its profile, unless it is empty; what nobody has can be deleted.
+- **A name is for people**: “Stripe, test” is as good as `STRIPE_KEY`. It says nothing about the variable that a secret goes into, so one can be `STRIPE_KEY` here and
+  `NEXT_STRIPE_SECRET` there.
 - A window shows the names. A value is never shown again once it is saved. An agent learns only the names in the vault of the profile of its chat.
 - All is in `data/vaults.json`, only for the user (600). On a Mac the values in it are sealed (AES-256-GCM) with one key, which is in the keychain; elsewhere
   they are as they were entered. Vaults separate, they do not protect: agents run as the user.
@@ -44,10 +46,10 @@ A list of keys and values (`base/vaults.ts`; the page and the tools are in `feat
 
 **An agent asks for a secret in a file**, such as `STRIPE_KEY` in `.env`:
 
-1. It calls `vibeness--vault_write` with the variable, the file, why, and perhaps how the secret is called in the vault (`vibeness--vault_names` tells it the names). The value is in
-   neither the chat nor the answer of the tool.
+1. It looks at the names (`vibeness--vault_names`) and calls `vibeness--vault_write` with the secret that it wants, the variable as this project needs it, the file, and why. If none of the
+   names is the right one, it says how the user would call it. The value is in neither the chat nor the answer of the tool.
 2. The user sees all of that above the message field, with the host and the chat, and allows or refuses it. They choose which secret it is, or enter a value,
-   which goes into the vault, too, unless it has one of this name: that one stays. It says that the agent will be able to read the file.
+   which goes into the vault, too, under a name that they can change. One that is there already stays. It says that the agent will be able to read the file.
 3. Vibeness writes the file itself: the line of that name is changed or added, and nothing else. The file is only for the user (600). One that is not in UTF-8 is not touched.
 
 - It is allowed once, for this variable and this file. A request waits for a day, also while the core changes. An agent that does not wait any more gets a message.

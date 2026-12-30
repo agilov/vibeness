@@ -56,30 +56,31 @@ export default feature((v) => {
   const offered = (chat: Chat) => !chat.from;
   v.add(AgentTool, {
     description:
-      'Asks the user to put a secret (a key, a token, a password) into a file for variables in this project, such as .env. The user allows it in Vibeness, which adds or changes that one line itself, from the vault of the user or with what they enter. You are never told the value. Use this instead of asking for a secret in the chat.',
+      'Asks the user to put a secret (a key, a token, a password) into a file for variables in this project, such as .env. The user allows it in Vibeness, which adds or changes that one line itself, from the vault of the user or with what they enter. You are never told the value. Look with vibeness--vault_names first which secret you want: secrets have names for people, such as “Stripe, test”, and you decide into which variable one goes. Use this instead of asking for a secret in the chat.',
     free: true,
     offered,
     input: {
-      name: { type: 'string', description: 'The variable in the file, such as STRIPE_KEY' },
+      secret: { type: 'string', description: 'What you want from the vault: the exact name that vibeness--vault_names has said. If none of them is the right one, how the user would call it, such as “Stripe, test”' },
+      name: { type: 'string', description: 'The variable in the file, as this project needs it, such as STRIPE_KEY' },
       file: { type: 'string', description: 'In the folder of this chat, such as .env or apps/web/.env.local' },
       why: { type: 'string', description: 'What it is for, in one sentence for the user' },
-      secret: { type: 'string', description: 'How it is called in the vault, if that is another name' },
     },
-    required: ['name', 'file', 'why'],
+    required: ['secret', 'name', 'file', 'why'],
     run: async (args, chat, gone) => {
       const name = String(args.name ?? '').trim();
       if (!/^[A-Za-z_]\w{0,99}$/.test(name)) throw new Error('"name" is the name of a variable, such as STRIPE_KEY');
       const found = await look(chat.folder, String(args.file ?? ''));
+      const secret = String(args.secret ?? '').replace(/\p{C}/gu, ' ').trim().slice(0, 100).trim() || name;
       const isIt = (r: Request) => r.chat === chat.id && r.name === name && r.file === found.file;
       let own = requests.get().find(isIt);
       if (!own) {
         if (requests.get().filter((r) => r.chat === chat.id && r.state === 'waits').length >= MOST_IN_A_CHAT) throw new Error('The user has enough to decide already. Wait for that first');
         own = {
-          id: randomUUID().slice(0, 13), chat: chat.id, name, file: found.file, folder: chat.folder, secret: String(args.secret ?? '').trim().slice(0, 100) || name, why: String(args.why ?? '').trim().slice(0, 500),
+          id: randomUUID().slice(0, 13), chat: chat.id, name, file: found.file, folder: chat.folder, secret, why: String(args.why ?? '').trim().slice(0, 500),
           isNew: found.isNew, isChange: hasLine(found, name), isOpen: found.isOpen, at: Date.now(), state: 'waits',
         };
         requests.set([...requests.get(), own]);
-      }
+      } else if (own.state === 'waits' && own.secret !== secret) change(own.id, { secret });
       const { id } = own;
       calls.set(id, (calls.get(id) ?? 0) + 1);
       const now = await decided(id, AbortSignal.any([gone, over.signal]));
@@ -95,12 +96,12 @@ export default feature((v) => {
     },
   }, { name: 'write' });
   v.add(AgentTool, {
-    description: 'The names of the secrets in the vault of the user, without their values. For vibeness--vault_write.',
+    description: 'The names of the secrets in the vault of the user, without their values. The user has chosen them, so they are not names of variables. For vibeness--vault_write.',
     free: true,
     offered,
     input: {},
     run: (_, chat) => {
-      if (!v.vaults) return 'The vault is at the computer of the user and not known here. Ask with vibeness--vault_write by the name of the variable; the user chooses the secret.';
+      if (!v.vaults) return 'The vault is at the computer of the user and not known here. Say with vibeness--vault_write what you want, as the user would call it; they choose the secret.';
       return v.vaults.of(chat.profile).secrets.map((s) => s.name).join('\n') || 'The vault is empty. You can still ask with vibeness--vault_write: the user enters the value.';
     },
   }, { name: 'names' });
@@ -134,7 +135,8 @@ export default feature((v) => {
   });
 
   /** At the computer of the user, where the vault is. Only from here does a value leave, to the one host that the window names. */
-  v.action('allow', async ({ host, secret, value, ...seen }: Seen & { host: string | null; secret: string; value?: string }, client, profile) => {
+  v.action('allow', async ({ host, secret: called, value, ...seen }: Seen & { host: string | null; secret: string; value?: string }, client, profile) => {
+    const secret = String(called).trim();
     if (!v.vaults || client.kind !== 'owner' || client.device) throw new Error('Only in the window of the owner');
     // Kept first: if the file cannot be written, it need not be entered again. One that is there stays, as others may count on it.
     if (value !== undefined && !v.vaults.of(profile).secrets.some((s) => s.name === secret)) await v.vaults.set(profile, secret, value);
