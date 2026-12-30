@@ -77,7 +77,7 @@ const chip = (v: unknown) =>
 const EVENTS: { [type in ChatEvent['type']]: Shape } = {
   created: { id: name, folder: text(4_000), title: line, agent: maybe(agentName), profile: maybe(name), from: maybe(origin) },
   trusted: {},
-  renamed: { title: line },
+  renamed: { title: line, by: maybe(one('agent')) },
   user: { id, text: long, context: list(fields({ feature: line, text: long }), 200), chips: maybe(list(chip, 100)), call: maybe(line) },
   start: { run: id, mode: maybe(id) },
   out: { what: one('initialize', 'session', 'option', 'prompt', 'cancel', 'answer', 'refuse'), name: maybe(id), value: maybe(id), user: maybe(id), rpc: maybe(rpc), option: maybe(id), how: maybe(one('resume', 'load', 'fork', 'new')) },

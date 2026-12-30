@@ -52,6 +52,8 @@ written down before it is done. That is how a window catches up after a lost con
   misunderstand raises the **format** (`v` in the journal), and then it leaves that chat alone.
 - A damaged journal is shown up to the damage, with the reason. Nothing is written to it, and the other chats open.
 - **Subagents** are part of the chat that has started them, with messages of their own.
+- **A chat is called** by the beginning of its first message until its agent has thought of a name. Claude Code and Codex do that by themselves, with a small
+  model, and tell (`session_info_update`). A name that somebody has given stays, by hand or with `/rename`, and so does that of a task (`mayTitle` in `base/chat.ts`).
 - Pictures are files beside the journal, which only names them. Long texts of tools are cut at 20,000 characters.
 - **A chat at rest is not read.** An index has its line for the sidebar; the journal is read when somebody looks, searches or writes, and
   let go after five minutes. Whether the index is still right shows in the size and time of the journal.

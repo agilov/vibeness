@@ -19,7 +19,7 @@ import * as trying from './preview.ts';
 import * as open from './window.tsx';
 
 export * from './window.tsx';
-export { EMPTY as NO_CHAT, isActive, statusOf, wordsOf } from '../base/chat.ts';
+export { beginningOf, EMPTY as NO_CHAT, isActive, statusOf, wordsOf } from '../base/chat.ts';
 export { askedOf, type Asked, type Line } from '../base/asked.ts';
 export { hostOf } from '../hosts/ids.ts';
 export { CALLED, DRAWING_FAILED, Guard, OF, type Called, type DrawingFailed } from './draw.tsx';
