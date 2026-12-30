@@ -51,8 +51,16 @@ async function link(home: string, by?: string): Promise<string> {
   return `${link}\n\nEnter this link under Settings → Remote hosts in Vibeness. Whoever has it can run commands on this computer.\nIt works once, until ${new Date(until).toLocaleTimeString()}, and is not shown again.`;
 }
 
-const COMMANDS: Record<string, (home: string, option: string | undefined) => Promise<string>> = {
-  relay: async (home, given) => {
+const COMMANDS: Record<string, (home: string, option?: string, more?: string) => Promise<string>> = {
+  relay: async (home, given, more) => {
+    if (given === 'here') {
+      if (more === 'off') {
+        await ask(home, 'relay.nothere');
+        return 'The relay does not run here any more';
+      }
+      if (!more) throw new Error('Say at which address this server is reached from the internet, such as: vibeness relay here http://203.0.113.7:1530');
+      return `The relay runs here. Its port has to be open in the firewall. Its link, for Settings → Remote hosts in Vibeness:\n\n${await ask<string>(home, 'relay.here', { url: more })}`;
+    }
     if (given === 'off') {
       await ask(home, 'relay.remove');
       return 'This server is at no relay any more. Devices that reach it at an address of its own still can';
@@ -76,7 +84,7 @@ const COMMANDS: Record<string, (home: string, option: string | undefined) => Pro
 };
 
 export const isCommand = (name: string | undefined): name is string => name !== undefined && Object.hasOwn(COMMANDS, name);
-export const run = (name: string, home: string, option?: string): Promise<string> => COMMANDS[name]!(home, option);
+export const run = (name: string, home: string, ...options: string[]): Promise<string> => COMMANDS[name]!(home, ...options);
 /** What the first start says to do. */
 export async function firstStep(home: string, isDirect: boolean): Promise<string | null> {
   if ((await list(home)).length > 0) return null;

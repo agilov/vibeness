@@ -240,7 +240,7 @@ decides, and every window follows its list with its own `sync`.
   data/logins.json        logins, and which profile has which; put aside when it is damaged
   data/logins/<id>/       what an agent keeps for one of them
   data/relay.json         the address and the key of the relay, and whether others reach this computer through it
-  data/relay-key.json     only where the relay itself runs: its key
+  data/relay-here.json    only where the relay itself runs: its key and address
   data/devices.json       who may come in from outside; put aside on a desktop when it is damaged
   data/vaults.json        secrets of the user by name, and which profile has which vault; readable only for the user
   data/profiles/<id>/     features/ (states of this profile)  private/<feature>/ (the login that came with it)
@@ -459,8 +459,12 @@ message field over there brings the chat; back it goes in the same way (`base/mo
 The same program without a window: `--serve`. It listens only on its own computer. From outside it is reached at an address with a certificate that
 leads there (`--direct`), through the relay of the user once it knows that (`relay <link>`), or through a tunnel.
 
-- **One relay, that of the user.** There is no account anywhere. The relay is part of the program (`vibeness --relay --at <address>`, `src/relay/serve.ts`) and runs as a Worker on
-  Cloudflare, too (`worker.ts`); the rooms are the same code, and `test/relay.test.ts` holds both against the same tests.
+- **One relay, that of the user.** There is no account anywhere. The rooms (`src/relay`) are the same code everywhere, and `test/relay.test.ts` holds both places against the same tests:
+  - **On a server**, inside the service that runs there anyway (`hosts/relay-here.ts`, `vibeness relay here <address>`), at port 1530. Behind an address with `https` it listens only on
+    its own computer, for whatever has the certificate. The first server that is added while there is no relay becomes it: the agent does that with `hosts_relay`, and
+    asks before it opens a port. The desktop counts it only once it has reached it from outside.
+  - **At Cloudflare**, as a Worker with a Durable Object for each place (`relay/worker.ts`). Vibeness puts it there itself (`hosts/cloudflare.ts`) with a token that the
+    user makes for that. The token is used once and kept nowhere. A relay that is there already is replaced only when the user says so.
   - **It needs no certificate**, so neither a domain. What goes through is sealed between the two computers. Its key is never sent: a pass is signed by the computer and has a mac
     with that key, for one place and two minutes (`relay/pass.ts`). Whoever listens sees who talks with whom and when, and how much. With a certificate in front of it, they see less.
   - A computer has one identity (`data/identity.json`): a key to sign with, and one to seal with. Its name at the relay (`node`) is a print of the first, so nobody takes the place of

@@ -183,6 +183,7 @@ on_linux() {
     echo "It ends when you sign out, unless somebody with root runs once: loginctl enable-linger $(id -un)"
   fi
   echo "To reach it from your desktop, run: $(call_it) relay <link>. The link is in Vibeness there, under Settings, Remote hosts."
+  echo "Without a relay, this server can be yours, if it is reached from the internet: $(call_it) relay here http://<its address>:1530"
 }
 
 # Whatever has happened, what was there before is there again, and runs.

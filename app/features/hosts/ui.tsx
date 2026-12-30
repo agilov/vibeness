@@ -5,6 +5,8 @@ import { AboveComposer, AgentMark, ChatMark, ComposerCommand, ComposerPlace, fea
 import './hosts.css';
 
 const PAGE = 'hosts.page';
+/** With the two permissions that it takes: to put a Worker there, and to see which accounts there are. */
+const TOKEN_PAGE = `https://dash.cloudflare.com/profile/api-tokens?${new URLSearchParams({ permissionGroupKeys: JSON.stringify([{ key: 'workers_scripts', type: 'edit' }, { key: 'account_settings', type: 'read' }]), accountId: '*', zoneId: 'all', name: 'Vibeness relay' })}`;
 const STATES: Record<HostInfo['state'], { name: string; variant: 'success' | 'warning' | 'danger' | 'default' }> = {
   online: { name: 'Connected', variant: 'success' },
   connecting: { name: 'Connecting…', variant: 'default' },
@@ -182,70 +184,137 @@ export default feature((v) => {
     );
   }
 
-  function Relay({ isFirst }: { isFirst: boolean }) {
-    const relay = useLive(v.base.relay);
-    const [is, setIs] = useState<'adding' | 'asking' | null>(null);
-    const [given, setGiven] = useState('');
-    const [link, setLink] = useState<string | null>(null);
+  /** One relay more would be one more thing to explain, so there is one way to each of these. */
+  function NoRelay({ addServer }: { addServer: (() => void) | null }) {
+    const [way, setWay] = useState<'cloudflare' | 'link' | null>(null);
+    if (way === 'cloudflare') return <OnCloudflare onDone={() => setWay(null)} />;
+    if (way === 'link') return <RelayLink onDone={() => setWay(null)} />;
+    return (
+      <ul className="hosts-ways" aria-label="Ways to a relay">
+        {addServer && (
+          <li>
+            <div><b>On a server of yours</b><small>One with Linux that is reached from the internet. An agent sets it up, and it is a remote host, too</small></div>
+            <Button size="sm" variant="primary" onClick={addServer}>Add a server</Button>
+          </li>
+        )}
+        <li>
+          <div><b>At Cloudflare</b><small>Without a server. The free plan is enough, and there is nothing to look after</small></div>
+          <Button size="sm" variant="outline" onClick={() => setWay('cloudflare')}>Set up</Button>
+        </li>
+        <li>
+          <div><b>There is one already</b><small>Another computer of yours shows its link here, too</small></div>
+          <Button size="sm" variant="outline" onClick={() => setWay('link')}>Enter its link</Button>
+        </li>
+      </ul>
+    );
+  }
+
+  function RelayLink({ onDone }: { onDone(): void }) {
+    const [link, setLink] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    if (!relay) return null;
-    const act = async (action: string, args = {}) => {
+    const add = () => {
       setBusy(true);
       setError(null);
-      try {
-        const said = await v.base.call<string>(action, args);
-        setLink(action === 'relay.link' ? said : null);
-        setIs(null);
-        setGiven('');
-      } catch (e) {
-        setError((e as Error).message);
-      }
-      setBusy(false);
+      void v.base.call('relay.set', { link }).then(onDone, (e: Error) => { setError(e.message); setBusy(false); });
     };
+    return (
+      <form className="hosts-form" aria-label="Add a relay" onSubmit={(e) => { e.preventDefault(); add(); }}>
+        <label>
+          <span>Link of the relay</span>
+          <Input autoFocus placeholder="vbr1:…" spellCheck={false} autoComplete="off" value={link} onChange={(e) => { setLink(e.target.value); setError(null); }} />
+          <small>On a computer that has it: Settings → Remote hosts → Relay → Show link.</small>
+        </label>
+        {error && <p role="alert" className="hosts-trouble">{error}.</p>}
+        <footer>
+          <Button type="button" variant="ghost" onClick={onDone}>Cancel</Button>
+          <Button type="submit" variant="primary" loading={busy} disabled={!link.trim() || busy}>Add</Button>
+        </footer>
+      </form>
+    );
+  }
+
+  type Asked = { accounts: Array<{ id: string; name: string }> } | { exists: true } | null;
+  function OnCloudflare({ onDone }: { onDone(): void }) {
+    const [token, setToken] = useState('');
+    const [account, setAccount] = useState<string | undefined>();
+    const [asked, setAsked] = useState<Asked>(null);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const put = (more: { account?: string; replace?: boolean } = {}) => {
+      setBusy(true);
+      setError(null);
+      setAsked(null);
+      const of = more.account ?? account;
+      setAccount(of);
+      void v.base.call<Asked>('relay.cloudflare', { token, account: of, replace: more.replace }).then(
+        (said) => { if (said === null) return onDone(); setAsked(said); setBusy(false); },
+        (e: Error) => { setError(e.message); setBusy(false); },
+      );
+    };
+    return (
+      <form className="hosts-form" aria-label="Set up a relay at Cloudflare" autoComplete="off" onSubmit={(e) => { e.preventDefault(); put(); }}>
+        <ol className="hosts-steps">
+          <li>Open <a href="https://dash.cloudflare.com/sign-up" target="_blank" rel="noreferrer">Cloudflare</a> and sign in, or sign up for free. No domain and no card are needed.</li>
+          <li><a href={TOKEN_PAGE} target="_blank" rel="noreferrer">Create a token</a>. That page is filled in already: choose “Continue to summary”, then “Create Token”, and copy what it shows.</li>
+          <li>Enter it here. It is used once and not kept.</li>
+        </ol>
+        <label>
+          <span>Token</span>
+          <Input autoFocus type="password" autoComplete="new-password" value={token} disabled={busy} onChange={(e) => { setToken(e.target.value); setError(null); setAsked(null); setAccount(undefined); }} />
+        </label>
+        {busy && <p role="status">The relay is being set up. A new address may take some minutes until it is known everywhere.</p>}
+        {error && <p role="alert" className="hosts-trouble">{error}.</p>}
+        {asked && 'accounts' in asked && (
+          <div role="group" aria-label="Accounts" className="hosts-choice">
+            <p>The token is for several accounts. In which one?</p>
+            {asked.accounts.map((one) => <Button key={one.id} type="button" size="sm" variant="outline" onClick={() => put({ account: one.id })}>{one.name}</Button>)}
+          </div>
+        )}
+        {asked && 'exists' in asked && (
+          <div role="alertdialog" aria-label="There is a relay already" className="hosts-choice">
+            <p>There is a relay of Vibeness in this account already. If one of your computers has its link, enter that one instead. A new one takes its place, and computers that use the old one have to be added again.</p>
+            <Button type="button" size="sm" variant="destructive" onClick={() => put({ replace: true })}>Replace it</Button>
+          </div>
+        )}
+        <footer>
+          <Button type="button" variant="ghost" onClick={onDone}>{busy ? 'Close' : 'Cancel'}</Button>
+          <Button type="submit" variant="primary" loading={busy} disabled={!token.trim() || busy || asked !== null}>Set up</Button>
+        </footer>
+      </form>
+    );
+  }
+
+  function Relay({ addServer }: { addServer: (() => void) | null }) {
+    const relay = useLive(v.base.relay);
+    const [asks, setAsks] = useState(false);
+    const [link, setLink] = useState<string | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    if (!relay) return null;
+    const act = (action: string) => void v.base.call<string>(action).then((said) => { setError(null); setAsks(false); setLink(action === 'relay.link' ? said : null); }, (e: Error) => setError(e.message));
     return (
       <section className="ds-card hosts-card" aria-label="Relay">
         <div className="hosts-row">
           <span className="hosts-icon"><Waypoints size={16} /></span>
           <div>
             <h2>Relay</h2>
-            <p>{relay.url ?? 'The way to your servers and to this computer from anywhere. It is yours, and cannot read what goes through it'}</p>
+            <p>{relay.url ?? 'Your computers find each other through it from everywhere. It is yours, and cannot read what goes through it'}</p>
           </div>
-          {relay.url === null ? is === null && <Button size="sm" variant={isFirst ? 'primary' : 'outline'} onClick={() => setIs('adding')}>Add relay</Button> : (
+          {relay.url !== null && (
             <>
-              <Button size="sm" variant="ghost" onClick={() => (link === null ? void act('relay.link') : setLink(null))}>{link === null ? 'Show link' : 'Hide link'}</Button>
-              <Button size="icon" variant="ghost" aria-label="Remove the relay" title="Remove" onClick={() => setIs('asking')}><Trash2 size={13} /></Button>
+              <Button size="sm" variant="ghost" onClick={() => (link === null ? act('relay.link') : setLink(null))}>{link === null ? 'Show link' : 'Hide link'}</Button>
+              <Button size="icon" variant="ghost" aria-label="Remove the relay" title="Remove" onClick={() => setAsks(true)}><Trash2 size={13} /></Button>
             </>
           )}
         </div>
+        {relay.url === null && <NoRelay addServer={addServer} />}
         {link !== null && relay.url !== null && <Taken label="Link of the relay" text={link}>For another server or computer of yours that is to use this relay. The link opens none of your computers.</Taken>}
-        {is === 'adding' && relay.url === null && (
-          <form className="hosts-form" aria-label="Add a relay" onSubmit={(e) => { e.preventDefault(); void act('relay.set', { link: given }); }}>
-            <label>
-              <span>Link of the relay</span>
-              <Input autoFocus placeholder="vbr1:…" spellCheck={false} value={given} onChange={(e) => { setGiven(e.target.value); setError(null); }} />
-            </label>
-            <div className="hosts-steps">
-              <p>There is none yet? It runs on any server that is reached from the internet. No domain and no certificate are needed.</p>
-              <ol>
-                <li>Install Vibeness on the server: <code>curl -fsSL https://vibeness.app/install.sh | bash</code></li>
-                <li>Start the relay there, with the address of the server, and leave it running: <code>vibeness --relay --at http://203.0.113.7:1530</code></li>
-                <li>It shows a link. Enter that one above.</li>
-              </ol>
-            </div>
-            {error && <p role="alert" className="hosts-trouble">{error}.</p>}
-            <footer>
-              <Button type="button" variant="ghost" onClick={() => { setIs(null); setError(null); }}>Cancel</Button>
-              <Button type="submit" variant="primary" loading={busy} disabled={!given.trim() || busy}>Add</Button>
-            </footer>
-          </form>
-        )}
-        {error && is !== 'adding' && <p role="alert" className="hosts-trouble">{error}.</p>}
-        {is === 'asking' && (
+        {error && <p role="alert" className="hosts-trouble">{error}.</p>}
+        {asks && relay.url !== null && (
           <footer role="alertdialog" aria-label="Remove the relay">
-            <p>This computer is not reached through it any more. Hosts that you have added stay connected.</p>
-            <Button size="sm" variant="ghost" onClick={() => setIs(null)}>Keep</Button>
-            <Button size="sm" variant="destructive" onClick={() => void act('relay.remove')}>Remove</Button>
+            <p>This computer is not reached through it any more. The relay itself goes on, and hosts that you have added stay connected.</p>
+            <Button size="sm" variant="ghost" onClick={() => setAsks(false)}>Keep</Button>
+            <Button size="sm" variant="destructive" onClick={() => act('relay.remove')}>Remove</Button>
           </footer>
         )}
       </section>
@@ -343,13 +412,13 @@ export default feature((v) => {
           </label>
         </div>
         <p>An agent signs in over SSH, puts Vibeness on the server and connects it. You see all of it in a chat. The password is not shown to the agent and not kept.</p>
-        {!hasRelay && <p role="status" className="hosts-trouble">Add a relay first, below: it is the way to the server afterwards.</p>}
+        {!hasRelay && <p role="status">You have no relay yet, so this server becomes it, too. It has to be reached from the internet. If it is not, set one up at Cloudflare first, below.</p>}
         {error && <p role="alert" className="hosts-trouble">{error}</p>}
         <footer>
           <Button type="button" variant="ghost" onClick={() => setByLink(true)}>I have a link</Button>
           <span />
           <Button type="button" variant="ghost" onClick={onDone}>Cancel</Button>
-          <Button type="submit" variant="primary" loading={busy} disabled={!address.trim() || !(user.trim() || address.includes('@')) || !hasRelay || busy}>Connect</Button>
+          <Button type="submit" variant="primary" loading={busy} disabled={!address.trim() || !(user.trim() || address.includes('@')) || busy}>Connect</Button>
         </footer>
       </form>
     );
@@ -407,12 +476,12 @@ export default feature((v) => {
         </header>
         {isAdding && <Add onDone={() => setAdding(false)} />}
         {hosts.length > 0 && <ul className="hosts-list" aria-label="Remote hosts">{hosts.map((h) => <Host key={h.id} host={h} />)}</ul>}
-        {hosts.length === 0 && !isAdding && (
+        {hosts.length === 0 && hasRelay && !isAdding && (
           <div className="ds-card hosts-none">
-            <p>There is none yet. All you need is a server with Linux that you reach over SSH. {hasRelay ? 'Choose Add: an agent sets it up.' : 'Add a relay, then choose Add: an agent sets it up.'}</p>
+            <p>There is none yet. All you need is a server with Linux that you reach over SSH. Choose Add: an agent sets it up.</p>
           </div>
         )}
-        <Relay isFirst={hosts.length === 0} />
+        <Relay addServer={isAdding ? null : () => setAdding(true)} />
         <ThisComputer />
         <p className="hosts-note">Only add computers that are yours: whoever is let in there can run commands on it. Logins and secrets stay where they are, so agents are signed in on each host. Tasks and importing work on this computer only.</p>
       </div>

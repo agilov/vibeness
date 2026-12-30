@@ -79,7 +79,7 @@ export interface CoreApi extends Omit<open.CoreApi, 'chats' | 'profiles' | 'acti
     /** Asks this feature on one of them, and fails if it does. The same holds for what it says. */
     tell(host: string, action: string, args: unknown, profile: string): Promise<unknown>;
     /** Makes a server of the user one of them, over SSH. Null where there are none, as on a server itself. */
-    setup: Pick<ServerSetup, 'look' | 'install' | 'connect'> | null;
+    setup: Pick<ServerSetup, 'look' | 'install' | 'connect' | 'makeRelay' | 'hasRelay'> | null;
   };
   /** The secrets of the user, see docs/ENTITIES.md. Null on a server: they stay at the computer of the user. A value is for where the user has allowed it, and for nobody else. */
   vaults: {

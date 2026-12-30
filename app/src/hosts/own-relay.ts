@@ -2,12 +2,13 @@
  * The relay of the user: the way to a computer that nobody reaches from outside. It passes on what is sealed and cannot read it, so it
  * needs neither an account nor a certificate. The relay itself is in `relay/`.
  */
-import { createHmac } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { cell, type Cell } from '../kernel/cell.ts';
 import { appPath, isRelayKey, PROTOCOL, textFor } from '../relay/pass.ts';
 import { signed, type Identity } from './identity.ts';
+import { putOnCloudflare, type CloudflareOptions, type Put } from './cloudflare.ts';
 import { isRecord } from './untrusted.ts';
 
 export interface RelayAddress {
@@ -49,11 +50,16 @@ export function setClock({ url }: RelayAddress, now: unknown): void {
   if (typeof now === 'number' && Number.isFinite(now)) ahead.set(url, now - Date.now());
 }
 
+/** Relays on this very computer, and at which port. */
+const near = new Map<string, number>();
+export const setNear = (url: string, port: number | null): void => void (port === null ? near.delete(url) : near.set(url, port));
+
 export function socketTo({ url, key }: RelayAddress, identity: Identity, at: string): WebSocket {
   const time = Date.now() + (ahead.get(url) ?? 0);
   const text = textFor(at, time);
   const mac = createHmac('sha256', Buffer.from(key, 'base64url')).update(`${text}\n${identity.sign.key}`).digest('base64url');
-  return new WebSocket(`${url.replace(/^http/, 'ws')}${at}`, [PROTOCOL, `${identity.sign.key}.${time}.${signed(identity, text)}.${mac}`]);
+  const port = near.get(url);
+  return new WebSocket(`${port === undefined ? url.replace(/^http/, 'ws') : `ws://127.0.0.1:${port}`}${at}`, [PROTOCOL, `${identity.sign.key}.${time}.${signed(identity, text)}.${mac}`]);
 }
 
 /** Asks for the room of this computer. Whoever is there and knows the key is the relay. */
@@ -154,6 +160,20 @@ export class OwnRelay {
     const relay = readRelay(text);
     await reachRelay(relay, this.options.identity);
     this.save({ ...relay, isHost: this.options.isServer || (this.kept?.isHost ?? false) });
+  }
+  /** A new address at Cloudflare is not known everywhere at once. */
+  async onCloudflare(options: Omit<CloudflareOptions, 'key'>, withinMs = 180_000): Promise<Exclude<Put, { url: string }> | null> {
+    const key = randomBytes(32).toString('base64url');
+    const put = await putOnCloudflare({ ...options, key });
+    if (!('url' in put)) return put;
+    for (const end = Date.now() + withinMs; ; await new Promise((r) => setTimeout(r, 3_000))) {
+      try {
+        await this.set(relayText({ url: put.url, key }));
+        return null;
+      } catch (error) {
+        if (Date.now() > end) throw new Error(`The relay is at ${put.url}, but does not answer yet. Try it again in some minutes, and let it be replaced. The last reason: ${error instanceof Error ? error.message : error}`);
+      }
+    }
   }
   remove(): void {
     if (this.kept) this.save(null);

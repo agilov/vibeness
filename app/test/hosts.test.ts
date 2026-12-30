@@ -7,7 +7,7 @@ import { statusOf } from '../src/base/chat.ts';
 import type { HostInfo } from '../src/hosts/hosts.ts';
 import { newIdentity } from '../src/hosts/identity.ts';
 import { linkText, readLink, type PairingLink } from '../src/hosts/pairing.ts';
-import { reachRelay, relayText, setClock, type RelayState } from '../src/hosts/own-relay.ts';
+import { reachRelay, readRelay, relayText, setClock, type RelayState } from '../src/hosts/own-relay.ts';
 import { Program } from '../src/program/program.ts';
 import { publicOf, seal } from '../src/program/releases.ts';
 import { PROTOCOL } from '../src/program/messages.ts';
@@ -951,6 +951,17 @@ test('in the terminal of the server: the first link, the list of devices, and re
   await until('the relay', async () => (await run('relay')).text.includes(`Reached through ${relay.url}`));
   expect(readLink((await run('pair', 'relay')).text.split('\n')[0]!).mode).toBe('relay');
   expect((await run('relay', 'off')).text).toContain('at no relay');
+  // It can be the relay itself, and reaches itself where others do not.
+  expect(await run('relay', 'here')).toMatchObject({ exitCode: 1, text: expect.stringContaining('Say at which address') });
+  const url = `http://203.0.113.7:${await freePort()}`;
+  const [own] = /vbr1:\S+/.exec((await run('relay', 'here', url)).text)!;
+  expect(readRelay(own!).url).toBe(url);
+  await until('the relay', async () => (await run('relay')).text.includes(`Reached through ${url}`));
+  const here = relayText({ url: `http://127.0.0.1:${new URL(url).port}`, key: readRelay(own!).key });
+  await owner.call('relay.set', { link: here });
+  expect((await run('relay', 'here', url)).text).toContain(own!);
+  expect((await run('relay', 'here', 'off')).text).toContain('does not run here any more');
+  await expect(owner.call('relay.set', { link: here })).rejects.toThrow('There is no relay');
   expect((await run('revoke', device!)).text).toContain('may not connect any more');
   await until('the refusal', async () => (await owner.host(id)).state === 'refused');
   expect(statSync(path.join(home, 'server.json')).mode & 0o077).toBe(0);

@@ -4,7 +4,7 @@ export const ask = (server: string): string => `/vibe Connect my server ${server
 const ABOUT = 'The user has written to /vibe: this is about Vibeness itself, the application in which this chat is. It is no command or skill of yours.';
 
 /** What `/vibe` tells the agent in a chat that is about no server yet: it may be about one, or about a tool of the user. */
-export const guideToAll = (agents: string[], tools: string): string => `${ABOUT}
+export const guideToAll = (agents: string[], hasRelay: boolean, tools: string): string => `${ABOUT}
 
 What they want is in their message. If it is a tool, a panel, a button or another change of the window, the part “Tools in Vibeness” is for you. If it is about a server, “A server of the user” is. If they have said neither, ask what they would like, with two or three ideas.
 
@@ -12,15 +12,15 @@ ${tools}
 
 # A server of the user
 
-${server(null, agents)}`;
+${server(null, agents, hasRelay)}`;
 
 /** The same in a chat that the form has begun for a server. */
-export const guide = (about: { name: string; hasPassword: boolean }, agents: string[]): string => `${ABOUT}
+export const guide = (about: { name: string; hasPassword: boolean }, agents: string[], hasRelay: boolean): string => `${ABOUT}
 
-${server(about, agents)}`;
+${server(about, agents, hasRelay)}`;
 
 /** What is wanted, what there is for it, and what not to do. How it gets there is up to it. `agents`: those on this computer. */
-function server(about: { name: string; hasPassword: boolean } | null, agents: string[]): string {
+function server(about: { name: string; hasPassword: boolean } | null, agents: string[], hasRelay: boolean): string {
   return `They want to work on a server of theirs as they do on this computer: Vibeness runs there, it is connected, and the agents that they use here are there and run.
 ${
   about
@@ -28,7 +28,13 @@ ${
     : 'If the user has named a server (address and user), give these to the tools. If not, ask for them.'
 }
 The agents that they use here: ${agents.join(', ') || 'none'}. On a server that has none of them, install all of these; the user has asked for that. If it has some already, leave them alone and offer the missing ones at the end.
-
+${
+  hasRelay
+    ? ''
+    : `
+The user has no relay yet, the program through which their computers find each other from everywhere. This server becomes it: call relay after install and before connect. It has to be reached from the internet at a port of its own, 1530. If a firewall is in the way, say which port and why, and ask whether you may open it; one at whoever the server is rented from, only the user can open. If the server cannot be reached from the internet at all, say so: the relay can also run at Cloudflare, under Settings → Remote hosts.
+`
+}
 How you get there is up to you. You reach the server with the Vibeness tools whose names begin with hosts_, and not with your own shell: look says what is there, install puts Vibeness there as a service, connect tells it the relay of the user, which is the way to it from then on, and says which agents it has found, and run is for everything else. What takes long says so, and goes on when you call it again.
 
 Good to know:

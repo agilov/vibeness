@@ -8,7 +8,9 @@ import { cell, derived, type Cell, type Readable } from '../kernel/cell.ts';
 import { Loader, type Wanted } from '../kernel/loader.ts';
 import { Late, Points, within, type Entry, type Point } from '../kernel/point.ts';
 import { Scope } from '../kernel/scope.ts';
+import type { CloudflareOptions } from '../hosts/cloudflare.ts';
 import { OwnRelay } from '../hosts/own-relay.ts';
+import { RelayHere } from '../hosts/relay-here.ts';
 import { Devices, type Device, type Host, type SayOptions, type ServeOptions } from '../hosts/devices.ts';
 import type { Socket } from '../hosts/direct.ts';
 import { Hosts } from '../hosts/hosts.ts';
@@ -177,6 +179,7 @@ export class Core {
   private readonly streams = new Map<string, Stream>();
   private readonly terminals: Terminals;
   private readonly relay: OwnRelay | null;
+  private readonly relayHere: RelayHere | null;
   private readonly hosts: Hosts | null;
   private readonly setup: ServerSetup | null;
   private readonly devices: Devices | null;
@@ -245,6 +248,7 @@ export class Core {
     const folder = path.join(options.home, 'data');
     const identity = options.hosts || options.serve ? identityIn(folder) : null;
     this.relay = identity && new OwnRelay({ folder, identity, isServer: options.serve !== undefined, onChange: () => this.devices?.reach() });
+    this.relayHere = options.serve ? new RelayHere(folder) : null;
     this.hosts = identity && options.hosts
       ? new Hosts({ identity, home: options.home, release: options.release, version: options.version, profiles: () => this.profiles.list.get(), isWanted: (feature) => this.worksThere(feature), onState: (host, name, value) => this.showState(`${host}/${name}`, value) })
       : null;
@@ -582,6 +586,7 @@ export class Core {
     await this.run();
     await this.chats.resume();
     await this.options.agents.keep(this.chats.runs);
+    this.relayHere?.open();
     this.devices?.open();
     for (const folder of [this.features.userFolder, this.options.trustProject ? this.features.openProject() : null]) if (folder) this.watch(folder);
     // Watching begins a moment after it was asked for, and nobody tells of what changes until then.
@@ -621,6 +626,7 @@ export class Core {
     this.keepAnswers();
     for (const response of this.open) response.end();
     await this.devices?.close();
+    this.relayHere?.close();
   }
 
   /**
@@ -1077,6 +1083,17 @@ export class Core {
       owner('relay.link', () => relay.link());
       owner<{ on: boolean }>('relay.serve', ({ on }) => relay.serve(on === true));
       owner('relay.state', () => relay.state.get());
+      owner<Pick<CloudflareOptions, 'token' | 'account'> & { replace?: boolean }>('relay.cloudflare', ({ token, account, replace }) =>
+        relay.onCloudflare({ token: String(token).trim(), account, replace: replace === true, code: readFileSync(path.join(this.options.release, 'relay', 'worker.js'), 'utf8') }));
+      const { relayHere } = this;
+      if (relayHere) {
+        owner<{ url: string }>('relay.here', async ({ url }) => {
+          const link = relayHere.set(String(url));
+          await relay.set(link);
+          return link;
+        });
+        owner('relay.nothere', () => relayHere.remove());
+      }
     }
     if (hosts) {
       this.share(null, 'base.hosts', { cell: hosts.list as Cell<any>, feature: null, onlyWindow: true, view: (value) => value });

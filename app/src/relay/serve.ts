@@ -1,11 +1,8 @@
 /**
- * The relay on a server of the user: `vibeness --relay --at http://203.0.113.7:1530`. It needs no certificate, because what goes through is
- * sealed and its key is never sent (`pass.ts`). With one in front of it, `--at` is that address.
+ * The relay on a server of the user (`hosts/relay-here.ts`). It needs no certificate, because what goes through is
+ * sealed and its key is never sent (`pass.ts`).
  */
-import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
-import { admit, isRelayKey, PROTOCOL, type Seat } from './pass.ts';
+import { admit, PROTOCOL, type Seat } from './pass.ts';
 import { MOST_BYTES, Room, type Guest } from './room.ts';
 
 type Data = { seat: Seat; guest: Guest | null; pingedAt: number } | { refused: object };
@@ -89,19 +86,4 @@ export function startRelay({ key, port, hostname }: RelayOptions): { port: numbe
   });
   // Not waited for: Bun is done only when the last socket has said so, and the other side may be gone already.
   return { port: server.port!, stop: () => void server.stop(true) };
-}
-
-/** That of this home. It stays the same: everything of the user knows it. */
-export function relayKeyIn(home: string): string {
-  const file = path.join(home, 'data', 'relay-key.json');
-  if (existsSync(file)) {
-    const { key } = JSON.parse(readFileSync(file, 'utf8')) as { key: unknown };
-    if (!isRelayKey(key)) throw new Error(`${file} is damaged`);
-    return key;
-  }
-  const key = randomBytes(32).toString('base64url');
-  mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(`${file}.tmp`, JSON.stringify({ key }), { mode: 0o600 });
-  renameSync(`${file}.tmp`, file);
-  return key;
 }

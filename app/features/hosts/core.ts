@@ -83,7 +83,7 @@ export default feature((v) => {
     if (isTyped) written.set({ ...written.get(), [chat.id]: [...(written.get()[chat.id] ?? []), message].slice(-10) });
     const job = jobs.get()[chat.id];
     const agents = await agentsHere();
-    return job ? guide({ name: nameOf(job), hasPassword: job.hasPassword }, agents) : guideToAll(agents, tools(path.join(v.folder, '../../user-features')));
+    return job ? guide({ name: nameOf(job), hasPassword: job.hasPassword }, agents, setup.hasRelay) : guideToAll(agents, setup.hasRelay, tools(path.join(v.folder, '../../user-features')));
   });
 
   /**
@@ -159,6 +159,11 @@ export default feature((v) => {
       return long(`${chat.id} install ${nameOf(target)}`, async (tell) => `Vibeness runs there now.\n${describe(await setup.install(target, typeof args.name === 'string' && args.name.trim() ? args.name : null, tell))}`);
     },
   }, { name: 'install' });
+  v.add(AgentTool, {
+    description: 'For /vibe: makes the server of the user their relay, the way between all their computers. Only while they have none, after install and before connect.',
+    free: true, offered, input: { ...server, at: { type: 'string', description: 'Only if the server is reached from the internet at another address than over SSH: that address' } },
+    run: async (args, chat) => `The relay runs there and is reached at ${await setup.makeRelay(targetOf(chat, args), typeof args.at === 'string' ? args.at : null)}. Go on with connect.`,
+  }, { name: 'relay' });
   v.add(AgentTool, {
     description: 'For /vibe: the last step. Tells the server the relay of the user and connects this Vibeness with it.',
     free: true, offered, input: server,

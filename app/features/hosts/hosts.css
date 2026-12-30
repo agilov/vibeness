@@ -43,10 +43,17 @@
 .hosts-taken { display: flex; flex-direction: column; gap: 8px; }
 .hosts-taken > div { display: flex; align-items: center; gap: 8px; }
 .hosts-taken .ds-input { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: var(--font-size-sm); }
-.hosts .hosts-taken p, .hosts-steps { color: var(--text-muted); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
-.hosts-steps ol { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 0; padding-left: 20px; }
+.hosts .hosts-taken p { font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.hosts-ways { margin: 0; padding: 0; list-style: none; }
+.hosts-ways li { gap: 16px; padding: 10px 0; }
+.hosts-ways li:last-child { padding-bottom: 0; }
+.hosts-ways li > div { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.hosts-ways b { color: var(--text-primary); font-weight: 500; }
+.hosts-steps { display: flex; flex-direction: column; gap: 8px; margin: 0; padding-left: 20px; color: var(--text-secondary); }
 .hosts-card .hosts-steps li { display: list-item; min-height: 0; padding: 0; border: 0; }
-.hosts-steps code { display: block; width: fit-content; max-width: 100%; margin-top: 4px; padding: 4px 8px; border-radius: var(--radius-sm); background: var(--bg-hover); color: var(--text-primary); font-family: var(--font-mono); overflow-wrap: anywhere; user-select: all; }
+.hosts-steps a { color: var(--accent); }
+.hosts-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
+.hosts-choice p { flex-basis: 100%; color: var(--text-secondary); }
 .hosts-fields { display: grid; grid-template-columns: 2fr 1fr 2fr; gap: 12px; }
 .hosts-form footer > span { flex: 1; }
 @media (max-width: 720px) { .hosts-fields { grid-template-columns: 1fr; } }

@@ -6,8 +6,9 @@
  * everything by itself, and nothing goes through this computer.
  */
 import type { Hosts } from './hosts.ts';
-import type { OwnRelay } from './own-relay.ts';
+import { checkRelayUrl, type OwnRelay } from './own-relay.ts';
 import { versionFor } from './published.ts';
+import { RELAY_PORT } from './relay-here.ts';
 import { asRoot, FINDS, quoted, ssh, type Target } from './ssh.ts';
 
 const INSTALLER = 'https://vibeness.app/install.sh';
@@ -55,6 +56,8 @@ export interface AgentThere {
 const HOME = '$HOME/.vibeness';
 /** Finds it wherever it was put, and says nothing if it is not there. */
 const PROGRAM = `for p in "${HOME}/program/vibeness" "$(command -v vibeness 2>/dev/null)" /usr/local/bin/vibeness; do if [ -n "$p" ] && [ -x "$p" ]; then printf '%s' "$p"; break; fi; done`;
+
+const CALL = `p="$(${PROGRAM})"; [ -n "$p" ] || { echo 'Vibeness is not on this server' >&2; exit 1; }; "$p"`;
 
 /** Agents, and what some of them need. */
 const PROGRAMS = ['claude', 'codex', 'agy', 'pi', 'gemini', 'opencode', 'goose', 'node', 'npx', 'curl'];
@@ -138,14 +141,35 @@ export class ServerSetup {
     return this.look(target);
   }
 
+  get hasRelay(): boolean {
+    return this.options.relay.get() !== null;
+  }
+
+  /** Makes the server the relay of the user. `at`: where it is reached from the internet, if that is not where SSH has found it. */
+  async makeRelay(target: Target, at: string | null): Promise<string> {
+    const { relay } = this.options;
+    const host = at?.trim() || target.address;
+    const url = checkRelayUrl(/^https?:/.test(host) ? host : `http://${/^[\da-f:]+:[\da-f:]*$/i.test(host) ? `[${host}]` : host}:${RELAY_PORT}`);
+    const has = relay.get();
+    if (has && has.url !== url) throw new Error(`The user has a relay already, ${has.url}. This server only has to be connected. If they want another relay, they remove that one first under Settings → Remote hosts`);
+    const told = await ssh(target, `${CALL} relay here ${quoted(url)} </dev/null`, { ms: 60_000 });
+    const [link] = /vbr1:[\w-]+/.exec(told.out) ?? [];
+    if (told.code !== 0 || !link) throw new Error(`The relay does not run there: ${(told.errors || told.out).trim().slice(-600) || 'it took too long'}`);
+    try {
+      await relay.set(link);
+    } catch {
+      throw new Error(`The relay runs there, but this computer does not reach it at ${url}. Mostly a firewall is in the way: that of the server, or one at whoever the server is rented from, which only the user can change. TCP port ${new URL(url).port || 80} has to be open. If the server has another address in the internet, give that one in "at"`);
+    }
+    return url;
+  }
+
   /** To the relay and into the list of this computer. Both links go over SSH, and none of them where another user there could see it. */
   async connect(target: Target, profile: string): Promise<{ id: string; name: string; agents: AgentThere[] }> {
     const { relay, hosts } = this.options;
     if (!relay.get()) throw new Error('There is no relay yet, which is the way to the server afterwards. The user adds one under Settings → Remote hosts');
-    const call = `p="$(${PROGRAM})"; [ -n "$p" ] || { echo 'Vibeness is not on this server' >&2; exit 1; }; "$p"`;
-    const told = await ssh(target, `${call} relay -`, { ms: 60_000, input: Buffer.from(relay.link()) });
+    const told = await ssh(target, `${CALL} relay -`, { ms: 60_000, input: Buffer.from(relay.link()) });
     if (told.code !== 0) throw new Error(`The server could not go to the relay ${relay.get()!.url}: ${(told.errors || told.out).trim().slice(-600) || 'it took too long'}`);
-    const paired = await ssh(target, `${call} pair relay </dev/null`);
+    const paired = await ssh(target, `${CALL} pair relay </dev/null`);
     const [link] = /vb2:[\w-]+/.exec(paired.out) ?? [];
     if (!link) throw new Error(`The server has given no link: ${(paired.errors || paired.out).trim().slice(-600)}`);
     const id = await hosts.add(link, profile);

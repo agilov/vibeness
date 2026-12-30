@@ -4,9 +4,13 @@ import path from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { linkText } from '../src/hosts/pairing.ts';
 import { Program } from '../src/program/program.ts';
-import { AGENT, chatOf, drop, freePort, openPanel, openSettings, PLAIN_SHELL, releases, Remote, repository, temp, textOf, until } from './help.ts';
+import { AGENT, chatOf, drop, freePort, openPanel, openSettings, PLAIN_SHELL, releases, Remote, repository, startCore, temp, textOf, until } from './help.ts';
 import { oldHost } from './hosts-old.ts';
+import { account, TOKEN } from './cloudflare.ts';
 import { relayHere } from './relay.ts';
+import { SCRIPT } from '../src/hosts/cloudflare.ts';
+import { setNear } from '../src/hosts/own-relay.ts';
+import { startRelay } from '../src/relay/serve.ts';
 
 let folder: string;
 let one: string;
@@ -182,7 +186,7 @@ test('a day with a remote host', async () => {
   await page.keyboard.press('Enter');
   await page.getByRole('button', { name: 'Remove cellar' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();
-  await page.getByText('There is none yet').waitFor();
+  await page.getByRole('button', { name: 'Remove cellar' }).waitFor({ state: 'detached' });
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'idle hello near' }).waitFor();
   expect(await page.getByRole('treeitem', { name: 'ask' }).count()).toBe(0);
@@ -300,11 +304,10 @@ test('a server is added by its address, and an agent goes on in a chat', async (
   const form = page.getByRole('form', { name: 'Add a server' });
   await form.getByLabel('Address').fill('203.0.113.7');
   await form.getByLabel('Password').fill('secret-word');
-  // Without a relay there would be no way to it afterwards.
-  await form.getByRole('status').getByText('Add a relay first').waitFor();
-  expect(await form.getByRole('button', { name: 'Connect' }).isDisabled()).toBe(true);
+  // The first server is the relay, too.
+  await form.getByRole('status').getByText('this server becomes it').waitFor();
   const card = page.getByRole('region', { name: 'Relay' });
-  await card.getByRole('button', { name: 'Add relay' }).click();
+  await card.getByRole('button', { name: 'Enter its link' }).click();
   await card.getByLabel('Link of the relay').fill('vbr1:nothing');
   await card.getByRole('button', { name: 'Add', exact: true }).click();
   await card.getByRole('alert').getByText('not whole').waitFor();
@@ -353,3 +356,52 @@ test('this computer is reached from another one when its user turns that on', as
   await card.waitFor({ state: 'detached' });
   expect(problems).toEqual([]);
 }, 60_000);
+
+test('a relay is set up at Cloudflare with a token', async () => {
+  const accounts = [{ id: 'a1', name: 'Ann' }, { id: 'b2', name: 'Work' }];
+  const cloudflare = account({ accounts, subdomain: 'ann', scripts: [{ id: SCRIPT, migration_tag: 'v1' }] });
+  const url = `https://${SCRIPT}.ann.workers.dev`;
+  const real = globalThis.fetch;
+  stops.push(() => { globalThis.fetch = real; setNear(url, null); });
+  globalThis.fetch = Object.assign((async (to, init) => (String(to).startsWith('https://api.cloudflare.com/') ? cloudflare.fetch(String(to), init!) : real(to, init))) as typeof fetch, real);
+  // In this process, so that it asks the one above.
+  const home = path.join(folder, 'cloudflare');
+  const core = await startCore({ release: one, home, hosts: true });
+  stops.push(core.stop);
+  await core.owner.call('first.finish');
+  const page = await browser.newPage({ viewport: { width: 1200, height: 760 } });
+  stops.push(() => page.close());
+  page.setDefaultTimeout(6_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(e.message));
+  await page.goto(`${core.url}/#owner`);
+  const shot = async (name: string) => void (process.env.SHOTS && (await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` })));
+  await openSettings(page, 'Remote hosts');
+  const card = page.getByRole('region', { name: 'Relay' });
+  await card.getByRole('button', { name: 'Set up' }).click();
+  const form = card.getByRole('form', { name: 'Set up a relay at Cloudflare' });
+  await form.getByLabel('Token').fill('x'.repeat(40));
+  await form.getByRole('button', { name: 'Set up' }).click();
+  await form.getByRole('alert').getByText('does not allow this with the token').waitFor();
+  await shot('cloudflare-refused');
+  await form.getByLabel('Token').fill(TOKEN);
+  await form.getByRole('button', { name: 'Set up' }).click();
+  await form.getByRole('button', { name: 'Work' }).waitFor();
+  await shot('cloudflare-accounts');
+  await form.getByRole('button', { name: 'Ann' }).click();
+  await form.getByRole('alertdialog').waitFor();
+  expect(cloudflare.put).toEqual([]);
+  await shot('cloudflare-exists');
+  setNear(url, 9);
+  await form.getByRole('button', { name: 'Replace it' }).click();
+  await form.getByRole('status').getByText('is being set up').waitFor();
+  const { metadata } = await until('the Worker', () => cloudflare.put[0]);
+  await shot('cloudflare-busy');
+  const relay = startRelay({ key: metadata.bindings[1].text, port: 0, hostname: '127.0.0.1' });
+  stops.push(() => relay.stop());
+  setNear(url, relay.port);
+  await card.getByText(url, { exact: true }).waitFor({ timeout: 10_000 });
+  expect(await form.count()).toBe(0);
+  expect((await Bun.$`grep -rl ${TOKEN} ${home}`.nothrow().text()).trim()).toBe('');
+  expect(problems).toEqual([]);
+}, 40_000);

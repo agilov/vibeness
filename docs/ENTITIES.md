@@ -11,7 +11,7 @@ share one, and each can have one of its own.
 | **Login** of an agent | the host that it lives on | used by any number of profiles |
 | **Vault** | – | used by any number of profiles |
 | **Host** | the relay | used by any number of profiles |
-| **Relay** *(planned)* | – | one for all of Vibeness: a setting, and not a record of a profile |
+| **Relay** | – | one for all of Vibeness: a setting, and not a record of a profile |
 
 Removing a profile removes what points from it, and never what it points at. That is removed by itself, and says before who uses it.
 
@@ -73,12 +73,7 @@ There is no Vibeness Cloud any more: no accounts, no payment. The user has a rel
 - **It has one key**, which every computer of the user knows. Whoever shows that they know it may use the relay; it has no list and no database. Letting somebody into a computer is the
   matter of that computer alone.
 - **No certificate and no domain**: the key is never sent, and the rest is sealed. An address such as `http://203.0.113.7:1530` is enough.
-- Two ways to have one: **on a server of the user** that is reached from the internet, or **on Cloudflare Workers**. *Planned:* an agent sets up the first, and Vibeness itself brings
-  the second there with a token.
+- Two ways to have one: **on a server of the user** that is reached from the internet, or **on Cloudflare Workers**. An agent sets up the first: the first server that is added
+  becomes the relay, too, so nobody has to know the word for it. Vibeness itself brings the second there, with a token that it does not keep.
 - **This computer can be a host, too**, when the user turns that on. A phone will see its chats that way.
 - *Not yet:* notifications, because a phone can only be woken with the key of the application; and allowing a request for a secret from another device.
-
-## The order
-
-1. Logins. 2. Vaults, with the tool for files. 3. The relay without accounts, and this computer as a host. 4. Setting one up, in Settings. 5. Vibeness Cloud goes from the
-application, the installer and the documents.

@@ -6,14 +6,17 @@ import { socketTo, type RelayAddress } from '../src/hosts/own-relay.ts';
 import { appPath, HOST_PATH } from '../src/relay/pass.ts';
 import { MOST_APPS, MOST_BYTES } from '../src/relay/room.ts';
 import { startRelay } from '../src/relay/serve.ts';
-import { until } from './help.ts';
+import { OwnRelay, setNear } from '../src/hosts/own-relay.ts';
+import { putOnCloudflare, SCRIPT } from '../src/hosts/cloudflare.ts';
+import { account, TOKEN } from './cloudflare.ts';
+import { drop, temp, until } from './help.ts';
 
 const KEY = 'k'.repeat(43);
 
 /** The same relay on a server and as Cloudflare runs it. */
-async function onCloudflare() {
-  const built = await Bun.build({ entrypoints: [path.join(import.meta.dir, '../src/relay/worker.ts')], target: 'browser', format: 'esm' });
-  const worker = new Miniflare(convertV4MiniflareOptions({ modules: true, script: await built.outputs[0]!.text(), compatibilityDate: '2026-12-01', bindings: { RELAY_KEY: KEY }, durableObjects: { ROOMS: { className: 'HostRoom', useSQLite: true } }, port: 0, host: '127.0.0.1' }));
+const built = async () => (await Bun.build({ entrypoints: [path.join(import.meta.dir, '../src/relay/worker.ts')], target: 'browser', format: 'esm' })).outputs[0]!.text();
+async function onCloudflare(script?: string, key = KEY) {
+  const worker = new Miniflare(convertV4MiniflareOptions({ modules: true, script: script ?? (await built()), compatibilityDate: '2026-12-01', bindings: { RELAY_KEY: key }, durableObjects: { ROOMS: { className: 'HostRoom', useSQLite: true } }, port: 0, host: '127.0.0.1' }));
   return { url: (await worker.ready).origin, stop: () => worker.dispose() };
 }
 const here = startRelay({ key: KEY, port: 0, hostname: '127.0.0.1' });
@@ -143,3 +146,41 @@ for (const [place, { url }] of Object.entries(places)) {
     expect(await talk(url, newIdentity(), appPath(own.node)).first()).toMatchObject({ op: 'host', online: true });
   }, 20_000);
 }
+
+test('into an account at Cloudflare: what is put there is a relay with our key', async () => {
+  const cloudflare = account();
+  const said = await putOnCloudflare({ token: TOKEN, key: KEY, code: await built(), replace: false, fetch: cloudflare.fetch });
+  expect(said).toEqual({ url: expect.stringMatching(/^https:\/\/vibeness-relay\.relay-\w{10}\.workers\.dev$/) });
+  const { metadata, code } = cloudflare.put[0]!;
+  expect(metadata).toMatchObject({ migrations: { new_tag: 'v1', steps: [{ new_sqlite_classes: ['HostRoom'] }] }, bindings: [{ type: 'durable_object_namespace', name: 'ROOMS', class_name: 'HostRoom' }, { type: 'secret_text', name: 'RELAY_KEY', text: KEY }] });
+  expect(cloudflare.asked.at(-1)).toBe(`POST /accounts/a1/workers/scripts/${SCRIPT}/subdomain`);
+  const { url, stop } = await onCloudflare(code, metadata.bindings[1].text);
+  expect(await talk(url, newIdentity(), HOST_PATH).first()).toEqual({ op: 'ready' });
+  await stop();
+}, 20_000);
+
+test('into an account at Cloudflare: several accounts, one that is there, and a token that may not', async () => {
+  const one = { token: TOKEN, key: KEY, code: 'x', replace: false };
+  const accounts = [{ id: 'a1', name: 'Ann' }, { id: 'b2', name: 'Work' }];
+  const two = account({ accounts, subdomain: 'ann' });
+  expect(await putOnCloudflare({ ...one, fetch: two.fetch })).toEqual({ accounts });
+  expect(two.put).toEqual([]);
+  expect(await putOnCloudflare({ ...one, account: 'a1', fetch: two.fetch })).toEqual({ url: `https://${SCRIPT}.ann.workers.dev` });
+  expect(two.asked).not.toContain('PUT /accounts/a1/workers/subdomain');
+  const has = account({ scripts: [{ id: SCRIPT, migration_tag: 'v1' }], subdomain: 'ann' });
+  expect(await putOnCloudflare({ ...one, fetch: has.fetch })).toEqual({ exists: true });
+  expect(has.put).toEqual([]);
+  await putOnCloudflare({ ...one, replace: true, fetch: has.fetch });
+  expect(has.put[0]!.metadata.migrations).toBeUndefined();
+  await expect(putOnCloudflare({ ...one, token: 'x'.repeat(40), fetch: has.fetch })).rejects.toThrow('does not allow this with the token');
+  await expect(putOnCloudflare({ ...one, token: 'my token' })).rejects.toThrow('not a token');
+  await expect(putOnCloudflare({ ...one, fetch: account({ accounts: [] }).fetch })).rejects.toThrow('for no account');
+  // Not kept as long as it does not answer, and the token is nowhere.
+  const folder = temp();
+  // So that nobody outside is asked.
+  setNear(`https://${SCRIPT}.ann.workers.dev`, 9);
+  const own = new OwnRelay({ folder, identity: newIdentity(), isServer: false, onChange() {} });
+  await expect(own.onCloudflare({ ...one, fetch: account({ subdomain: 'ann' }).fetch }, 0)).rejects.toThrow('does not answer yet');
+  expect(own.get()).toBeNull();
+  drop(folder);
+}, 30_000);
