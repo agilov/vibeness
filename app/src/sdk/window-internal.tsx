@@ -138,6 +138,11 @@ export type ToolPart = Extract<Part, { type: 'tool' }>;
  * context, and with `isShort` beside it all the time, where it should be nothing as long as there is enough. `agent`: its key.
  */
 export const AgentUsage = made.list<{ agent: string; render: ComponentType<{ chat: Chat; isShort: boolean }> }>('composer.agent-usage');
+/**
+ * What fills the memory of the agent, drawn when the user looks at the context. Only the agent itself knows; `instead` is what can be told from
+ * the chat alone, for when it does not say.
+ */
+export const AgentContext = made.list<{ agent: string; render: ComponentType<{ chat: Chat; instead: React.ReactNode }> }>('composer.agent-context');
 export const Feed = known<ComponentType<{ chat: Chat }>, Entry<ComponentType<{ chat: Chat }>> | null>(trying.Feed);
 export const Composer = known<InChat, Entry<InChat> | null>(trying.Composer);
 export const TitleAction = known<InOpenChat, ListOf<InOpenChat>>(trying.TitleAction);

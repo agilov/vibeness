@@ -1,7 +1,7 @@
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { AgentKind, askProgram, feature, findProgram, idThere, keptFor, loginIn, PromptContext, type Account, type LoginOf } from '@vibeness/sdk/internal';
-import { askUsage } from './ask.ts';
+import { askContext, askUsage } from './ask.ts';
 import { listSessions, readSession } from './sessions.ts';
 import { inWords } from './usage.ts';
 
@@ -66,6 +66,11 @@ export default feature((v) => {
     const { profile, login: elsewhere, loginId } = await v.chats.read(idThere(chat));
     // One that came from another core with a login of its own: nobody here has that.
     return elsewhere === null ? usage(v.profiles.loginOf(profile, v.id, loginId)) : null;
+  });
+  v.action('context', async ({ chat }: { chat: string }, client) => {
+    if (client.kind !== 'owner') throw new Error('Only for the owner');
+    const { profile, login: elsewhere, loginId, folder, session } = await v.chats.read(idThere(chat));
+    return elsewhere === null && session !== null ? askContext(env(v.profiles.loginOf(profile, v.id, loginId)), folder, session) : null;
   });
   // Without the settings of the user and the project, it does not read the rules of the project either. They are only words, so it is told them.
   v.add(PromptContext, (chat) => {

@@ -10,7 +10,7 @@ code, texts, icons or pictures of theirs.
 ## There already
 
 Queue and *Send now*, taking a queued message back, `/` commands and `@` files, any file as an attachment, thoughts and tools folded into one line, the plan with
-its progress, subagents that can be opened, permission cards above the field, changes of an answer with undo and redo, context meter and `/compact`, search in all chats,
+its progress, subagents that can be opened, permission cards above the field, changes of an answer with undo and redo, context meter with what fills it and `/compact`, search in all chats,
 groups and pins, dictation, going on with another agent, moving a chat to Web DevTools, chats on hosts.
 
 Since Dec 31, 2026:
@@ -43,7 +43,6 @@ Nothing is left here.
 ## 2. What changes how one works
 
 - [ ] Two chats side by side, and a chat in a window of its own (C, A). What is on screen is one state per window (`v.app.chat`), so this begins there
-- [ ] What fills the context (C, A). What is left of the plan is there, drawn by the feature of each agent
 - [ ] Going back to a message together with the files (A). Today the files stay, and each answer has its own Undo
 
 ## 3. Larger

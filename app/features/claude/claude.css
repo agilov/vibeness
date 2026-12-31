@@ -23,3 +23,74 @@
   margin-right: 6px;
   white-space: nowrap;
 }
+
+/* What fills the context. The line below a name is as long as its part of the largest one. */
+.claude-context,
+.claude-context ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.claude-context {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.claude-context > li > div,
+.claude-context summary,
+.claude-context ul > li {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 0 4px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-xs);
+}
+
+.claude-context summary {
+  cursor: pointer;
+}
+
+.claude-context summary:hover {
+  color: var(--text-primary);
+}
+
+.claude-context ul > li {
+  padding: 2px 0 2px 10px;
+  color: var(--text-muted);
+}
+
+.claude-context span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.claude-context code {
+  flex: none;
+  color: inherit;
+  font-family: var(--font-mono);
+}
+
+.claude-context i {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--info);
+}
+
+.claude-asking {
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-xs);
+}
+
+.claude-context summary > span::after {
+  content: ' ›';
+}

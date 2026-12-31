@@ -198,6 +198,8 @@ Features are the same everywhere, because habits belong to the person, and the p
 - **What is left of the plan** belongs to the feature of the agent, and nothing of it is shared, as every maker counts in its own way. It asks its program
   (`claude`: `get_usage`, `codex app-server`: `account/rateLimits/read`, `agy usage --json`), which costs nothing and leaves no session. It draws the answer itself, in the
   place `AgentUsage`: in full where the user looks at the context, and `isShort` beside it once there is little left. For other agents it says it in a few words (`usage` of `AgentKind`).
+- **What fills the context** only the agent knows. Claude Code is asked for it (`get_context_usage`, in a process of its own that loads the session and says nothing to a model) and
+  draws it in the place `AgentContext`. For the others the message field tells what it can count in the chat, and says that this is an estimate.
 - **A plan before the work.** The feed draws it as a document with comments (`PlanReview`, `features/feed/plan.tsx`). Claude Code and Codex ask with the plan in their question, so any
   agent that does the same has it, too: comments are a message that waits, and a no, after which the agent hears it. Antigravity asks nothing. It writes a document that
   waits for feedback and ends its answer, so its own feature finds that, reads the file and says what a yes is: another mode, and a message. `bun test/real-plan.ts <agent>` in

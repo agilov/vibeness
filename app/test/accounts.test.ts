@@ -1,4 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:test';
+import { askContext } from '../features/claude/ask.ts';
+import { guess } from '../features/composer/context.tsx';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
@@ -150,6 +152,19 @@ test('each agent says in its own way what is left of the plan, and draws it', as
   await shot(page, 'usage-antigravity');
   expect(await page.getByText('% left').count()).toBe(0);
   expect(problems).toEqual([]);
+});
+
+test('what fills the context: as Claude Code says it, or else as far as the chat shows it', async () => {
+  expect(await askContext({}, home, 'one-session')).toEqual([
+    { name: 'Messages', tokens: 9000, inside: [{ name: 'Bash, what came back', tokens: 8000 }, { name: 'Answers', tokens: 400 }, { name: 'Your messages', tokens: 100 }] },
+    { name: 'System prompt', tokens: 3000, inside: [] },
+  ]);
+  const said = (role: 'user' | 'agent', ...parts: any[]) => ({ role, parts }) as any;
+  const messages = [said('user', { type: 'text', text: 'x'.repeat(400) }), said('agent', { type: 'tool', kind: 'read', input: 'y'.repeat(40), output: 'y'.repeat(1160) }, { type: 'text', text: 'z'.repeat(200) })];
+  expect(guess({ messages, usage: { used: 1000, size: 2000 } })).toEqual([{ name: 'Instructions, tools and the rest', tokens: 550 }, { name: 'Files that were read', tokens: 300 }, { name: 'Your messages', tokens: 100 }, { name: 'Answers', tokens: 50 }]);
+  // It goes on from a summary.
+  expect(guess({ messages, usage: { used: 45, size: 2000 } }).map((p) => p.tokens)).toEqual([30, 10, 5]);
+  expect(guess({ messages, usage: null })).toEqual([]);
 });
 
 test('signing in from the page of features, in the login of the profile', async () => {

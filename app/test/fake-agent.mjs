@@ -3,6 +3,7 @@
  * `count <n> <ms>`, `ask`, `title <words>` (names the chat), `tool <name> <json>`, `context`, `remember`,
  * `storm <n>`, `env <name>…`, `crash`, `wants <tool>` (asks for a tool of Vibeness), `plan`, `edit <path>`, `run <command>`,
   * `codex <server> <tool>` (asks as Codex does),
+ * `fill <used> <size>` (how full its memory is),
  * `propose` (a plan that waits for a yes, and is changed after comments), `document <path>` (a plan as Antigravity writes it),
  * `permit codex|edit|plan|command <path>` (asks as Codex or Claude Code does, before it does nothing),
  * `write <path> <text>` (really does, and says which file), `shell <path> <text>` (does it with a command), `look` (at the picture that was sent), `team` (two subagents, the second asks), `args`, `show <markdown>` (says it, `\n` is a new line), `think <words>`, `cwd`, `about <tool>` (its description), `leave <tool> <json>` (calls it and does not wait for the answer); anything else is repeated.
@@ -217,6 +218,9 @@ async function turn(sessionId, prompt) {
     if (texts.length > 0) return write(texts.join('\n'));
     const picture = prompt.find((p) => p.type === 'image');
     write(picture ? `${picture.mimeType}, ${Buffer.from(picture.data, 'base64').length} bytes` : 'no picture');
+  } else if (word === 'fill') {
+    update(sessionId, { sessionUpdate: 'usage_update', used: Number(rest[0]), size: Number(rest[1]) });
+    write('Filled.');
   } else if (word === 'team') await team(sessionId, write);
   else if (word === 'crash') process.exit(3);
   else write(`${text} (${prompts})`);

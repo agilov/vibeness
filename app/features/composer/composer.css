@@ -703,7 +703,10 @@
   position: absolute;
   bottom: calc(100% + 8px);
   right: 0;
-  width: 210px;
+  width: 260px;
+  max-height: min(480px, 70vh);
+  overflow-y: auto;
+  box-sizing: border-box;
   padding: 10px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-strong);
@@ -734,6 +737,49 @@
 .dt-context-popover-row code {
   font-family: var(--font-mono);
   color: var(--text-primary);
+}
+
+/* The line below a name is as long as its part of the largest one. */
+.comp-context ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.comp-context li {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 0 4px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-xs);
+}
+
+.comp-context code {
+  color: inherit;
+  font-family: var(--font-mono);
+}
+
+.comp-context i {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--info);
+}
+
+.comp-context small {
+  display: block;
+  margin-top: 6px;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-xs);
 }
 
 .dt-context-compact-btn {

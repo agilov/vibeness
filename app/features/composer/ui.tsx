@@ -1,8 +1,9 @@
 import { Button } from '@vibeness/ui';
 import { ArrowUp, Paperclip, Pencil, Plus, SlashSquare, Square, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
-import { AboveComposer, AgentUsage, All, before, beginningOf, cell, CHIP, Composer, ComposerAction, ComposerCommand, ComposerFooter, ComposerMenu, ComposerPlace, draftOfMessage, feature, hostOf, isMac, isShortcut, keepInView, OF, RunInChat, Shell, shortcut, statusOf, useLive, usePopover, wordsOf, type AgentCommand, type Chat, type Draft, type Message, type NewChip } from '@vibeness/sdk/window/internal';
+import { AboveComposer, AgentContext, AgentUsage, All, before, beginningOf, cell, CHIP, Composer, ComposerAction, ComposerCommand, ComposerFooter, ComposerMenu, ComposerPlace, draftOfMessage, feature, hostOf, isMac, isShortcut, keepInView, OF, RunInChat, Shell, shortcut, statusOf, useLive, usePopover, wordsOf, type AgentCommand, type Chat, type Draft, type Message, type NewChip } from '@vibeness/sdk/window/internal';
 import { BeforeSend, Pasted } from '@vibeness/sdk/window/preview';
+import { Guess } from './context.tsx';
 import { Editor, type Word } from './editor.ts';
 import { readFiles } from './files.ts';
 import { Branch, FolderPicker, usePlace, type Listing, type Place } from './folder.tsx';
@@ -217,6 +218,7 @@ export default feature((v) => {
     // What its maker has to say of the plan, which only the owner is told.
     const isOwner = useLive(v.client).kind === 'owner';
     const Plan = useLive(v.read(AgentUsage)).find(({ value }) => isOwner && value.agent === chat.agent)?.value.render;
+    const Filled = useLive(v.read(AgentContext)).find(({ value }) => isOwner && value.agent === chat.agent)?.value.render;
     if (!chat.usage && !Plan) return null;
     const { used, size } = chat.usage ?? { used: 0, size: 1 };
     const percent = Math.min(100, Math.round((used / size) * 100));
@@ -232,6 +234,7 @@ export default feature((v) => {
           <div ref={keepInView} className="dt-context-popover">
             <div className="dt-context-popover-title">Context Window</div>
             <div className="dt-context-popover-row"><span>Used</span><code>{chat.usage ? text : 'Nothing yet'}</code></div>
+            {chat.usage && (Filled ? <Filled chat={chat} instead={<Guess chat={chat} short={short} />} /> : <Guess chat={chat} short={short} />)}
             {commands.some((c) => c.name === 'compact') && (
               <button type="button" className="dt-context-compact-btn" onClick={() => { close(); void send({ text: '/compact', chips: [] }, chat, false); }}>Compact context (/compact)</button>
             )}

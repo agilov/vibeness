@@ -5,12 +5,12 @@ import os from 'node:os';
  * For programs that speak JSON in lines: says something, and answers what comes back until `hear` returns anything but undefined. Then
  * the program is ended. Null if it ends before, or takes too long.
  */
-export function talkTo<T>(command: string, args: string[], env: Record<string, string | null>, first: object, hear: (message: any, say: (message: object) => void) => T | undefined, timeoutMs = 10_000): Promise<T | null> {
+export function talkTo<T>(command: string, args: string[], env: Record<string, string | null>, first: object, hear: (message: any, say: (message: object) => void) => T | undefined, { timeoutMs = 10_000, cwd = os.tmpdir() } = {}): Promise<T | null> {
   return new Promise((resolve) => {
     // As in `askProgram`: Vibeness itself may have been started by Claude Code.
     const all = Object.fromEntries(Object.entries({ ...process.env, ...env, CLAUDECODE: null }).filter(([, value]) => value !== null)) as NodeJS.ProcessEnv;
-    // In no project, so that nothing of one is read or run.
-    const child = spawn(command, args, { env: all, cwd: os.tmpdir(), stdio: ['pipe', 'pipe', 'ignore'] });
+    // Usually in no project, so that nothing of one is read or run.
+    const child = spawn(command, args, { env: all, cwd, stdio: ['pipe', 'pipe', 'ignore'] });
     const end = (value: T | null) => {
       clearTimeout(timer);
       child.kill();
