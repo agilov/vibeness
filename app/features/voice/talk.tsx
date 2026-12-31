@@ -1,5 +1,5 @@
 import { AudioLines, Mic, X } from 'lucide-react';
-import { AboveComposer, cell, ComposerAction, IconButton, SendMessage, statusOf, useLive, type Chat, type WindowApi } from '@vibeness/sdk/window/internal';
+import { AboveComposer, cell, Command, ComposerAction, IconButton, SendMessage, statusOf, useLive, type Chat, type WindowApi } from '@vibeness/sdk/window/internal';
 import { IS_OFF, languageNow, REASONS, type Recognition } from './recognition.ts';
 import { languageOfText, sentencesOf } from './speak.ts';
 
@@ -199,8 +199,9 @@ export function talking(v: WindowApi, Recognizer: new () => Recognition): void {
   v.add(ComposerAction, () => {
     const now = useLive(talk);
     const isOwner = useLive(v.client).kind === 'owner';
-    return isOwner ? <IconButton icon={AudioLines} label={now ? 'End the conversation' : 'Talk with the agent'} isOn={now !== null} onClick={() => (now ? end() : start())} /> : null;
+    return isOwner ? <span className="talk-begin"><IconButton icon={AudioLines} label={now ? 'End the conversation' : 'Talk with the agent'} isOn={now !== null} onClick={() => (now ? end() : start())} /></span> : null;
   }, { name: 'talk', order: 10 });
+  v.add(Command, { title: 'Talk with the agent', run: () => (talk.get() ? end() : start()) }, { name: 'talk' });
   v.add(AboveComposer, ({ chat }: { chat: Chat | null }) => {
     const now = useLive(talk);
     const error = useLive(trouble);

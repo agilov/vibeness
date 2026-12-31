@@ -419,7 +419,7 @@ test('a device does only what a desktop needs, and nothing else is to be seen on
   stops.push(() => device.close());
   device.say({ begin: [] });
   await until('it is let in', () => device.heard.some((h) => h.ready));
-  expect(device.heard.flatMap((h) => h.state ?? []).sort()).toEqual(['base.agents@default', 'base.chats', 'base.profiles', 'terminal.shells@default', 'vibeness--vault.requests']);
+  expect(device.heard.flatMap((h) => h.state ?? []).sort()).toEqual(['base.agents@default', 'base.chats', 'base.profiles', 'terminal.shells@default', 'vibeness--schedule.all@default', 'vibeness--vault.requests']);
   for (const action of ['devices.link', 'devices.list', 'devices.revoke', 'relay.set', 'relay.remove', 'relay.link', 'relay.state', 'hosts.add', 'features.set', 'features.accept', 'settings.set', 'release.use', 'core.restart', 'profiles.remove', 'profiles.add', 'base.follow'])
     expect((await device.ask({ call: action, action, args: { id: 'x' } })).error).toMatch(/Not from another computer|There is no hosts.add on this server/);
   // Nor does it bring anything along but the name of a profile.

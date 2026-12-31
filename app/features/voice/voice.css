@@ -13,3 +13,6 @@
 .talk-error { margin: 0 0 8px; color: var(--danger); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
 @keyframes talk-wave { to { height: 14px; } }
 @media (prefers-reduced-motion: reduce) { .talk > i > b { animation: none; } }
+/* In a narrow window the field needs the room. The search has it, too (⌘K). */
+.talk-begin { display: inline-flex; }
+@media (max-width: 760px) { .talk-begin { display: none; } }
