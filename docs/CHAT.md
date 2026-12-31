@@ -35,6 +35,8 @@ Since Dec 31, 2026:
   folder of the chat only.
 - **The next message** as the agent thinks it: it stands in the empty field, `Tab` takes it over, `Esc` puts it aside. Claude Code does that, for one small request after each answer, and a
   setting of its feature turns it off. The adapter of Codex tells it to one client only, and Antigravity does not have it.
+- **A schedule** (feature `vibeness--schedule`, `/schedule`, a page of the settings, the menu of a chat): an agent begins at a set time, once, on days of the week or every so many minutes, in
+  a new chat or in one that is there. Vibeness has to run for it. What was missed by less than six hours is done afterwards. On a host it runs there, whether this computer is on or not.
 - **Quote**: text selected in an answer, a diff, a file or the terminal becomes a chip in the message.
 - **Run** at a block of shell commands, or `!` and a command in the message field. They run in the terminal, in the folder of the chat or on its host. The block says how it
   ended, and the agent goes on from the command, its exit code and its output (the last 20,000 characters). By a setting of the feature *Chat*, that waits in the message
@@ -60,7 +62,6 @@ Nothing is left here.
 
 ## 3. Larger
 
-- [ ] Work at a set time or again and again (A)
 - [ ] Talking instead of only dictating (C, A)
 
 What an agent has to offer for it (limits, background work) differs, so each of these begins with a look at what comes through ACP

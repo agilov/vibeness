@@ -1,0 +1,7 @@
+{
+  "id": "vibeness--schedule",
+  "name": "Schedule",
+  "description": "Work that an agent begins at a set time, once or again and again (/schedule)",
+  "api": 1,
+  "hosts": "there"
+}
