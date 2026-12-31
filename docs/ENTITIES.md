@@ -73,6 +73,6 @@ There is no Vibeness Cloud any more: no accounts, no payment. The user has a rel
 - **It has one key**, which every computer of the user knows. Whoever shows that they know it may use the relay; it has no list and no database. Letting somebody into a computer is the
   matter of that computer alone.
 - **No certificate and no domain**: the key is never sent, and the rest is sealed. An address such as `http://203.0.113.7:1530` is enough.
-- Two ways to have one: **on a server of the user** that is reached from the internet, or **on Cloudflare Workers**. An agent sets up the first: the first server that is added
-  becomes the relay, too, so nobody has to know the word for it. Vibeness itself brings the second there, with a token that it does not keep.
+- **It is set up at Cloudflare Workers**, the only way in the window: Vibeness brings it there, with a token that it does not keep. Whoever wants it on a server of their own, which
+  has to be reached from the internet, asks an agent for that. A link brings one that is there already to another computer.
 - *Not yet:* notifications, because a phone can only be woken with the key of the application; and allowing a request for a secret from another device.

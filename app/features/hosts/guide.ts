@@ -32,7 +32,9 @@ ${
   hasRelay
     ? ''
     : `
-The user has no relay yet, the program through which their computers find each other from everywhere. This server becomes it: call relay after install and before connect. It has to be reached from the internet at a port of its own, 1530. If a firewall is in the way, say which port and why, and ask whether you may open it; one at whoever the server is rented from, only the user can open. If the server cannot be reached from the internet at all, say so: the relay can also run at Cloudflare, under Settings → Remote hosts.
+The user has no relay yet, the program through which their computers find each other from everywhere, and connect needs one. The usual way is Cloudflare, for free: the user sets it up under Settings → Remote hosts → Relay, where the steps are. Tell them so, and call connect when they say that it is there.
+
+Only if they ask for a relay on a server of their own, call relay after install and before connect. That server has to be reached from the internet at a port of its own, 1530. If a firewall is in the way, say which port and why, and ask whether you may open it; one at whoever the server is rented from, only the user can open.
 `
 }
 How you get there is up to you. You reach the server with the Vibeness tools whose names begin with hosts_, and not with your own shell: look says what is there, install puts Vibeness there as a service, connect tells it the relay of the user, which is the way to it from then on, and says which agents it has found, and run is for everything else. What takes long says so, and goes on when you call it again.

@@ -304,10 +304,11 @@ test('a server is added by its address, and an agent goes on in a chat', async (
   const form = page.getByRole('form', { name: 'Add a server' });
   await form.getByLabel('Address').fill('203.0.113.7');
   await form.getByLabel('Password').fill('secret-word');
-  // The first server is the relay, too.
-  await form.getByRole('status').getByText('this server becomes it').waitFor();
+  // Without a relay there is no way to it.
+  await form.getByRole('status').getByText('Set up the relay below first').waitFor();
+  expect(await form.getByRole('button', { name: 'Connect' }).isDisabled()).toBe(true);
   const card = page.getByRole('region', { name: 'Relay' });
-  await card.getByRole('button', { name: 'Enter its link' }).click();
+  await card.getByRole('button', { name: 'I have a relay already' }).click();
   await card.getByLabel('Link of the relay').fill('vbr1:nothing');
   await card.getByRole('button', { name: 'Add', exact: true }).click();
   await card.getByRole('alert').getByText('not whole').waitFor();
@@ -352,7 +353,6 @@ test('a relay is set up at Cloudflare with a token', async () => {
   const shot = async (name: string) => void (process.env.SHOTS && (await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` })));
   await openSettings(page, 'Remote hosts');
   const card = page.getByRole('region', { name: 'Relay' });
-  await card.getByRole('button', { name: 'Set up' }).click();
   const form = card.getByRole('form', { name: 'Set up a relay at Cloudflare' });
   await form.getByLabel('Token').fill('x'.repeat(40));
   await form.getByRole('button', { name: 'Set up' }).click();

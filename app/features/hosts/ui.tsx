@@ -237,29 +237,10 @@ export default feature((v) => {
     );
   }
 
-  /** One relay more would be one more thing to explain, so there is one way to each of these. */
-  function NoRelay({ addServer }: { addServer: (() => void) | null }) {
-    const [way, setWay] = useState<'cloudflare' | 'link' | null>(null);
-    if (way === 'cloudflare') return <OnCloudflare onDone={() => setWay(null)} />;
-    if (way === 'link') return <RelayLink onDone={() => setWay(null)} />;
-    return (
-      <ul className="hosts-ways" aria-label="Ways to a relay">
-        {addServer && (
-          <li>
-            <div><b>On a server of yours</b><small>One with Linux that is reached from the internet. An agent sets it up, and it is a remote host, too</small></div>
-            <Button size="sm" variant="primary" onClick={addServer}>Add a server</Button>
-          </li>
-        )}
-        <li>
-          <div><b>At Cloudflare</b><small>Without a server. The free plan is enough, and there is nothing to look after</small></div>
-          <Button size="sm" variant="outline" onClick={() => setWay('cloudflare')}>Set up</Button>
-        </li>
-        <li>
-          <div><b>There is one already</b><small>Another computer of yours shows its link here, too</small></div>
-          <Button size="sm" variant="outline" onClick={() => setWay('link')}>Enter its link</Button>
-        </li>
-      </ul>
-    );
+  /** There is one way to set one up here. Whoever wants it elsewhere asks an agent, and a link is for what is there already. */
+  function NoRelay() {
+    const [hasLink, setHasLink] = useState(false);
+    return hasLink ? <RelayLink onDone={() => setHasLink(false)} /> : <OnCloudflare onLink={() => setHasLink(true)} />;
   }
 
   function RelayLink({ onDone }: { onDone(): void }) {
@@ -288,7 +269,7 @@ export default feature((v) => {
   }
 
   type Asked = { accounts: Array<{ id: string; name: string }> } | { exists: true } | null;
-  function OnCloudflare({ onDone }: { onDone(): void }) {
+  function OnCloudflare({ onLink }: { onLink(): void }) {
     const [token, setToken] = useState('');
     const [account, setAccount] = useState<string | undefined>();
     const [asked, setAsked] = useState<Asked>(null);
@@ -301,12 +282,13 @@ export default feature((v) => {
       const of = more.account ?? account;
       setAccount(of);
       void v.base.call<Asked>('relay.cloudflare', { token, account: of, replace: more.replace }).then(
-        (said) => { if (said === null) return onDone(); setAsked(said); setBusy(false); },
+        (said) => { setAsked(said); setBusy(false); },
         (e: Error) => { setError(e.message); setBusy(false); },
       );
     };
     return (
       <form className="hosts-form" aria-label="Set up a relay at Cloudflare" autoComplete="off" onSubmit={(e) => { e.preventDefault(); put(); }}>
+        <p>It runs at Cloudflare, in an account of yours. The free plan is enough, and there is nothing to look after.</p>
         <ol className="hosts-steps">
           <li>Open <a href="https://dash.cloudflare.com/sign-up" target="_blank" rel="noreferrer">Cloudflare</a> and sign in, or sign up for free. No domain and no card are needed.</li>
           <li><a href={TOKEN_PAGE} target="_blank" rel="noreferrer">Create a token</a>. That page is filled in already: choose “Continue to summary”, then “Create Token”, and copy what it shows.</li>
@@ -314,7 +296,7 @@ export default feature((v) => {
         </ol>
         <label>
           <span>Token</span>
-          <Input autoFocus type="password" autoComplete="new-password" value={token} disabled={busy} onChange={(e) => { setToken(e.target.value); setError(null); setAsked(null); setAccount(undefined); }} />
+          <Input type="password" autoComplete="new-password" value={token} disabled={busy} onChange={(e) => { setToken(e.target.value); setError(null); setAsked(null); setAccount(undefined); }} />
         </label>
         {busy && <p role="status">The relay is being set up. A new address may take some minutes until it is known everywhere.</p>}
         {error && <p role="alert" className="hosts-trouble">{error}.</p>}
@@ -331,14 +313,15 @@ export default feature((v) => {
           </div>
         )}
         <footer>
-          <Button type="button" variant="ghost" onClick={onDone}>{busy ? 'Close' : 'Cancel'}</Button>
+          <p>To have it on a server of your own, ask an agent in a chat with <code>/vibe</code>.</p>
+          <Button type="button" variant="ghost" disabled={busy} onClick={onLink}>I have a relay already</Button>
           <Button type="submit" variant="primary" loading={busy} disabled={!token.trim() || busy || asked !== null}>Set up</Button>
         </footer>
       </form>
     );
   }
 
-  function Relay({ addServer }: { addServer: (() => void) | null }) {
+  function Relay() {
     const relay = useLive(v.base.relay);
     const [asks, setAsks] = useState(false);
     const [link, setLink] = useState<string | null>(null);
@@ -360,7 +343,7 @@ export default feature((v) => {
             </>
           )}
         </div>
-        {relay.url === null && <NoRelay addServer={addServer} />}
+        {relay.url === null && <NoRelay />}
         {link !== null && relay.url !== null && <Taken label="Link of the relay" text={link}>For another server or computer of yours that is to use this relay. The link opens none of your computers.</Taken>}
         {error && <p role="alert" className="hosts-trouble">{error}.</p>}
         {asks && relay.url !== null && (
@@ -416,13 +399,13 @@ export default feature((v) => {
           </label>
         </div>
         <p>An agent signs in over SSH, puts Vibeness on the server and connects it. You see all of it in a chat. The password is not shown to the agent and not kept.</p>
-        {!hasRelay && <p role="status">You have no relay yet, so this server becomes it, too. It has to be reached from the internet. If it is not, set one up at Cloudflare first, below.</p>}
+        {!hasRelay && <p role="status">Set up the relay below first: it is the way to the server.</p>}
         {error && <p role="alert" className="hosts-trouble">{error}</p>}
         <footer>
           <Button type="button" variant="ghost" onClick={() => setByLink(true)}>I have a link</Button>
           <span />
           <Button type="button" variant="ghost" onClick={onDone}>Cancel</Button>
-          <Button type="submit" variant="primary" loading={busy} disabled={!address.trim() || !(user.trim() || address.includes('@')) || busy}>Connect</Button>
+          <Button type="submit" variant="primary" loading={busy} disabled={!hasRelay || !address.trim() || !(user.trim() || address.includes('@')) || busy}>Connect</Button>
         </footer>
       </form>
     );
@@ -485,7 +468,7 @@ export default feature((v) => {
             <p>There is none yet. All you need is a server with Linux that you reach over SSH. Choose Add: an agent sets it up.</p>
           </div>
         )}
-        <Relay addServer={isAdding ? null : () => setAdding(true)} />
+        <Relay />
         <p className="hosts-note">Only add computers that are yours: whoever is let in there can run commands on it. Logins and secrets stay where they are, so agents are signed in on each host, and use the login that is there. Tasks and importing work on this computer only.</p>
       </div>
     );

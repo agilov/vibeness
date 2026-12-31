@@ -30,7 +30,7 @@ A server without a window, for desktops from outside: `vibeness --serve --releas
 
 A server that is reached from the internet can be the relay itself: `vibeness relay here http://<its address>:1530` has the service that runs there do that,
 too, and shows the link that goes into Vibeness under Settings → Remote hosts. `vibeness relay here off` ends it. The port has to be open in the firewall.
-An agent does all of it for the first server that is added; the other way, Cloudflare, is on the same page.
+An agent does all of it when the user asks for that; the usual way is Cloudflare, on that page.
 
 `bun run server` builds a program for Linux that needs no
 Bun, with a release and a unit for systemd, into `dist/server`, for whoever wants to set it up by hand.

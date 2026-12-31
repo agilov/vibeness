@@ -100,10 +100,6 @@ const SCREENS: Record<string, (page: Page, core: Remote) => Promise<unknown>> = 
     await page.waitForTimeout(800);
   },
   'hosts-first': (page) => settings(page, 'Remote hosts'),
-  'relay-add': async (page) => {
-    await settings(page, 'Remote hosts');
-    await page.getByRole('button', { name: 'Set up' }).click();
-  },
   relay: async (page, core) => {
     await hosts(core);
     await related(core);

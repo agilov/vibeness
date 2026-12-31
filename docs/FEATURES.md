@@ -463,7 +463,7 @@ leads there (`--direct`), through the relay of the user once it knows that (`rel
 
 - **One relay, that of the user.** There is no account anywhere. The rooms (`src/relay`) are the same code everywhere, and `test/relay.test.ts` holds both places against the same tests:
   - **On a server**, inside the service that runs there anyway (`hosts/relay-here.ts`, `vibeness relay here <address>`), at port 1530. Behind an address with `https` it listens only on
-    its own computer, for whatever has the certificate. The first server that is added while there is no relay becomes it: the agent does that with `hosts_relay`, and
+    its own computer, for whatever has the certificate. The window does not offer it: an agent does it when the user asks for that (`hosts_relay`), and
     asks before it opens a port. The desktop counts it only once it has reached it from outside.
   - **At Cloudflare**, as a Worker with a Durable Object for each place (`relay/worker.ts`). Vibeness puts it there itself (`hosts/cloudflare.ts`) with a token that the
     user makes for that. The token is used once and kept nowhere. A relay that is there already is replaced only when the user says so.

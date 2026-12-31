@@ -160,7 +160,7 @@ export default feature((v) => {
     },
   }, { name: 'install' });
   v.add(AgentTool, {
-    description: 'For /vibe: makes the server of the user their relay, the way between all their computers. Only while they have none, after install and before connect.',
+    description: 'For /vibe: makes the server of the user their relay, the way between all their computers. Only if the user has asked for a relay on a server of their own, and has none yet; after install and before connect.',
     free: true, offered, input: { ...server, at: { type: 'string', description: 'Only if the server is reached from the internet at another address than over SSH: that address' } },
     run: async (args, chat) => `The relay runs there and is reached at ${await setup.makeRelay(targetOf(chat, args), typeof args.at === 'string' ? args.at : null)}. Go on with connect.`,
   }, { name: 'relay' });
