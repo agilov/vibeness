@@ -1,0 +1,7 @@
+{
+  "id": "vibeness--running",
+  "name": "Running commands",
+  "description": "Servers and other commands that an agent has started and that still run, also after its answer: see them, read them, stop them",
+  "api": 1,
+  "hosts": "there"
+}

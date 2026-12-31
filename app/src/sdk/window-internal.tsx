@@ -143,6 +143,17 @@ export const AgentUsage = made.list<{ agent: string; render: ComponentType<{ cha
  * the chat alone, for when it does not say.
  */
 export const AgentContext = made.list<{ agent: string; render: ComponentType<{ chat: Chat; instead: React.ReactNode }> }>('composer.agent-context');
+/** A part of the overview of a chat: what is there beside what was said. It draws nothing as long as there is nothing. */
+export const ChatSection = made.list<ComponentType<{ chat: Chat }>>('files.section');
+/** Servers that were started for a chat and answer at this computer. */
+export interface LocalServer {
+  chat: string;
+  url: string;
+  title: string;
+}
+export const LocalServers = made.list<Readable<LocalServer[]>>('browser.servers');
+/** Shows an address of this computer beside the chat. Without it, the browser of the system does. */
+export const ShowAddress = made.one<(url: string) => void>('browser.show');
 export const Feed = known<ComponentType<{ chat: Chat }>, Entry<ComponentType<{ chat: Chat }>> | null>(trying.Feed);
 export const Composer = known<InChat, Entry<InChat> | null>(trying.Composer);
 export const TitleAction = known<InOpenChat, ListOf<InOpenChat>>(trying.TitleAction);

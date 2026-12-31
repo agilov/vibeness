@@ -1,0 +1,15 @@
+.web { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.web > form { display: flex; flex: none; align-items: center; gap: 4px; height: 36px; padding: 0 8px; border-bottom: 1px solid var(--border); }
+.web > form > input { flex: 1; min-width: 0; height: 26px; padding: 0 8px; box-sizing: border-box; border: 1px solid transparent; border-radius: var(--radius-sm); outline: none; background: var(--bg-elevated); color: var(--text-primary); font-family: var(--font-ui); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.web > form > input:focus { border-color: var(--border-strong); }
+.web p { margin: 0; padding: 14px 16px; color: var(--text-muted); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.web p[role='alert'] { color: var(--danger); }
+.web-page { display: flex; flex: 1; flex-direction: column; align-items: center; min-height: 0; background: var(--bg-canvas); }
+.web-page > iframe { flex: 1; width: 100%; min-height: 0; border: 0; background: Canvas; color-scheme: light; }
+.web-page > iframe[data-narrow='true'] { width: min(100%, 390px); }
+.web-refused { display: flex; flex-direction: column; align-items: center; padding-bottom: 16px; }
+.web-empty { display: flex; flex-direction: column; width: 100%; }
+.web-empty > button { display: flex; align-items: center; gap: 8px; margin: 0 6px; padding: 6px 10px; border: none; border-radius: var(--radius-sm); background: none; color: var(--text-primary); font-size: var(--font-size-md); line-height: var(--leading-md); text-align: left; cursor: pointer; }
+.web-empty > button:hover { background: var(--bg-hover); }
+.web-empty > button > svg { flex: none; color: var(--text-muted); }
+.web-empty > button > small { flex: 1; min-width: 0; overflow: hidden; color: var(--text-muted); font-family: var(--font-mono); font-size: var(--font-size-xs); line-height: var(--leading-xs); text-align: right; text-overflow: ellipsis; white-space: nowrap; }

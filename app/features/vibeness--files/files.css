@@ -1,6 +1,6 @@
 .files { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .files > header { display: flex; flex: none; align-items: center; gap: 2px; height: 36px; padding: 0 8px; border-bottom: 1px solid var(--border); }
-.files-title { padding: 0 4px; color: var(--text-secondary); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.files-title { margin: 0; padding: 12px 14px 0; font-weight: 600; color: var(--text-secondary); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
 /* The end of a path says more than its beginning. */
 .files-name { flex: 1; min-width: 0; padding: 0 4px; overflow: hidden; direction: rtl; color: var(--text-primary); font-size: var(--font-size-sm); line-height: var(--leading-sm); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .files-body { flex: 1; min-height: 0; overflow: auto; }
@@ -15,8 +15,8 @@
 .files-lines > div::before { display: inline-block; box-sizing: content-box; width: calc(var(--digits) * 1ch); margin-right: 14px; padding-left: 14px; content: attr(data-line); color: var(--text-muted); text-align: right; user-select: none; -webkit-user-select: none; }
 .files-lines > [data-wanted] { background: var(--accent-bg); }
 .files-list { margin: 0; padding: 6px; list-style: none; }
-.files-list button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: none; border-radius: var(--radius-sm); background: none; color: var(--text-primary); font-size: var(--font-size-md); line-height: var(--leading-md); text-align: left; cursor: pointer; }
-.files-list button:hover { background: var(--bg-hover); }
+.files-list :is(button, a) { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: none; border-radius: var(--radius-sm); background: none; color: var(--text-primary); font-size: var(--font-size-md); line-height: var(--leading-md); text-align: left; text-decoration: none; box-sizing: border-box; cursor: pointer; }
+.files-list :is(button, a):hover { background: var(--bg-hover); }
 .files-list svg { flex: none; color: var(--text-muted); }
 .files-list span { flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .files-list small { flex: 1; min-width: 0; overflow: hidden; direction: rtl; color: var(--text-muted); font-size: var(--font-size-sm); line-height: var(--leading-sm); text-align: right; text-overflow: ellipsis; white-space: nowrap; }
@@ -28,3 +28,5 @@
 .files-typed > textarea { position: absolute; inset: 0; box-sizing: border-box; width: 100%; height: 100%; margin: 0; padding: 8px 16px 8px calc(var(--digits) * 1ch + 28px); overflow: hidden; border: none; outline: none; background: none; color: transparent; caret-color: var(--text-primary); font-family: var(--font-mono); font-size: var(--font-size-sm); line-height: var(--leading-sm); letter-spacing: inherit; white-space: pre; tab-size: 4; resize: none; }
 .files-editor > footer { position: sticky; bottom: 0; left: 0; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--border); background: var(--bg-surface); }
 .files-editor > footer > span { flex: 1; min-width: 0; color: var(--danger); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+/* What is to be seen here is said only as long as there is nothing. */
+.files-overview:has(section) > .files-note { display: none; }

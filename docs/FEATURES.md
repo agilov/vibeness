@@ -200,6 +200,9 @@ Features are the same everywhere, because habits belong to the person, and the p
   place `AgentUsage`: in full where the user looks at the context, and `isShort` beside it once there is little left. For other agents it says it in a few words (`usage` of `AgentKind`).
 - **What fills the context** only the agent knows. Claude Code is asked for it (`get_context_usage`, in a process of its own that loads the session and says nothing to a model) and
   draws it in the place `AgentContext`. For the others the message field tells what it can count in the chat, and says that this is an estimate.
+- **What an agent leaves running** is found by the processes themselves and not by what the agent says, as each says it differently and some leave their servers behind.
+  Every process of a chat has `VIBENESS_CHAT` in its environment. A process counts if the chat has a call with its command, or if it has left the agent
+  (`features/vibeness--running/processes.ts`). `bun test/real-running.ts <agent>` in `app` tries it with a real one.
 - **A plan before the work.** The feed draws it as a document with comments (`PlanReview`, `features/feed/plan.tsx`). Claude Code and Codex ask with the plan in their question, so any
   agent that does the same has it, too: comments are a message that waits, and a no, after which the agent hears it. Antigravity asks nothing. It writes a document that
   waits for feedback and ends its answer, so its own feature finds that, reads the file and says what a yes is: another mode, and a message. `bun test/real-plan.ts <agent>` in

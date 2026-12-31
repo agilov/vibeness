@@ -52,6 +52,13 @@ fn is_start(url: &Url) -> bool {
     url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost")
 }
 
+/// A dev server that the page shows in a frame. The shell hears of frames as of the window itself, and cannot tell which one it is. The window is
+/// safe all the same: `links.js` takes the links out of it, and the frame may not move what is around it.
+fn is_here(url: &Url) -> bool {
+    let name = url.host_str().unwrap_or_default();
+    matches!(url.scheme(), "http" | "https") && (name == "localhost" || name.ends_with(".localhost") || name == "[::1]" || name.parse::<std::net::Ipv4Addr>().is_ok_and(|ip| ip.is_loopback()))
+}
+
 /// `controls`: as JSON, the place of the window's own buttons or null.
 fn show_controls(window: &WebviewWindow, controls: &str) {
     let _ = window.eval(format!("{}({controls})", include_str!("controls.js").trim_end()));
@@ -104,7 +111,7 @@ fn main() {
                     links::open_outside(&url);
                     NewWindowResponse::Deny
                 })
-                .on_navigation(move |url| is_start(url) || url.scheme() == "about" || program::is_own(&handle, url))
+                .on_navigation(move |url| is_start(url) || url.scheme() == "about" || program::is_own(&handle, url) || is_here(url))
                 .on_page_load(|window, load| {
                     if load.event() == PageLoadEvent::Finished {
                         notifications::tell(window.app_handle());
@@ -135,4 +142,16 @@ fn main() {
                 program::stop(app);
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frames_show_only_this_computer() {
+        let here = |url: &str| is_here(&Url::parse(url).unwrap());
+        assert!(here("http://localhost:3000/a") && here("https://shop.localhost/") && here("http://127.0.0.1:5173") && here("http://[::1]:80"));
+        assert!(!here("https://example.com") && !here("http://localhost.example.com") && !here("http://10.0.0.1") && !here("file:///etc/passwd"));
+    }
 }

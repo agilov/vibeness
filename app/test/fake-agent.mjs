@@ -3,6 +3,7 @@
  * `count <n> <ms>`, `ask`, `title <words>` (names the chat), `tool <name> <json>`, `context`, `remember`,
  * `storm <n>`, `env <name>…`, `crash`, `wants <tool>` (asks for a tool of Vibeness), `plan`, `edit <path>`, `run <command>`,
   * `codex <server> <tool>` (asks as Codex does),
+ * `leave-running <log> <command>` (it runs on, and has left the agent behind) and `hold <command>` (below the agent), both really,
  * `fill <used> <size>` (how full its memory is),
  * `propose` (a plan that waits for a yes, and is changed after comments), `document <path>` (a plan as Antigravity writes it),
  * `permit codex|edit|plan|command <path>` (asks as Codex or Claude Code does, before it does nothing),
@@ -15,6 +16,7 @@
  * asks for tools (`wants`) as Antigravity does. `--commands <n>` offers so many more.
  * `--slow <ms>` takes that long for every message while it loads.
  */
+import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
@@ -218,6 +220,16 @@ async function turn(sessionId, prompt) {
     if (texts.length > 0) return write(texts.join('\n'));
     const picture = prompt.find((p) => p.type === 'image');
     write(picture ? `${picture.mimeType}, ${Buffer.from(picture.data, 'base64').length} bytes` : 'no picture');
+  } else if (word === 'leave-running' || word === 'hold') {
+    const [command, log] = word === 'hold' ? [rest.join(' '), null] : [rest.slice(1).join(' '), rest[0]];
+    const said = log ? `nohup ${command} > '${log}' 2>&1 &` : command;
+    // The way of Claude Code, which has something of its own around it.
+    const child = spawn('/bin/sh', ['-c', log ? said : `true && eval '${said}'`], { stdio: 'ignore' });
+    // A server of tools is nobody's command.
+    spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)', 'a-tool-server'], { stdio: 'ignore' });
+    if (log) await new Promise((r) => child.on('close', r));
+    update(sessionId, { sessionUpdate: 'tool_call', toolCallId: `t${prompts}`, title: said, kind: 'execute', status: 'completed', rawInput: { command: said } });
+    write('It runs.');
   } else if (word === 'fill') {
     update(sessionId, { sessionUpdate: 'usage_update', used: Number(rest[0]), size: Number(rest[1]) });
     write('Filled.');

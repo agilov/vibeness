@@ -478,8 +478,8 @@ test('panels: one at a time, kept with the window, and put away for the settings
   await notes.waitFor();
   await page.reload();
   await notes.waitFor();
-  await openPanel(page, 'Files');
-  await page.getByRole('region', { name: 'Files', exact: true }).waitFor();
+  await openPanel(page, 'Overview');
+  await page.getByRole('region', { name: 'Overview', exact: true }).waitFor();
   expect(await notes.count()).toBe(0);
   // Its feature goes and comes back, and the others are there in the meantime.
   const owner = new Remote(program.url, program.token);
@@ -495,11 +495,11 @@ test('panels: one at a time, kept with the window, and put away for the settings
   expect(await field.innerText()).toBe('/vibe make new tool for me: a clock');
   await field.fill('');
   await owner.call('features.set', { id: 'vibeness--files', on: true });
-  await page.getByRole('region', { name: 'Files', exact: true }).waitFor();
+  await page.getByRole('region', { name: 'Overview', exact: true }).waitFor();
   await openSettings(page, 'Design System');
   // They are above the window, which stays as it is and gets no keys.
   const settings = page.getByRole('dialog', { name: 'Settings' });
-  const files = page.getByRole('region', { name: 'Files', exact: true });
+  const files = page.getByRole('region', { name: 'Overview', exact: true });
   expect(await files.count()).toBe(0);
   expect(await page.locator('.desk-main').evaluate((e) => (e as HTMLElement).inert)).toBe(true);
   await settings.getByRole('button', { name: 'Close the settings' }).click();

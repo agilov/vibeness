@@ -1,8 +1,8 @@
 import { Button } from '@vibeness/ui';
 import { codeLines, CopyButton, languageOfFile, Markdown, Pdf } from '@vibeness/markdown';
-import { ArrowLeft, Clipboard, Code, Eye, File, FileText, Folder, FolderOpen, MoreHorizontal, PanelRightOpen, Paperclip, Pencil, SquarePen } from 'lucide-react';
+import { ArrowLeft, Clipboard, Code, Eye, File, FileText, Folder, FolderOpen, Link, MoreHorizontal, PanelRightOpen, Paperclip, Pencil, SquarePen } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { cell, copyText, feature, FileLinks, isMac, Panel, useDerived, useLive, withChip, type Chat } from '@vibeness/sdk/window/internal';
+import { All, cell, ChatSection, copyText, feature, FileLinks, isMac, Panel, useDerived, useLive, withChip, type Chat } from '@vibeness/sdk/window/internal';
 import { OverWindow, type NamedFile } from '@vibeness/sdk/window/preview';
 import { CHANGED, type Known, type Shown } from './types.ts';
 import './files.css';
@@ -39,6 +39,25 @@ function touched(chat: Chat): string[] {
       }
     }
   return [...all].reverse();
+}
+
+const shortOf = (url: string) => url.replace(/^https?:\/\/(?:www\.)?/, '').replace(/\/$/, '');
+/** Addresses in the answers, the last one first. Those of this computer are of commands that run, or did. */
+function linksIn(chat: Chat): Array<{ url: string; title: string }> {
+  const all = new Map<string, string>();
+  for (const { role, parts } of chat.messages)
+    for (const part of role === 'agent' ? parts : []) {
+      if (part.type !== 'text') continue;
+      // In code, an address is an example.
+      for (const [, title, named, bare] of part.text.replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`/g, '').matchAll(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()[\]"'*]+)/g)) {
+        const url = (named ?? bare!).replace(/[.,;:!?]+$/, '');
+        if (!URL.canParse(url) || /^(?:localhost|127\.|\[::1\]|0\.0\.0\.0)/.test(new URL(url).hostname)) continue;
+        const known = all.get(url);
+        all.delete(url);
+        all.set(url, title ?? known ?? shortOf(url));
+      }
+    }
+  return [...all].map(([url, title]) => ({ url, title })).reverse();
 }
 
 export default feature((v) => {
@@ -302,7 +321,7 @@ export default feature((v) => {
     return (
       <section className="files" aria-label={file.path}>
         <header>
-          <button type="button" className="code-button" aria-label="All files of this chat" title="All files of this chat" onClick={() => opened.set(null)}><ArrowLeft size={14} /></button>
+          <button type="button" className="code-button" aria-label="Overview of this chat" title="Overview of this chat" onClick={() => opened.set(null)}><ArrowLeft size={14} /></button>
           <span className="files-name" title={file.path}><bdi>{file.path}</bdi></span>
           {shown?.kind === 'text' && !shown.isCut && !isEdited && <button type="button" className="code-button" aria-label="Change the file" title="Change the file" onClick={() => keepUnsaved(key, { text: shown.text.replace(/\r\n/g, '\n'), at: shown.at })}><Pencil size={14} /></button>}
           {mayPreview && !isEdited && <button type="button" className="code-button" aria-label={isPreview ? 'Show the source' : 'Show the preview'} title={isPreview ? 'Show the source' : 'Show the preview'} onClick={() => setSource(isPreview)}>{isPreview ? <Code size={14} /> : <Eye size={14} />}</button>}
@@ -317,30 +336,52 @@ export default feature((v) => {
     );
   }
 
+  /** What a chat has made and done besides what was said in it. Other features add parts of their own. */
   function Overview({ chat }: { chat: Chat }) {
-    const all = useMemo(() => touched(chat), [chat]);
+    const sections = useLive(v.read(ChatSection));
     return (
-      <section className="files" aria-label="Files of this chat">
-        <header><span className="files-title">Changed in this chat</span></header>
-        <div className="files-body">
-          {all.length === 0 && <p className="files-note">Files that the agent changes are listed here.</p>}
-          <ul className="files-list">
-            {all.map((path) => (
-              <li key={path}>
-                <button type="button" title={path} onClick={() => open(chat, { path })} onContextMenu={(e) => { e.preventDefault(); menu.set({ chat, file: { path }, x: e.clientX, y: e.clientY }); }}>
-                  <FileText size={14} /><span>{nameOf(path)}</span><small><bdi>{path.slice(0, -nameOf(path).length).replace(/\/$/, '')}</bdi></small>
-                </button>
-              </li>
-            ))}
-          </ul>
+      <section className="files" aria-label="Overview">
+        <div className="files-body files-overview">
+          <All entries={sections} props={{ chat }} />
+          <p className="files-note">Files that the agent changes, links it gives you and commands it leaves running are listed here.</p>
         </div>
       </section>
     );
   }
+  v.add(ChatSection, ({ chat }) => {
+    const all = useMemo(() => touched(chat), [chat]);
+    if (all.length === 0) return null;
+    return (
+      <section aria-label="Changed files">
+        <h4 className="files-title">Changed files</h4>
+        <ul className="files-list">
+          {all.map((path) => (
+            <li key={path}>
+              <button type="button" title={path} onClick={() => open(chat, { path })} onContextMenu={(e) => { e.preventDefault(); menu.set({ chat, file: { path }, x: e.clientX, y: e.clientY }); }}>
+                <FileText size={14} /><span>{nameOf(path)}</span><small><bdi>{path.slice(0, -nameOf(path).length).replace(/\/$/, '')}</bdi></small>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+    );
+  }, { name: 'changed' });
+  v.add(ChatSection, ({ chat }) => {
+    const all = useMemo(() => linksIn(chat), [chat]);
+    if (all.length === 0) return null;
+    return (
+      <section aria-label="Links">
+        <h4 className="files-title">Links</h4>
+        <ul className="files-list">
+          {all.map(({ url, title }) => <li key={url}><a href={url} title={url} target="_blank" rel="noreferrer noopener"><Link size={14} /><span>{title}</span>{title !== shortOf(url) && <small>{shortOf(url)}</small>}</a></li>)}
+        </ul>
+      </section>
+    );
+  }, { name: 'links', order: 10 });
 
   function View() {
     const id = useLive(v.app.chat);
-    return id ? <OfChat key={id} id={id} /> : <section className="files"><div className="files-body"><p className="files-note">Open a chat to see its files.</p></div></section>;
+    return id ? <OfChat key={id} id={id} /> : <section className="files"><div className="files-body"><p className="files-note">Open a chat to see what it has made.</p></div></section>;
   }
   function OfChat({ id }: { id: string }) {
     const chat = useLive(useMemo(() => v.chats.live(id), [id]));
@@ -349,7 +390,7 @@ export default feature((v) => {
     return file?.chat === id ? <OneFile key={file.path} chat={chat} file={file} /> : <Overview chat={chat} />;
   }
 
-  v.add(Panel, { title: 'Files', icon: FileText, fills: true, render: View }, { name: 'panel', order: 2 });
+  v.add(Panel, { title: 'Overview', icon: FileText, fills: true, render: View }, { name: 'panel', order: 2 });
   v.add(FileLinks, { fileOf, known, open, menu: (chat, file, { x, y }) => menu.set({ chat, file, x, y }) });
   v.add(OverWindow, () => <><FileMenu /><Problem /></>);
 });

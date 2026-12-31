@@ -20,8 +20,12 @@ Since Dec 31, 2026:
 - **Files** that an answer names open beside the chat (feature `vibeness--files`): text, Markdown, HTML, PDF, pictures,
   folders. A name in the middle of a sentence is a link, too, once it is known that there is such a file. Text can be changed there and saved with `⌘S`; if the agent has written the
   file in the meantime, the user is asked first. The menu has add to the message, open in the
-  editor, show in Finder, copy the path. Without a file open, the panel lists what the chat has changed.
+  editor, show in Finder, copy the path. Without a file open, the panel is the overview of the chat: what runs, what it has changed, and the links in its answers.
 - **A plan** that waits for the user is a document: each point of it can be commented on, all comments go to the agent at once, and the next plan shows what is new in it.
+- **Running commands** (feature `vibeness--running`): servers and other commands of an agent, also those that it has left behind, with what they say, where they listen, and a
+  button that stops them. A line above the message field reminds of them.
+- **A browser** (feature `vibeness--browser`) shows the dev server beside the chat, as wide as the panel or as a phone. Only pages of this computer; to point at something in them
+  there are Web DevTools.
 - **Quote**: text selected in an answer, a diff, a file or the terminal becomes a chip in the message.
 - **Run** at a block of shell commands, or `!` and a command in the message field. They run in the terminal, in the folder of the chat or on its host. The block says how it
   ended, and the agent goes on from the command, its exit code and its output (the last 20,000 characters). By a setting of the feature *Chat*, that waits in the message
@@ -47,9 +51,6 @@ Nothing is left here.
 
 ## 3. Larger
 
-- [ ] What a chat has made, in one place: links and background work, too (C, A). Files are there
-- [ ] The dev server of the project in a browser beside the chat (C, A). Web DevTools do the other half of this
-- [ ] Background commands of an agent: see them, stop them (C, A)
 - [ ] `@` for other chats (A)
 - [ ] Suggested next message, `Tab` takes it (C). Costs tokens, so it can be switched off
 - [ ] State of the pull request of a chat (C, A)

@@ -1,0 +1,17 @@
+.run-section { padding: 8px 6px 0; }
+.run-section h4 { margin: 0; padding: 4px 8px; color: var(--text-secondary); font-size: var(--font-size-sm); font-weight: 600; line-height: var(--leading-sm); }
+.run-section > p { margin: 0; padding: 4px 8px; color: var(--danger); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.run-section ul { margin: 0; padding: 0; list-style: none; }
+.run-section li { display: flex; align-items: flex-start; gap: 4px; padding: 2px 2px 2px 8px; }
+.run-section details { flex: 1; min-width: 0; }
+.run-section summary { display: flex; align-items: center; gap: 8px; min-height: 26px; cursor: pointer; }
+.run-section summary > span { overflow: hidden; color: var(--text-primary); font-family: var(--font-mono); font-size: var(--font-size-sm); line-height: var(--leading-sm); text-overflow: ellipsis; white-space: nowrap; }
+.run-section summary > small { flex: none; color: var(--text-muted); font-size: var(--font-size-xs); line-height: var(--leading-xs); }
+.run-section pre { max-height: 260px; margin: 4px 0 6px; padding: 8px 10px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-code); color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--font-size-xs); line-height: var(--leading-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
+.run-address { display: inline-flex; flex: none; align-items: center; gap: 4px; height: 26px; padding: 0 8px; border: none; border-radius: var(--radius-sm); background: none; color: var(--accent-text); font-size: var(--font-size-sm); line-height: var(--leading-sm); cursor: pointer; }
+.run-address:hover { background: var(--bg-hover); }
+.run-line { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 2px 4px 2px 0; }
+.run-names { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; padding: 4px 8px; border: none; border-radius: var(--radius-sm); background: none; color: var(--text-secondary); font-size: var(--font-size-sm); line-height: var(--leading-sm); text-align: left; cursor: pointer; }
+.run-names:hover { background: var(--bg-hover); color: var(--text-primary); }
+.run-names > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-names > i { flex: none; width: 6px; height: 6px; border-radius: 999px; background: var(--success); }

@@ -288,7 +288,11 @@ export class Core {
   private async commandFor(chat: Chat): Promise<{ command: AgentCommand; mode?: string }> {
     this.profiles.get(chat.profile);
     const { args, env, ...command } = await this.commandOf(chat.agent);
-    const logins = { ...(await this.loginsOf(chat.profile, { feature: this.kindOf(chat.agent).feature, id: chat.loginId })), ...(chat.login !== null && this.kindOf(chat.agent).value.login?.env(chat.login)) };
+    const logins = {
+      ...(await this.loginsOf(chat.profile, { feature: this.kindOf(chat.agent).feature, id: chat.loginId })), ...(chat.login !== null && this.kindOf(chat.agent).value.login?.env(chat.login)),
+      // Whatever the agent starts has it, too, so it can be found again, even when it has left the agent behind (`vibeness--running`).
+      VIBENESS_CHAT: chat.id,
+    };
     const cwd = existsSync(chat.folder) ? chat.folder : this.options.home;
     // Whoever only asks something does not expect that files change.
     if (!chat.from) return { command: { ...command, args, env: { ...logins, ...env }, cwd }, mode: chat.aside === null ? undefined : this.kindOf(chat.agent).value.careful?.mode };
