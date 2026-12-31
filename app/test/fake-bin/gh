@@ -1,0 +1,5 @@
+#!/bin/sh
+# The program of GitHub: it knows one pull request, in the file `FAKE_GH`, and never goes to the network.
+[ "$1 $2" = 'pr view' ] && [ -f "$FAKE_GH" ] || { echo 'no pull requests found' >&2; exit 1; }
+echo "$*" >> "$FAKE_GH.asked"
+cat "$FAKE_GH"

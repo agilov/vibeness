@@ -1,0 +1,7 @@
+{
+  "id": "vibeness--pull-request",
+  "name": "Pull request",
+  "description": "The pull request of a chat: whether its checks pass and what the reviews say. Asked through GitHub's own program, gh",
+  "api": 1,
+  "hosts": "there"
+}

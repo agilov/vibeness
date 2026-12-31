@@ -26,6 +26,8 @@ Since Dec 31, 2026:
   button that stops them. A line above the message field reminds of them.
 - **A browser** (feature `vibeness--browser`) shows the dev server beside the chat, as wide as the panel or as a phone. Only pages of this computer; to point at something in them
   there are Web DevTools.
+- **The pull request** of a chat (feature `vibeness--pull-request`), beside its title and in the overview: checks, reviews, conflicts, and a button that asks the agent to fix what
+  failed. It is the one that the agent has opened, or that of the branch. GitHub's own program `gh` is asked; without it, nothing is shown.
 - **Quote**: text selected in an answer, a diff, a file or the terminal becomes a chip in the message.
 - **Run** at a block of shell commands, or `!` and a command in the message field. They run in the terminal, in the folder of the chat or on its host. The block says how it
   ended, and the agent goes on from the command, its exit code and its output (the last 20,000 characters). By a setting of the feature *Chat*, that waits in the message
@@ -53,7 +55,6 @@ Nothing is left here.
 
 - [ ] `@` for other chats (A)
 - [ ] Suggested next message, `Tab` takes it (C). Costs tokens, so it can be switched off
-- [ ] State of the pull request of a chat (C, A)
 - [ ] Work at a set time or again and again (A)
 - [ ] Diagrams, formulas and small interactive pages in an answer (A). They must not reach anything outside of their frame
 - [ ] More than one folder in a chat (C)
