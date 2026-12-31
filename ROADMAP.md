@@ -4,14 +4,13 @@
 
 What the site was meant to say on Dec 29, 2026, and Vibeness cannot do yet. When one of these is there, the words on vibeness.app change with it.
 
-- **Clever delegation.** An agent hands questions and work to another one, also on a host, and knows what is left of the plan of each ([docs/DELEGATION.md](docs/DELEGATION.md)). Copies of the repository are not for Vibeness to make: an agent that needs one makes it.
 - **The chat as good as those of Claude and Antigravity.** What they have and Vibeness lacks, in order: [docs/CHAT.md](docs/CHAT.md).
 
 Smaller:
 
 - Choosing a folder: in the application with the dialog of the system (Finder), beside the recent folders. The list of our own stays for the browser and for folders
   on a host, where the system cannot look.
-- Dictation: choose the language (now that of the system), and record sound where nothing writes it down.
+- Dictation: record sound where nothing writes it down.
 - Web DevTools: tools that import code and packages of the project; a command to install an agent, and not only a link; the proxy under Bun on Linux,
   see "Not solved" in [docs/FEATURES.md](docs/FEATURES.md).
 - The application: a certificate of Apple, updates from inside, Intel Macs, Windows and Linux, see [docs/RELEASE.md](docs/RELEASE.md).

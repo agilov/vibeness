@@ -37,6 +37,9 @@ Since Dec 31, 2026:
   setting of its feature turns it off. The adapter of Codex tells it to one client only, and Antigravity does not have it.
 - **A schedule** (feature `vibeness--schedule`, `/schedule`, a page of the settings, the menu of a chat): an agent begins at a set time, once, on days of the week or every so many minutes, in
   a new chat or in one that is there. Vibeness has to run for it. What was missed by less than six hours is done afterwards. On a host it runs there, whether this computer is on or not.
+- **Talking** (feature *Voice*): it listens, sends after a pause, says the answer aloud while it is written, and listens again. `Esc` takes the word from it. Code, tables and addresses are
+  not read; the agent is told that it is heard and not read. The browser or the system does the listening and the speaking, so how good the voices are depends on it. The language is a setting,
+  for dictation as well.
 - **Quote**: text selected in an answer, a diff, a file or the terminal becomes a chip in the message.
 - **Run** at a block of shell commands, or `!` and a command in the message field. They run in the terminal, in the folder of the chat or on its host. The block says how it
   ended, and the agent goes on from the command, its exit code and its output (the last 20,000 characters). By a setting of the feature *Chat*, that waits in the message
@@ -51,19 +54,11 @@ Since Dec 31, 2026:
 - **Delegation** (feature `vibeness--delegate`): an agent hands work to one of another maker, also on a host, and what they say is in a panel beside the chat.
 - **Archive** in the menu of a chat. Writing in it brings it back.
 
-## 1. Every day, and small
-
-Nothing is left here.
-
-## 2. What changes how one works
+## What is left
 
 - [ ] Two chats side by side, and a chat in a window of its own (C, A). What is on screen is one state per window (`v.app.chat`), so this begins there
 - [ ] Going back to a message together with the files (A). Today the files stay, and each answer has its own Undo
 
-## 3. Larger
-
-- [ ] Talking instead of only dictating (C, A)
-
-What an agent has to offer for it (limits, background work) differs, so each of these begins with a look at what comes through ACP
+What an agent has to offer differs, so whatever depends on it begins with a look at what comes through ACP
 from Claude Code, Codex and Antigravity. Where one cannot do it, the button is not there. All three can copy a conversation (`session/fork`): `bun test/real-fork.ts <agent>` in
 `app` tries it.

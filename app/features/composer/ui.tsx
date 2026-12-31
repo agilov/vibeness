@@ -1,7 +1,7 @@
 import { Button } from '@vibeness/ui';
 import { ArrowUp, Paperclip, Pencil, Plus, SlashSquare, Square, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
-import { AboveComposer, AgentContext, AgentUsage, All, before, beginningOf, cell, CHIP, Composer, ComposerAction, ComposerCommand, ComposerFooter, ComposerMenu, ComposerPlace, draftOfMessage, feature, hostOf, isMac, isShortcut, keepInView, MentionSource, OF, RunInChat, Shell, shortcut, statusOf, useLive, usePopover, wordsOf, type AgentCommand, type Chat, type Draft, type Message, type NewChip } from '@vibeness/sdk/window/internal';
+import { AboveComposer, AgentContext, AgentUsage, All, before, beginningOf, cell, CHIP, Composer, ComposerAction, ComposerCommand, ComposerFooter, ComposerMenu, ComposerPlace, draftOfMessage, feature, hostOf, isMac, isShortcut, keepInView, MentionSource, OF, RunInChat, SendMessage, Shell, shortcut, statusOf, useLive, usePopover, wordsOf, type AgentCommand, type Chat, type Draft, type Message, type NewChip } from '@vibeness/sdk/window/internal';
 import { BeforeSend, Pasted } from '@vibeness/sdk/window/preview';
 import { Guess } from './context.tsx';
 import { Editor, type Word } from './editor.ts';
@@ -621,5 +621,14 @@ export default feature((v) => {
       </div>
     );
   }
+  v.add(SendMessage, async (text, id) => {
+    const chat = id === null ? null : v.chats.live(id).get();
+    if (chat && !chat.id) throw new Error('This chat is not there');
+    await send({ text, chips: [] }, chat, false);
+    // What went wrong is told at the field already.
+    const wrong = problem.get();
+    if (wrong) throw new Error(wrong.text);
+    return id ?? v.app.chat.get()!;
+  });
   v.add(Composer, View);
 });

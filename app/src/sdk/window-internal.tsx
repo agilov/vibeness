@@ -149,6 +149,8 @@ export const AgentContext = made.list<{ agent: string; render: ComponentType<{ c
  * along.
  */
 export const MentionSource = made.list<{ find(query: string): Promise<Array<{ key: string; title: string; detail: string }>>; take(key: string): Promise<NewChip> }>('composer.mention');
+/** Sends a message as if it was written in the field, with everything the next new chat begins with. Returns the chat. Filled by the message field. */
+export const SendMessage = made.one<(text: string, chat: string | null) => Promise<string>>('composer.send');
 /** A part of the overview of a chat: what is there beside what was said. It draws nothing as long as there is nothing. */
 export const ChatSection = made.list<ComponentType<{ chat: Chat }>>('files.section');
 /** Servers that were started for a chat and answer at this computer. */

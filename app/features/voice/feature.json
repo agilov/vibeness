@@ -1,1 +1,39 @@
-{ "id": "voice", "name": "Voice", "description": "Speak instead of typing; the system or the browser writes it down", "api": 1, "clients": ["project"] }
+{
+  "id": "voice",
+  "name": "Voice",
+  "description": "Speak instead of typing, or talk with the agent and hear its answers; the system or the browser writes down and reads aloud",
+  "api": 1,
+  "hosts": "there",
+  "clients": ["project"],
+  "settings": [
+    {
+      "id": "language",
+      "name": "Language you speak",
+      "type": "choice",
+      "default": "system",
+      "choices": [
+        { "id": "system", "name": "That of the system" },
+        { "id": "en-US", "name": "English (US)" },
+        { "id": "en-GB", "name": "English (UK)" },
+        { "id": "ar-SA", "name": "العربية" },
+        { "id": "zh-CN", "name": "中文" },
+        { "id": "cs-CZ", "name": "Čeština" },
+        { "id": "de-DE", "name": "Deutsch" },
+        { "id": "es-ES", "name": "Español" },
+        { "id": "fr-FR", "name": "Français" },
+        { "id": "hi-IN", "name": "हिन्दी" },
+        { "id": "it-IT", "name": "Italiano" },
+        { "id": "ja-JP", "name": "日本語" },
+        { "id": "ko-KR", "name": "한국어" },
+        { "id": "nl-NL", "name": "Nederlands" },
+        { "id": "pl-PL", "name": "Polski" },
+        { "id": "pt-BR", "name": "Português (Brasil)" },
+        { "id": "ru-RU", "name": "Русский" },
+        { "id": "sr-RS", "name": "Српски" },
+        { "id": "tr-TR", "name": "Türkçe" },
+        { "id": "uk-UA", "name": "Українська" }
+      ]
+    },
+    { "id": "pause", "name": "In a conversation, send after a pause of so many seconds", "type": "number", "default": 1.6, "min": 0.6, "max": 10 }
+  ]
+}

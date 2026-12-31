@@ -1,2 +1,15 @@
 .voice { position: relative; display: inline-flex; }
 .voice-heard { position: absolute; z-index: 20; right: 0; bottom: calc(100% + 10px); width: max-content; max-width: min(420px, 60vw); padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-popover); box-shadow: var(--shadow-popover); color: var(--text-secondary); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.talk { display: flex; align-items: center; gap: 10px; min-width: 0; margin-bottom: 8px; padding: 6px 6px 6px 14px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-surface); }
+.talk > span { flex: none; color: var(--text-primary); font-size: var(--font-size-sm); font-weight: 500; line-height: var(--leading-sm); }
+.talk > q { flex: 1; min-width: 0; overflow: hidden; color: var(--text-muted); font-size: var(--font-size-sm); line-height: var(--leading-sm); quotes: none; text-overflow: ellipsis; white-space: nowrap; }
+.talk > i { display: inline-flex; flex: none; align-items: center; gap: 2px; height: 16px; }
+.talk > i > b { width: 2px; height: 4px; border-radius: 999px; background: var(--text-muted); }
+.talk[data-state='listens'] > i > b, .talk[data-state='speaks'] > i > b { background: var(--accent); animation: talk-wave 0.9s ease-in-out infinite alternate; }
+.talk[data-state='speaks'] > i > b { background: var(--info); animation-duration: 0.45s; }
+.talk > i > b:nth-child(2) { animation-delay: -0.3s; }
+.talk > i > b:nth-child(3) { animation-delay: -0.6s; }
+.talk > i > b:nth-child(4) { animation-delay: -0.15s; }
+.talk-error { margin: 0 0 8px; color: var(--danger); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+@keyframes talk-wave { to { height: 14px; } }
+@media (prefers-reduced-motion: reduce) { .talk > i > b { animation: none; } }

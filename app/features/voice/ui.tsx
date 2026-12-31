@@ -2,29 +2,9 @@ import { Mic, MicOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { ComposerAction, feature, IconButton, useLive, type Chat } from '@vibeness/sdk/window/internal';
 import { BeforeSend } from '@vibeness/sdk/window/preview';
+import { languageNow, REASONS, IS_OFF, type Known, type Recognition } from './recognition.ts';
+import { talking } from './talk.tsx';
 import './voice.css';
-
-/** As browsers have it. TypeScript does not know it. */
-interface Recognition {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  onresult: ((e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null;
-  onerror: ((e: { error: string; message?: string }) => void) | null;
-  onend: (() => void) | null;
-  start(): void;
-  stop(): void;
-  abort(): void;
-}
-type Known = { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition };
-
-const IS_OFF = 'Dictation is turned off on this Mac. Turn it on in System Settings → Keyboard → Dictation, and try again.';
-const REASONS: Record<string, string> = {
-  'not-allowed': 'The microphone is not allowed. It can be changed in the settings of the browser or of the system.',
-  'service-not-allowed': 'Dictation is turned off in the settings of the system.',
-  'audio-capture': 'There is no microphone.',
-  network: 'What writes it down cannot be reached.',
-};
 
 export default feature((v) => {
   const { SpeechRecognition, webkitSpeechRecognition } = window as Known;
@@ -55,7 +35,7 @@ export default feature((v) => {
     const start = () => {
       const draft = v.app.draftOf(id);
       const recognition = new Recognizer!();
-      recognition.lang = navigator.language;
+      recognition.lang = languageNow(v.settings.get());
       recognition.continuous = true;
       recognition.interimResults = true;
       recognition.onresult = ({ resultIndex, results }) => {
@@ -120,4 +100,5 @@ export default feature((v) => {
     );
   }
   v.add(ComposerAction, Dictate);
+  talking(v, Recognizer);
 });
