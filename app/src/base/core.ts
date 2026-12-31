@@ -743,7 +743,7 @@ export class Core {
       site: this.options.site ?? null,
       chats: {
         list: followed(derived(() => chats.summaries.get().filter((c) => c.aside === null))),
-        asides: followed(derived(() => chats.summaries.get().filter((c) => c.aside !== null))),
+        asides: followed(derived(() => this.everywhere.get().filter((c) => c.aside !== null))),
         everywhere: followed(derived(() => this.everywhere.get().filter((c) => c.aside === null))),
         read: async (chat) => chats.get(chat),
         has: (chat) => chats.has(chat),
@@ -756,12 +756,14 @@ export class Core {
           }),
         stop: async (chat) => chats.stop(chat),
         leave: (chat) => chats.leave(chat),
+        remove: (chat) => chats.remove(chat),
         bring: async (chat) => {
           this.profiles.get(chat.profile);
           return chats.bring({ ...chat, loginId: this.mainOf(chat.agent, chat.profile) });
         },
       },
       hosts: {
+        list: followed(derived(() => (this.hosts?.list.get() ?? []).map(({ id: host, name, profiles, state }) => ({ id: host, name, profiles, isOnline: state === 'online' })))),
         ask: async (action, args, profile) => (await this.hosts?.askAll(`${id}.${action}`, args, profile)) ?? [],
         tell: async (host, action, args, profile) => {
           if (!this.hosts) throw new Error('There are no hosts here');
@@ -1561,7 +1563,7 @@ export class Core {
         if (method === 'initialize')
       return answer({ protocolVersion: params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'vibeness', version: this.options.version } });
     if (method === 'tools/list')
-      return answer({ tools: [...(await this.toolsOf(chat))].map(([name, { value }]) => ({ name, description: value.description, inputSchema: { type: 'object', properties: value.input, ...(value.required && { required: value.required }) } })) });
+      return answer({ tools: [...(await this.toolsOf(chat))].map(([name, { feature, value }]) => ({ name, description: value.describe ? this.hear(feature, () => value.describe!(chat), value.description) : value.description, inputSchema: { type: 'object', properties: value.input, ...(value.required && { required: value.required }) } })) });
     if (method === 'tools/call') {
       const closed = new AbortController();
       res.once('close', () => closed.abort());

@@ -12,7 +12,7 @@ import { cell, derived, type Cell } from '../kernel/cell.ts';
 import { headOf, sealedFiles } from '../program/releases.ts';
 import { checkUrl, type Address } from './dial.ts';
 import type { Identity } from './identity.ts';
-import { idAt } from './ids.ts';
+import { asideAt, idAt } from './ids.ts';
 import { Link, type LinkState } from './link.ts';
 import { checkRelayUrl } from './own-relay.ts';
 import { readLink } from './pairing.ts';
@@ -244,7 +244,7 @@ export class Hosts {
     if (name !== 'chats.journal') return link.follow(name, args, profile, on, again);
     return link.follow(name, args, profile, (data) => {
       const read = readJournalLine(data);
-      on({ ...read, events: read.events.map((e) => (e.type === 'created' ? { ...e, id: idAt(id, e.id), ...(e.aside && { aside: idAt(id, e.aside) }) } : e)) });
+      on({ ...read, events: read.events.map((e) => (e.type === 'created' ? { ...e, id: idAt(id, e.id), ...(e.aside && { aside: asideAt(id, e.aside) }) } : e)) });
     }, again);
   }
 
@@ -396,7 +396,7 @@ const line = (text: unknown) => String(text ?? '').replace(/[\p{C}]/gu, ' ').tri
 /** Nobody knows what goes on at a host that is not there. */
 function shown(host: string, isThere: boolean, chat: ChatSummary): ChatSummary {
   const id = idAt(host, chat.id);
-  const aside = chat.aside && idAt(host, chat.aside);
+  const aside = chat.aside && asideAt(host, chat.aside);
   if (isThere) return { ...chat, id, aside };
   return { ...chat, id, aside, status: chat.status === 'working' || chat.status === 'asks' ? 'idle' : chat.status, subagents: chat.subagents.map((a) => (isActive(a) ? { ...a, state: 'stopped' as const } : a)) };
 }

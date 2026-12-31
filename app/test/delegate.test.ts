@@ -1,9 +1,11 @@
-/** An agent asks another one, and the user sees it. */
+/** An agent hands work to another one, here and on a host, and the user sees it. */
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { chromium } from 'playwright';
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { ChatSummary } from '../src/base/chat.ts';
-import { AGENT, chatOf, drop, releases, Remote, startCore, statusIn, temp, textOf, until } from './help.ts';
+import { Program } from '../src/program/program.ts';
+import { AGENT, chatOf, drop, freePort, releases, Remote, startCore, statusIn, temp, textOf, until } from './help.ts';
 
 const agent = { ...AGENT, args: [...AGENT.args, '--offers', 'config'], careful: { mode: 'ask' } };
 let folder: string;
@@ -11,7 +13,7 @@ let release: string;
 beforeAll(async () => void ({ one: release } = await releases((folder = temp()))), 30_000);
 afterAll(() => drop(folder));
 
-const ask = (question: string, tool = 'tool', to = 'Custom') => `${tool} vibeness--guests_ask ${JSON.stringify({ agent: to, question })}`;
+const ask = (question: string, tool = 'tool', to = 'Custom') => `${tool} vibeness--delegate_start ${JSON.stringify({ agent: to, prompt: question })}`;
 const start = async (name: string) => {
   const home = path.join(folder, name);
   const running = await startCore({ release, home, agent });
@@ -32,20 +34,20 @@ test('a question, its answer, and what the one who is asked may do', async () =>
   expect(await guests(id)).toHaveLength(1);
   const [first, , second] = chatOf(home, guest!.id).messages;
   expect(first!.context?.some((c) => c.text.includes('Do not change any files'))).toBe(true);
-  expect(second!.context ?? []).toEqual([]);
+  expect(second!.context).toHaveLength(1);
 
   // It asks before it does something, also where the profile says otherwise, and asks nobody else.
   await owner.call('chats.configure', { chat: guest!.id, option: 'mode', value: 'free' });
   expect((await say(ask('settings'), id)).answer).toContain(' ask');
-  expect((await say(ask('tools'), id)).answer).not.toContain('guests');
+  expect((await say(ask('tools'), id)).answer).not.toContain('delegate');
   expect((await say(ask('x', 'tool', 'Nobody'), id)).answer).toContain('There are: Custom');
   const page = new Remote(url, core.admit({ kind: 'project', folder: home }));
   const ofPage = await page.call<string>('chats.create', { folder: home, title: 'page', guestOf: id });
-  expect((await say('tools', ofPage)).answer).not.toContain('guests');
+  expect((await say('tools', ofPage)).answer).not.toContain('delegate');
   expect(chatOf(home, ofPage).aside).toBeNull();
 
   // Within bounds, which begin anew when the user says something.
-  await owner.call('settings.set', { feature: 'vibeness--guests', name: 'most', value: 1 });
+  await owner.call('settings.set', { feature: 'vibeness--delegate', name: 'most', value: 1 });
   expect((await say(ask('again'), id)).answer).toContain('again');
   await owner.call('chats.remove', { chat: id, sure: true });
   expect(await guests(id)).toEqual([]);
@@ -115,6 +117,82 @@ test('an answer that nobody wants any more does not come, and none is lost', asy
   await again.stop();
 }, 40_000);
 
+test('on a host: what is known of it, work there, more of it, and its end', async () => {
+  const project = path.join(folder, 'there');
+  mkdirSync(project);
+  const serverHome = path.join(folder, 'server');
+  const server = new Program({ home: serverHome, release, port: await freePort(), agent, serve: { name: 'box', folder: project }, unsigned: true });
+  await server.start();
+  const home = path.join(folder, 'desk');
+  const running = await startCore({ release, home, agent, hosts: true });
+  const { owner, say } = running;
+  try {
+    const { id } = await say('hello');
+    const { link } = await new Remote(server.url, server.token).call<{ link: string }>('devices.link');
+    const host = await owner.call<string>('hosts.add', { link });
+    const there = async () => ((await owner.states())['base.chats'] as ChatSummary[]).filter((c) => c.aside === id);
+    const answer = async (text: string) => (await say(text, id)).answer;
+
+    const map = await until('the host in the map', async () => { const said = await answer('tool vibeness--delegate_agents {}'); return said.includes(project) && said; });
+    expect(map).toMatch(/This computer\nSystem: .+ cores, \d+ GB[\s\S]*Host “box”\nSystem: .+ cores, \d+ GB\nPrograms: .*[\s\S]*Agents: Custom \(like you\)/);
+    // It stands in what the tool is for, too.
+    expect(await answer('about vibeness--delegate_start')).toMatch(/Who is good at what:\n- Custom \(like you\): nothing is noted\n[\s\S]*Where: this computer[\s\S]*Host “box” \(.+\): Custom/);
+
+    const start = (prompt: string, more = {}) => `tool vibeness--delegate_start ${JSON.stringify({ agent: 'Custom', host: 'box', prompt, ...more })}`;
+    expect(await answer(start('cwd'))).toBe(`Custom on box answers:\n\n${realpathSync(project)}`);
+    expect(await answer(start('remember'))).toContain('cwd|remember');
+    const [guest] = await there();
+    expect(await there()).toHaveLength(1);
+    expect(guest!.isGuest && guest!.id.startsWith(`${host}~`)).toBe(true);
+    expect(await answer(start('settings'))).toContain(' ask');
+    expect(await answer(start('x', { folder: '/nowhere' }))).toContain('There is no folder /nowhere');
+    expect(await answer(start('x', { host: 'moon' }))).toContain('There are: box');
+    // Later, and nobody has waited.
+    expect(await answer(start('count 30 30').replace('tool', 'leave'))).toBe('I go on without it.');
+    await until('a message', () => textOf(chatOf(home, id)).startsWith('Custom on box answers'));
+    expect(textOf(chatOf(home, id))).toContain('29 30');
+    // One that the user keeps as a chat still owes its answer.
+    await answer(start('count 25 30').replace('tool', 'leave'));
+    await until('its rest', async () => (await there()).every((c) => c.status === 'idle'));
+    await owner.call('chats.own', { chat: guest!.id });
+    await until('the answer', () => chatOf(home, id).messages.some((m) => /24 25/.test(textOf({ messages: [m] } as never))));
+    // With the chat, what goes on there ends.
+    const other = (await say('other')).id;
+    await say(start('count 3000 10').replace('tool', 'leave'), other);
+    const [far] = await until('work there', async () => { const all = ((await owner.states())['base.chats'] as ChatSummary[]).filter((c) => c.aside === other); return all.length > 0 ? all : null; });
+    await owner.call('chats.remove', { chat: other, sure: true });
+    await until('its end', async () => ((await owner.states())['base.chats'] as ChatSummary[]).every((c) => c.id !== far!.id));
+    // Nobody else gets at a chat there in this way.
+    await expect(owner.call('vibeness--delegate.said', { guest: id })).rejects.toThrow('no such work');
+  } finally {
+    await running.stop();
+    await server.stop();
+  }
+}, 60_000);
+
+test('roles of the user, in the background, stopped, and its words', async () => {
+  const { say, stop, home, guests } = await start('roles');
+  mkdirSync(path.join(home, '.claude/agents'), { recursive: true });
+  mkdirSync(path.join(home, '.codex/agents'), { recursive: true });
+  writeFileSync(path.join(home, '.claude/agents/critic.md'), '---\nname: Critic\ndescription: >\n  Finds what is\n  wrong\ncolor: red\n---\n\nYou are **strict**.\n');
+  writeFileSync(path.join(home, '.codex/agents/tester.toml'), 'name = "tester"\ndescription = "Writes tests"\ndeveloper_instructions = """\nTest it.\n"""\n');
+  const { id, answer } = await say('tool vibeness--delegate_agents {}');
+  expect(answer).toMatch(/- Critic: Finds what is wrong\n- tester: Writes tests/);
+  const order = (more: object) => `tool vibeness--delegate_start ${JSON.stringify({ agent: 'Custom', ...more })}`;
+  expect((await say(order({ prompt: 'context', role: 'critic' }), id)).answer).toContain('You are **strict**.');
+  expect((await say(order({ prompt: 'context' }), id)).answer).not.toContain('strict');
+  expect((await say(order({ prompt: 'x', role: 'nobody' }), id)).answer).toContain('There is no role');
+
+  expect((await say(order({ prompt: 'count 3000 10', run_in_background: true }), id)).answer).toContain('Custom is at work');
+  expect((await say(order({ prompt: 'x' }), id)).answer).toContain('is not done with what it has');
+  expect((await say('tool vibeness--delegate_stop {"agent":"Custom"}', id)).answer).toBe('Custom was stopped.');
+  await until('its rest', async () => (await guests(id))[0]?.status === 'idle');
+  const { length } = chatOf(home, id).messages;
+  await Bun.sleep(1_300);
+  expect(chatOf(home, id).messages).toHaveLength(length);
+  await stop();
+}, 30_000);
+
 test('in the window: who was asked, what it wants, what they said', async () => {
   const { url, say, stop, home } = await start('window');
   const { id } = await say('hello');
@@ -131,7 +209,7 @@ test('in the window: who was asked, what it wants, what they said', async () => 
   await line.waitFor();
   await page.getByRole('button', { name: 'Allow' }).waitFor();
   await line.click();
-  const panel = page.getByRole('region', { name: 'Agents together' });
+  const panel = page.getByRole('region', { name: 'Delegation' });
   expect(await page.getByRole('button', { name: 'Allow' }).count()).toBe(1);
   await panel.getByRole('button', { name: 'Allow' }).click();
   await panel.getByText('You said yes').waitFor();

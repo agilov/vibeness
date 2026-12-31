@@ -111,12 +111,12 @@ const SCREENS: Record<string, (page: Page, core: Remote) => Promise<unknown>> = 
     await page.keyboard.press('Enter');
     await page.getByRole('region', { name: 'Side question' }).getByText(/Friday\? \(/).waitFor();
   },
-  guests: async (page) => {
+  delegate: async (page) => {
     await openChat(page, 'Plan the release');
-    await page.getByLabel('Message', { exact: true }).fill('tool vibeness--guests_ask {"agent":"Custom","question":"ask Is rounding at the end enough, or do we have to round every line?"}');
+    await page.getByLabel('Message', { exact: true }).fill('tool vibeness--delegate_start {"agent":"Custom","prompt":"ask Is rounding at the end enough, or do we have to round every line?"}');
     await page.keyboard.press('Enter');
     await page.getByRole('button', { name: /needs your answer/ }).click();
-    await page.getByRole('region', { name: 'Agents together' }).getByRole('button', { name: 'Allow' }).waitFor();
+    await page.getByRole('region', { name: 'Delegation' }).getByRole('button', { name: 'Allow' }).waitFor();
   },
   keys: (page) => page.keyboard.press('ControlOrMeta+.'),
   panels: async (page) => {

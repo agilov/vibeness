@@ -1,0 +1,14 @@
+{
+  "id": "vibeness--delegate",
+  "name": "Delegation",
+  "description": "Agents hand work to other agents, here and on your hosts, and you see what they say",
+  "api": 1,
+  "hosts": "both",
+  "settings": [
+    { "id": "claude", "name": "What Claude Code is good at", "about": "Agents read this before they hand work to it", "type": "text", "default": "Hard bugs, changes across many files, careful reviews. Sees pictures and PDFs, searches the web. Makes no pictures, hears no audio" },
+    { "id": "codex", "name": "What Codex is good at", "type": "text", "default": "Long work in the terminal, tests, refactoring, a second look at code. Makes and sees pictures, searches the web. Hears no audio" },
+    { "id": "antigravity", "name": "What Antigravity is good at", "type": "text", "default": "Reading very much at once. Understands pictures, audio and video, makes pictures, searches the web" },
+    { "id": "other", "name": "What other agents are good at", "about": "Each with its name, such as “Pi: quick small edits; Goose: …”", "type": "text", "default": "" },
+    { "id": "most", "name": "Most work handed on for one message of yours", "about": "Each uses the limit of the agent that gets it", "type": "number", "min": 1, "max": 50, "default": 8 }
+  ]
+}

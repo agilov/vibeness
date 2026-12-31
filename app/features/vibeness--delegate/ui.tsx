@@ -3,9 +3,9 @@ import { Markdown } from '@vibeness/markdown';
 import { MessageSquarePlus, Square, UsersRound } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { AboveComposer, AgentMark, All, cell, feature, Feed, hostOf, One, Panel, ToolLook, useLive, type Chat, type ChatSummary, type ToolPart } from '@vibeness/sdk/window/internal';
-import './guests.css';
+import './delegate.css';
 
-const TOOL = /vibeness--guests_(ask|wait)$/;
+const TOOL = /vibeness--delegate_(start|wait|stop|agents)$/;
 const isAtWork = ({ status }: ChatSummary) => status === 'working' || status === 'asks';
 
 export default feature((v) => {
@@ -26,7 +26,10 @@ export default feature((v) => {
   }
   const Name = ({ chat }: { chat: ChatSummary }) => {
     const agent = useAgent(chat);
-    return <>{agent && <AgentMark agent={agent} size={13} />}<span>{agent?.title ?? 'Another agent'}</span></>;
+    const host = useLive(v.base.allHosts).find((h) => h.id === hostOf(chat.id));
+    // Where the chat itself is needs no words.
+    const elsewhere = host && hostOf(chat.id) !== hostOf(chat.aside) ? ` on ${host.name}` : '';
+    return <>{agent && <AgentMark agent={agent} size={13} />}<span>{agent?.title ?? 'Another agent'}{elsewhere}</span></>;
   };
 
   /** What it wants to do is asked in the way of the chat. */
@@ -46,7 +49,7 @@ export default feature((v) => {
       <div className="guests-now">
         {guests.map((guest) => (
           <div key={guest.id}>
-            <button type="button" className="guests-line" title="Show what they say" onClick={() => show(guest)}><Name chat={guest} /><small>{guest.status === 'asks' ? 'needs your answer' : 'was asked'}</small><em>{guest.title}</em></button>
+            <button type="button" className="guests-line" title="Show what they say" onClick={() => show(guest)}><Name chat={guest} /><small>{guest.status === 'asks' ? 'needs your answer' : 'is at work'}</small><em>{guest.title}</em></button>
             {guest.status === 'asks' && !isOpen && <Asks id={guest.id} />}
           </div>
         ))}
@@ -59,11 +62,11 @@ export default feature((v) => {
     const guests = guestsOf(chat, useLive(v.base.asides));
     const chosen = useLive(shown)[chat ?? ''];
     const guest = guests.find((g) => g.id === chosen) ?? guests[0];
-    if (!guest) return <p className="guests-note">Tell your agent to ask another one, such as “Ask Codex what it thinks of this”. What they say to each other is here.</p>;
+    if (!guest) return <p className="guests-note">Tell your agent to hand work to another one, such as “Let Codex review this” or “Build it on my Linux host”. What they say to each other is here.</p>;
     return (
       <div className="guests">
         {guests.length > 1 && (
-          <div className="guests-tabs" role="tablist" aria-label="Agents that were asked">
+          <div className="guests-tabs" role="tablist" aria-label="Agents with work">
             {guests.map((g) => <button key={g.id} type="button" role="tab" aria-selected={g === guest} onClick={() => show(g)}><Name chat={g} /></button>)}
           </div>
         )}
@@ -104,13 +107,13 @@ export default feature((v) => {
   /** Agents put what a tool was told at different depths. */
   const said = (input: unknown): Record<string, unknown> => {
     const all = (input ?? {}) as Record<string, any>;
-    return all.question !== undefined || all.agent !== undefined ? all : (all.arguments ?? all.Arguments ?? all);
+    return all.prompt !== undefined || all.agent !== undefined ? all : (all.arguments ?? all.Arguments ?? all);
   };
   function Body({ call }: { call: ToolPart }) {
-    const { question } = said(call.input);
+    const { prompt } = said(call.input);
     return (
       <div className="guests-call">
-        {typeof question === 'string' && <blockquote>{question}</blockquote>}
+        {typeof prompt === 'string' && <blockquote>{prompt}</blockquote>}
         {call.output && <Markdown text={call.output} />}
       </div>
     );
@@ -118,12 +121,13 @@ export default feature((v) => {
   v.add(ToolLook, {
     match: (call) => nameIn(call) !== undefined,
     label: (call) => {
-      const { agent } = said(call.input);
-      const name = typeof agent === 'string' ? agent : 'another agent';
-      return nameIn(call) === 'ask' ? `Asking ${name}` : `Waiting for ${name}`;
+      const { agent, host } = said(call.input);
+      if (nameIn(call) === 'agents') return 'Looking who could help';
+      const name = `${typeof agent === 'string' ? agent : 'another agent'}${typeof host === 'string' && host ? ` on ${host}` : ''}`;
+      return nameIn(call) === 'start' ? `Delegating to ${name}` : nameIn(call) === 'stop' ? `Stopping ${name}` : `Waiting for ${name}`;
     },
     Body,
   });
   v.add(AboveComposer, Working, { order: 5 });
-  v.add(Panel, { title: 'Agents together', icon: UsersRound, fills: true, count: () => guestsOf(v.app.chat.get(), v.base.asides.get()).filter(isAtWork).length, render: View }, { name: 'panel', order: 4 });
+  v.add(Panel, { title: 'Delegation', icon: UsersRound, fills: true, count: () => guestsOf(v.app.chat.get(), v.base.asides.get()).filter(isAtWork).length, render: View }, { name: 'panel', order: 4 });
 });

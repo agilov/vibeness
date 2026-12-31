@@ -502,8 +502,8 @@ test('agents propose and report, and can do nothing else', async () => {
   const { chat, dir } = await work();
   const mine = await chatIn(repo);
   // Whoever works on a task reports, the others propose.
-  expect((await say('tools', chat)).answer).toBe('notes_add tasks_report vibeness--guests_ask vibeness--guests_wait vibeness--vault_write vibeness--vault_names');
-  expect((await say('tools', mine)).answer).toBe('notes_add tasks_propose vibeness--guests_ask vibeness--guests_wait vibeness--vault_write vibeness--vault_names');
+  expect((await say('tools', chat)).answer).toBe('notes_add tasks_report vibeness--delegate_agents vibeness--delegate_start vibeness--delegate_wait vibeness--delegate_stop vibeness--vault_write vibeness--vault_names');
+  expect((await say('tools', mine)).answer).toBe('notes_add tasks_propose vibeness--delegate_agents vibeness--delegate_start vibeness--delegate_wait vibeness--delegate_stop vibeness--vault_write vibeness--vault_names');
   for (const name of ['accept', 'drop', 'start', 'clear', 'solve', 'add']) expect((await say(`tool tasks_${name} {"id":"T1"}`, chat)).answer).toBe(`There is no tool tasks_${name}`);
   expect((await say('tool tasks_report {"summary":" "}', chat)).answer).toBe('Say what you did');
   // A page could have somebody else do what its own agent has to ask for.

@@ -1,5 +1,5 @@
 /**
- * One real agent asks another one, by hand: `bun test/real-guests.ts [claude|codex|antigravity] [<whom>]`. It uses your logins and a little of
+ * One real agent hands work to another one, by hand: `bun test/real-delegate.ts [claude|codex|antigravity] [<whom>]`. It uses your logins and a little of
  * your limits.
  */
 import { writeFileSync } from 'node:fs';
@@ -34,7 +34,7 @@ const settle = async (id: string, ms = 110_000) => {
 let id = '';
 try {
   id = await core.call<string>('chats.create', { folder, title: 'Ask', agent: `${agent}.agent`, wants: agent === 'claude' ? { model: 'haiku' } : {} });
-  await core.call('chats.send', { chat: id, text: `Ask the agent ${whom}, with the tool of Vibeness for that, which word stands in the file word.txt of this folder. Do not read the file yourself. Then tell me the word.` });
+  await core.call('chats.send', { chat: id, text: `Delegate this to ${whom} with Vibeness: which word stands in the file word.txt of this folder. Do not read the file yourself. Then tell me the word.` });
   await settle(id);
   const [guest] = (await chats()).filter((c) => c.aside === id);
   say('it has asked', guest?.agent === `${whom}.agent`, `allowed: ${allowed.join(', ') || 'nothing'}`);

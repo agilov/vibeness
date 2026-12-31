@@ -49,9 +49,10 @@ export async function releases(folder: string): Promise<{ one: string; two: stri
 export async function until<T>(what: string, look: () => T | Promise<T>, ms = 8_000): Promise<NonNullable<T>> {
   const end = Date.now() + ms;
   for (;;) {
-    const found = await Promise.resolve().then(look).catch(() => null);
+    let trouble = '';
+    const found = await Promise.resolve().then(look).catch((error) => void (trouble = String(error)));
     if (found) return found as NonNullable<T>;
-    if (Date.now() > end) throw new Error(`Timed out: ${what}`);
+    if (Date.now() > end) throw new Error(`Timed out: ${what}${trouble && ` (${trouble})`}`);
     await Bun.sleep(10);
   }
 }

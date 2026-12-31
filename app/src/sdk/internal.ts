@@ -20,7 +20,7 @@ import * as open from './core.ts';
 
 export { ENDED_WITH_US } from '../base/chat.ts';
 export * from './core.ts';
-export { idAt } from '../hosts/ids.ts';
+export { AWAY, hostOf, idAt, idThere } from '../hosts/ids.ts';
 export { EMPTY as NO_CHAT, replay, statusOf, wordsOf } from '../base/chat.ts';
 export { Turns } from '../base/bring.ts';
 export type { BroughtChat, BroughtSubagent, BroughtTurn } from '../base/bring.ts';
@@ -60,7 +60,9 @@ export interface CoreApi extends Omit<open.CoreApi, 'chats' | 'profiles' | 'acti
   site: Site | null;
   chats: Omit<open.CoreApi['chats'], 'list' | 'read' | 'create' | 'may'> & {
     list: Readable<ChatSummary[]>;
-    /** Questions beside a chat, of the user and of its agent. */
+    /** Without a question: only for what the feature has made itself. */
+    remove(id: string): Promise<void>;
+    /** Questions beside a chat, of the user and of its agent. Those on remote hosts, too, with the host in front of their ids. */
     asides: Readable<ChatSummary[]>;
     has(id: string): boolean;
     read(id: string): Promise<Chat>;
@@ -79,6 +81,8 @@ export interface CoreApi extends Omit<open.CoreApi, 'chats' | 'profiles' | 'acti
   };
   /** For a feature with `"hosts": "both"`. */
   hosts: {
+    /** The other computers of the user. */
+    list: Readable<Array<{ id: string; name: string; profiles: string[]; isOnline: boolean }>>;
     /** Asks this feature on every remote host that is there. Whatever they say is of another computer: look at it before you use it. */
     ask(action: string, args: unknown, profile: string): Promise<Array<{ host: string; value: unknown }>>;
     /** Asks this feature on one of them, and fails if it does. The same holds for what it says. */
@@ -152,6 +156,8 @@ export interface AgentTool extends Omit<open.AgentTool, 'offered' | 'run'> {
    */
   free?: boolean;
   offered?(chat: Chat): open.MaybePromise<boolean>;
+  /** In place of `description`, for what is different from chat to chat. Asked right after `offered`. */
+  describe?(chat: Chat): string;
   /** `gone`: nobody hears the answer any more, or this core is about to go and should not be kept waiting. */
   run(args: any, chat: Chat, gone: AbortSignal): unknown;
 }

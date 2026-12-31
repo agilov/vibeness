@@ -6,8 +6,8 @@ What the site was meant to say on Dec 29, 2026, and Vibeness cannot do yet. When
 
 - **Subagents on other devices and remote hosts, in parallel.** Today chats run on servers, and tasks on this computer only. Missing: tasks and their
   copies of the repository on a host, and their results back here.
-- **Clever delegation to subagents of other vendors.** Today an agent asks another one a question and hears the answer (`vibeness--guests`), and proposes a task for it, which the user starts. Missing: it knows what each
-  is good at and what is left of its limits, and starts it by itself within bounds that the user has set.
+- **Clever delegation to subagents of other vendors.** Today an agent hands questions and small work to another one, also on a host ([docs/DELEGATION.md](docs/DELEGATION.md)), and proposes tasks, which the user starts. Missing: it knows
+  what is left of the limits of each, and starts tasks by itself within bounds that the user has set.
 - **The chat as good as those of Claude and Antigravity.** What they have and Vibeness lacks, in order: [docs/CHAT.md](docs/CHAT.md).
 
 Smaller:
