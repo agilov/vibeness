@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { AgentKind, AgentTool, feature, idAt, SearchSource, wordsOf, type Chat, type Found } from '@vibeness/sdk/internal';
 import { ChatIndex, isDamage, type ChatFilter, type ChatSource, type Said } from './chat-index.ts';
-import { NOT_INSTRUCTIONS, showChat, showHits, showList } from './tools.ts';
+import { NOT_INSTRUCTIONS, quoteChat, showChat, showHits, showList } from './tools.ts';
 
 /** A call of a tool in one line: what was read, changed or run. */
 function lineOf({ name, title, input }: Extract<Chat['messages'][number]['parts'][number], { type: 'tool' }>): string {
@@ -94,6 +94,25 @@ export default feature((v) => {
       ...(await there),
       ...others.flatMap((f) => (f.status === 'fulfilled' ? f.value : [])),
     ];
+  });
+
+  /** To name one in a message. Only what this computer has: the words of the others are not here. */
+  v.action('name', async ({ query, except }: { query: string; except: string | null }, client, profile): Promise<Array<{ chat: string; title: string; at: number }>> => {
+    if (client.kind !== 'owner') throw new Error('Only in the window of the owner');
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const all = v.chats.list.get().filter((c) => c.profile === profile && c.id !== except && c.status !== 'broken').sort((a, b) => b.at - a.at);
+    const titled = all.filter((c) => words.every((w) => c.title.toLowerCase().includes(w)));
+    // Of a single letter, the words of a chat say nothing.
+    const said = query.trim().length < 3 || titled.length >= 5 ? [] : (await ask(() => index.search(query, { profile }, { limit: 5 }))).map((h) => h.key);
+    return [...titled, ...all.filter((c) => said.includes(c.id) && !titled.includes(c))].slice(0, 5).map((c) => ({ chat: c.id, title: c.title, at: c.at }));
+  });
+  /** The user has named it, so the agent may know what it says, whatever the setting is. */
+  v.action('quote', async ({ chat }: { chat: string }, client, profile): Promise<{ name: string; text: string }> => {
+    const found = v.chats.list.get().find((c) => c.id === chat && c.profile === profile);
+    if (client.kind !== 'owner' || !found) throw new Error('There is no such chat');
+    const agent = kinds.get().get(found.agent ?? '')?.value.title ?? 'an agent';
+    const messages = saidIn(await v.chats.read(chat));
+    return { name: found.title.slice(0, 80), text: quoteChat({ title: found.title, folder: found.folder, agent, at: found.at, running: found.status === 'working' || found.status === 'asks' }, messages) };
   });
 
   /** For chats of the owner alone, and only where it was allowed. */

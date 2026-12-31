@@ -66,3 +66,21 @@ export function showChat(info: ChatInfo, messages: Said[], at: { around?: number
   const hints = [first > 1 ? `Earlier: "from": ${Math.max(1, first - 6)}` : '', end < last ? `Later: "from": ${end + 1}` : 'This is the end of the chat'].filter(Boolean);
   return `${record(`${describe(info)}, ${info.folder}\n\n${shown.join('\n\n')}`)}\nMessages ${first}–${end} of ${last}. ${hints.join('. ')}.`;
 }
+
+/** A chat that the user has named in a message: how it began, and its end as far as there is room. */
+export function quoteChat(info: Pick<ChatInfo, 'title' | 'agent' | 'running' | 'at' | 'folder'>, messages: Said[]): string {
+  const show = (n: number) => showMessage(messages[n - 1]!, n, false);
+  const last = messages.length;
+  const shown: string[] = [];
+  let size = 0;
+  let first = last + 1;
+  while (first > 1) {
+    const text = show(first - 1);
+    if (shown.length > 0 && size + text.length > MAX_ANSWER) break;
+    shown.unshift(text);
+    size += text.length;
+    first--;
+  }
+  if (first > 1) shown.unshift(shorten(show(1), 2_000), ...(first > 2 ? [`[… ${first - 2} messages left out …]`] : []));
+  return record(`${info.title.replace(/\s+/g, ' ')} — ${info.agent}, ${last} messages, ${info.running ? 'working now' : ago(info.at)}, ${info.folder}\n\n${shown.join('\n\n')}`);
+}

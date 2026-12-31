@@ -1,4 +1,4 @@
-import { FileCode } from 'lucide-react';
+import { FileCode, MessageSquare } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { roomFor, type AgentCommand } from '@vibeness/sdk/window/internal';
 
@@ -11,6 +11,8 @@ export interface Suggestion {
   about?: string;
   usage?: string;
   isFile: boolean;
+  /** Something else that can be named, from this source. */
+  source?: number;
 }
 
 /** The best matches first: by the beginning of the name, by the name, by what is said about it. */
@@ -58,8 +60,8 @@ export function Suggest({ title, items, empty, chosen, onChoose, onTake }: Sugge
         {items.length === 0 && <div className="dt-slash-empty">{empty}</div>}
         <div className="dt-slash-list">
           {items.map((item, i) => (
-            <button key={item.key} type="button" role="option" aria-selected={i === chosen} data-active={i === chosen} className={`dt-slash-item ${item.isFile ? 'dt-mention-item' : ''}`} title={item.key} onMouseMove={() => i !== chosen && onChoose(i)} onClick={() => onTake(i)}>
-              {item.isFile && <FileCode size={13} className="dt-mention-icon" />}
+            <button key={`${item.source} ${item.key}`} type="button" role="option" aria-selected={i === chosen} data-active={i === chosen} className={`dt-slash-item ${item.isFile ? 'dt-mention-item' : ''}`} title={item.source === undefined ? item.key : item.label} onMouseMove={() => i !== chosen && onChoose(i)} onClick={() => onTake(i)}>
+              {item.isFile && (item.source === undefined ? <FileCode size={13} className="dt-mention-icon" /> : <MessageSquare size={13} className="dt-mention-icon" />)}
               <span className={item.isFile ? 'dt-mention-name' : 'dt-slash-name'}>{item.label}</span>
               {item.detail && <span className="dt-mention-dir">{item.detail}</span>}
             </button>

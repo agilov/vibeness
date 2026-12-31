@@ -1,7 +1,7 @@
 import { MessageSquare, Search, SquareChevronRight } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Found } from '@vibeness/sdk/internal';
-import { AgentMark, cell, Command, feature, hostOf, isShortcut, shortcut, TopAction, useLive } from '@vibeness/sdk/window/internal';
+import { AgentMark, cell, Command, feature, hostOf, isShortcut, MentionSource, shortcut, TopAction, useLive } from '@vibeness/sdk/window/internal';
 import { OverWindow } from '@vibeness/sdk/window/preview';
 import './search.css';
 
@@ -146,6 +146,12 @@ export default feature((v) => {
   }
 
   v.add(OverWindow, () => (useLive(isOpen) ? <Dialog /> : null));
+  const dayOf = (at: number) => new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  v.add(MentionSource, {
+    // On the computer of the window, wherever the chat on screen is.
+    find: async (query) => (await v.call<Array<{ chat: string; title: string; at: number }>>('name', { query, except: v.app.chat.get() }, null)).map((c) => ({ key: c.chat, title: c.title, detail: `Chat, ${dayOf(c.at)}` })),
+    take: async (chat) => ({ kind: 'note', ...(await v.call<{ name: string; text: string }>('quote', { chat }, null)) }),
+  });
   v.add(TopAction, { title: 'Search', icon: Search, keys: shortcut('k'), run: toggle }, { name: 'search' });
   const onKey = (e: KeyboardEvent) => {
     if (!isShortcut(e, 'k')) return;

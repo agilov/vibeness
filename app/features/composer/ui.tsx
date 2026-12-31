@@ -1,7 +1,7 @@
 import { Button } from '@vibeness/ui';
 import { ArrowUp, Paperclip, Pencil, Plus, SlashSquare, Square, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
-import { AboveComposer, AgentContext, AgentUsage, All, before, beginningOf, cell, CHIP, Composer, ComposerAction, ComposerCommand, ComposerFooter, ComposerMenu, ComposerPlace, draftOfMessage, feature, hostOf, isMac, isShortcut, keepInView, OF, RunInChat, Shell, shortcut, statusOf, useLive, usePopover, wordsOf, type AgentCommand, type Chat, type Draft, type Message, type NewChip } from '@vibeness/sdk/window/internal';
+import { AboveComposer, AgentContext, AgentUsage, All, before, beginningOf, cell, CHIP, Composer, ComposerAction, ComposerCommand, ComposerFooter, ComposerMenu, ComposerPlace, draftOfMessage, feature, hostOf, isMac, isShortcut, keepInView, MentionSource, OF, RunInChat, Shell, shortcut, statusOf, useLive, usePopover, wordsOf, type AgentCommand, type Chat, type Draft, type Message, type NewChip } from '@vibeness/sdk/window/internal';
 import { BeforeSend, Pasted } from '@vibeness/sdk/window/preview';
 import { Guess } from './context.tsx';
 import { Editor, type Word } from './editor.ts';
@@ -401,18 +401,37 @@ export default feature((v) => {
     useEffect(() => editor.current?.focus(), [chat?.id]);
 
     const files = useFiles(folder, here, word?.sign === '@' ? word.text : null);
+    const sources = useLive(v.read(MentionSource));
+    const [others, setOthers] = useState<Suggestion[]>([]);
+    const named = isOwner && word?.sign === '@' ? word.text : null;
+    useEffect(() => {
+      if (named === null) return setOthers([]);
+      let late = false;
+      void Promise.allSettled(sources.map(({ value }) => value.find(named))).then((all) => {
+        if (!late) setOthers(all.flatMap((found, source) => (found.status === 'fulfilled' ? found.value.map(({ key, title, detail }) => ({ key, label: title, detail, isFile: true, source })) : [])));
+      });
+      return () => void (late = true);
+    }, [named, sources]);
     const suggestions = useMemo<Suggestion[]>(() => {
-      if (word?.sign === '@') return files.map((path) => ({ key: path, label: path.split('/').at(-1)!, detail: path.split('/').slice(0, -1).join('/'), isFile: true }));
+      if (word?.sign === '@') {
+        const all = files.map((path): Suggestion => ({ key: path, label: path.split('/').at(-1)!, detail: path.split('/').slice(0, -1).join('/'), isFile: true }));
+        // Before the end of a long list of files, or nobody would find them.
+        return [...all.slice(0, 6), ...others, ...all.slice(6)];
+      }
       if (word?.sign !== '/') return [];
       return matching(commands, word.text).map(({ name, about, hint }) => ({ key: name, label: name, about, usage: hint && `/${name} ${hint}`, isFile: false }));
-    }, [word, files, commands]);
+    }, [word, files, others, commands]);
     const at = Math.min(chosen, Math.max(0, suggestions.length - 1));
     // Without any, a slash is only a slash.
     const suggests = word !== null && (word.sign === '@' || suggestions.length > 0);
 
     const take = (index: number) => {
-      const { key, isFile } = suggestions[index]!;
-      if (isFile) editor.current.insert(`${CHIP} `, [{ kind: 'path', path: key }], word!.range);
+      const { key, isFile, source } = suggestions[index]!;
+      if (source !== undefined) {
+        const { range } = word!;
+        // The field stands still for this moment: what is typed next comes after it.
+        void sources[source]!.value.take(key).then((chip) => editor.current.insert(`${CHIP} `, [chip], range), (e: Error) => setError(e.message));
+      } else if (isFile) editor.current.insert(`${CHIP} `, [{ kind: 'path', path: key }], word!.range);
       else editor.current.insert(`/${key} `, [], word!.range);
       setWord(null);
     };
@@ -514,7 +533,7 @@ export default feature((v) => {
         >
           <input ref={picker} type="file" multiple hidden onChange={(e) => { addFiles(e.target.files!); e.target.value = ''; }} />
           {suggests && (
-            <Suggest title={word.sign === '@' ? 'Project files' : 'Commands'} items={suggestions} empty="No matching files" chosen={at} onChoose={setChosen} onTake={take} />
+            <Suggest title={word.sign === '@' ? (sources.length > 0 ? 'Files and chats' : 'Project files') : 'Commands'} items={suggestions} empty="Nothing of this name" chosen={at} onChoose={setChosen} onTake={take} />
           )}
           {mayRun && draftNow.chips.length === 0 && draftNow.text.startsWith('!') && !suggests && <div className="dt-cmd-hint-bar" aria-live="polite"><code>!</code><span>{commandsIn(draftNow.text) ? 'Runs in the terminal when you send it' : 'Write a command to run in the terminal'}</span></div>}
           {usage && !suggests && <div className="dt-cmd-hint-bar" aria-live="polite"><code>/{hint}</code><span>{usage}</span></div>}

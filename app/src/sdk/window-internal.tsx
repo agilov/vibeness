@@ -15,6 +15,7 @@ import type { RelayState } from '../hosts/own-relay.ts';
 import type { HostInfo } from '../hosts/hosts.ts';
 import type { Cell, Readable } from '../kernel/cell.ts';
 import { point as made, type Choices, type Entry, type Point } from '../kernel/point.ts';
+import type { NewChip } from '../base/chats.ts';
 import * as trying from './preview.ts';
 import * as open from './window.tsx';
 
@@ -143,6 +144,11 @@ export const AgentUsage = made.list<{ agent: string; render: ComponentType<{ cha
  * the chat alone, for when it does not say.
  */
 export const AgentContext = made.list<{ agent: string; render: ComponentType<{ chat: Chat; instead: React.ReactNode }> }>('composer.agent-context');
+/**
+ * What else can be named behind an `@` in the message, beside files. `find` is asked with every letter; `take` makes of the chosen one what is sent
+ * along.
+ */
+export const MentionSource = made.list<{ find(query: string): Promise<Array<{ key: string; title: string; detail: string }>>; take(key: string): Promise<NewChip> }>('composer.mention');
 /** A part of the overview of a chat: what is there beside what was said. It draws nothing as long as there is nothing. */
 export const ChatSection = made.list<ComponentType<{ chat: Chat }>>('files.section');
 /** Servers that were started for a chat and answer at this computer. */
