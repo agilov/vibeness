@@ -11,6 +11,8 @@ import { TALK } from '../src/hosts/link.ts';
 import { OLDEST_BUN, PROTOCOL } from '../src/program/messages.ts';
 
 const ROOT = path.join(import.meta.dir, '..');
+/** Where frames in the window may lead: to pages of this computer. One that an agent has written may not go elsewhere and take along what it knows. */
+const FRAMES = "frame-src 'self' http://localhost:* https://localhost:* http://*.localhost:* https://*.localhost:* http://127.0.0.1:* https://127.0.0.1:*";
 let isDev = false;
 
 async function bundle(options: Bun.BuildConfig): Promise<void> {
@@ -90,7 +92,7 @@ export async function buildRelease(out: string, version: string, forDev = false)
   const files = [...new Bun.Glob('**/*').scanSync(path.join(out, 'window'))].sort();
   const windowHash = hashOf(...files.flatMap((name) => [name, readFileSync(path.join(out, 'window', name), 'utf8')]));
   const page = (map: Record<string, string>) =>
-    `<!doctype html><html lang="en" data-theme="vibeness" data-mode="dark" data-window="${windowHash}"><head><meta charset="utf-8"><title>Vibeness</title>\n<script type="importmap">${JSON.stringify({ imports: map })}</script>\n<link rel="stylesheet" href="/assets/window.css"></head><body><div id="root"></div><script type="module" src="/assets/main.js"></script></body></html>`;
+    `<!doctype html><html lang="en" data-theme="vibeness" data-mode="dark" data-window="${windowHash}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAMES}"><title>Vibeness</title>\n<script type="importmap">${JSON.stringify({ imports: map })}</script>\n<link rel="stylesheet" href="/assets/window.css"></head><body><div id="root"></div><script type="module" src="/assets/main.js"></script></body></html>`;
   writeFileSync(path.join(out, 'window', 'index.html'), page(imports));
 
   cpSync(path.join(ROOT, 'features'), path.join(out, 'features'), { recursive: true });

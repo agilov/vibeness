@@ -6,6 +6,7 @@
   "required": true,
   "clients": ["project"],
   "settings": [
+    { "id": "tells", "name": "Agents know what the chat can draw", "about": "One short note at the beginning of a chat: diagrams, formulas, pictures and small pages", "type": "switch", "default": true },
     {
       "id": "ran",
       "name": "After a command that you run from a chat",

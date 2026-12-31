@@ -198,6 +198,9 @@ Features are the same everywhere, because habits belong to the person, and the p
 - **What is left of the plan** belongs to the feature of the agent, and nothing of it is shared, as every maker counts in its own way. It asks its program
   (`claude`: `get_usage`, `codex app-server`: `account/rateLimits/read`, `agy usage --json`), which costs nothing and leaves no session. It draws the answer itself, in the
   place `AgentUsage`: in full where the user looks at the context, and `isShort` beside it once there is little left. For other agents it says it in a few words (`usage` of `AgentKind`).
+- **What an answer draws** (`app/src/window`: `formula.tsx`, `diagram.tsx`, `small-page.tsx`) comes from an agent, which may have read anything. So nothing of it is fetched: no picture from
+  an address, no diagram with one, and a small page has a policy without any network. `frame-src` of the window keeps such a page from going elsewhere by itself. The libraries for it are
+  files of their own (`more-*.js`), loaded with the first of its kind.
 - **Other folders** of a chat (`folders`) go to the agent as `additionalDirectories` of ACP, when its session is opened; so after a change its process begins again. The message
   field tells the agent, too, that the user means them. `bun test/real-folders.ts <agent>` tries it.
 - **What fills the context** only the agent knows. Claude Code is asked for it (`get_context_usage`, in a process of its own that loads the session and says nothing to a model) and

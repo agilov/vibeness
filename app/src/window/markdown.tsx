@@ -7,6 +7,7 @@ import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import { remarkColors } from '../../../packages/ui/src/colors.ts';
 import { copyText } from '../sdk/copy.ts';
+import { SmallPage } from './small-page.tsx';
 import { isShell, languageOf, linesOf, tokensOf, type Token } from './syntax.ts';
 
 export { languageOfFile } from './syntax.ts';
@@ -54,6 +55,8 @@ export function CopyButton({ text, label = 'Copy', size = 13 }: { text: string |
   );
 }
 
+const Formula = lazy(() => import('./formula.tsx'));
+const Diagram = lazy(() => import('./diagram.tsx'));
 const Pages = lazy(() => import('./pdf.tsx'));
 /** A PDF, with the file in base64. */
 export const Pdf = ({ data }: { data: string }) => <Suspense fallback={null}><Pages data={data} /></Suspense>;
@@ -74,14 +77,26 @@ function Block({ node }: { node?: Node }) {
   const name = Array.isArray(classes) ? (/^language-(.+)$/.exec(String(classes[0]))?.[1] ?? '') : '';
   const text = node ? textOf(node).replace(/\n$/, '') : '';
   const isMarkdown = /^(md|markdown|mdx)$/i.test(name);
-  const [isSource, setSource] = useState(false);
+  const isDiagram = /^mermaid$/i.test(name);
+  const isPicture = /^svg$/i.test(name) || (/^xml$/i.test(name) && /^\s*<svg\b/i.test(text));
+  const isPage = /^html?$/i.test(name);
+  const hasPreview = isMarkdown || isDiagram || isPicture || isPage;
+  // Only a page can do something, so it waits until somebody wants it.
+  const [isSource, setSource] = useState(isPage);
   const ran = isShell(name) ? ranOf?.(text) : undefined;
   const isRunning = ran !== undefined && !ran.ended;
+  if (/^(?:math|latex|tex|katex)$/i.test(name) && !/\\(?:documentclass|begin\{document\}|usepackage)/.test(text)) return <Suspense fallback={<pre><code>{text}</code></pre>}><Formula text={text} isBlock /></Suspense>;
+  const source = <pre><code><Code text={text} language={languageOf(isPicture ? 'html' : name)} /></code></pre>;
+  const preview = () =>
+    isMarkdown ? <div className="code-preview"><Markdown text={text} /></div>
+    : isDiagram ? <Suspense fallback={source}><Diagram text={text}>{source}</Diagram></Suspense>
+    : isPicture ? <div className="code-drawn"><img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(/\sxmlns=/.test(text) ? text : text.replace(/<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"'))}`} alt="Picture" /></div>
+    : <SmallPage text={text} />;
   const block = (
-    <div className="code-block" data-preview={isMarkdown && !isSource}>
-      {isMarkdown && !isSource ? <div className="code-preview"><Markdown text={text} /></div> : <pre><code><Code text={text} language={languageOf(name)} /></code></pre>}
+    <div className="code-block" data-preview={hasPreview && !isSource}>
+      {hasPreview && !isSource ? preview() : source}
       <div className="code-buttons">
-        {isMarkdown && <button type="button" className="code-button" aria-label={isSource ? 'Show the preview' : 'Show the source'} title={isSource ? 'Show the preview' : 'Show the source'} onClick={() => setSource(!isSource)}>{isSource ? <Eye size={13} /> : <Source size={13} />}</button>}
+        {hasPreview && <button type="button" className="code-button" aria-label={isSource ? 'Show the preview' : 'Show the source'} title={isSource ? 'Show the preview' : 'Show the source'} onClick={() => setSource(!isSource)}>{isSource ? <Eye size={13} /> : <Source size={13} />}</button>}
         {onRun && isShell(name) && text.trim() !== '' && <button type="button" className="code-button" disabled={isRunning} aria-label={ran?.ended ? 'Run again' : 'Run in the terminal'} title={isRunning ? 'It runs in the terminal' : ran?.ended ? 'Run again in the terminal' : 'Run in the terminal'} onClick={() => onRun(text)}><Play size={13} /></button>}
         <CopyButton text={text} />
       </div>
@@ -175,11 +190,37 @@ function remarkFiles() {
   return (tree: unknown): void => walk(tree as Said);
 }
 
+/**
+ * Formulas are taken out before Markdown reads the text, which would else find emphasis and escapes in them. Each becomes code that begins with a sign
+ * nobody types. As with Pandoc, a single dollar only begins one if there is no space behind it, and ends one before anything but a digit, so that prices
+ * stay prices. Code is left alone.
+ */
+const [FORMULA, FORMULA_BLOCK] = ['\uE001', '\uE002'];
+const IN_MATH = /(^|\n)([ \t]*(?:`{3,}|~{3,}))[^\n]*\n[\s\S]*?(?:\n\2[`~]*[ \t]*(?=\n|$)|$)|(`+)(?!`)[\s\S]*?[^`]\3(?!`)|\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|(?<![\\$\w])\$(?![\s$])((?:\\[^\n]|[^$\\\n])+?)(?<!\s)\$(?![\d$\w])/g;
+export function withFormulas(text: string): string {
+  if (!/\$|\\[([]/.test(text)) return text;
+  return text.replace(IN_MATH, (whole, _line, _fence, _tick, dollars?: string, brackets?: string, round?: string, single?: string) => {
+    const block = dollars ?? brackets;
+    const said = (block ?? round ?? single)?.trim();
+    if (!said || said.includes('`')) return whole;
+    // `$HOME and $PATH` is no formula: one has a sign, a command or a single letter in it.
+    if (single !== undefined && !/[\\^_=+*/<>|]|^\p{L}$|^[\d.,]+$/u.test(said)) return whole;
+    // One line each, also inside of a list or a quote.
+    return `\`${block ? FORMULA_BLOCK : FORMULA}${said.replace(/\s*\n[>\s]*/g, ' ')}\``;
+  });
+}
+function CodeOrFormula({ text, children }: { text: string; children?: ReactNode }) {
+  const sign = text[0];
+  if (sign !== FORMULA && sign !== FORMULA_BLOCK) return <FileLink text={text}><code>{children}</code></FileLink>;
+  const said = text.slice(1);
+  return <Suspense fallback={<code>{said}</code>}><Formula text={said} isBlock={sign === FORMULA_BLOCK} /></Suspense>;
+}
+
 const plugins = [remarkGfm, remarkFiles, remarkColors];
 const components: Components = {
   a: ({ href, children }) => <Link href={href}>{children}</Link>,
   pre: ({ node }) => <Block node={node as Node} />,
-  code: ({ node, children }) => <FileLink text={node ? textOf(node as Node) : ''}><code>{children}</code></FileLink>,
+  code: ({ node, children }) => <CodeOrFormula text={node ? textOf(node as Node) : ''}>{children}</CodeOrFormula>,
   span: ({ node, ...props }) => {
     const name = (node as Node | undefined)?.properties?.dataFile;
     return typeof name === 'string' ? <FileLink text={name}>{props.children}</FileLink> : <span {...props} />;
@@ -192,7 +233,7 @@ const components: Components = {
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
   return (
     <div className="dt-markdown">
-      <ReactMarkdown remarkPlugins={plugins} components={components} urlTransform={(href) => (isPlace(href) || /^file:\/\//i.test(href) ? href : defaultUrlTransform(href))}>{text}</ReactMarkdown>
+      <ReactMarkdown remarkPlugins={plugins} components={components} urlTransform={(href) => (isPlace(href) || /^file:\/\//i.test(href) ? href : defaultUrlTransform(href))}>{withFormulas(text)}</ReactMarkdown>
     </div>
   );
 });

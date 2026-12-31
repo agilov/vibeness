@@ -16,6 +16,8 @@ groups and pins, dictation, going on with another agent, moving a chat to Web De
 Since Dec 31, 2026:
 
 - **Code** in the colours of its language, in answers, diffs and files. A block is copied with one click; one of Markdown is shown as a preview, with its source one click away.
+- **Diagrams** (Mermaid), **formulas** and SVG pictures are drawn, with their source one click away. A block of HTML can be opened as a **small page** that works in the answer. Nothing of
+  it loads or sends anything: diagrams are shown as pictures, and a page runs in a frame that knows nothing of the window and cannot leave.
 - **Below each message**: copy, *Fork from here*, *Go back to here and change it*, and its time.
 - **Files** that an answer names open beside the chat (feature `vibeness--files`): text, Markdown, HTML, PDF, pictures,
   folders. A name in the middle of a sentence is a link, too, once it is known that there is such a file. Text can be changed there and saved with `⌘S`; if the agent has written the
@@ -58,7 +60,6 @@ Nothing is left here.
 
 - [ ] Suggested next message, `Tab` takes it (C). Costs tokens, so it can be switched off
 - [ ] Work at a set time or again and again (A)
-- [ ] Diagrams, formulas and small interactive pages in an answer (A). They must not reach anything outside of their frame
 - [ ] Talking instead of only dictating (C, A)
 
 What an agent has to offer for it (limits, background work) differs, so each of these begins with a look at what comes through ACP

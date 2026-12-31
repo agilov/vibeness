@@ -90,7 +90,7 @@ test('3. a broken feature is alone with it', async () => {
   expect((await info('json'))!.needs).toBe('broken');
   expect(Object.keys(await owner.states())).not.toContain('throws.s');
   // One feature never answers; the message goes out without it.
-  expect((await say('context')).answer).toBe('none');
+  expect((await say('context')).answer).toMatch(/^<context from="feed">[^<]*<\/context>$/);
 }, 15_000);
 
 test('new code of a user runs after a look, a change after another', async () => {
