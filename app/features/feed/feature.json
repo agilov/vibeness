@@ -1,1 +1,21 @@
-{ "id": "feed", "name": "Chat", "description": "The messages of a chat", "api": 1, "required": true, "clients": ["project"] }
+{
+  "id": "feed",
+  "name": "Chat",
+  "description": "The messages of a chat",
+  "api": 1,
+  "required": true,
+  "clients": ["project"],
+  "settings": [
+    {
+      "id": "ran",
+      "name": "After a command that you run from a chat",
+      "about": "What you type into the command is never told to the agent",
+      "type": "choice",
+      "default": "send",
+      "choices": [
+        { "id": "send", "name": "The agent goes on from its output" },
+        { "id": "message", "name": "Its output waits in the message" }
+      ]
+    }
+  ]
+}

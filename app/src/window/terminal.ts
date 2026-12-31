@@ -8,6 +8,10 @@ export interface Screen {
   write(text: string, done?: () => void): void;
   focus(): void;
   close(): void;
+  /** What is selected; empty without a selection. */
+  selected(): string;
+  /** Says when that changes. */
+  onSelect(changed: () => void): void;
 }
 
 const COLOURS = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'];
@@ -64,6 +68,8 @@ export function openScreen(host: HTMLElement, { onText, onSize }: { onText(text:
   return {
     write: (text, done) => terminal.write(text, done),
     focus: () => terminal.focus(),
+    selected: () => terminal.getSelection(),
+    onSelect: (changed) => void terminal.onSelectionChange(changed),
     close: () => {
       cancelAnimationFrame(frame);
       resized.disconnect();

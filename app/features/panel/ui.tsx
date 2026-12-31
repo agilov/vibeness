@@ -28,9 +28,11 @@ export default feature((v) => {
   });
   tell({ hello: true });
 
+  const isWorking = () => ['working', 'asks'].includes(v.chats.list.get().find((c) => c.id === v.app.chat.get())?.status ?? '');
   listen('keydown', (e) => {
     // The page does not hear the keys that are pressed in here.
-    const folds = isShortcut(e, '.') || (e.key === 'Escape' && !e.defaultPrevented && !v.app.subagent.get());
+    const folds = isShortcut(e, '.') || (e.key === 'Escape' && !e.defaultPrevented && !v.app.subagent.get() && !isWorking());
+    // Then it stops the answer (features/composer).
     if (!folds || !shell.get()) return;
     e.preventDefault();
     tell({ shell: 'fold' });

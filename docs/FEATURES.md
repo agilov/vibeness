@@ -54,6 +54,10 @@ written down before it is done. That is how a window catches up after a lost con
 - **Subagents** are part of the chat that has started them, with messages of their own.
 - **A chat is called** by the beginning of its first message until its agent has thought of a name. Claude Code and Codex do that by themselves, with a small
   model, and tell (`session_info_update`). A name that somebody has given stays, by hand or with `/rename`, and so does that of a task (`mayTitle` in `base/chat.ts`).
+- **A fork** is a new chat with everything up to an answer (`Chats.fork`). At the end of the conversation the agent goes on in a copy of its session; from anywhere before, or
+  if it cannot copy, it is told the end of what was said. A **question on the side** is a fork that belongs to its chat (`aside`): it is in no list, asks before it changes
+  anything, and goes with that chat.
+- **Going back** to a message ends the agent and begins a new session with what is left (`back`, format 3). Until something is said, `forth` undoes it. Files stay.
 - Pictures are files beside the journal, which only names them. Long texts of tools are cut at 20,000 characters.
 - **A chat at rest is not read.** An index has its line for the sidebar; the journal is read when somebody looks, searches or writes, and
   let go after five minutes. Whether the index is still right shows in the size and time of the journal.

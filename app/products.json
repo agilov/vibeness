@@ -1,5 +1,5 @@
 {
-  "desktop": ["desktop", "first", "sidebar", "feed", "composer", "changes", "voice", "choices", "profiles", "vibeness--vault", "import", "moves", "look", "manager", "search", "tasks", "notes", "terminal", "hosts", "update", "claude", "codex", "antigravity", "agents"],
-  "server": ["composer", "search", "terminal", "vibeness--vault", "claude", "codex", "antigravity", "agents"],
+  "desktop": ["desktop", "first", "sidebar", "feed", "composer", "changes", "voice", "choices", "profiles", "vibeness--vault", "import", "moves", "look", "manager", "search", "tasks", "notes", "terminal", "vibeness--files", "vibeness--aside", "vibeness--notify", "hosts", "update", "claude", "codex", "antigravity", "agents"],
+  "server": ["composer", "search", "terminal", "vibeness--files", "vibeness--aside", "vibeness--vault", "claude", "codex", "antigravity", "agents"],
   "panel": ["panel", "deck", "feed", "composer", "changes", "voice", "choices", "page", "moves", "claude", "codex", "antigravity"]
 }

@@ -36,13 +36,15 @@ interface ActivityProps {
   asks: boolean;
   from: number;
   to?: number;
+  /** The user wants to see it without asking. */
+  isOpen: boolean;
   doing(call: ToolCall): string;
   children(): ReactNode;
 }
 
 /** Thoughts and tools between two texts, closed until somebody wants to know. */
-export function Activity({ parts, going, asks, from, to, doing, children }: ActivityProps) {
-  const [open, setOpen] = useState(false);
+export function Activity({ parts, going, asks, from, to, isOpen, doing, children }: ActivityProps) {
+  const [open, setOpen] = useState(isOpen);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!going) return;
@@ -53,7 +55,7 @@ export function Activity({ parts, going, asks, from, to, doing, children }: Acti
   const ms = (going ? now : (to ?? from)) - from;
   const label = labelOf(parts, going, asks, doing);
   return (
-    <details className="dt-activity" data-error={parts.some((p) => p.type === 'tool' && p.status === 'failed')} onToggle={(e) => e.target === e.currentTarget && setOpen(e.currentTarget.open)}>
+    <details open={open} className="dt-activity" data-error={parts.some((p) => p.type === 'tool' && p.status === 'failed')} onToggle={(e) => e.target === e.currentTarget && setOpen(e.currentTarget.open)}>
       <summary className="dt-activity-summary">
         {going && !asks && <Dots />}
         <span className="dt-activity-label" title={label}>{label}</span>
@@ -65,8 +67,8 @@ export function Activity({ parts, going, asks, from, to, doing, children }: Acti
   );
 }
 
-export function Thought({ text }: { text: string }) {
-  const [open, setOpen] = useState(false);
+export function Thought({ text, isOpen }: { text: string; isOpen: boolean }) {
+  const [open, setOpen] = useState(isOpen);
   if (!text.trim()) return null;
   return (
     <div className="dt-reasoning">

@@ -1,9 +1,9 @@
 import { Button } from '@vibeness/ui';
-import { Plus, RotateCw, SquareTerminal, X } from 'lucide-react';
+import { Plus, Quote, RotateCw, SquareTerminal, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { cell, Command, derived, feature, hostOf, Panel, Shell, useLive } from '@vibeness/sdk/window/internal';
+import { cell, Command, derived, feature, hostOf, Panel, Shell, useLive, withChip } from '@vibeness/sdk/window/internal';
 import { openScreen } from '@vibeness/terminal';
-import type { OpenShell, Place, Said } from './types.ts';
+import type { OpenShell, Place, Ran, Said } from './types.ts';
 import './terminal.css';
 
 const MAC = /^Mac/.test(navigator.platform);
@@ -83,6 +83,15 @@ export default feature((v) => {
     };
   };
 
+  /** What is selected on the screen that is shown. */
+  const selected = cell('');
+  const quote = () => {
+    const text = selected.get().slice(0, 20_000);
+    const words = text.replace(/\s+/g, ' ').trim();
+    const own = v.app.draftOf(v.app.chat.get());
+    own.set(withChip(own.get(), { kind: 'note', name: `Terminal: ${words.length > 24 ? `${words.slice(0, 23)}…` : words}`, text: `From the terminal of the user:\n${text}` }));
+  };
+
   function Screen({ id }: { id: string }) {
     const host = useRef<HTMLDivElement>(null);
     const focus = useRef(() => {});
@@ -109,9 +118,11 @@ export default feature((v) => {
         }
         if (!answers && last >= seen) screen.write('', () => (answers = true));
       });
+      screen.onSelect(() => selected.set(screen.selected()));
       focus.current = screen.focus;
       return () => {
         stop();
+        selected.set('');
         screen.close();
       };
     }, [id]);
@@ -131,6 +142,7 @@ export default feature((v) => {
     const connected = useLive(v.connected) && (here === null || host?.state === 'online');
     const all = useLive(shells) ?? [];
     const chosen = useLive(front)[at];
+    const hasSelected = useLive(selected).trim() !== '';
     const [error, setError] = useState<string | null>(null);
     const current = all.find((s) => s.id === chosen) ?? all.at(-1);
     const attempt = (work: Promise<unknown>) => void work.then(() => setError(null), (e: Error) => setError(e.message));
@@ -160,6 +172,7 @@ export default feature((v) => {
               );
             })}
           </div>
+          {hasSelected && <Button size="sm" variant="ghost" onMouseDown={(e) => e.preventDefault()} onClick={quote}><Quote size={12} /> Quote</Button>}
           {current?.ended !== undefined && (
             <Button size="sm" variant="ghost" onClick={() => attempt(v.call<string>('restart', { id: current.id, ...size }).then(show))}><RotateCw size={12} /> Restart</Button>
           )}
@@ -177,26 +190,35 @@ export default feature((v) => {
   const toggle = () => v.app.panel.set(isOpen() ? null : OWN);
   v.add(Command, { title: 'Show or hide the terminal', keys: MAC ? '⌘J' : 'Ctrl+J', run: toggle }, { name: 'toggle' });
 
+  /** Resolves with its id when it is over. */
+  const inShell = async (command: string, login?: string): Promise<string> => {
+    const id = await v.call<string>('open', { ...place(), command, login });
+    show(id);
+    v.app.panel.set(OWN);
+    const own = derived(() => shells.get()?.find((s) => s.id === id));
+    await new Promise<void>((resolve) => {
+      // The answer may be faster than the news of the shell.
+      let known = false;
+      const look = () => {
+        const shell = own.get();
+        known ||= shell !== undefined;
+        if (!known || (shell && shell.ended === undefined)) return;
+        stop();
+        resolve();
+      };
+      const stop = own.subscribe(look);
+      v.onStop(() => (stop(), resolve()));
+      look();
+    });
+    return id;
+  };
   v.add(Shell, {
-    run: async (command, login) => {
-      const id = await v.call<string>('open', { ...place(), command, login });
-      show(id);
-      v.app.panel.set(OWN);
-      const own = derived(() => shells.get()?.find((s) => s.id === id));
-      await new Promise<void>((resolve) => {
-        // The answer may be faster than the news of the shell.
-        let known = false;
-        const look = () => {
-          const shell = own.get();
-          known ||= shell !== undefined;
-          if (!known || (shell && shell.ended === undefined)) return;
-          stop();
-          resolve();
-        };
-        const stop = own.subscribe(look);
-        v.onStop(() => (stop(), resolve()));
-        look();
-      });
+    run: async (command, login) => void (await inShell(command, login)),
+    hear: async (command) => {
+      const at = v.app.here.get();
+      const id = await inShell(command);
+      // It may have been closed, and what it said went with it.
+      return shells.get()?.some((s) => s.id === id) ? v.call<Ran>('heard', { id }, at) : null;
     },
   });
 

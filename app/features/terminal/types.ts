@@ -21,3 +21,11 @@ export interface Line {
 
 /** `seen` comes first: up to there, a window has shown it before. */
 export type Said = Line | { seen: number };
+
+export interface Ran {
+  /** Without colours and what else is only for a screen. */
+  output: string;
+  ended: string;
+  /** What the user has typed is known, and left out of it. Not after the core has changed in the meantime. */
+  isClean: boolean;
+}

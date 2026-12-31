@@ -61,7 +61,17 @@ export type ChatEvent =
    * `login`: the folder its agent keeps the login in, for a chat that was moved here from a core with another one. `loginId`: the one it was
    * begun with, see `logins.ts`.
    */
-  | { type: 'created'; id: string; folder: string; title: string; agent?: string; profile?: string; from?: Origin | null; login?: string; loginId?: string }
+  | { type: 'created'; id: string; folder: string; title: string; agent?: string; profile?: string; from?: Origin | null; login?: string; loginId?: string; aside?: string }
+  /** A question on the side has become a chat like any other. */
+  | { type: 'own' }
+  /** Put away: it is there, and not in the way. */
+  | { type: 'archived'; on: boolean }
+  /**
+   * The conversation goes on from before this message of the user, and the agent begins anew with what is left. `forth` takes that back, as long
+   * as nothing was said since.
+   */
+  | { type: 'back'; to: string }
+  | { type: 'forth' }
   /** The owner has said that its agent may work as in any other chat. An older core goes on asking. */
   | { type: 'trusted' }
   /** `by`: the agent has thought of it. Without it, somebody who has meant it. */
@@ -115,9 +125,12 @@ export type Opening = 'resume' | 'load' | 'fork' | 'new';
  * nothing here. Whatever they would misunderstand raises it, and they leave the chat alone.
  */
 export const FORMAT = 1;
-/** What is understood here. Only lines that need it say so: 2 is another agent for a chat, or an older core would go on with the one before. */
-export const NEWEST = 2;
-export const formatOf = (events: ChatEvent[]): number => (events.some((e) => e.type === 'agent') ? 2 : FORMAT);
+/**
+ * What is understood here. Only lines that need it say so, or an older core would go on with what is over: 2 is another agent for a chat, 3 that
+ * it went back to an earlier message.
+ */
+export const NEWEST = 3;
+export const formatOf = (events: ChatEvent[]): number => Math.max(FORMAT, ...events.map((e) => (e.type === 'back' || e.type === 'forth' ? 3 : e.type === 'agent' ? 2 : FORMAT)));
 
 /** One line of the journal: what one cause has led to, all or nothing. */
 export interface JournalLine {
@@ -190,6 +203,11 @@ export interface Chat {
   at: number;
   profile: string;
   from: Origin | null;
+  /** The chat beside which this was asked. It is in no list, and goes with that one. */
+  aside: string | null;
+  isArchived: boolean;
+  /** What was there before it went back to an earlier message. */
+  before: Pick<Chat, 'messages' | 'session' | 'copyOf' | 'untold' | 'usage'> | null;
   /** Where its agent keeps the login, if that is not the one of the profile: the chat has come from another core. */
   login: string | null;
   /** The login of its agent. Null in chats from before there were any, and for agents that cannot keep them apart. */
@@ -237,7 +255,7 @@ export interface Chat {
   };
 }
 
-export const EMPTY: Chat = { id: '', folder: '', title: '', at: 0, profile: 'default', from: null, login: null, loginId: null, agent: null, options: [], commands: [], wants: {}, session: null, copyOf: null, untold: false, messages: [], waiting: [], asks: [], subagents: [], usage: null, run: null };
+export const EMPTY: Chat = { id: '', folder: '', title: '', at: 0, profile: 'default', from: null, aside: null, isArchived: false, before: null, login: null, loginId: null, agent: null, options: [], commands: [], wants: {}, session: null, copyOf: null, untold: false, messages: [], waiting: [], asks: [], subagents: [], usage: null, run: null };
 
 const isOtherModel = (before: Option[], now: Option[]): boolean => {
   const [a, b] = [before, now].map((all) => all.find((o) => o.kind === 'model')?.current);
@@ -344,15 +362,31 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
   const { run } = chat;
   switch (e.type) {
     case 'created':
-      return { ...EMPTY, id: e.id, folder: e.folder, title: e.title, agent: e.agent ?? null, profile: e.profile ?? EMPTY.profile, from: e.from ?? null, login: e.login ?? null, loginId: e.loginId ?? null, at: line.at };
+      return { ...EMPTY, id: e.id, folder: e.folder, title: e.title, agent: e.agent ?? null, profile: e.profile ?? EMPTY.profile, from: e.from ?? null, aside: e.aside ?? null, login: e.login ?? null, loginId: e.loginId ?? null, at: line.at };
     case 'trusted':
       return { ...chat, from: null };
+    case 'own':
+      return { ...chat, aside: null };
+    case 'archived':
+      return { ...chat, isArchived: e.on };
+    case 'back': {
+      const at = chat.messages.findIndex((m) => m.id === e.to && m.role === 'user');
+      if (at === -1) return chat;
+      const messages = chat.messages.slice(0, at);
+      const { session, copyOf, untold, usage } = chat;
+      return { ...chat, messages, waiting: [], session: null, copyOf: null, usage: null, untold: messages.some((m) => m.role === 'agent' && m.parts.length > 0), before: chat.before ?? { messages: chat.messages, session, copyOf, untold, usage } };
+    }
+    case 'forth':
+      return chat.before ? { ...chat, ...chat.before, before: null } : chat;
     case 'renamed':
       return { ...chat, title: e.title, isTitled: e.by === 'agent' };
     case 'user':
       return {
         ...chat,
         at: line.at,
+        before: null,
+        // Whoever writes in it needs it again.
+        isArchived: false,
         waiting: [...chat.waiting, e.id],
         messages: [...chat.messages, { id: e.id, role: 'user', at: line.at, parts: [{ type: 'text', text: e.text }], context: e.context, ...(e.chips && { chips: e.chips }) }],
       };
@@ -513,6 +547,9 @@ export interface ChatSummary {
   title: string;
   profile: string;
   from: Origin | null;
+  /** See `Chat`. */
+  aside: string | null;
+  isArchived: boolean;
   at: number;
   status: ChatStatus;
   /** Why the journal cannot be read to its end. Nothing is written to it any more. */
@@ -531,6 +568,8 @@ export const summaryOf = (chat: Chat, error: string | null = null): ChatSummary 
   title: chat.title,
   profile: chat.profile,
   from: chat.from,
+  aside: chat.aside,
+  isArchived: chat.isArchived,
   at: chat.at,
   status: error === null ? statusOf(chat) : 'broken',
   error,

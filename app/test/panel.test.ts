@@ -396,7 +396,7 @@ test('what an answer has changed is shown, taken back and brought back', async (
   expect(await card.count()).toBe(1);
   await card.getByRole('button', { name: /shop\.ts changed/ }).click();
   await card.getByRole('listitem').getByRole('button').click();
-  await card.getByText('+one two').waitFor();
+  await card.locator('[data-kind=add]').getByText('one two').waitFor();
   await shot('changes');
   await card.getByRole('button', { name: 'Undo' }).click();
   await card.getByText('shop.ts undone').waitFor();

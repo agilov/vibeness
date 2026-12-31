@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Check, ChevronLeft, Folder, FolderInput, FolderPlus, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
+import { Archive, ArrowDown, ArrowUp, Check, ChevronLeft, Folder, FolderInput, FolderPlus, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
 import { useEffect, useRef, type ComponentType, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { canMove, editGroup, find, isGroup, listOf, MAX_DEPTH, move, pin, removeGroup, step, unpin, type GroupItem, type Place, type SidebarItem, type SidebarLayout } from './layout.ts';
@@ -46,13 +46,14 @@ interface Props {
   /** Around `inside`, if it is given. */
   onNewGroup(place: Place, inside?: string): void;
   onRemoveChat(id: string): void;
+  onArchive(id: string): void;
   /** Closed without a choice from outside, or with one. */
   /** What other features can do with this chat. */
   more(id: string): Array<{ key: string; title: string; about?: string; icon: ComponentType<{ size?: number }>; run(chat: string): void }>;
   onClosed(id: string): void;
 }
 
-export function Menu({ menu, setMenu, layout, change, onRename, onNewGroup, onRemoveChat, more, onClosed }: Props) {
+export function Menu({ menu, setMenu, layout, change, onRename, onNewGroup, onRemoveChat, onArchive, more, onClosed }: Props) {
   const at = useRef<HTMLDivElement>(null);
   const { id, panel } = menu;
   const close = useRef(() => {});
@@ -154,6 +155,7 @@ export function Menu({ menu, setMenu, layout, change, onRename, onNewGroup, onRe
           />
         )}
         {!isGroup(item) && more(id).map(({ key, title, about, icon: Icon, run }) => <Item key={key} icon={<Icon size={12} />} label={title} title={about} onPick={pick(() => run(id))} />)}
+        {!isGroup(item) && <Item icon={<Archive size={12} />} label="Archive" title="Out of the way, under Archived" onPick={pick(() => onArchive(id))} />}
         {isGroup(item) ? (
           <Item icon={<Trash2 size={12} />} label="Remove group" danger title="The chats in it stay" onPick={pick(() => change((now) => removeGroup(now, id)))} />
         ) : (

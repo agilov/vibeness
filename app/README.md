@@ -14,6 +14,7 @@ bun run typecheck
 bun run test
 bun run real claude haiku        # with the real agent: uses your login and a little of your limit
 bun run real:work claude haiku   # what it does, and what it may not do for pages
+bun test/real-fork.ts claude haiku   # forks, a question beside a chat, going back
 bun run real:install             # the installer for servers, in containers: `ubuntu`, `alpine`, `systemd`, `arm64`, `x64`
 ```
 
@@ -42,7 +43,7 @@ is put right. The tool **Development** in them (`.vibeness/features/dev`) says w
 sandbox in the browser. `⌘R` loads the page again. A change of `scripts/dev.ts`, of `src/devtools/{proxy,start}.ts` or of `shell/` needs a new start.
 
 In the sandbox and in tests, a pretended agent does what a message says: `count 300 20`, `ask`, `tools`, `tool notes_add {"text":"hi"}`, `context`, `remember`,
-`crash`, `plan`, `edit src/a.ts`, `run make`, `team` (subagents), `look` (with a pasted picture), `blocks` (what the agent was sent).
+`crash`, `plan`, `show <markdown>`, `edit src/a.ts`, `run make`, `team` (subagents), `look` (with a pasted picture), `blocks` (what the agent was sent).
 
 ```text
 src/kernel     points, cells, scopes, the loader: no platform, no chats

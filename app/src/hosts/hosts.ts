@@ -234,7 +234,7 @@ export class Hosts {
     const { kept, link } = this.find(id);
     if (!kept.profiles.includes(profile)) throw new Error(`${kept.name} does not belong to this profile`);
     const answer = await link.ask({ call: key ?? randomBytes(16).toString('hex'), action, args, profile }, kept.name, lineFor(args));
-    if (action === 'chats.create') return idAt(id, readName(answer));
+    if (action === 'chats.create' || action === 'chats.fork') return idAt(id, readName(answer));
     // Of a feature: its half in the window looks at it.
     return action.startsWith('chats.') || action.startsWith('agents.') || action.startsWith('profiles.') ? (ANSWERS[action]?.(answer) ?? null) : answer;
   }
@@ -244,7 +244,7 @@ export class Hosts {
     if (name !== 'chats.journal') return link.follow(name, args, profile, on, again);
     return link.follow(name, args, profile, (data) => {
       const read = readJournalLine(data);
-      on({ ...read, events: read.events.map((e) => (e.type === 'created' ? { ...e, id: idAt(id, e.id) } : e)) });
+      on({ ...read, events: read.events.map((e) => (e.type === 'created' ? { ...e, id: idAt(id, e.id), ...(e.aside && { aside: idAt(id, e.aside) }) } : e)) });
     }, again);
   }
 
@@ -396,6 +396,7 @@ const line = (text: unknown) => String(text ?? '').replace(/[\p{C}]/gu, ' ').tri
 /** Nobody knows what goes on at a host that is not there. */
 function shown(host: string, isThere: boolean, chat: ChatSummary): ChatSummary {
   const id = idAt(host, chat.id);
-  if (isThere) return { ...chat, id };
-  return { ...chat, id, status: chat.status === 'working' || chat.status === 'asks' ? 'idle' : chat.status, subagents: chat.subagents.map((a) => (isActive(a) ? { ...a, state: 'stopped' as const } : a)) };
+  const aside = chat.aside && idAt(host, chat.aside);
+  if (isThere) return { ...chat, id, aside };
+  return { ...chat, id, aside, status: chat.status === 'working' || chat.status === 'asks' ? 'idle' : chat.status, subagents: chat.subagents.map((a) => (isActive(a) ? { ...a, state: 'stopped' as const } : a)) };
 }

@@ -1,6 +1,7 @@
 import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
-import type { ComponentType } from 'react';
+import { useState, type ComponentType } from 'react';
 import type { ToolPart } from '@vibeness/sdk/window/internal';
+import { DiffOf } from './diff.tsx';
 
 const asText = (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value, null, 2));
 
@@ -17,17 +18,19 @@ interface ToolCardProps {
   /** The message it belongs to is not finished. */
   going: boolean;
   Body?: ComponentType<{ call: ToolPart }>;
+  isOpen: boolean;
   onOpenSubagent(id: string): void;
 }
 
-export function ToolCard({ call, going, Body, onOpenSubagent }: ToolCardProps) {
+export function ToolCard({ call, going, Body, isOpen, onOpenSubagent }: ToolCardProps) {
   const failed = call.status === 'failed';
   // Whoever was stopped has left its calls as they were.
   const runs = !failed && call.status !== 'completed' && (going || call.subagent !== undefined);
   const hint = hintOf(call.input);
   const { subagent, diffs = [] } = call;
+  const [open, setOpen] = useState(isOpen);
   return (
-    <details className="dt-tool-card" data-status={failed ? 'error' : runs ? 'running' : 'done'}>
+    <details open={open} onToggle={(e) => e.target === e.currentTarget && setOpen(e.currentTarget.open)} className="dt-tool-card" data-status={failed ? 'error' : runs ? 'running' : 'done'}>
       <summary className="dt-tool-summary">
         <span className="dt-tool-status-icon" aria-hidden="true">
           {runs ? <Loader2 size={14} className="dt-spin" /> : failed ? <XCircle size={14} /> : <CheckCircle2 size={14} />}
@@ -41,7 +44,7 @@ export function ToolCard({ call, going, Body, onOpenSubagent }: ToolCardProps) {
         )}
         <span className="dt-tool-badge">{runs ? 'running' : failed ? 'error' : 'done'}</span>
       </summary>
-      <div className="dt-tool-body">
+      {open && <div className="dt-tool-body">
         {Body ? (
           <Body call={call} />
         ) : (
@@ -58,8 +61,7 @@ export function ToolCard({ call, going, Body, onOpenSubagent }: ToolCardProps) {
                 {diffs.map((d, i) => (
                   <div key={i} className="dt-diff-block">
                     <div className="dt-diff-path">{d.path}</div>
-                    {d.before && <pre className="dt-tool-pre dt-diff-old"><code>{d.before}</code></pre>}
-                    {d.after && <pre className="dt-tool-pre dt-diff-new"><code>{d.after}</code></pre>}
+                    <DiffOf {...d} />
                   </div>
                 ))}
               </div>
@@ -72,7 +74,7 @@ export function ToolCard({ call, going, Body, onOpenSubagent }: ToolCardProps) {
             )}
           </>
         )}
-      </div>
+      </div>}
     </details>
   );
 }

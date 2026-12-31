@@ -1,0 +1,24 @@
+{
+  "id": "vibeness--notify",
+  "name": "Notifications",
+  "description": "The system tells you when an agent is done or asks something, and you are not looking at its chat",
+  "api": 1,
+  "settings": [
+    { "id": "done", "name": "When an answer is done", "type": "switch", "default": true },
+    { "id": "asks", "name": "When an agent asks something", "type": "switch", "default": true },
+    {
+      "id": "sound",
+      "name": "Sound",
+      "type": "choice",
+      "default": "none",
+      "choices": [
+        { "id": "none", "name": "None" },
+        { "id": "Glass", "name": "Glass" },
+        { "id": "Ping", "name": "Ping" },
+        { "id": "Pop", "name": "Pop" },
+        { "id": "Purr", "name": "Purr" },
+        { "id": "Submarine", "name": "Submarine" }
+      ]
+    }
+  ]
+}

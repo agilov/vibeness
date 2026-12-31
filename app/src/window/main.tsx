@@ -88,7 +88,8 @@ const app: WindowApi['app'] = { profile: connection.profile, chat, host, here, s
 
 const profiles = derived(() => connection.state<Profile[]>('base.profiles').get() ?? []);
 const allChats = connection.state<ReturnType<WindowApi['chats']['list']['get']>>('base.chats');
-const chats = derived(() => (allChats.get() ?? []).filter((c) => c.profile === connection.profile.get()));
+const chats = derived(() => (allChats.get() ?? []).filter((c) => c.profile === connection.profile.get() && !c.aside));
+const asides = derived(() => (allChats.get() ?? []).filter((c) => c.profile === connection.profile.get() && c.aside));
 type Agents = WindowApi['agents'];
 const ownAgents = connection.own<ReturnType<Agents['get']>>('base.agents');
 const agentsOf = new Map<string | null, Agents>([[null, derived(() => ownAgents.get() ?? [])]]);
@@ -202,6 +203,7 @@ const base: WindowApi['base'] = {
   logins,
   vaults,
   relay,
+  asides,
   offered: derived(() => offered.get() ?? NOBODY),
   file: (chat, file) => connection.address(`/file?chat=${chat}&id=${file}`),
   features,

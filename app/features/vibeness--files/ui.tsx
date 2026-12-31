@@ -1,0 +1,288 @@
+import { Button } from '@vibeness/ui';
+import { codeLines, CopyButton, languageOfFile, Markdown } from '@vibeness/markdown';
+import { ArrowLeft, Clipboard, Code, Eye, File, FileText, Folder, FolderOpen, MoreHorizontal, PanelRightOpen, Paperclip, SquarePen } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { cell, copyText, feature, FileLinks, isMac, Panel, useLive, withChip, type Chat } from '@vibeness/sdk/window/internal';
+import { OverWindow, type NamedFile } from '@vibeness/sdk/window/preview';
+import type { Known, Shown } from './types.ts';
+import './files.css';
+
+/** Drawn at once. A file is read further by scrolling, and nobody waits for the lines below. */
+const STEP = 1_500;
+/** What was not there may have been written since. */
+const AGAIN_MS = 10_000;
+
+interface Opened extends NamedFile {
+  chat: string;
+  /** Also the same file, asked for once more. */
+  nth: number;
+}
+
+/** Could it be a file at all? Most words in the font of code are none, and nobody is asked about them. */
+const mayBeFile = (text: string) =>
+  text.length < 300 && !/[\n<>|"'`*?{}()=;,$]|:\/\/|^-|\s{2}/.test(text) && (/^(?:~|\.{1,2})?[\\/]?[\w@.+ -]+(?:[\\/][\w@.+[\] -]+)+[\\/]?(?::\d+(?:[:-]\d+)?)?$/.test(text) || /^\.?[\w@+-][\w@.+-]*\.[a-z][a-z\d]{0,9}(?::\d+(?:[:-]\d+)?)?$/i.test(text));
+
+const nameOf = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
+const sizeOf = (bytes: number) => (bytes < 1024 ? `${bytes} bytes` : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} kB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
+
+/** Files that the agent has changed or was asked to, the last one first. */
+function touched(chat: Chat): string[] {
+  const all = new Set<string>();
+  const inside = (path: string) => (path.startsWith(`${chat.folder}/`) ? path.slice(chat.folder.length + 1) : path);
+  for (const { messages } of [chat, ...chat.subagents])
+    for (const part of messages.flatMap((m) => m.parts)) {
+      if (part.type !== 'tool' || part.status === 'failed') continue;
+      const paths = part.diffs?.length ? part.diffs.map((d) => d.path) : part.kind === 'edit' ? (part.files ?? []) : [];
+      for (const path of paths.map(inside)) {
+        all.delete(path);
+        all.add(path);
+      }
+    }
+  return [...all].reverse();
+}
+
+export default feature((v) => {
+  const PANEL = `${v.id}.panel`;
+  const opened = cell<Opened | null>(null);
+  const known = cell(0);
+  const answers = new Map<string, { file: NamedFile | null; at: number }>();
+  const asked = new Map<string, Set<string>>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  v.onStop(() => clearTimeout(timer));
+
+  /** Many words are asked about while one answer is drawn, so all of them go together. */
+  const ask = () => {
+    timer = undefined;
+    for (const [folder, names] of asked) {
+      const all = [...names];
+      const keep = (found: Known) => {
+        for (const name of all) answers.set(`${folder}\n${name}`, { file: found?.[name] ?? null, at: Date.now() });
+        if (all.some((name) => found?.[name])) known.set(known.get() + 1);
+      };
+      void v.call<Known>('known', { folder, names: all }).then(keep, () => keep({}));
+    }
+    asked.clear();
+  };
+  const fileOf = (chat: Chat, text: string): NamedFile | null => {
+    if (!mayBeFile(text)) return null;
+    const answer = answers.get(`${chat.folder}\n${text}`);
+    if (!answer || (!answer.file && Date.now() - answer.at > AGAIN_MS)) {
+      asked.set(chat.folder, (asked.get(chat.folder) ?? new Set()).add(text));
+      timer ??= setTimeout(ask, 40);
+    }
+    return answer?.file ?? null;
+  };
+
+  const open = (chat: Chat, file: NamedFile) => {
+    opened.set({ ...file, chat: chat.aside ?? chat.id, nth: (opened.get()?.nth ?? 0) + 1 });
+    v.app.panel.set(PANEL);
+  };
+  const attach = (chat: string, { path }: NamedFile, isFolder = false) => {
+    const own = v.app.draftOf(chat);
+    own.set(withChip(own.get(), { kind: 'path', path, ...(isFolder && { folder: true }) }));
+  };
+
+  const problem = cell<string | null>(null);
+  let ends: ReturnType<typeof setTimeout> | undefined;
+  v.onStop(() => clearTimeout(ends));
+  const attempt = (work: Promise<unknown>) =>
+    void work.catch((e: Error) => {
+      problem.set(e.message);
+      clearTimeout(ends);
+      ends = setTimeout(() => problem.set(null), 8_000);
+    });
+
+  const menu = cell<{ chat: Chat; file: NamedFile; x: number; y: number } | null>(null);
+  /** What can be done with a file. Only this computer has an editor and a Finder for it. */
+  const actionsFor = (chat: Chat, file: NamedFile) => {
+    const args = { folder: chat.folder, file: file.path, line: file.line };
+    return [
+      { title: 'Add to the message', icon: Paperclip, run: () => attach(chat.aside ?? chat.id, file) },
+      ...(v.app.here.get() === null
+        ? [
+            { title: 'Open in the editor', icon: SquarePen, run: () => attempt(v.call('edit', args)) },
+            { title: isMac ? 'Show in Finder' : 'Show the folder', icon: FolderOpen, run: () => attempt(v.call('reveal', args)) },
+          ]
+        : []),
+      { title: 'Copy path', icon: Clipboard, run: () => attempt(v.call<string>('whole', args).then(copyText)) },
+      { title: 'Copy relative path', icon: Clipboard, run: () => attempt(copyText(file.path)) },
+    ];
+  };
+
+  function FileMenu() {
+    const now = useLive(menu);
+    const box = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+      if (!now) return;
+      const before = document.activeElement;
+      const close = () => menu.set(null);
+      const items = () => [...(box.current?.querySelectorAll('button') ?? [])];
+      const { right } = document.body.getBoundingClientRect();
+      const { width, height } = box.current!.getBoundingClientRect();
+      box.current!.style.left = `${Math.max(8, Math.min(now.x, right - width - 8))}px`;
+      box.current!.style.top = `${Math.max(8, Math.min(now.y, window.innerHeight - height - 8))}px`;
+      items()[0]?.focus({ preventScroll: true });
+      const onKey = (e: KeyboardEvent) => {
+        const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+        const all = items();
+        if (step) all[(all.indexOf(document.activeElement as HTMLButtonElement) + step + all.length) % all.length]?.focus();
+        else if (e.key === 'Escape') {
+          close();
+          if (before instanceof HTMLElement) before.focus({ preventScroll: true });
+        } else return;
+        e.preventDefault();
+        e.stopPropagation();
+      };
+      const onDown = (e: MouseEvent) => box.current?.contains(e.target as Node) || close();
+      document.addEventListener('keydown', onKey, true);
+      document.addEventListener('mousedown', onDown);
+      window.addEventListener('blur', close);
+      return () => {
+        document.removeEventListener('keydown', onKey, true);
+        document.removeEventListener('mousedown', onDown);
+        window.removeEventListener('blur', close);
+      };
+    }, [now]);
+    if (!now) return null;
+    const items = [{ title: 'Open', icon: PanelRightOpen, run: () => open(now.chat, now.file) }, ...actionsFor(now.chat, now.file)];
+    return (
+      <div ref={box} className="files-menu" role="menu" aria-label={now.file.path}>
+        {items.map(({ title, icon: Sign, run }) => (
+          <button key={title} type="button" role="menuitem" className="vx-menu-item" onClick={() => { menu.set(null); run(); }}><Sign size={13} className="vx-menu-icon" /><span className="vx-menu-title">{title}</span></button>
+        ))}
+      </div>
+    );
+  }
+  const Problem = () => {
+    const now = useLive(problem);
+    return now && <p role="alert" className="files-problem">{now}</p>;
+  };
+
+  /** What is in the file, and again whenever it changes. */
+  function useFile(folder: string, file: string): { shown: Shown | null; error: string | null } {
+    const [state, setState] = useState<{ shown: Shown | null; error: string | null }>({ shown: null, error: null });
+    useEffect(() => {
+      let late = false;
+      let at: number | undefined;
+      let busy = false;
+      const look = () => {
+        if (busy || document.hidden) return;
+        busy = true;
+        void v.call<Shown | null>('read', { folder, file, at }).then(
+          (shown) => {
+            if (late || !shown) return;
+            at = shown.at;
+            setState({ shown, error: null });
+          },
+          (e: Error) => {
+            at = undefined;
+            if (!late) setState({ shown: null, error: e.message });
+          },
+        ).finally(() => (busy = false));
+      };
+      look();
+      const timer = setInterval(look, 2_000);
+      return () => {
+        late = true;
+        clearInterval(timer);
+      };
+    }, [folder, file]);
+    return state;
+  }
+
+  function Lines({ text, language, line, nth }: { text: string; language: string | null; line?: number; nth: number }) {
+    const all = useMemo(() => codeLines(text.replace(/\n$/, ''), language), [text, language]);
+    const [most, setMost] = useState(STEP);
+    const box = useRef<HTMLDivElement>(null);
+    const count = Math.max(most, line ? line + 200 : 0);
+    useEffect(() => {
+      if (line) box.current?.querySelector(`[data-line="${line}"]`)?.scrollIntoView({ block: 'center' });
+    }, [line, nth]);
+    return (
+      <div ref={box} className="files-lines" style={{ '--digits': String(all.length).length } as React.CSSProperties}>
+        {all.slice(0, count).map((said, i) => <div key={i} data-line={i + 1} data-wanted={i + 1 === line || undefined}>{Array.isArray(said) && said.length === 0 ? '\n' : said}</div>)}
+        {all.length > count && <Button size="sm" variant="ghost" onClick={() => setMost(count + STEP * 4)}>Show more lines</Button>}
+      </div>
+    );
+  }
+
+  function Body({ shown, file, isPreview, onOpen }: { shown: Shown; file: Opened; isPreview: boolean; onOpen(name: string): void }): ReactNode {
+    if (shown.kind === 'picture') return <div className="files-picture"><img src={shown.data} alt={nameOf(file.path)} /></div>;
+    if (shown.kind === 'folder') return <ul className="files-list">{shown.names.map((name) => <li key={name}><button type="button" onClick={() => onOpen(name)}>{name.endsWith('/') ? <Folder size={14} /> : <File size={14} />}<span>{name.replace(/\/$/, '')}</span></button></li>)}</ul>;
+    if (shown.kind === 'other') return <p className="files-note">This file cannot be shown here ({sizeOf(shown.size)}).</p>;
+    if (isPreview && /\.html?$/i.test(file.path)) {
+      // It is only looked at: nothing in it runs, and nothing is loaded from elsewhere.
+      const rules = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; font-src data:">';
+      return <iframe className="files-page" title={`Preview of ${nameOf(file.path)}`} sandbox="" srcDoc={rules + shown.text} />;
+    }
+    if (isPreview) return <div className="files-text"><Markdown text={shown.text} /></div>;
+    return (
+      <>
+        <Lines key={file.path} text={shown.text} language={languageOfFile(file.path)} line={file.line} nth={file.nth} />
+        {shown.isCut && <p className="files-note">Only the beginning is shown: the file has {sizeOf(shown.size)}.</p>}
+      </>
+    );
+  }
+
+  function OneFile({ chat, file }: { chat: Chat; file: Opened }) {
+    const { shown, error } = useFile(chat.folder, file.path);
+    const mayPreview = shown?.kind === 'text' && /\.(?:md|markdown|mdx|html?)$/i.test(file.path);
+    const [isSource, setSource] = useState(file.line !== undefined);
+    // A line can only be shown in the source.
+    useEffect(() => {
+      if (file.line !== undefined) setSource(true);
+    }, [file.nth, file.line]);
+    const isPreview = mayPreview && !isSource;
+    return (
+      <section className="files" aria-label={file.path}>
+        <header>
+          <button type="button" className="code-button" aria-label="All files of this chat" title="All files of this chat" onClick={() => opened.set(null)}><ArrowLeft size={14} /></button>
+          <span className="files-name" title={file.path}><bdi>{file.path}</bdi></span>
+          {mayPreview && <button type="button" className="code-button" aria-label={isPreview ? 'Show the source' : 'Show the preview'} title={isPreview ? 'Show the source' : 'Show the preview'} onClick={() => setSource(isPreview)}>{isPreview ? <Code size={14} /> : <Eye size={14} />}</button>}
+          {shown?.kind === 'text' && <CopyButton text={shown.text} label="Copy the file" size={14} />}
+          <button type="button" className="code-button" aria-label="More" title="More" aria-haspopup="menu" onClick={(e) => { const { right, bottom } = e.currentTarget.getBoundingClientRect(); menu.set({ chat, file, x: right - 220, y: bottom + 4 }); }}><MoreHorizontal size={14} /></button>
+        </header>
+        <div className="files-body" data-quote>
+          {error && <p className="files-note" role="status">{error}</p>}
+          {shown && <Body shown={shown} file={file} isPreview={isPreview} onOpen={(name) => open(chat, { path: `${file.path.replace(/\/$/, '')}/${name.replace(/\/$/, '')}` })} />}
+        </div>
+      </section>
+    );
+  }
+
+  function Overview({ chat }: { chat: Chat }) {
+    const all = useMemo(() => touched(chat), [chat]);
+    return (
+      <section className="files" aria-label="Files of this chat">
+        <header><span className="files-title">Changed in this chat</span></header>
+        <div className="files-body">
+          {all.length === 0 && <p className="files-note">Files that the agent changes are listed here.</p>}
+          <ul className="files-list">
+            {all.map((path) => (
+              <li key={path}>
+                <button type="button" title={path} onClick={() => open(chat, { path })} onContextMenu={(e) => { e.preventDefault(); menu.set({ chat, file: { path }, x: e.clientX, y: e.clientY }); }}>
+                  <FileText size={14} /><span>{nameOf(path)}</span><small><bdi>{path.slice(0, -nameOf(path).length).replace(/\/$/, '')}</bdi></small>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+    );
+  }
+
+  function View() {
+    const id = useLive(v.app.chat);
+    return id ? <OfChat key={id} id={id} /> : <section className="files"><div className="files-body"><p className="files-note">Open a chat to see its files.</p></div></section>;
+  }
+  function OfChat({ id }: { id: string }) {
+    const chat = useLive(useMemo(() => v.chats.live(id), [id]));
+    const file = useLive(opened);
+    if (!chat.id) return null;
+    return file?.chat === id ? <OneFile key={file.path} chat={chat} file={file} /> : <Overview chat={chat} />;
+  }
+
+  v.add(Panel, { title: 'Files', icon: FileText, fills: true, render: View }, { name: 'panel', order: 2 });
+  v.add(FileLinks, { fileOf, known, open, menu: (chat, file, { x, y }) => menu.set({ chat, file, x, y }) });
+  v.add(OverWindow, () => <><FileMenu /><Problem /></>);
+});

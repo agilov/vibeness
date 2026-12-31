@@ -15,7 +15,7 @@ const inChat = (View: ComponentType<any>) => withProps(View, ({ chat, ...props }
 
 /** What a feature puts into a place gets to see no more than the feature itself. */
 const ADDED: Record<string, (value: any) => unknown> = {
-  ...Object.fromEntries(['desktop.banner', 'composer.above', 'composer.action', 'composer.footer', 'composer.place', 'window.feed', 'window.composer'].map((id) => [id, inChat])),
+  ...Object.fromEntries(['desktop.banner', 'desktop.title', 'composer.above', 'composer.action', 'composer.footer', 'composer.place', 'window.feed', 'window.composer'].map((id) => [id, inChat])),
   'sidebar.chat-mark': (View) => withProps(View, ({ chat, ...props }) => ({ ...props, chat: showSummary(chat) })),
   'feed.message-footer': (View) => withProps(View, ({ chat, message, ...props }) => ({ ...props, chat: chatOf(chat), message: showMessage(message) })),
   'window.chat-action': (action) => ({ ...action, isFor: (chat: any) => action.isFor(showSummary(chat)) }),

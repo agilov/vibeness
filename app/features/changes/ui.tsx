@@ -1,6 +1,7 @@
-import { ChevronRight, Redo2, Undo2 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import { cell, feature, MessageFooter, useLive, type Chat, type Message, type Readable } from '@vibeness/sdk/window/internal';
+import { ChevronRight, Plus, Redo2, Undo2 } from 'lucide-react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Code, languageOfFile } from '@vibeness/markdown';
+import { cell, feature, MessageFooter, useLive, withChip, type Chat, type Message, type Readable } from '@vibeness/sdk/window/internal';
 import type { Shown, ShownFile } from './types.ts';
 import './changes.css';
 
@@ -35,6 +36,63 @@ export default feature((v) => {
   const nameOf = (file: string) => file.split('/').at(-1)!;
   const sum = (files: ShownFile[]) => ({ added: files.reduce((n, f) => n + f.added, 0), removed: files.reduce((n, f) => n + f.removed, 0) });
 
+  /** With the number of each line: in the new text, or in the old one for a line that is gone. */
+  function numbered(diff: string[]): Array<{ text: string; kind?: 'add' | 'remove' | 'place'; line?: number }> {
+    let [before, after] = [0, 0];
+    return diff.map((text) => {
+      const place = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(text);
+      if (place) [before, after] = [Number(place[1]), Number(place[2])];
+      if (text.startsWith('@@') || text.startsWith('\\') || after + before === 0) return { text, kind: 'place' };
+      if (text[0] === '+') return { text: text.slice(1), kind: 'add', line: after++ };
+      if (text[0] === '-') return { text: text.slice(1), kind: 'remove', line: before++ };
+      before++;
+      return { text: text.slice(1), line: after++ };
+    });
+  }
+
+  /** A line can be remarked on. The remarks gather in the message, and go to the agent together. */
+  function Diff({ chat, path, diff }: { chat: string; path: string; diff: string[] }) {
+    const lines = useMemo(() => numbered(diff.slice(0, MOST_LINES)), [diff]);
+    const [at, setAt] = useState<number | null>(null);
+    const [said, setSaid] = useState<Record<number, string>>({});
+    const language = languageOfFile(path);
+    const remark = (i: number, text: string) => {
+      setAt(null);
+      if (!text.trim()) return;
+      const { line, kind, text: code } = lines[i]!;
+      const own = v.app.draftOf(chat);
+      own.set(withChip(own.get(), { kind: 'note', name: `${nameOf(path)}:${line}`, text: `A comment of the user on ${path}, line ${line}${kind === 'remove' ? ' of the version before (this line was removed)' : ''}:\n> ${code}\n\n${text.trim()}` }));
+      setSaid({ ...said, [i]: text.trim() });
+    };
+    return (
+      <div className="chg-diff" data-quote>
+        {lines.map(({ text, kind, line }, i) => (
+          <Fragment key={i}>
+            <div className="chg-line" data-kind={kind}>
+              {line !== undefined && <button type="button" aria-label={`Comment on line ${line}`} title="Comment on this line" onClick={() => setAt(at === i ? null : i)}><span>{line}</span><Plus size={11} /></button>}
+              <code>{kind === 'place' ? text : text ? <Code text={text} language={language} /> : ' '}</code>
+            </div>
+            {said[i] && at !== i && <p className="chg-said" title="It is in your message">{said[i]}</p>}
+            {at === i && (
+              <textarea
+                autoFocus rows={2} className="chg-remark" aria-label={`Comment on line ${line}`} placeholder="Comment, then Enter"
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                  if (e.key === 'Escape') setAt(null);
+                  else if (e.key === 'Enter' && !e.shiftKey) remark(i, e.currentTarget.value);
+                  else return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
+              />
+            )}
+          </Fragment>
+        ))}
+        {diff.length > MOST_LINES && <div className="chg-line" data-kind="place"><code>{diff.length - MOST_LINES} more lines</code></div>}
+      </div>
+    );
+  }
+
   interface FileProps {
     chat: string;
     answer: string;
@@ -58,12 +116,7 @@ export default feature((v) => {
             <span>{file.path}</span>{file.stays ? <span className="chg-count">{file.stays === 'link' ? 'link, stays' : 'too large, stays'}</span> : file.binary ? <span className="chg-count">binary</span> : <Count {...file} />}
           </button>
         </div>
-        {diff && (
-          <pre>
-            {diff.slice(0, MOST_LINES).map((line, i) => <span key={i} data-kind={line.startsWith('@@') ? 'place' : line[0] === '+' ? 'add' : line[0] === '-' ? 'remove' : undefined}>{line || ' '}</span>)}
-            {diff.length > MOST_LINES && <span data-kind="place">{diff.length - MOST_LINES} more lines</span>}
-          </pre>
-        )}
+        {diff && <Diff chat={chat} path={file.path} diff={diff} />}
       </li>
     );
   }

@@ -16,3 +16,31 @@
 .vx-menu-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .vx-menu-hint { color: var(--text-muted); font-size: var(--font-size-xs); line-height: var(--leading-xs); }
 .vx-menu-check { flex: none; color: var(--accent); }
+
+/* Of `src/window/markdown.tsx`. The buttons stand beside the code, so nothing is ever below them. */
+.code-block { display: flex; align-items: flex-start; margin: 12px 0; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-code); }
+.code-block:first-child { margin-top: 0; }
+.code-block:last-child { margin-bottom: 0; }
+.code-block > pre { flex: 1; min-width: 0; margin: 0; padding: 12px 0 12px 16px; overflow-x: auto; font-family: var(--font-mono); font-size: var(--font-size-md); line-height: var(--leading-md); }
+.code-preview { flex: 1; min-width: 0; padding: 14px 0 14px 16px; }
+.code-buttons { display: flex; flex: none; gap: 2px; padding: 8px; }
+.code-button { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: none; border-radius: var(--radius-sm); background: transparent; color: var(--text-muted); cursor: pointer; }
+.code-button:hover, .code-button:focus-visible { background: var(--bg-hover); color: var(--text-primary); }
+.code-button[data-state='copied'] { color: var(--success); }
+.code-button[data-state='failed'] { color: var(--danger); }
+.code-comment { color: var(--syntax-comment); }
+.code-string { color: var(--syntax-string); }
+.code-number { color: var(--syntax-number); }
+.code-keyword { color: var(--syntax-keyword); }
+.code-name { color: var(--syntax-name); }
+.code-tag { color: var(--syntax-tag); }
+.code-file { display: inline; padding: 0; border: none; background: none; color: var(--accent-text); font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.code-file:hover { text-decoration: underline; text-underline-offset: 3px; }
+.code-file > code { color: inherit; }
+.code-button:disabled { opacity: 0.4; cursor: default; }
+.code-ran { margin: 12px 0; }
+.code-ran > .code-block { margin: 0; }
+.code-ran > p, .code-ran > details > summary { width: fit-content; margin: 0; padding: 6px 2px 0; color: var(--text-muted); font-family: var(--font-ui); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.code-ran > details > summary { cursor: pointer; }
+.code-ran > details > summary[data-failed='true'] { color: var(--danger); }
+.code-ran > details > pre { max-height: 280px; margin: 6px 0 0; padding: 10px 16px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-code); color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--font-size-sm); line-height: var(--leading-sm); white-space: pre-wrap; overflow-wrap: anywhere; }

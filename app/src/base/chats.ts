@@ -5,9 +5,9 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { cell, type Cell } from '../kernel/cell.ts';
 import type { AgentCommand, AgentLine, Agents } from '../program/agents.ts';
-import { check, journalOf, type BroughtChat } from './bring.ts';
+import { check, journalOf, Turns, type BroughtChat } from './bring.ts';
 import { answerAsk, cancel, fillIn, nextStep, readLine, type Judgement } from './acp.ts';
-import { CHIP, EMPTY, FORMAT, formatOf, isActive, NEWEST, replay, statusOf, summaryOf, type Chat, type ChatEvent, type ChatSummary, type Chip, type JournalLine, type Origin, type Rpc } from './chat.ts';
+import { beginningOf, CHIP, EMPTY, FORMAT, formatOf, isActive, NEWEST, replay, statusOf, summaryOf, type Chat, type ChatEvent, type ChatSummary, type Chip, type JournalLine, type Origin, type Rpc, wordsOf } from './chat.ts';
 
 interface Live {
   chat: Chat;
@@ -77,7 +77,7 @@ interface AtRest {
   summary: ChatSummary;
 }
 /** Of the list of chats at rest. Another number, and all journals are read once. */
-const INDEX = 3;
+const INDEX = 4;
 /** So long the core may be busy with one thing. */
 const SLICE_MS = 12;
 /** So long after nobody looks at a chat, only its line in the list stays. */
@@ -297,6 +297,86 @@ export class Chats {
     this.live.set(id, live);
     this.append(live, [{ type: 'created', id, folder, title, agent, profile, from, loginId }, ...Object.entries(wants).map(([option, value]): ChatEvent => ({ type: 'want', option, value }))]);
     return id;
+  }
+
+  /**
+   * Another chat that goes on from here, or from the end of this answer. At the end of the conversation the agent goes on in a copy of it,
+   * and knows everything; anywhere before, it is told the end of what was said. `aside`: only a question beside this one.
+   */
+  async fork(id: string, { message, aside }: { message?: string; aside?: boolean } = {}, call: string = randomUUID()): Promise<string> {
+    const { chat } = this.writable(id);
+    const said = chat.messages.filter((m) => !chat.waiting.includes(m.id));
+    const at = message === undefined ? said.length - 1 : said.findIndex((m) => m.id === message);
+    if (at === -1 && message !== undefined) throw new Error('This message is not there any more');
+    const turns = new Turns();
+    for (const m of said.slice(0, at + 1)) {
+      if (m.role === 'user') {
+        turns.user(m.at, m.parts.map((p) => (p.type === 'text' ? p.text : '')).join(''), (m.chips ?? []).map((chip) => this.asNew(id, chip)));
+        continue;
+      }
+      const turn = turns.answer(m.at);
+      // Subagents stay with the chat that has started them.
+      turn.parts.push(...m.parts.map((p) => (p.type === 'tool' ? { ...p, subagent: undefined } : p)));
+      turn.plan = m.plan;
+      turn.error = m.error;
+      turn.doneAt = m.doneAt ?? m.at;
+    }
+    const isWhole = at === said.length - 1 && chat.session !== null;
+    const { profile, folder, agent, login, loginId, from } = chat;
+    const made = await this.bring({
+      profile, folder, key: `fork ${call}`, title: aside ? `Beside ${chat.title}` : `${chat.title.replace(/ \(fork\)$/, '')} (fork)`, at: Date.now(),
+      agent: agent ?? undefined, login: login ?? undefined, loginId: loginId ?? undefined, from: from ?? undefined, wants: chat.wants, turns: turns.all,
+      ...(aside && { aside: id }), ...(isWhole && { session: chat.session!, copy: true }),
+    });
+    // Somebody is waiting for this one.
+    this.settle();
+    return made;
+  }
+
+  /** A file that was sent, as one that is sent anew. */
+  private asNew(chat: string, chip: Chip): NewChip {
+    if (chip.kind !== 'file') return chip;
+    try {
+      return { kind: 'file', name: chip.name, type: chip.type, data: readFileSync(this.fileAt(chat, chip.id)).toString('base64') };
+    } catch {
+      return { kind: 'note', name: chip.name, text: 'This file is not there any more' };
+    }
+  }
+
+  /** Ends the agent, whose own memory goes further than the conversation does now. */
+  private async anew(id: string, event: Extract<ChatEvent, { type: 'back' | 'forth' }>): Promise<void> {
+    const live = this.writable(id);
+    if (['working', 'asks'].includes(statusOf(live.chat))) throw new Error('The agent is at work. Stop it first');
+    if (event.type === 'back' && !live.chat.messages.some((m) => m.id === event.to && m.role === 'user')) throw new Error('This message is not there any more');
+    if (event.type === 'forth' && !live.chat.before) throw new Error('Something was said since, so this cannot be undone');
+    if (live.starting) this.giveUp(live, 'It begins anew');
+    const run = live.chat.run?.id;
+    this.append(live, [...(run ? [{ type: 'gone' as const, reason: 'It begins anew' }] : []), event]);
+    live.unfollow?.();
+    live.unfollow = null;
+    if (run) await this.options.agents.stop(run);
+  }
+  /** The conversation goes on from before this message. */
+  back = (id: string, message: string): Promise<void> => this.anew(id, { type: 'back', to: message });
+  forth = (id: string): Promise<void> => this.anew(id, { type: 'forth' });
+
+  /** A question on the side becomes a chat of its own. */
+  async own(id: string): Promise<void> {
+    const live = this.writable(id);
+    if (live.chat.aside === null) return;
+    if (['working', 'asks'].includes(statusOf(live.chat))) throw new Error('The agent is at work. Stop it first');
+    const first = live.chat.messages.findLast((m) => m.role === 'user');
+    this.append(live, [{ type: 'own' }, ...(first ? [{ type: 'renamed' as const, title: beginningOf(wordsOf(first)) || live.chat.title }] : [])]);
+    // The process it has may do less than one of a chat.
+    await this.leave(id);
+  }
+
+  async archive(id: string, on: boolean): Promise<void> {
+    const live = this.writable(id);
+    if (on && ['working', 'asks'].includes(statusOf(live.chat))) throw new Error('The agent is at work. Stop it first');
+    // First that: a message that comes while the agent ends brings it back.
+    if (live.chat.isArchived !== on) this.append(live, [{ type: 'archived', on }]);
+    if (on) await this.leave(id);
   }
 
   private readonly coming = new Map<string, Promise<string>>();
@@ -527,6 +607,8 @@ export class Chats {
     clearTimeout(live.patience?.timer);
     this.live.delete(id);
     if (existsSync(live.file)) renameSync(live.file, `${live.file}.removed`);
+    // Nobody would find them any more.
+    for (const { id: beside, aside } of this.summaries.get()) if (aside === id && this.has(beside)) await this.remove(beside);
     this.summarize();
     if (live.chat.run) await this.options.agents.stop(live.chat.run.id);
   }

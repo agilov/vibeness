@@ -1,6 +1,7 @@
 import { Markdown } from '@vibeness/markdown';
 import { ShieldAlert } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { DiffLines } from './diff.tsx';
 import { askedOf, type Ask, type Asked, type Chat } from '@vibeness/sdk/window/internal';
 
 /** Markdown does not show everything that is written in it: where links lead, and notes. */
@@ -14,7 +15,7 @@ function AskedView({ asked }: { asked: Asked }) {
   return (
     <figure className="feed-ask-change">
       <figcaption><span>{asked.path}</span> <ins>+{count('add')}</ins> <del>−{count('remove')}</del></figcaption>
-      {asked.lines.length > 0 && <pre>{asked.lines.map(({ kind, text }, i) => <span key={i} data-kind={kind}>{text || ' '}</span>)}</pre>}
+      {asked.lines.length > 0 && <DiffLines lines={asked.lines} path={asked.path} />}
     </figure>
   );
 }

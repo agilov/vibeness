@@ -1,0 +1,23 @@
+{
+  "id": "vibeness--files",
+  "name": "Files",
+  "description": "Files that an answer names open beside the chat, or in your editor",
+  "api": 1,
+  "hosts": "there",
+  "settings": [
+    {
+      "id": "editor",
+      "name": "Editor",
+      "about": "Where “Open in the editor” leads",
+      "type": "choice",
+      "default": "auto",
+      "choices": [
+        { "id": "auto", "name": "The first one found" },
+        { "id": "vscode", "name": "Visual Studio Code" },
+        { "id": "cursor", "name": "Cursor" },
+        { "id": "zed", "name": "Zed" },
+        { "id": "system", "name": "Text editor of the system" }
+      ]
+    }
+  ]
+}

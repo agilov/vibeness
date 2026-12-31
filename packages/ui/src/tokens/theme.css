@@ -33,6 +33,14 @@
   /* Code inside a sentence. */
   --code-ink: color-mix(in srgb, var(--accent) 34%, var(--text-primary));
 
+  /* Code in the colours of its language. */
+  --syntax-comment: var(--text-muted);
+  --syntax-string: light-dark(#17692f, #9ccc8c);
+  --syntax-number: light-dark(#8a4b00, #e5b567);
+  --syntax-keyword: light-dark(#7a3bb8, #c6a2f2);
+  --syntax-name: light-dark(#1b5aa6, #8dbbf2);
+  --syntax-tag: light-dark(#a8323e, #ee9a94);
+
   /* Statuses, softened. */
   --success-bg: color-mix(in srgb, var(--success) 14%, transparent);
   --success-border: color-mix(in srgb, var(--success) 34%, transparent);

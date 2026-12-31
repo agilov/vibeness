@@ -1,5 +1,7 @@
 import { Button } from '@vibeness/ui';
-import { All, cell, ChatAction, ChatMark, feature, useLive, type Verdict } from '@vibeness/sdk/window/internal';
+import { ArchiveRestore, ChevronRight } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { All, cell, ChatAction, ChatMark, feature, useLive, type ChatSummary, type Verdict } from '@vibeness/sdk/window/internal';
 import { Sidebar, SidebarTop } from '@vibeness/sdk/window/preview';
 import { orderOf } from './order.ts';
 import { Threads } from './threads.tsx';
@@ -65,6 +67,33 @@ export default feature((v) => {
     );
   }
 
+  const archive = (chat: string, on: boolean) =>
+    void v.base.call('chats.archive', { chat, on }).then(() => {
+      if (on && v.app.chat.get() === chat) v.app.chat.set(null);
+    }, failed);
+
+  /** What was put away, below everything else. */
+  function Archived({ chats }: { chats: ChatSummary[] }) {
+    const [isOpen, setOpen] = useState(false);
+    const current = useLive(v.app.chat);
+    if (chats.length === 0) return null;
+    return (
+      <div className="side-archived">
+        <button type="button" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}><ChevronRight size={12} /><span>Archived</span><small>{chats.length}</small></button>
+        {isOpen && (
+          <ul>
+            {chats.map(({ id, title }) => (
+              <li key={id} data-active={id === current}>
+                <button type="button" title={title} onClick={() => open(id)}>{title}</button>
+                <button type="button" aria-label={`Bring back ${title}`} title="Bring back" onClick={() => archive(id, false)}><ArchiveRestore size={13} /></button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    );
+  }
+
   function View() {
     const page = useLive(v.app.page);
     const chat = useLive(v.app.chat);
@@ -74,6 +103,7 @@ export default feature((v) => {
     const actions = [...useLive(v.read(ChatAction)).values()];
     const layout = useLive(order.layout);
     const chats = useLive(v.chats.list);
+    const shown = useMemo(() => chats.filter((c) => !c.isArchived), [chats]);
     const agents = useLive(v.agents);
     const profile = useLive(v.app.profile);
     return (
@@ -84,7 +114,8 @@ export default feature((v) => {
         {layout && (
           <Threads
             key={profile}
-            chats={chats}
+            chats={shown}
+            onArchive={(id) => archive(id, true)}
             agents={agents}
             marks={marks}
             layout={layout}
@@ -97,6 +128,7 @@ export default feature((v) => {
             more={(id) => { const one = chats.find((c) => c.id === id); return one ? actions.filter(({ value }) => value.isFor(one)).map(({ key, value }) => ({ ...value, key })) : []; }}
           />
         )}
+        <Archived chats={chats.filter((c) => c.isArchived)} />
       </div>
     );
   }

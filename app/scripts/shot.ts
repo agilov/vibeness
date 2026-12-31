@@ -89,6 +89,29 @@ const SCREENS: Record<string, (page: Page, core: Remote) => Promise<unknown>> = 
     await page.getByRole('option').first().waitFor();
   },
   chat: (page) => openChat(page, 'Explain the cart'),
+  answer: (page) => openChat(page, 'Plan the release'),
+  find: async (page) => {
+    await openChat(page, 'Plan the release');
+    await page.keyboard.press('ControlOrMeta+f');
+    await page.getByRole('textbox', { name: 'Find in this chat' }).fill('cart');
+  },
+  work: async (page) => {
+    await openChat(page, 'Plan the release');
+    await page.getByRole('button', { name: 'This chat' }).click();
+  },
+  file: async (page) => {
+    await openChat(page, 'Plan the release');
+    await page.getByRole('log').getByRole('button', { name: 'src/cart.ts:1' }).click();
+    await page.getByRole('region', { name: 'src/cart.ts' }).locator('[data-wanted]').waitFor();
+  },
+  aside: async (page) => {
+    await openChat(page, 'Plan the release');
+    await page.keyboard.press('ControlOrMeta+;');
+    await page.getByRole('textbox', { name: 'Side question' }).fill('Why not on Friday?');
+    await page.keyboard.press('Enter');
+    await page.getByRole('region', { name: 'Side question' }).getByText(/Friday\? \(/).waitFor();
+  },
+  keys: (page) => page.keyboard.press('ControlOrMeta+.'),
   panels: async (page) => {
     await openChat(page, 'Explain the cart');
     await page.getByRole('button', { name: 'Show the panels' }).click();
@@ -238,6 +261,7 @@ const chat = async (title: string, texts: string[]) => {
 };
 await chat('Fix checkout total', ['hello']);
 await chat('Run the tests', ['ask']);
+await chat('Plan the release', ['Which files are in the cart?', 'edit src/cart.ts', `show The total comes from \`src/cart.ts:1\`. **Two steps** are left:\\n\\n1. Round it to cents\\n2. Run the tests\\n\\n\`\`\`ts\\n// Rounds to cents\\nexport function total(items: Item[]): number {\\n  return Math.round(sum(items) * 100) / 100;\\n}\\n\`\`\`\\n\\n\`\`\`sh\\nbun test src/cart.test.ts\\n\`\`\``]);
 await chat('Explain the cart', ['How does the cart work?', 'edit src/cart.ts', 'plan', 'run bun test']);
 
 const browser = await chromium.launch();

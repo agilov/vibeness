@@ -1,16 +1,19 @@
 import { Button } from '@vibeness/ui';
 import { ArrowUp, Paperclip, Pencil, Plus, SlashSquare, Square, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
-import { AboveComposer, All, beginningOf, cell, CHIP, Composer, ComposerAction, ComposerCommand, ComposerFooter, ComposerMenu, ComposerPlace, feature, hostOf, isMac, isShortcut, keepInView, OF, shortcut, statusOf, useLive, usePopover, wordsOf, type AgentCommand, type Chat, type Draft, type Message, type NewChip } from '@vibeness/sdk/window/internal';
+import { AboveComposer, All, before, beginningOf, cell, CHIP, Composer, ComposerAction, ComposerCommand, ComposerFooter, ComposerMenu, ComposerPlace, draftOfMessage, feature, hostOf, isMac, isShortcut, keepInView, OF, RunInChat, Shell, shortcut, statusOf, useLive, usePopover, wordsOf, type AgentCommand, type Chat, type Draft, type Message, type NewChip } from '@vibeness/sdk/window/internal';
 import { BeforeSend, Pasted } from '@vibeness/sdk/window/preview';
 import { Editor, type Word } from './editor.ts';
-import { asBase64, readFiles } from './files.ts';
+import { readFiles } from './files.ts';
 import { Branch, FolderPicker, usePlace, type Listing, type Place } from './folder.tsx';
 import { matching, Suggest, type Suggestion } from './suggest.tsx';
 import './composer.css';
 
 const NOTHING: Draft = { text: '', chips: [] };
 const isEmpty = ({ text, chips }: Draft) => chips.length === 0 && text.trim() === '';
+
+/** What is to be run and not said: behind an exclamation mark at the very beginning. */
+const commandsIn = (text: string): string | null => /^!(?!!)\s*(\S[\s\S]*)$/.exec(text)?.[1]?.trim() ?? null;
 
 export default feature((v) => {
   /** The agent that was chosen may be gone by now. */
@@ -28,8 +31,7 @@ export default feature((v) => {
   /** It goes back where it came from, before what was typed in the meantime. */
   const putBack = (chat: string | null, { text, chips }: Draft) => {
     const own = v.app.draftOf(chat);
-    const now = own.get();
-    own.set(isEmpty(now) ? { text, chips } : { text: `${text}\n${now.text}`, chips: [...chips, ...now.chips] });
+    own.set(before({ text, chips }, own.get()));
   };
 
   /** The chat that is being made for the first message. The second one may be quicker than it. */
@@ -145,17 +147,8 @@ export default feature((v) => {
     return query === null ? [] : found;
   }
 
-  const sentFile = async (chat: string, file: string): Promise<string> => {
-    const response = await fetch(v.base.file(chat, file));
-    // Its words would go to the agent in place of the file.
-    if (!response.ok) throw new Error('A file of this message is not there any more');
-    return asBase64(await response.blob());
-  };
   /** What was sent, as it was written. */
-  const draftOf = async (chat: Chat, { parts, chips = [] }: Message): Promise<Draft> => ({
-    text: parts.map((p) => (p.type === 'text' ? p.text : '')).join(''),
-    chips: await Promise.all(chips.map(async (c): Promise<NewChip> => (c.kind === 'file' ? { kind: 'file', name: c.name, type: c.type, data: await sentFile(chat.id, c.id) } : c))),
-  });
+  const draftOf = (chat: Chat, message: Message): Promise<Draft> => draftOfMessage(chat, message, v.base.file);
 
   /** After an answer that has failed: what may help. */
   function AfterError({ chat }: { chat: Chat }) {
@@ -316,6 +309,8 @@ export default feature((v) => {
     const wrapped = useRef<number | null>(null);
     const broken = chats.find((c) => c.id === chat?.id)?.error;
     const isOwner = kind === 'owner';
+    const runs = useLive(v.read(RunInChat));
+    const mayRun = useLive(v.read(Shell))?.value.hear !== undefined && isOwner && runs !== null;
     const works = chat !== null && ['working', 'asks'].includes(statusOf(chat));
 
     const goes = useGoes(isOwner && chat && here === null ? chat.folder : null);
@@ -382,6 +377,18 @@ export default feature((v) => {
       window.addEventListener('keydown', onKey, true);
       return () => window.removeEventListener('keydown', onKey, true);
     }, [picture]);
+    // What is open closes first, and has taken the key then. In a terminal it belongs to the program there.
+    useEffect(() => {
+      if (!works) return;
+      const onKey = (e: globalThis.KeyboardEvent) => {
+        if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.repeat || v.app.page.get() !== null || v.app.subagent.get() !== null) return;
+        if (e.target instanceof Element && e.target.closest('.term, [role=dialog], [role=menu], input, textarea')) return;
+        e.preventDefault();
+        void v.base.call('chats.stop', { chat: chat!.id }).catch((error: Error) => problem.set({ chat: chat!.id, text: error.message }));
+      };
+      window.addEventListener('keydown', onKey);
+      return () => window.removeEventListener('keydown', onKey);
+    }, [works, chat?.id]);
     // Whoever opens a chat wants to write in it.
     useEffect(() => editor.current?.focus(), [chat?.id]);
 
@@ -408,6 +415,13 @@ export default feature((v) => {
       if (isEmpty(draft)) return;
       v.app.draft.set(NOTHING);
       const [, name, rest = ''] = /^\s*\/(\S+)(?:\s+([\s\S]*))?$/.exec(draft.text) ?? [];
+      const typed = mayRun && draft.chips.length === 0 ? commandsIn(draft.text) : null;
+      if (typed) {
+        const id = chat?.id ?? null;
+        setError(null);
+        void v.read(RunInChat).get()!.value(id, typed).catch((e: Error) => problem.set({ chat: id, text: e.message }));
+        return;
+      }
       const own = name && draft.chips.length === 0 ? commands.find((c) => c.name === name && c.run) : undefined;
       if (own) {
         const id = chat?.id ?? null;
@@ -494,6 +508,7 @@ export default feature((v) => {
           {suggests && (
             <Suggest title={word.sign === '@' ? 'Project files' : 'Commands'} items={suggestions} empty="No matching files" chosen={at} onChoose={setChosen} onTake={take} />
           )}
+          {mayRun && draftNow.chips.length === 0 && draftNow.text.startsWith('!') && !suggests && <div className="dt-cmd-hint-bar" aria-live="polite"><code>!</code><span>{commandsIn(draftNow.text) ? 'Runs in the terminal when you send it' : 'Write a command to run in the terminal'}</span></div>}
           {usage && !suggests && <div className="dt-cmd-hint-bar" aria-live="polite"><code>/{hint}</code><span>{usage}</span></div>}
           <div className={`dt-composer ${isWelcome ? 'dt-composer-welcome' : 'dt-composer-docked'}`} data-multiline={isWelcome || lines !== 'one'} data-side-lines={isWelcome || lines === 'more'}>
             {['top', 'bottom', 'left', 'right'].map((side) => <span key={side} className={`dt-xhair dt-xhair-${side}`} aria-hidden="true" />)}
@@ -534,7 +549,7 @@ export default feature((v) => {
                 {typed && (
                   <button type="button" className="dt-send-btn" aria-label="Send" title={works ? 'Queue (Enter)' : 'Send (Enter)'} onMouseDown={(e) => e.preventDefault()} onClick={() => void submit(false)}><ArrowUp size={15} strokeWidth={2.25} /></button>
                 )}
-                {works && <button type="button" className="dt-mic-btn dt-stop-pill" aria-label="Stop" title="Stop" onClick={() => void v.base.call('chats.stop', { chat: chat.id })}><Square size={12} /></button>}
+                {works && <button type="button" className="dt-mic-btn dt-stop-pill" aria-label="Stop" title="Stop (Esc)" onClick={() => void v.base.call('chats.stop', { chat: chat.id })}><Square size={12} /></button>}
               </div>
             </div>
           </div>

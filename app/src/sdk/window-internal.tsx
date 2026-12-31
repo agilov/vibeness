@@ -23,6 +23,9 @@ export { beginningOf, EMPTY as NO_CHAT, isActive, statusOf, wordsOf } from '../b
 export { askedOf, type Asked, type Line } from '../base/asked.ts';
 export { hostOf } from '../hosts/ids.ts';
 export { CALLED, DRAWING_FAILED, Guard, OF, type Called, type DrawingFailed } from './draw.tsx';
+export { changeOf } from '../base/asked.ts';
+export { copyText } from './copy.ts';
+export { before, draftOfMessage, withChip } from './drafts.ts';
 export { isMac } from './keys.ts';
 export { FolderField } from './folder.tsx';
 export { keepInView, roomFor, usePopover } from './popover.ts';
@@ -84,6 +87,8 @@ export interface WindowApi extends Omit<open.WindowApi, 'call' | 'chats' | 'app'
     vaults: Readable<VaultsInfo | undefined>;
     /** The way to and from other computers. */
     relay: Readable<RelayState | undefined>;
+    /** Questions beside a chat (`aside`). They are in no list of chats. */
+    asides: Readable<ChatSummary[]>;
     /** Chats that are being moved to another core. They take no messages. */
     offered: Readable<string[]>;
     /** The address of a picture that was sent in a chat. */
@@ -129,6 +134,14 @@ export type ToolPart = Extract<Part, { type: 'tool' }>;
 
 export const Feed = known<ComponentType<{ chat: Chat }>, Entry<ComponentType<{ chat: Chat }>> | null>(trying.Feed);
 export const Composer = known<InChat, Entry<InChat> | null>(trying.Composer);
+export const TitleAction = known<InOpenChat, ListOf<InOpenChat>>(trying.TitleAction);
+type Links = {
+  fileOf(chat: Chat, text: string): trying.NamedFile | null;
+  known: Readable<number>;
+  open(chat: Chat, file: trying.NamedFile): void;
+  menu(chat: Chat, file: trying.NamedFile, at: { x: number; y: number }): void;
+};
+export const FileLinks = known<Links, Entry<Links> | null>(trying.FileLinks);
 export const ComposerPlace = known<InChat, ListOf<InChat>>(trying.ComposerPlace);
 export const AboveComposer = known<InChat, ListOf<InChat>>(open.AboveComposer);
 export const ComposerAction = known<InChat, ListOf<InChat>>(open.ComposerAction);
@@ -152,7 +165,20 @@ export const ComposerCommand = known<Adds<typeof open.ComposerCommand>, MapOf<Ad
 export const Card = known<Adds<typeof open.Card>, MapOf<Adds<typeof open.Card>>>(open.Card);
 type InOpenChat = ComponentType<{ chat: Chat }>;
 export const Banner = known<InOpenChat, ListOf<InOpenChat>>(open.Banner);
-/** `login`: the shell has this one instead of the main one of its agent. */
-type Runs = { run(command: string, login?: string): Promise<void> };
+/** What a command has said, without what is only for a terminal, and why its shell is over. */
+export interface Ran {
+  output: string;
+  ended: string;
+  /** Nothing in it was typed by the user while it ran. */
+  isClean: boolean;
+}
+type Runs = {
+  /** `login`: the shell has this one instead of the main one of its agent. */
+  run(command: string, login?: string): Promise<void>;
+  /** The same, and tells what came of it. Null if the shell was closed before. */
+  hear?(command: string): Promise<Ran | null>;
+};
+/** Runs commands in the terminal for a chat, and has its agent go on from what came of it. Without a chat, that waits in the message. */
+export const RunInChat = made.one<(chat: string | null, commands: string) => Promise<void>>('feed.run');
 export const Shell = known<Runs, Entry<Runs> | null>(open.Shell);
 export const Log = known<Adds<typeof open.Log>, Entry<Adds<typeof open.Log>> | null>(open.Log);

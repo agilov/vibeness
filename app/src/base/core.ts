@@ -150,7 +150,7 @@ class Refused extends Error {
 }
 
 /** What a desktop asks of this computer, besides the features that say so. Neither other devices nor what runs here is among it. */
-const FOR_DEVICES = new Set([...['create', 'send', 'stop', 'answer', 'configure', 'change-agent', 'take', 'now', 'remove', 'restore', 'rename'].map((name) => `chats.${name}`), 'agents.ask', 'agents.account', 'agents.login', 'agents.use-login', 'base.look', 'profiles.change']);
+const FOR_DEVICES = new Set([...['create', 'send', 'stop', 'answer', 'configure', 'change-agent', 'take', 'now', 'remove', 'restore', 'rename', 'fork', 'back', 'forth', 'own', 'archive'].map((name) => `chats.${name}`), 'agents.ask', 'agents.account', 'agents.login', 'agents.use-login', 'base.look', 'profiles.change']);
 
 // With the charset: a script in somebody's page would be read in that of the page.
 const MIME: Record<string, string> = { '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.svg': 'image/svg+xml' };
@@ -290,7 +290,8 @@ export class Core {
     const { args, env, ...command } = await this.commandOf(chat.agent);
     const logins = { ...(await this.loginsOf(chat.profile, { feature: this.kindOf(chat.agent).feature, id: chat.loginId })), ...(chat.login !== null && this.kindOf(chat.agent).value.login?.env(chat.login)) };
     const cwd = existsSync(chat.folder) ? chat.folder : this.options.home;
-    if (!chat.from) return { command: { ...command, args, env: { ...logins, ...env }, cwd } };
+    // Whoever only asks something does not expect that files change.
+    if (!chat.from) return { command: { ...command, args, env: { ...logins, ...env }, cwd }, mode: chat.aside === null ? undefined : this.kindOf(chat.agent).value.careful?.mode };
     const { title, careful } = this.kindOf(chat.agent).value;
     if (!careful) throw new Error(`${title} cannot be told to ask before it does something, so a page cannot use it`);
     return { command: { ...command, args, env: { ...logins, ...env }, cwd }, mode: careful.mode };
@@ -741,8 +742,8 @@ export class Core {
       features: followed(this.infos),
       site: this.options.site ?? null,
       chats: {
-        list: followed(chats.summaries),
-        everywhere: followed(this.everywhere),
+        list: followed(derived(() => chats.summaries.get().filter((c) => c.aside === null))),
+        everywhere: followed(derived(() => this.everywhere.get().filter((c) => c.aside === null))),
         read: async (chat) => chats.get(chat),
         has: (chat) => chats.has(chat),
         may: async (client, chat, what) => chats.has(chat) && seesChat(client, chats.get(chat)) && (what === 'read' || mayWrite(client, chats.get(chat))),
@@ -1007,6 +1008,11 @@ export class Core {
         this.chats.restore(chat);
       },
     });
+    chat<{ chat: string; message?: string; aside?: boolean }>('fork', ({ chat, message, aside }, _, call) => this.chats.fork(chat, { message, aside: aside === true }, call));
+    chat<{ chat: string; message: string }>('back', ({ chat, message }) => this.chats.back(chat, message));
+    chat('forth', ({ chat }) => this.chats.forth(chat));
+    chat('own', ({ chat }) => this.chats.own(chat));
+    chat<{ chat: string; on: boolean }>('archive', ({ chat, on }) => this.chats.archive(chat, on === true));
     chat<{ chat: string; title: string }>('rename', ({ chat, title }) => this.chats.rename(chat, String(title).slice(0, 200)));
     const change = <A>(name: string, run: (args: A) => unknown) =>
       owner<A>(`features.${name}`, async (args) => {
@@ -1051,6 +1057,8 @@ export class Core {
       const goes = [chats.length === 1 ? '1 chat' : chats.length > 1 ? `${chats.length} chats` : null, 'its settings'].filter(Boolean).join(' and ');
       if (!sure) return { removed: false, reasons: [`${name} is removed with ${goes}. This cannot be undone. Its logins and its vault stay.`] };
       for (const { id: chat } of chats) {
+        // A question on the side has gone with its chat.
+        if (!this.chats.has(chat)) continue;
         this.moves.keep(chat);
         await this.chats.remove(chat);
       }

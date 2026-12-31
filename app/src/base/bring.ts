@@ -42,11 +42,15 @@ export interface BroughtChat {
   agent?: string;
   /** The login that has the conversation, see `logins.ts`. */
   loginId?: string;
+  /** The folder it keeps the login in, see `created` in `chat.ts`. */
+  login?: string;
   wants?: Record<string, string>;
   /** Who has begun it, if not the owner. Its agent stays as limited as it was. */
   from?: Origin;
   /** What the agent calls the conversation, to go on with it. */
   session?: string;
+  /** It is a question beside this chat. */
+  aside?: string;
   /** The conversation belongs to somebody else: the agent goes on in a copy of it. */
   copy?: true;
   usage?: { used: number; size: number };
@@ -110,8 +114,8 @@ export function* journalOf(chat: BroughtChat, id: string, keep: (chip: NewChip) 
       return name;
     };
   };
-  const { folder, title, agent, profile, from, wants = {}, session, turns, subagents = [], usage } = chat;
-  yield line(chat.at, { type: 'created', id, folder, title, agent, profile, from, loginId: chat.loginId }, ...Object.entries(wants).map(([option, value]): ChatEvent => ({ type: 'want', option, value })));
+  const { folder, title, agent, profile, from, aside, wants = {}, session, turns, subagents = [], usage } = chat;
+  yield line(chat.at, { type: 'created', id, folder, title, agent, profile, from, aside, login: chat.login, loginId: chat.loginId }, ...Object.entries(wants).map(([option, value]): ChatEvent => ({ type: 'want', option, value })));
   yield line(chat.at, { type: 'start', run: 'elsewhere' }, { type: 'ready' }, ...(session === undefined ? [] : [chat.copy ? ({ type: 'copy', of: session } as const) : ({ type: 'session', id: session } as const)]));
   // Before the calls that have started them.
   for (const s of subagents) yield line(s.at, { type: 'subagent', id: s.id, parent: s.parent, title: s.title, state: 'running' });

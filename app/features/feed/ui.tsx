@@ -1,16 +1,100 @@
-import { ArrowDown, ArrowLeft } from 'lucide-react';
+import { MarkdownFor, type MarkdownActions, type RunState } from '@vibeness/markdown';
+import { ArrowDown, ArrowLeft, Check, Copy, MoreHorizontal, Search } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AboveComposer, All, feature, Feed, isActive, MessageFooter, ToolLook, useLive, type Chat, type Message, type Subagent, type ToolCall } from '@vibeness/sdk/window/internal';
+import { Button } from '@vibeness/ui';
+import { AboveComposer, All, before as goesBefore, cell, Command, copyText, draftOfMessage, feature, Feed, FileLinks, isActive, isMac, isShortcut, keepInView, MessageFooter, RunInChat, Shell, shortcut, statusOf, TitleAction, ToolLook, useLive, usePopover, withChip, wordsOf, type Chat, type Message, type Subagent, type ToolCall } from '@vibeness/sdk/window/internal';
+import { OverPanel, OverWindow } from '@vibeness/sdk/window/preview';
 import { AskCard, AskFrame } from './asks.tsx';
 import { Lightbox, type Picture } from './lightbox.tsx';
-import { Busy, MessageView, type Looks } from './message.tsx';
+import { Find } from './find.tsx';
+import { Busy, MessageView, type Looks, type View as Shows } from './message.tsx';
+import { Questions } from './questions.tsx';
+import { Quote, quoteOf } from './quote.tsx';
 import './feed.css';
 
 /** So many messages are there at once; the others come when they are asked for. */
 const STEP = 18;
 const ENDS = { running: null, waiting: null, done: 'Finished.', failed: 'Failed.', stopped: 'Stopped.' };
 
+const VIEW_KEYS = isMac ? '⌃O' : 'Ctrl+O';
+const NOTHING_KNOWN = cell(0);
+const VIEWS: Array<{ id: Shows; title: string }> = [
+  { id: 'folded', title: 'In one line' },
+  { id: 'thoughts', title: 'With thoughts' },
+  { id: 'all', title: 'Everything' },
+];
+
 export default feature((v) => {
+  const shows = v.kept<Shows>('view', 'folded');
+  /** Changes with every wish to find something; 0 while nobody does. */
+  const finding = cell(0);
+  const find = () => v.app.chat.get() !== null && finding.set(finding.get() + 1);
+  v.onStop(v.app.chat.subscribe(() => finding.set(0)));
+
+  const addTo = (chat: string | null, chip: Parameters<typeof withChip>[1]) => {
+    // A question on the side has no message of this kind; that of its chat is on the screen.
+    const own = v.app.draftOf(v.base.asides.get().find((c) => c.id === chat)?.aside ?? chat);
+    own.set(withChip(own.get(), chip));
+  };
+  const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most - 1)}…` : text);
+  /** By chat and commands. Only this window knows of them. */
+  const runs = cell<Record<string, RunState>>({});
+  const runKey = (chat: string | null, commands: string) => `${chat} ${commands.trim()}`;
+  /** The agent goes on from what came of it, unless the user wants to look at it first or has ended it. */
+  const run = async (chat: string | null, commands: string) => {
+    const shell = v.read(Shell).get()?.value;
+    if (!shell?.hear) throw new Error('The terminal is off. Turn it on under Settings, Features');
+    const key = runKey(chat, commands);
+    if (runs.get()[key] && !runs.get()[key]!.ended) return;
+    const { [key]: before, ...others } = runs.get();
+    const settle = (state?: RunState) => {
+      const { [key]: _, ...rest } = runs.get();
+      runs.set(state ? { ...rest, [key]: state } : rest);
+    };
+    runs.set({ ...others, [key]: {} });
+    let ran: Awaited<ReturnType<NonNullable<typeof shell.hear>>> = null;
+    try {
+      ran = await shell.hear(commands);
+    } finally {
+      // Its shell was closed: then it is as if it had not been run.
+      if (!ran) settle(before);
+    }
+    if (!ran) return;
+    const found = /\((-?\d+)\)/.exec(ran.ended)?.[1];
+    const code = found === undefined ? null : Number(found);
+    settle({ ended: { code, output: ran.output } });
+    const name = `$ ${cut(commands.trim().split('\n')[0]!.replace(/^[$%] /, ''), 32)}`;
+    const chip = { kind: 'note' as const, name, text: `The user has run this in the terminal:\n${commands.trim()}\n\n${code === null ? ran.ended : `Exit code: ${code}`}\nOutput:\n${ran.output || '(none)'}` };
+    // 130: ended with Ctrl+C.
+    if (chat === null || !ran.isClean || code === null || code === 130 || v.settings.get().ran === 'message') return addTo(chat, chip);
+    const message = await v.base.call<string>('chats.send', { chat, text: '\uFFFC', chips: [chip] }).catch((e: Error) => {
+      addTo(chat, chip);
+      throw e;
+    });
+    if (v.app.chat.get() === chat) v.app.sent.set(message);
+  };
+
+  function useActions(chat: Chat): MarkdownActions {
+    const files = useLive(v.read(FileLinks))?.value;
+    const known = useLive(files?.known ?? NOTHING_KNOWN);
+    const shell = useLive(v.read(Shell))?.value;
+    const isOwner = useLive(v.client).kind === 'owner';
+    const { id, folder } = chat;
+    const ran = useLive(runs);
+    const now = useRef(chat);
+    now.current = chat;
+    return useMemo(() => ({
+      ...(shell?.hear && isOwner && { onRun: (commands: string) => void run(id, commands).catch((e: Error) => trouble.set({ chat: now.current.aside ?? id, text: e.message })), ranOf: (commands: string) => ran[runKey(id, commands)] }),
+      ...(files && isOwner && {
+        fileOf: (text: string) => files.fileOf(now.current, text),
+        onFile: (file) => files.open(now.current, file),
+        onFileMenu: (file, { clientX: x, clientY: y }) => files.menu(now.current, file, { x, y }),
+      }),
+    }), [files, known, shell, isOwner, id, folder, ran]);
+  }
+
+  /** What did not go well with something that was begun in the feed. */
+  const trouble = cell<{ chat: string; text: string } | null>(null);
   function useLooks(): Looks {
     const all = useLive(v.read(ToolLook));
     return useMemo(() => {
@@ -101,9 +185,14 @@ export default feature((v) => {
     return { viewport, away, follows, toEnd: go };
   }
 
-  function Messages({ chat, messages, going, asks, children }: { chat: Chat; messages: Message[]; going: Message | undefined; asks: boolean; children?: React.ReactNode }) {
+  function Messages({ chat, messages, going, asks, isMain, children }: { chat: Chat; messages: Message[]; going: Message | undefined; asks: boolean; /** Not one of a subagent. */ isMain?: boolean; children?: React.ReactNode }) {
+    const view = useLive(shows);
+    const wish = useLive(finding);
+    const client = useLive(v.client);
+    const actions = useActions(chat);
     const footers = useLive(v.read(MessageFooter));
     const looks = useLooks();
+    const { id } = chat;
     const { viewport, away, follows, toEnd } = useEnd(messages, useLive(v.app.sent));
     const [most, setMost] = useState(STEP);
     // What somebody is reading does not go because there is something new.
@@ -122,7 +211,6 @@ export default feature((v) => {
       if (before.current > 0) viewport.current!.scrollTop += viewport.current!.scrollHeight - before.current;
       before.current = 0;
     }, [most, viewport]);
-    const { id } = chat;
     const wanted = useLive(v.app.found);
     const at = wanted?.chat === id ? messages.indexOf(chat.messages[wanted.message - 1]!) : -1;
     useLayoutEffect(() => {
@@ -137,12 +225,40 @@ export default feature((v) => {
       message.addEventListener('animationend', () => message.classList.remove('feed-found'), { once: true });
       v.app.found.set(null);
     }, [at, hidden, messages.length, viewport, follows]);
+    /** Draws it if it is further up than what is drawn, and goes there. */
+    const [target, setTarget] = useState<{ id: string } | null>(null);
+    const need = useCallback((message: Message) => {
+      follows.current = false;
+      setMost((now) => Math.max(now, messages.length - messages.indexOf(message) + 4));
+    }, [messages, follows]);
+    const goTo = useCallback((message: Message) => {
+      need(message);
+      setTarget({ id: message.id });
+    }, [need]);
+    useLayoutEffect(() => {
+      if (target) viewport.current!.querySelector(`article[data-message="${CSS.escape(target.id)}"]`)?.scrollIntoView({ block: 'start' });
+    }, [target, viewport]);
+
+    const mayChange = isMain === true && chat.aside === null && (client.kind === 'owner' || chat.from !== null);
+    const works = ['working', 'asks'].includes(statusOf(chat));
+    const now = useRef(chat);
+    now.current = chat;
+    const fork = useCallback(async (message: Message) => v.app.chat.set(await v.base.call<string>('chats.fork', { chat: id, message: message.id })), [id]);
+    /** What was written then comes back into the field, before what is there now. */
+    const edit = useCallback(async (message: Message) => {
+      const draft = await draftOfMessage(now.current, message, v.base.file);
+      await v.base.call('chats.back', { chat: id, message: message.id });
+      const own = v.app.draftOf(id);
+      own.set(goesBefore(draft, own.get()));
+    }, [id]);
     const addressOf = useCallback((file: string) => v.base.file(id, file), [id]);
     const openSubagent = useCallback((agent: string) => v.app.subagent.set({ chat: id, id: agent }), [id]);
     const close = useCallback(() => setPicture(null), []);
     return (
-      <>
-        <div ref={viewport} className="dt-viewport" role="log" aria-label="Messages">
+      <MarkdownFor actions={actions}>
+        {wish > 0 && isMain && chat.aside === null && <Find messages={messages} viewport={viewport} onShow={need} drawn={`${hidden} ${messages.length}`} wish={wish} onClose={() => finding.set(0)} />}
+        {chat.aside === null && <Questions messages={messages} viewport={viewport} onShow={goTo} />}
+        <div ref={viewport} className="dt-viewport" role="log" aria-label="Messages" data-quote>
           {hidden > 0 && (
             <div className="vn-load-earlier-wrap">
               <button type="button" className="vn-load-earlier-btn" onClick={showEarlier}>Show earlier messages ({hidden} hidden)</button>
@@ -151,7 +267,7 @@ export default feature((v) => {
           {messages.slice(hidden).map((m) => (
             <Fragment key={m.id}>
               {m.anew && <p className="feed-anew">The agent has started anew. It was told the end of what was said before.</p>}
-              <MessageView message={m} waits={chat.waiting.includes(m.id)} going={m === going} asks={asks && m === going} looks={looks} addressOf={addressOf} onOpenPicture={setPicture} onOpenSubagent={openSubagent} />
+              <MessageView message={m} view={view} onFork={mayChange && m.doneAt !== undefined ? fork : null} onEdit={mayChange && !works ? edit : null} waits={chat.waiting.includes(m.id)} going={m === going} asks={asks && m === going} looks={looks} addressOf={addressOf} onOpenPicture={setPicture} onOpenSubagent={openSubagent} />
               {footers.length > 0 && <All entries={footers} props={{ chat, message: m }} />}
             </Fragment>
           ))}
@@ -161,7 +277,7 @@ export default feature((v) => {
           <button type="button" className="vn-scroll-bottom-btn" aria-label="Scroll to bottom" onClick={toEnd}><ArrowDown size={15} /></button>
         )}
         {picture && <Lightbox picture={picture} onClose={close} />}
-      </>
+      </MarkdownFor>
     );
   }
 
@@ -171,7 +287,11 @@ export default feature((v) => {
     const from = chat.subagents.find((a) => a.id === back);
     const goBack = useCallback(() => v.app.subagent.set(back === null ? null : { chat: chat.id, id: back }), [back, chat.id]);
     useEffect(() => {
-      const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !e.defaultPrevented && goBack();
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key !== 'Escape' || e.defaultPrevented) return;
+        e.preventDefault();
+        goBack();
+      };
       window.addEventListener('keydown', onKey);
       return () => window.removeEventListener('keydown', onKey);
     }, [goBack]);
@@ -207,7 +327,7 @@ export default feature((v) => {
     const busy = !going && (works || chat.waiting.length > 0) ? (chat.run?.session ? 'Thinking…' : 'Starting the agent…') : null;
     return (
       <div className="feed">
-        <Messages key={chat.id} chat={chat} messages={messages} going={going} asks={asks}>
+        <Messages key={chat.id} isMain chat={chat} messages={messages} going={going} asks={asks}>
           {busy && <Busy text={busy} asks={asks} />}
         </Messages>
       </div>
@@ -226,6 +346,71 @@ export default feature((v) => {
     );
   }
 
+  /** The chat has gone back to an earlier message, and nothing was said since. */
+  function WentBack({ chat }: { chat: Chat | null }) {
+    const [error, setError] = useState<string | null>(null);
+    if (!chat?.before) return null;
+    const { id } = chat;
+    const goes = chat.before.messages.length - chat.messages.length;
+    const undo = () => void v.base.call('chats.forth', { chat: id }).then(() => setError(null), (e: Error) => setError(e.message));
+    return (
+      <div className="feed-back" role="status">
+        <span title="What the answers have changed in files stays. Undo is below each answer.">{error ?? `${goes === 1 ? '1 message' : `${goes} messages`} taken back. Files stay as they are.`}</span>
+        <Button size="sm" variant="ghost" onClick={undo}>Undo</Button>
+      </div>
+    );
+  }
+  function Trouble({ chat }: { chat: Chat | null }) {
+    const now = useLive(trouble);
+    return now && now.chat === chat?.id ? <p role="alert" className="feed-trouble">{now.text}</p> : null;
+  }
+
+  const transcriptOf = ({ messages }: Chat) => messages.map((m) => `**${m.role === 'user' ? 'User' : 'Agent'}:**\n\n${wordsOf(m).trim()}`).join('\n\n');
+  /** What can be done with the chat as a whole. */
+  function ChatMenu({ chat }: { chat: Chat }) {
+    const { ref, isOpen, setOpen, close } = usePopover();
+    const view = useLive(shows);
+    const pick = (what: () => unknown) => () => {
+      close();
+      what();
+    };
+    return (
+      <div className="vx-menu feed-menu" ref={ref}>
+        <button type="button" className="code-button" aria-label="This chat" title="This chat" aria-haspopup="menu" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}><MoreHorizontal size={15} /></button>
+        {isOpen && (
+          <div ref={keepInView} className="vx-menu-list" role="menu" aria-label="This chat">
+            <button type="button" role="menuitem" className="vx-menu-item" onClick={pick(() => setTimeout(find))}><Search size={13} className="vx-menu-icon" /><span className="vx-menu-title">Find in this chat</span><span className="vx-menu-hint">{shortcut('f')}</span></button>
+            <button type="button" role="menuitem" className="vx-menu-item" onClick={pick(() => void copyText(transcriptOf(chat)).catch((e: Error) => trouble.set({ chat: chat.id, text: e.message })))}><Copy size={13} className="vx-menu-icon" /><span className="vx-menu-title">Copy the whole chat</span></button>
+            <div className="feed-menu-title">Show the work <span className="vx-menu-hint">{VIEW_KEYS}</span></div>
+            {VIEWS.map(({ id, title }) => <button key={id} type="button" role="menuitemradio" aria-checked={view === id} className="vx-menu-item" onClick={pick(() => shows.set(id))}><span className="vx-menu-title">{title}</span>{view === id && <Check size={13} className="vx-menu-check" />}</button>)}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const nextView = () => shows.set(VIEWS[(VIEWS.findIndex((s) => s.id === shows.get()) + 1) % VIEWS.length]!.id);
+  const onKey = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || v.app.page.get() !== null || v.app.chat.get() === null) return;
+    // Everywhere with Ctrl: on a Mac, ⌘O opens files.
+    const isView = e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.code === 'KeyO' && !(e.target as Element).closest?.('.term');
+    if (!isView && !isShortcut(e, 'f')) return;
+    e.preventDefault();
+    if (isView) nextView();
+    else find();
+  };
+  window.addEventListener('keydown', onKey);
+  v.onStop(() => window.removeEventListener('keydown', onKey));
+
+  const QuoteHere = () => <Quote onQuote={(text) => addTo(v.app.chat.get(), quoteOf(text))} />;
+  v.add(Command, { title: 'Find in this chat', keys: shortcut('f'), run: find }, { name: 'find' });
+  v.add(Command, { title: 'Show more or less of the work', keys: VIEW_KEYS, run: nextView }, { name: 'view' });
+  v.add(RunInChat, run);
+  v.add(TitleAction, ChatMenu);
+  v.add(OverWindow, QuoteHere);
+  v.add(OverPanel, QuoteHere);
+  v.add(AboveComposer, Trouble, { order: 11 });
+  v.add(AboveComposer, WentBack, { order: 12 });
   v.add(Feed, View);
   v.add(AboveComposer, Asks, { order: 10 });
 });

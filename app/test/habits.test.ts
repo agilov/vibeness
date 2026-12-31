@@ -100,7 +100,7 @@ for (const [name, kind] of [['webkit', webkit], ['chromium', chromium]] as const
       await field.press('Enter');
       await card.waitFor();
     };
-    const lines = () => card.locator('.feed-ask-change pre span').evaluateAll((all) => all.map((e) => `${(e as HTMLElement).dataset.kind ?? ''}:${e.textContent}`));
+    const lines = () => card.locator('.feed-ask-change pre > span').evaluateAll((all) => all.map((e) => `${(e as HTMLElement).dataset.kind ?? ''}:${e.textContent}`));
     await ask(`permit codex ${path.join(project(), 'src/cart.ts')}`);
     await card.getByText('src/cart.ts', { exact: true }).waitFor();
     expect(await lines()).toEqual([':one', 'remove:two', 'add:2', ':three']);
@@ -353,7 +353,7 @@ for (const [name, kind] of [['webkit', webkit], ['chromium', chromium]] as const
     await card.getByTitle('wide.txt').click();
     const line = card.locator('[data-kind=add]');
     await line.waitFor();
-    const { inner, outer } = await card.locator('pre').evaluate((e) => ({ inner: e.scrollWidth, outer: e.clientWidth }));
+    const { inner, outer } = await card.locator('.chg-diff').evaluate((e) => ({ inner: e.scrollWidth, outer: e.clientWidth }));
     expect(inner).toBeLessThanOrEqual(outer);
     expect(await line.innerText()).toContain('END');
     await page.close();

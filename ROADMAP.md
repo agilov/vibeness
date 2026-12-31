@@ -10,17 +10,12 @@ What the site was meant to say on Dec 29, 2026, and Vibeness cannot do yet. When
   copies of the repository on a host, and their results back here.
 - **Clever delegation to subagents of other vendors.** Today an agent proposes a task for another one, and the user starts it. Missing: it knows what each
   is good at and what is left of its limits, and starts it by itself within bounds that the user has set.
-- **Run a command right from the chat**, as Claude does. A block with a shell command in an answer gets a *Run* button beside *Copy*. It runs in the
-  built-in terminal, in the folder of the chat (on its host, if it has one), where the user can answer a question of the command, such as a one-time
-  code. When it ends, the command, its output and its exit code go into the chat as context, and the agent goes on from there. To decide: only the user
-  presses *Run*; what was typed in is never sent; long output is cut; and what happens in Web DevTools, where there may be no terminal.
 - **The chat as good as those of Claude and Antigravity.** What they have and Vibeness lacks, in order: [docs/CHAT.md](docs/CHAT.md).
 
 Smaller:
 
 - Choosing a folder: in the application with the dialog of the system (Finder), beside the recent folders. The list of our own stays for the browser and for folders
   on a host, where the system cannot look.
-- Chat: a button that copies a block of Markdown in an answer, such as a prompt for another agent, as its source and not as it is shown.
 - Dictation: choose the language (now that of the system), and record sound where nothing writes it down.
 - Web DevTools: tools that import code and packages of the project; a command to install an agent, and not only a link; the proxy under Bun on Linux,
   see "Not solved" in [docs/FEATURES.md](docs/FEATURES.md).

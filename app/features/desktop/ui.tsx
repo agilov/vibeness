@@ -1,6 +1,6 @@
 import { PanelLeft, PanelRight, Plus, Settings, Sparkles, X } from 'lucide-react';
 import { useEffect, useRef, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
-import { All, Banner, cell, Command, Composer, derived, feature, Feed, isShortcut, NO_CHAT, OF, One, Page, Panel, shortcut, TopAction, useDerived, useLive, usePopover } from '@vibeness/sdk/window/internal';
+import { All, Banner, cell, Command, Composer, derived, feature, Feed, isShortcut, NO_CHAT, OF, One, Page, Panel, shortcut, TitleAction, TopAction, useDerived, useLive, usePopover } from '@vibeness/sdk/window/internal';
 import { First, OverWindow, Root, Sidebar, Top } from '@vibeness/sdk/window/preview';
 import { FeatureMenu } from './off.tsx';
 import './desktop.css';
@@ -14,6 +14,7 @@ const [LEAST_PANEL, LEAST_CHAT] = [300, 320];
 
 export default feature((v) => {
   const none = cell(NO_CHAT);
+  const showsKeys = cell(false);
   const { page, panel, chat: chosen } = v.app;
 
   /** 0 when it is folded away. */
@@ -82,8 +83,9 @@ export default feature((v) => {
   v.add(Command, { title: 'New chat', keys: shortcut('n'), run: newChat }, { name: 'new' });
   v.add(Command, { title: 'Fold the sidebar', keys: shortcut('b'), run: fold }, { name: 'fold' });
   v.add(Command, { title: 'Settings', keys: shortcut(','), run: openSettings }, { name: 'settings' });
+  v.add(Command, { title: 'Keyboard shortcuts', keys: shortcut('.'), run: () => showsKeys.set(true) }, { name: 'keys' });
   const onKey = (e: globalThis.KeyboardEvent) => {
-    const run = isShortcut(e, 'n') ? newChat : isShortcut(e, 'b') ? fold : isShortcut(e, ',') ? openSettings : null;
+    const run = isShortcut(e, 'n') ? newChat : isShortcut(e, 'b') ? fold : isShortcut(e, ',') ? openSettings : isShortcut(e, '.') ? () => showsKeys.set(!showsKeys.get()) : null;
     // What is open above the settings closes first, and has taken the key then.
     if (e.key === 'Escape' && !e.defaultPrevented && page.get() !== null) {
       e.preventDefault();
@@ -145,6 +147,15 @@ export default feature((v) => {
     );
   }
 
+  /** What can be done in the chat that is open. */
+  function OfTitle() {
+    const id = useLive(chosen);
+    const known = useLive(v.chats.list).some((c) => c.id === id);
+    const chat = useLive(id && known ? v.chats.live(id) : none);
+    const entries = useLive(v.read(TitleAction));
+    return chat.id ? <All entries={entries} props={{ chat }} /> : null;
+  }
+
   function TopBar({ side, hasTitle, isCovered }: { side: number; hasTitle: boolean; isCovered: boolean }) {
     const top = useLive(v.read(Top));
     const actions = [...useLive(v.read(TopAction)).values()];
@@ -169,6 +180,7 @@ export default feature((v) => {
         </div>
         <div className="desk-top-main" inert={isCovered} data-tauri-drag-region>
           {hasTitle && <span className="desk-title" data-tauri-drag-region>{title ?? 'New chat'}</span>}
+          {hasTitle && <OfTitle />}
           {safe && <em role="status">Safe mode: your features do not run</em>}
           {!connected && <em>Connecting…</em>}
         </div>
@@ -314,5 +326,48 @@ export default feature((v) => {
       </div>
     );
   }
+  /** What has a key, and what the field and the chat know by themselves. */
+  const KEYS: Array<[string, string]> = [
+    ['Send', 'Enter'],
+    ['Send now, while the agent works', shortcut('↵')],
+    ['New line', 'Shift+Enter'],
+    ['Stop the answer', 'Esc'],
+    ['Commands', '/'],
+    ['Files of the project', '@'],
+    ['Run a command in the terminal', '!'],
+  ];
+  function Shortcuts() {
+    const isOpen = useLive(showsKeys);
+    const commands = [...useLive(v.read(Command)).values()];
+    const actions = [...useLive(v.read(TopAction)).values()];
+    const box = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+      if (!isOpen) return;
+      const before = document.activeElement;
+      box.current!.focus();
+      const onKey = (e: globalThis.KeyboardEvent) => {
+        if (e.key !== 'Escape') return;
+        e.preventDefault();
+        e.stopPropagation();
+        showsKeys.set(false);
+      };
+      window.addEventListener('keydown', onKey, true);
+      return () => {
+        window.removeEventListener('keydown', onKey, true);
+        if (before instanceof HTMLElement) before.focus();
+      };
+    }, [isOpen]);
+    if (!isOpen) return null;
+    const all = [...KEYS, ...[...actions, ...commands].flatMap(({ value }): Array<[string, string]> => (value.keys ? [[value.title, value.keys]] : []))];
+    return (
+      <div className="desk-keys-back" onMouseDown={(e) => e.target === e.currentTarget && showsKeys.set(false)}>
+        <div ref={box} className="desk-keys" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" tabIndex={-1}>
+          <header><h2>Keyboard shortcuts</h2><button type="button" className="desk-icon" aria-label="Close" title="Close (Esc)" onClick={() => showsKeys.set(false)}><X size={15} /></button></header>
+          <dl>{all.map(([title, keys]) => <div key={title}><dt>{title}</dt><dd><kbd>{keys}</kbd></dd></div>)}</dl>
+        </div>
+      </div>
+    );
+  }
+  v.add(OverWindow, Shortcuts);
   v.add(Root, Window);
 });

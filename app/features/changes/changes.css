@@ -30,8 +30,15 @@
 .chg-others b { color: var(--text-primary); font-weight: 550; }
 .chg-others > p > button { flex: none; padding: 0 4px; border: 0; background: none; color: var(--accent-text); font-size: var(--font-size-xs); line-height: var(--leading-xs); }
 .chg-others ul { border-top: 0; }
-.chg pre { max-height: 320px; margin: 0; padding: 6px 0; overflow: auto; border-block: 1px solid var(--border); background: var(--bg-code); font-family: var(--font-mono); font-size: var(--font-size-xs); line-height: var(--leading-xs); }
-.chg pre span { display: block; padding: 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.chg pre [data-kind='add'] { background: var(--success-bg); color: var(--success); }
-.chg pre [data-kind='remove'] { background: var(--danger-bg); color: var(--danger); }
-.chg pre [data-kind='place'] { color: var(--text-muted); }
+.chg-diff { max-height: 420px; padding: 6px 0; overflow: auto; border-block: 1px solid var(--border); background: var(--bg-code); font-family: var(--font-mono); font-size: var(--font-size-xs); line-height: var(--leading-xs); }
+.chg-line { display: flex; align-items: stretch; }
+.chg-line > code { flex: 1; min-width: 0; padding: 0 10px 0 6px; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chg-line > button { position: relative; flex: none; width: 48px; padding: 0 8px 0 0; border: 0; background: none; color: var(--text-muted); font: inherit; text-align: right; user-select: none; -webkit-user-select: none; }
+.chg-line > button > svg { position: absolute; top: 2px; right: 8px; opacity: 0; }
+.chg-line:hover > button > svg, .chg-line > button:focus-visible > svg { color: var(--accent-text); opacity: 1; }
+.chg-line:hover > button > span, .chg-line > button:focus-visible > span { opacity: 0; }
+.chg-line[data-kind='add'] { background: var(--success-bg); }
+.chg-line[data-kind='remove'] { background: var(--danger-bg); }
+.chg-line[data-kind='place'] { padding: 2px 0 2px 48px; color: var(--text-muted); }
+.chg-remark { display: block; width: calc(100% - 64px); margin: 4px 10px 4px 54px; padding: 6px 8px; box-sizing: border-box; border: 1px solid var(--accent-border); border-radius: var(--radius-sm); outline: 0; background: var(--bg-field); color: var(--text-primary); font-family: var(--font-ui); font-size: var(--font-size-sm); line-height: var(--leading-sm); resize: none; }
+.chg .chg-said { margin: 4px 10px 4px 54px; padding: 4px 8px; border-radius: var(--radius-sm); background: var(--bg-elevated); color: var(--text-primary); font-family: var(--font-ui); font-size: var(--font-size-sm); line-height: var(--leading-sm); white-space: pre-wrap; }

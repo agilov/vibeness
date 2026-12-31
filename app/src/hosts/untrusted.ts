@@ -51,7 +51,7 @@ const origin = orNull(() => ({ kind: 'page' as const }));
 const subagentState = one('running', 'waiting', 'done', 'failed', 'stopped');
 
 const summary: Read<ChatSummary> = fields({
-  id: name, folder: text(4_000), title: line, profile: name, from: origin, at: number, status: one('idle', 'working', 'asks', 'failed', 'broken'), error: orNull(line), agent: orNull(agentName), session: orNull(id),
+  id: name, folder: text(4_000), title: line, profile: name, from: origin, aside: orNull(name), isArchived: flag, at: number, status: one('idle', 'working', 'asks', 'failed', 'broken'), error: orNull(line), agent: orNull(agentName), session: orNull(id),
   subagents: list(fields({ id, parent: orNull(id), number, title: line, state: subagentState }), 500),
 });
 export const readChats: Read<ChatSummary[]> = list(summary, 10_000);
@@ -75,7 +75,11 @@ const chip = (v: unknown) =>
   : fields({ kind: one('note'), name: line, text: long })(v);
 
 const EVENTS: { [type in ChatEvent['type']]: Shape } = {
-  created: { id: name, folder: text(4_000), title: line, agent: maybe(agentName), profile: maybe(name), from: maybe(origin) },
+  created: { id: name, folder: text(4_000), title: line, agent: maybe(agentName), profile: maybe(name), from: maybe(origin), aside: maybe(name) },
+  own: {},
+  archived: { on: flag },
+  back: { to: id },
+  forth: {},
   trusted: {},
   renamed: { title: line, by: maybe(one('agent')) },
   user: { id, text: long, context: list(fields({ feature: line, text: long }), 200), chips: maybe(list(chip, 100)), call: maybe(line) },

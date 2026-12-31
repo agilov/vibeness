@@ -33,9 +33,10 @@ interface Props {
   onRename(chat: string, title: string): void;
   more: ComponentProps<typeof Menu>['more'];
   onRemove(chat: string): void;
+  onArchive(chat: string): void;
 }
 
-export function Threads({ chats, agents, marks, layout, change, chat: active, subagent, onOpen, onRename, onRemove, more }: Props) {
+export function Threads({ chats, agents, marks, layout, change, chat: active, subagent, onOpen, onRename, onRemove, onArchive, more }: Props) {
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; draft: string } | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -263,7 +264,7 @@ export function Threads({ chats, agents, marks, layout, change, chat: active, su
           document.body,
         )}
       {menu && (
-        <Menu menu={menu} setMenu={setMenu} layout={layout} change={change} onRename={rename} onNewGroup={newGroup} onRemoveChat={onRemove} more={more} onClosed={refocus} />
+        <Menu menu={menu} setMenu={setMenu} layout={layout} change={change} onRename={rename} onNewGroup={newGroup} onRemoveChat={onRemove} onArchive={onArchive} more={more} onClosed={refocus} />
       )}
     </div>
   );

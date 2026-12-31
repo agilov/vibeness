@@ -1,6 +1,7 @@
 # What the chat still needs
 
-Compared on Dec 29, 2026 with the desktop app of Claude Code and the Antigravity App 2.43, by their public documentation and changelogs only:
+Compared on Dec 29, 2026 with the desktop app of Claude Code and the Antigravity App 2.43, by their public documentation and changelogs, and on Dec 31 by a look at
+the window of Antigravity:
 [Claude](https://code.claude.com/docs/en/desktop), [Antigravity](https://antigravity.google/docs/changelog/). We take what a thing does for the user, and make it our own way: no
 code, texts, icons or pictures of theirs.
 
@@ -12,36 +13,41 @@ Queue and *Send now*, taking a queued message back, `/` commands and `@` files, 
 its progress, subagents that can be opened, permission cards above the field, changes of an answer with undo and redo, context meter and `/compact`, search in all chats,
 groups and pins, dictation, tasks proposed by an agent, going on with another agent, moving a chat to Web DevTools, chats on hosts.
 
+Since Dec 31, 2026:
+
+- **Code** in the colours of its language, in answers, diffs and files. A block is copied with one click; one of Markdown is shown as a preview, with its source one click away.
+- **Below each message**: copy, *Fork from here*, *Go back to here and change it*, and its time.
+- **Files** that an answer names open beside the chat (feature `vibeness--files`): text, Markdown, HTML, pictures, folders. The menu has add to the message, open in the
+  editor, show in Finder, copy the path. Without a file open, the panel lists what the chat has changed.
+- **Quote**: text selected in an answer, a diff, a file or the terminal becomes a chip in the message.
+- **Run** at a block of shell commands, or `!` and a command in the message field. They run in the terminal, in the folder of the chat or on its host. The block says how it
+  ended, and the agent goes on from the command, its exit code and its output (the last 20,000 characters). By a setting of the feature *Chat*, that waits in the message
+  instead. It also waits there after `Ctrl+C`, and in a chat that has not begun. What the user types into a command is taken out of it: the terminal knows which
+  keys were pressed. Where it does not, because the core has changed meanwhile, nothing is sent by itself. Web DevTools have no terminal, so there is no *Run*.
+- A chip in a message that was sent shows what is in it with a click.
+- **Side question** (`/btw`, `⌘;`, feature `vibeness--aside`): asked while the agent works, in a copy of its conversation. It can be kept as a chat.
+- **Comments on lines** of what an answer has changed. They gather in the message and go together.
+- **Find** in the chat (`⌘F`), the list of the user's messages at its left edge, *Copy the whole chat*, and how much of the work is shown (`⌃O`): in one line, with thoughts, everything.
+- `Esc` stops the answer; `⌘.` lists the shortcuts; **notifications** of the system, with a sound to choose (feature `vibeness--notify`).
+- **Archive** in the menu of a chat. Writing in it brings it back.
+
 ## 1. Every day, and small
 
-- [ ] Copy a block of code, and a block of Markdown as its source (V)
-- [ ] Copy a whole answer or an own message (A)
-- [ ] Colours of the language in blocks of code and in diffs
-- [ ] A block of Markdown shown as a preview, with its source one click away (A)
-- [ ] A path in an answer opens the file; its menu: attach, open in the editor, show in Finder, copy the path (C)
-- [ ] Select text in an answer, a diff or the terminal and quote it as a chip in the message (A)
-- [ ] `Esc` stops the answer; a list of all shortcuts (C)
-- [ ] Notification of the system when an answer is done or the agent asks, and the chat is not in view; sound can be chosen (C, A)
-- [ ] Time of a message
-- [ ] Find in this chat; jump to any question of a long chat; up to its beginning (A)
+- [ ] A click on a notification opens the chat. They come from the core through `osascript`, which cannot do that; the application would have to send them (`app/shell`)
+- [ ] A bare name of a file in the middle of a sentence is no link; only names in the font of code and links are
 
 ## 2. What changes how one works
 
-- [ ] **Run** a command from the chat in the terminal, with its output as context (V), see [ROADMAP](../ROADMAP.md)
-- [ ] **Side question** (`/btw`): asked while the agent works, knows the chat, leaves nothing in it (C, A). It can become a chat of its own (A)
-- [ ] **Fork** from any answer, in the same folder or in a copy of the repository (A)
-- [ ] **Go back** to a message: only the talk (A), or the files, too. Undo of an answer is there
-- [ ] **Comments on lines** of a diff, sent together (C, A)
-- [ ] The plan as a document that is commented on before the agent starts (A)
-- [ ] Two chats side by side, and a chat in a window of its own (C, A)
+- [ ] The plan as a document that is commented on before the agent starts (A). Until then, a part of it can be quoted
+- [ ] Two chats side by side, and a chat in a window of its own (C, A). What is on screen is one state per window (`v.app.chat`), so this begins there
 - [ ] What is left of the limits of the plan, beside the context, and what fills the context (C, A)
-- [ ] View of the chat: normal, with thoughts, everything (C)
-- [ ] Archive instead of only removing (C, A)
+- [ ] Going back to a message together with the files (A). Today the files stay, and each answer has its own Undo
+- [ ] Fork into a copy of the repository (A)
 
 ## 3. Larger
 
-- [ ] What a chat has made, in one place: changes, files, documents, links, background work (C, A)
-- [ ] Files beside the chat, to read and to edit; previews of HTML, PDF and pictures (C, A)
+- [ ] What a chat has made, in one place: links and background work, too (C, A). Files are there
+- [ ] Editing files beside the chat, and previews of PDF (C, A)
 - [ ] The dev server of the project in a browser beside the chat (C, A). Web DevTools do the other half of this
 - [ ] Background commands of an agent: see them, stop them (C, A)
 - [ ] `@` for other chats (A)
@@ -52,5 +58,6 @@ groups and pins, dictation, tasks proposed by an agent, going on with another ag
 - [ ] More than one folder in a chat (C)
 - [ ] Talking instead of only dictating (C, A)
 
-What an agent has to offer for it (fork, going back, limits, background work) differs, so each of these begins with a look at what comes through ACP
-from Claude Code, Codex and Antigravity. Where one cannot do it, the button is not there.
+What an agent has to offer for it (limits, background work) differs, so each of these begins with a look at what comes through ACP
+from Claude Code, Codex and Antigravity. Where one cannot do it, the button is not there. All three can copy a conversation (`session/fork`): `bun test/real-fork.ts <agent>` in
+`app` tries it.

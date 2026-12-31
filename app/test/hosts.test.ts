@@ -685,7 +685,7 @@ test('a host cannot put anything else into the window than texts of its chats', 
   const id = await owner.call<string>('hosts.add', { link: evil.link });
   const states = await owner.states();
   expect(Object.keys(states).filter((k) => k.startsWith(id)).sort()).toEqual([`${id}/base.agents`, `${id}/terminal.shells`]);
-  expect(states['base.chats']).toEqual([{ ...CHAT, id: `${id}~c1`, title: '<img src=x onerror=alert(1)>', folder: '/'.repeat(4_000) }]);
+  expect(states['base.chats']).toEqual([{ ...CHAT, id: `${id}~c1`, title: '<img src=x onerror=alert(1)>', folder: '/'.repeat(4_000), aside: null, isArchived: false }]);
   expect(states[`${id}/base.agents`][0].mark).toBeNull();
   expect(states['base.features'].some((f: any) => f.id === 'evil')).toBe(false);
   expect(states['base.choices']).toEqual({});

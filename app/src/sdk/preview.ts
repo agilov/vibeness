@@ -30,6 +30,8 @@ export const Top = point.list<ComponentType>('desktop.top');
 export const OverWindow = point.list<ComponentType>('desktop.over');
 /** The same in Web DevTools, such as the deck. */
 export const OverPanel = point.list<ComponentType>('panel.over');
+/** After the name of the chat that is open, such as a menu of what can be done in it. */
+export const TitleAction = point.list<ComponentType<{ chat: Chat }>>('desktop.title');
 /** In place of an empty chat, as long as it is needed, such as before the very first one. */
 export const First = point.list<{ isNeeded: Readable<boolean>; render: ComponentType; /** Somebody wants the chat now. */ skip?(): void }>('desktop.first');
 /** Above everything in the sidebar. */
@@ -40,3 +42,18 @@ export const ComposerPlace = point.list<InChat>('composer.place');
 export const BeforeSend = point.list<() => string>('composer.before-send');
 /** Asked about text that is pasted into an empty field. Whoever makes something else of it says true. */
 export const Pasted = point.list<(text: string) => boolean>('composer.pasted');
+
+/** A file that somebody has named, as seen from the folder of the chat, or its whole path. */
+export interface NamedFile {
+  path: string;
+  line?: number;
+}
+/** What becomes of files that an answer names. Without it, they are only words. */
+export const FileLinks = point.one<{
+  /** The file that is meant, or null. Whoever asks for the first time gets null, and `known` changes when there is an answer. */
+  fileOf(chat: Chat, text: string): NamedFile | null;
+  known: Readable<number>;
+  open(chat: Chat, file: NamedFile): void;
+  /** What else can be done with it, at this place of the window. */
+  menu(chat: Chat, file: NamedFile, at: { x: number; y: number }): void;
+}>('window.files');

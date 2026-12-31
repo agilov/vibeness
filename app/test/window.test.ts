@@ -344,10 +344,10 @@ test('the feed: plan, activity, diff, Markdown, pictures and subagents', async (
   await send('edit src/a.ts');
   await feed.locator('table').getByText('src/a.ts').waitFor();
   await feed.locator('pre').getByText('const a = 2;').waitFor();
-  expect(await feed.locator('.dt-diff-new').count()).toBe(0);
+  expect(await feed.locator('.feed-diff').count()).toBe(0);
   await feed.getByText('Thought & used 1 tool').click();
   await feed.locator('.dt-tool-summary').click();
-  await feed.locator('.dt-diff-new').getByText('const a = 2;').waitFor();
+  await feed.locator('.feed-diff [data-kind=add]').getByText('const a = 2;').waitFor();
   await shot(page, 'feed-diff');
   await send('run make');
   await feed.locator('.dt-activity[data-error=true]').getByText('Used 1 tool').waitFor();
