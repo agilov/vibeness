@@ -5,20 +5,12 @@ import { canMove, editGroup, find, isGroup, listOf, MAX_DEPTH, move, pin, remove
 import type { Change } from './order.ts';
 
 export interface OpenMenu {
-  /** A chat or a group; null for what the lines show. */
-  id: string | null;
-  panel: 'main' | 'move' | 'show';
+  /** A chat or a group. */
+  id: string;
+  panel: 'main' | 'move';
   left: number;
   top: number;
 }
-
-/** What a line says next to the title. */
-export interface Shown {
-  agent: boolean;
-  time: boolean;
-  folder: boolean;
-}
-const SHOWN = { agent: 'Agent', time: 'Last activity', folder: 'Folder name' };
 
 /** Keeps the menu inside the window, whatever is in it. */
 function fit(el: HTMLElement): () => void {
@@ -50,8 +42,6 @@ interface Props {
   setMenu(menu: OpenMenu | null): void;
   layout: SidebarLayout;
   change: Change;
-  shown: Shown;
-  setShown(shown: Shown): void;
   onRename(id: string): void;
   /** Around `inside`, if it is given. */
   onNewGroup(place: Place, inside?: string): void;
@@ -59,10 +49,10 @@ interface Props {
   /** Closed without a choice from outside, or with one. */
   /** What other features can do with this chat. */
   more(id: string): Array<{ key: string; title: string; about?: string; icon: ComponentType<{ size?: number }>; run(chat: string): void }>;
-  onClosed(id: string | null): void;
+  onClosed(id: string): void;
 }
 
-export function Menu({ menu, setMenu, layout, change, shown, setShown, onRename, onNewGroup, onRemoveChat, more, onClosed }: Props) {
+export function Menu({ menu, setMenu, layout, change, onRename, onNewGroup, onRemoveChat, more, onClosed }: Props) {
   const at = useRef<HTMLDivElement>(null);
   const { id, panel } = menu;
   const close = useRef(() => {});
@@ -96,18 +86,10 @@ export function Menu({ menu, setMenu, layout, change, shown, setShown, onRename,
     };
   }, [setMenu]);
 
-  const show = () =>
-    (Object.keys(SHOWN) as Array<keyof Shown>).map((key) => (
-      <button key={key} type="button" role="menuitemcheckbox" aria-checked={shown[key]} className="vn-thread-menu-item" onClick={() => setShown({ ...shown, [key]: !shown[key] })}>
-        {shown[key] ? <Check size={12} /> : <span className="vn-thread-menu-gap" />}
-        <span>{SHOWN[key]}</span>
-      </button>
-    ));
-
-  const target = id === null ? null : find(layout, id);
+  const target = find(layout, id);
 
   const moveTo = () => {
-    if (!target || id === null) return null;
+    if (!target) return null;
     const { area, item, group, index } = target;
     const groups: Array<{ item: GroupItem; depth: number }> = [];
     const walk = (items: SidebarItem[], depth: number) => items.forEach((i) => isGroup(i) && (groups.push({ item: i, depth }), walk(i.items, depth + 1)));
@@ -150,7 +132,7 @@ export function Menu({ menu, setMenu, layout, change, shown, setShown, onRename,
   };
 
   const main = () => {
-    if (!target || id === null) return null;
+    if (!target) return null;
     const { area, item } = target;
     return (
       <>
@@ -183,7 +165,7 @@ export function Menu({ menu, setMenu, layout, change, shown, setShown, onRename,
 
   return createPortal(
     <div ref={at} className="vn-thread-menu" style={{ top: menu.top, left: menu.left }} role="menu">
-      {panel === 'show' ? show() : panel === 'move' ? moveTo() : main()}
+      {panel === 'move' ? moveTo() : main()}
     </div>,
     document.body,
   );

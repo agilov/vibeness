@@ -329,8 +329,7 @@ body[data-dragging] * {
   transition: background 0.12s ease, color 0.12s ease;
 }
 
-.vn-group-action-btn:hover,
-.vn-group-action-btn[data-active='true'] {
+.vn-group-action-btn:hover {
   background: var(--bg-active);
   color: var(--text-primary);
 }
@@ -340,7 +339,7 @@ body[data-dragging] * {
   cursor: default;
 }
 
-.vn-thread-menu-item > span:not(.vn-thread-menu-gap) {
+.vn-thread-menu-item > span {
   flex: 1;
   overflow: hidden;
   text-align: left;
@@ -351,10 +350,6 @@ body[data-dragging] * {
 .vn-thread-menu-item kbd {
   color: var(--text-muted);
   font: inherit;
-}
-
-.vn-thread-menu-gap {
-  width: 12px;
 }
 
 .vn-thread-menu-line {
@@ -376,15 +371,6 @@ body[data-dragging] * {
   display: flex;
   flex-direction: column;
   gap: 1px;
-}
-
-.vn-thread-meta {
-  font-size: var(--font-size-xs);
-  line-height: var(--leading-xs);
-  color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .vn-thread-live-dot,

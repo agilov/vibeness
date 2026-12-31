@@ -1,11 +1,11 @@
-import { ChevronDown, ChevronRight, FolderPlus, ListFilter, MoreHorizontal, Trash2 } from 'lucide-react';
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type KeyboardEvent, type MouseEvent } from 'react';
+import { ChevronDown, ChevronRight, FolderPlus, MoreHorizontal, Trash2 } from 'lucide-react';
+import { Fragment, useCallback, useMemo, useRef, useState, type ComponentProps, type ComponentType, type KeyboardEvent, type MouseEvent } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { All, type AgentInfo, type ChatSummary, type Entry } from '@vibeness/sdk/window/internal';
 import { INDENT, useDrag } from './drag.ts';
 import type { Row } from './drop.ts';
 import { addGroup, chatsIn, editGroup, find, move, step, type GroupItem, type Place, type SidebarItem, type SidebarLayout } from './layout.ts';
-import { Menu, type OpenMenu, type Shown } from './menu.tsx';
+import { Menu, type OpenMenu } from './menu.tsx';
 import type { Change } from './order.ts';
 import { focusLine, Subagents } from './subagents.tsx';
 import { useUnread } from './unread.ts';
@@ -19,28 +19,6 @@ const MARKS = {
 };
 type Mark = keyof typeof MARKS;
 const SAYS: Record<ChatSummary['status'], Mark | null> = { asks: 'waiting', working: 'running', failed: 'failed', broken: 'failed', idle: null };
-
-const SHOWN_AT = 'vibeness:sidebar';
-function loadShown(): Shown {
-  let shown: Partial<Shown> | null = null;
-  try {
-    shown = JSON.parse(localStorage.getItem(SHOWN_AT) ?? '{}');
-  } catch {
-    // Nothing chosen.
-  }
-  return { agent: Boolean(shown?.agent), time: Boolean(shown?.time), folder: Boolean(shown?.folder) };
-}
-
-const lastPart = (folder: string) => folder.replace(/[\\/]+$/, '').split(/[\\/]/).at(-1) || folder;
-function shortTime(at: number): string {
-  const minutes = Math.floor(Math.max(0, Date.now() - at) / 60_000);
-  if (minutes < 1) return 'now';
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h`;
-  const days = Math.floor(hours / 24);
-  return days < 30 ? `${days}d` : `${Math.floor(days / 30)}mo`;
-}
 
 interface Props {
   chats: ChatSummary[];
@@ -58,13 +36,11 @@ interface Props {
 }
 
 export function Threads({ chats, agents, marks, layout, change, chat: active, subagent, onOpen, onRename, onRemove, more }: Props) {
-  const [shown, setShown] = useState<Shown>(loadShown);
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; draft: string } | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const refocusing = useRef(0);
-  useEffect(() => localStorage.setItem(SHOWN_AT, JSON.stringify(shown)), [shown]);
 
   const byId = useMemo(() => new Map(chats.map((c) => [c.id, c])), [chats]);
   const known = useCallback((id: string) => byId.has(id), [byId]);
@@ -119,10 +95,10 @@ export function Threads({ chats, agents, marks, layout, change, chat: active, su
     setMenu({ id, panel: 'main', ...place });
   };
   /** Below its button, which also closes it. */
-  const toggleMenu = (e: MouseEvent, id: string | null, panel: OpenMenu['panel']) => {
+  const toggleMenu = (e: MouseEvent, id: string) => {
     e.stopPropagation();
     const box = e.currentTarget.getBoundingClientRect();
-    setMenu(menu && menu.id === id ? null : { id, panel, left: box.left, top: box.bottom + 4 });
+    setMenu(menu && menu.id === id ? null : { id, panel: 'main', left: box.left, top: box.bottom + 4 });
   };
   // Pressing the button is outside the menu, and would close it before the click opens it again.
   const holdMenu = (e: MouseEvent) => e.nativeEvent.stopImmediatePropagation();
@@ -179,7 +155,6 @@ export function Threads({ chats, agents, marks, layout, change, chat: active, su
     const isRenaming = renaming?.id === row.id;
     const isActive = row.id === active && !subagent;
     const agent = chat && agentOf(chat);
-    const meta = chat ? [shown.agent && agent, shown.folder && chat.folder && lastPart(chat.folder), shown.time && shortTime(chat.at)].filter(Boolean) : [];
     return (
       <div
         className={chat ? 'vn-thread-item' : 'vn-group-item'}
@@ -225,7 +200,6 @@ export function Threads({ chats, agents, marks, layout, change, chat: active, su
               <span className="vn-thread-title" title={agent ? `${title} · ${agent}` : title} {...(chat && { role: 'button', 'aria-label': `${chat.status} ${title}` })}>
                 {title}
               </span>
-              {meta.length > 0 && <span className="vn-thread-meta">{meta.join(' · ')}</span>}
             </>
           )}
         </div>
@@ -244,7 +218,7 @@ export function Threads({ chats, agents, marks, layout, change, chat: active, su
               title={chat ? 'More options' : 'Group options'}
               tabIndex={-1}
               onMouseDown={holdMenu}
-              onClick={(e) => toggleMenu(e, row.id, 'main')}
+              onClick={(e) => toggleMenu(e, row.id)}
             >
               <MoreHorizontal size={13} />
             </button>
@@ -278,17 +252,6 @@ export function Threads({ chats, agents, marks, layout, change, chat: active, su
         <button type="button" className="vn-group-action-btn" title="New group" aria-label="New group" onClick={() => newGroup({ area: 'items', group: null, index: 0 })}>
           <FolderPlus size={13} />
         </button>
-        <button
-          type="button"
-          className="vn-group-action-btn"
-          data-active={menu?.panel === 'show' || Object.values(shown).some(Boolean)}
-          title="What the lines show"
-          aria-label="What the lines show"
-          onMouseDown={holdMenu}
-          onClick={(e) => toggleMenu(e, null, 'show')}
-        >
-          <ListFilter size={13} />
-        </button>
       </div>
       <div role="tree" aria-label="Chats" className="vn-threads-tree">{lines(areas.items)}</div>
       {mark && list.current && (
@@ -300,7 +263,7 @@ export function Threads({ chats, agents, marks, layout, change, chat: active, su
           document.body,
         )}
       {menu && (
-        <Menu menu={menu} setMenu={setMenu} layout={layout} change={change} shown={shown} setShown={setShown} onRename={rename} onNewGroup={newGroup} onRemoveChat={onRemove} more={more} onClosed={refocus} />
+        <Menu menu={menu} setMenu={setMenu} layout={layout} change={change} onRename={rename} onNewGroup={newGroup} onRemoveChat={onRemove} more={more} onClosed={refocus} />
       )}
     </div>
   );

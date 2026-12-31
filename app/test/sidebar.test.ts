@@ -622,7 +622,7 @@ test('a chat is removed here or elsewhere, and one that is needed is not', async
   await running.stop();
 }, 30_000);
 
-test('a long list scrolls while something is dragged, and the lines say more when asked', async () => {
+test('a long list scrolls while something is dragged, and its menu stays in the window', async () => {
   const running = await begin('long');
   await make(running, path.join(folder, 'long'), Array.from({ length: 40 }, (_, i) => `chat ${40 - i}`));
   const { page, problems, close } = await open(running, 500);
@@ -641,24 +641,18 @@ test('a long list scrolls while something is dragged, and the lines say more whe
   expect(menu.y + menu.height).toBeLessThanOrEqual(500);
   await page.keyboard.press('Escape');
 
-  await page.getByRole('button', { name: 'What the lines show' }).click();
-  await page.getByRole('menuitemcheckbox', { name: 'Folder name' }).click();
-  await page.getByRole('menuitemcheckbox', { name: 'Agent' }).click();
-  await page.keyboard.press('Escape');
-  await rowOf(page, 'chat 40').getByText('Custom · long').waitFor();
-  await page.reload();
-  await rowOf(page, 'chat 40').getByText('Custom · long').waitFor();
   // The colour of the agent, as soon as there are two. This one is never started.
   expect(await page.locator('[data-agent]').count()).toBe(0);
   await running.owner.call('chats.create', { folder, title: 'A title that is much too long for the line it is in', agent: 'claude.agent' });
-  await page.locator('[data-row][data-agent="claude.agent"]').getByText('Claude Code').waitFor();
+  await page.locator('[data-row][data-agent="claude.agent"]').waitFor();
   await list.evaluate((el) => el.scrollTo(0, 0));
   await page.locator('[data-row]').first().click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Move to…' }).click();
   await shot(page, 'menu');
   await page.keyboard.press('Escape');
   // The same button closes what it has opened.
-  const show = page.getByRole('button', { name: 'What the lines show' });
+  const show = page.locator('[data-row]').first().getByRole('button', { name: 'More options' });
+  await page.locator('[data-row]').first().hover();
   await show.click();
   await page.getByRole('menu').waitFor();
   await show.click();
