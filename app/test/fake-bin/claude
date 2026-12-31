@@ -6,4 +6,7 @@ case "$1 $2" in
     [ -n "$FAKE_OLD" ] && { echo 'error: unknown command'; exit 1; }
     if [ -f "$login" ]; then echo "{\"loggedIn\": true, \"email\": \"$(cat "$login")\", \"subscriptionType\": \"max\"}"; else echo '{"loggedIn": false}'; exit 1; fi ;;
   'auth login') printf 'Who are you? '; read -r who; printf %s "$who" > "$login" && echo "Hello $who" ;;
+  '-p '*)
+    # What is left of the plan, for whoever is signed in.
+    [ -f "$login" ] && read -r _ && echo '{"type":"system"}' && echo '{"type":"control_response","response":{"request_id":"usage","response":{"subscription_type":"max","rate_limits":{"five_hour":{"utilization":88,"resets_at":"2099-01-01T10:00:00+00:00"},"seven_day":{"utilization":11,"resets_at":"2099-01-05T03:00:00+00:00"},"seven_day_opus":null,"model_scoped":[{"display_name":"Fable","utilization":0,"resets_at":null}],"extra_usage":{"is_enabled":true,"monthly_limit":5000,"used_credits":1250,"currency":"USD"}}}}}' ;;
 esac

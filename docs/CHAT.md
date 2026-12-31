@@ -41,9 +41,8 @@ Since Dec 31, 2026:
 
 - [ ] The plan as a document that is commented on before the agent starts (A). Until then, a part of it can be quoted
 - [ ] Two chats side by side, and a chat in a window of its own (C, A). What is on screen is one state per window (`v.app.chat`), so this begins there
-- [ ] What is left of the limits of the plan, beside the context, and what fills the context (C, A)
+- [ ] What fills the context (C, A). What is left of the plan is there, drawn by the feature of each agent
 - [ ] Going back to a message together with the files (A). Today the files stay, and each answer has its own Undo
-- [ ] Fork into a copy of the repository (A)
 
 ## 3. Larger
 

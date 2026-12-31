@@ -28,6 +28,7 @@ export { copyText } from './copy.ts';
 export { before, draftOfMessage, withChip } from './drafts.ts';
 export { isMac } from './keys.ts';
 export { FolderField } from './folder.tsx';
+export { useAfterAnswers } from './answers.ts';
 export { keepInView, roomFor, usePopover } from './popover.ts';
 /** What the panel of Web DevTools and the script in the page say to each other. */
 export type { Dock, Picked, ShellState, ToPage, ToPanel } from '../devtools/messages.ts';
@@ -132,6 +133,11 @@ type ListOf<V> = Array<Entry<V>>;
 type MapOf<V> = Map<string, Entry<V>>;
 export type ToolPart = Extract<Part, { type: 'tool' }>;
 
+/**
+ * What is left of the plan. Every maker counts in its own way, so the feature of the agent asks and draws it: in full where the user looks at the
+ * context, and with `isShort` beside it all the time, where it should be nothing as long as there is enough. `agent`: its key.
+ */
+export const AgentUsage = made.list<{ agent: string; render: ComponentType<{ chat: Chat; isShort: boolean }> }>('composer.agent-usage');
 export const Feed = known<ComponentType<{ chat: Chat }>, Entry<ComponentType<{ chat: Chat }>> | null>(trying.Feed);
 export const Composer = known<InChat, Entry<InChat> | null>(trying.Composer);
 export const TitleAction = known<InOpenChat, ListOf<InOpenChat>>(trying.TitleAction);

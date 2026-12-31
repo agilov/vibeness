@@ -195,6 +195,9 @@ Features are the same everywhere, because habits belong to the person, and the p
   not to use it (`CLAUDE_CODE_EXECUTABLE`, `CODEX_PATH`). So a chat and a terminal have the same version. If it is too old, the chat says so.
 - **Vibeness never reads a login.** It says which folder an agent is to use and asks the agent who is signed in. The agent signs in by itself, in its own
   way, and keeps what it gets. No token is read, copied, sent to a host or moved with a chat.
+- **What is left of the plan** belongs to the feature of the agent, and nothing of it is shared, as every maker counts in its own way. It asks its program
+  (`claude`: `get_usage`, `codex app-server`: `account/rateLimits/read`, `agy usage --json`), which costs nothing and leaves no session. It draws the answer itself, in the
+  place `AgentUsage`: in full where the user looks at the context, and `isShort` beside it once there is little left. For other agents it says it in a few words (`usage` of `AgentKind`).
 - **Signing in:** the feature of an agent says how (`signIn`) and who is there (`account`). The page of features shows it for the main login of
   the profile, that of profiles for each one, and has the command typed into a shell. It knows no agent by name. Without the terminal, it shows the command.
 - What an agent offers (models, commands) is asked for before the first chat: a session is opened, nothing is said, and the process

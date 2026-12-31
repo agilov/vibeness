@@ -1,0 +1,25 @@
+.codex-usage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.codex-usage h4 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  line-height: var(--leading-sm);
+}
+
+.codex-usage small,
+.codex-little {
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-xs);
+}
+
+.codex-little {
+  margin-right: 6px;
+  white-space: nowrap;
+}

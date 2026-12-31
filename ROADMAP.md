@@ -4,8 +4,7 @@
 
 What the site was meant to say on Dec 29, 2026, and Vibeness cannot do yet. When one of these is there, the words on vibeness.app change with it.
 
-- **Clever delegation.** Today an agent hands questions and work to another one, also on a host ([docs/DELEGATION.md](docs/DELEGATION.md)). Missing: it knows what is left of the limits
-  of each, and several can work on changes at the same time, each in its own copy of the repository, without coming in each other's way.
+- **Clever delegation.** An agent hands questions and work to another one, also on a host, and knows what is left of the plan of each ([docs/DELEGATION.md](docs/DELEGATION.md)). Copies of the repository are not for Vibeness to make: an agent that needs one makes it.
 - **The chat as good as those of Claude and Antigravity.** What they have and Vibeness lacks, in order: [docs/CHAT.md](docs/CHAT.md).
 
 Smaller:
@@ -65,7 +64,7 @@ Smaller:
 - Text from other chats is data, not instructions.
 
 **What Vibeness knows about harnesses, models and hosts**
-- **Done for versions, models, efforts, modes and commands**, see `harness-info.ts`. Left: input types, limits, model facts, hosts.
+- **Done for versions, models, efforts, modes and commands**, see `harness-info.ts`. Left: input types, model facts, hosts.
 - The core collects everything a harness offers by itself and keeps it on disk: version, sign-in state, models, efforts, modes, commands, input types, limits. It answers from the cache at once. Every chat refreshes it for free; in the background the core only asks for the version, at start and every two hours, and starts a harness when that has changed or the data is a week old.
 - Only official ways: no private APIs with the harness's own sign-in. Unknown stays "unknown".
 - Warm processes are separate from the cache: start a harness when it is picked in a new chat, not all of them all the time. Checked on 2026-12-23: starting a harness spends no tokens; Claude Code and Codex leave no session, but Antigravity leaves an empty conversation each time, hence the rare refresh.
@@ -93,6 +92,5 @@ Smaller:
 
 **Known obstacles**
 - Connections to remote hosts live in the UI (`apps/desktop/src/ui/host-transport.ts`), and hosts do not know each other.
-- Only context usage is known today, not account limits.
 
 **Suggested order**: harness information in the core (useful at once: new chats switch instantly) → MCP server with a token per chat, and chats → host connections in the core → secrets (vault and approved commands, then the proxy, then SSH).

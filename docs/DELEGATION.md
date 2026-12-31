@@ -23,7 +23,8 @@ reviewer that was written for Claude Code. Only the name, the description and th
 ## What an agent is told
 
 In the description of `start`, so in every chat, and short: who there is, what each is good at in one line, and on which computers with which system. `agents` tells the
-rest at the moment it is asked: programs, folders, who is not signed in, roles, and how much may still be handed on.
+rest at the moment it is asked: programs, folders, who is not signed in, what is left of the plan of each, roles, and how much may still be handed on. What is left is said by
+the feature of that agent in its own words (`usage`), as every maker counts differently.
 
 What an agent is good at is one line per agent in the settings of the feature: **what it does well. What it can take in and make. What it cannot do.** The user changes it there.
 The first ones are of Dec 31, 2026:

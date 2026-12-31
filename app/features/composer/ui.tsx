@@ -1,7 +1,7 @@
 import { Button } from '@vibeness/ui';
 import { ArrowUp, Paperclip, Pencil, Plus, SlashSquare, Square, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
-import { AboveComposer, All, before, beginningOf, cell, CHIP, Composer, ComposerAction, ComposerCommand, ComposerFooter, ComposerMenu, ComposerPlace, draftOfMessage, feature, hostOf, isMac, isShortcut, keepInView, OF, RunInChat, Shell, shortcut, statusOf, useLive, usePopover, wordsOf, type AgentCommand, type Chat, type Draft, type Message, type NewChip } from '@vibeness/sdk/window/internal';
+import { AboveComposer, AgentUsage, All, before, beginningOf, cell, CHIP, Composer, ComposerAction, ComposerCommand, ComposerFooter, ComposerMenu, ComposerPlace, draftOfMessage, feature, hostOf, isMac, isShortcut, keepInView, OF, RunInChat, Shell, shortcut, statusOf, useLive, usePopover, wordsOf, type AgentCommand, type Chat, type Draft, type Message, type NewChip } from '@vibeness/sdk/window/internal';
 import { BeforeSend, Pasted } from '@vibeness/sdk/window/preview';
 import { Editor, type Word } from './editor.ts';
 import { readFiles } from './files.ts';
@@ -214,23 +214,28 @@ export default feature((v) => {
   function Usage({ chat }: { chat: Chat }) {
     const { ref, isOpen, setOpen, close } = usePopover();
     const commands = useCommands(chat);
-    if (!chat.usage) return null;
-    const { used, size } = chat.usage;
+    // What its maker has to say of the plan, which only the owner is told.
+    const isOwner = useLive(v.client).kind === 'owner';
+    const Plan = useLive(v.read(AgentUsage)).find(({ value }) => isOwner && value.agent === chat.agent)?.value.render;
+    if (!chat.usage && !Plan) return null;
+    const { used, size } = chat.usage ?? { used: 0, size: 1 };
     const percent = Math.min(100, Math.round((used / size) * 100));
     const short = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1_000 ? `${Math.round(n / 1_000)}k` : String(n));
     const text = `${short(used)} / ${short(size)} (${percent}%)`;
     return (
       <div className="dt-context-wrap" ref={ref}>
+        {Plan && <Plan chat={chat} isShort />}
         <button type="button" className="dt-context-bar-btn" data-tone={percent >= 90 ? 'danger' : percent >= 70 ? 'warn' : 'normal'} title={`Context: ${text}`} aria-label="Context usage" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>
           <span className="dt-context-track"><span className="dt-context-fill" style={{ width: `${percent}%` }} /></span>
         </button>
         {isOpen && (
           <div ref={keepInView} className="dt-context-popover">
             <div className="dt-context-popover-title">Context Window</div>
-            <div className="dt-context-popover-row"><span>Used</span><code>{text}</code></div>
+            <div className="dt-context-popover-row"><span>Used</span><code>{chat.usage ? text : 'Nothing yet'}</code></div>
             {commands.some((c) => c.name === 'compact') && (
               <button type="button" className="dt-context-compact-btn" onClick={() => { close(); void send({ text: '/compact', chips: [] }, chat, false); }}>Compact context (/compact)</button>
             )}
+            {Plan && <Plan chat={chat} isShort={false} />}
           </div>
         )}
       </div>

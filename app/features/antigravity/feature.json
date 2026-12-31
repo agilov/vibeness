@@ -1,1 +1,1 @@
-{ "id": "antigravity", "name": "Antigravity", "description": "The agent of Google, with your own login", "api": 1 }
+{ "id": "antigravity", "name": "Antigravity", "description": "The agent of Google, with your own login", "api": 1, "hosts": "there" }

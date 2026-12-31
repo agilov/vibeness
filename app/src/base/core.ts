@@ -777,9 +777,9 @@ export class Core {
       },
       profiles: {
         list: followed(this.profiles.list),
-        loginOf: (profile, feature) => {
+        loginOf: (profile, feature, id) => {
           const secrets = this.resolved.get(feature)?.info.settings.filter((s) => s.type === 'secret').map((s) => s.id) ?? [];
-          const login = this.loginOf(feature, profile);
+          const login = this.loginOf(feature, profile, id ?? undefined);
           return { settings: Object.fromEntries(Object.entries(login.settings).filter(([name]) => !secrets.includes(name))), get folder() { return login.folder; } };
         },
       },

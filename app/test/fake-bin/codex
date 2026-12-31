@@ -5,4 +5,6 @@ case "$1 $2" in
   'login status')
     [ -n "$FAKE_OLD" ] && { echo 'error: something else' >&2; exit 2; }
     if [ -f "$login" ]; then echo "Logged in using $(cat "$login")" >&2; else echo 'Not logged in' >&2; exit 1; fi ;;
+  'app-server ')
+    [ -f "$login" ] && read -r _ && echo '{"id":1,"result":{}}' && read -r _ && read -r _ && echo '{"id":2,"result":{"rateLimits":{"planType":"plus","credits":{"hasCredits":false,"unlimited":false,"balance":"0"}},"rateLimitsByLimitId":{"codex":{"limitName":null,"primary":{"usedPercent":30,"windowDurationMins":300,"resetsAt":4070941200},"secondary":{"usedPercent":0,"windowDurationMins":10080,"resetsAt":4070941200}}}}}' ;;
 esac

@@ -112,6 +112,46 @@ test('what cannot be found out is unknown, and not signed out', async () => {
   expect(await owner.call('agents.account', { agent: 'base.custom' })).toBeNull();
 });
 
+test('each agent says in its own way what is left of the plan, and draws it', async () => {
+  process.env.FAKE_AGY = '0';
+  writeFileSync(loginOf('claude'), 'ann@work.example');
+  writeFileSync(loginOf('codex'), 'ChatGPT');
+  const chats = Object.fromEntries(await Promise.all(['claude', 'codex', 'antigravity'].map(async (id) => [id, await owner.call<string>('chats.create', { folder: home, title: `Of ${id}`, agent: `${id}.agent` }, work)])));
+  expect(await owner.call('claude.usage', { chat: chats.claude })).toEqual({
+    plan: 'max', session: { used: 88, resetsAt: '2099-01-01T10:00:00+00:00' }, week: { used: 11, resetsAt: '2099-01-05T03:00:00+00:00' },
+    models: [{ name: 'Fable', used: 0, resetsAt: null }], extra: { used: 12.5, most: 50, currency: 'USD' },
+  });
+  // Nobody is signed in there.
+  const other = await owner.call<string>('chats.create', { folder: home, title: 'x', agent: 'claude.agent' });
+  expect(await owner.call('claude.usage', { chat: other })).toBeNull();
+  const trusted = new Remote(running.url, running.core.admit({ kind: 'project', folder: home, answers: true }));
+  for (const id of Object.keys(chats)) await expect(trusted.call(`${id}.usage`, { chat: chats[id] })).rejects.toThrow();
+
+  const { page, problems } = await open();
+  await page.keyboard.press('Escape');
+  /** The bars have a letter in them that nobody sees. */
+  const wordsIn = async (name: string) => (await page.getByRole('region', { name }).innerText()).replace(/^x$/gm, '');
+  const look = async (id: string) => {
+    await page.getByRole('button', { name: `idle Of ${id}`, exact: true }).click();
+    await page.getByRole('button', { name: 'Context usage' }).click();
+  };
+  await look('claude');
+  // Beside the context without a click, as there is little left.
+  await page.getByText('12% left', { exact: true }).waitFor();
+  const claude = page.getByRole('region', { name: 'Claude plan' });
+  await claude.getByText('Extra usage: $12.50 of $50.00').waitFor();
+  expect(await wordsIn('Claude plan')).toMatch(/Claude Max, left\s+Session \(5 hours\)\s+12%\s+Resets .+\s+Week, all models\s+89%/);
+  await shot(page, 'usage-claude');
+  await look('codex');
+  expect(await wordsIn('Codex plan')).toMatch(/Codex Plus, left\s+5 hours\s+70%\s+Resets .+\s+Week\s+100%\s*$/);
+  await shot(page, 'usage-codex');
+  await look('antigravity');
+  expect(await wordsIn('Gemini Models')).toMatch(/Week\s+49%\s+Resets .+\s+5 hours\s+100%\s*$/);
+  await shot(page, 'usage-antigravity');
+  expect(await page.getByText('% left').count()).toBe(0);
+  expect(problems).toEqual([]);
+});
+
 test('signing in from the page of features, in the login of the profile', async () => {
   const { page, problems } = await open();
   const claude = row(page, 'claude');

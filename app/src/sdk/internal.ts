@@ -22,6 +22,8 @@ export { ENDED_WITH_US } from '../base/chat.ts';
 export * from './core.ts';
 export { AWAY, hostOf, idAt, idThere } from '../hosts/ids.ts';
 export { EMPTY as NO_CHAT, replay, statusOf, wordsOf } from '../base/chat.ts';
+export { keptFor } from '../kernel/fresh.ts';
+export { talkTo } from '../platform/talk.ts';
 export { Turns } from '../base/bring.ts';
 export type { BroughtChat, BroughtSubagent, BroughtTurn } from '../base/bring.ts';
 export type { Chat, ChatSummary, JournalLine, Part } from '../base/chat.ts';
@@ -96,8 +98,8 @@ export interface CoreApi extends Omit<open.CoreApi, 'chats' | 'profiles' | 'acti
   } | null;
   profiles: {
     list: Readable<Profile[]>;
-    /** What a feature with an agent is asked with (`AgentKind`), without secrets. */
-    loginOf(profile: string, feature: string): open.LoginOf;
+    /** What a feature with an agent is asked with (`AgentKind`), without secrets. `id`: the login of a chat (`loginId`), and not the main one. */
+    loginOf(profile: string, feature: string, id?: string | null): open.LoginOf;
   };
 }
 
@@ -143,6 +145,11 @@ export interface AgentKind extends open.AgentKind {
     list(profile: open.LoginOf): Promise<KeptSession[]>;
     read(profile: open.LoginOf, id: string): Promise<Pick<BroughtChat, 'folder' | 'title' | 'at' | 'turns'> | null>;
   };
+  /**
+   * What is left of the plan of whoever is signed in, in a few words of its own, for other agents that have work to give. Asking must cost
+   * nothing. The user sees it as the feature draws it (`AgentUsage`).
+   */
+  usage?(profile: open.LoginOf): Promise<string | null>;
   /** The name of the tool, if this call is for one of Vibeness. By what the agent itself says, and not the model. */
   toolOf?(toolCall: Record<string, any>): string | null;
 }

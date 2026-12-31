@@ -1,0 +1,25 @@
+.claude-usage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.claude-usage h4 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  line-height: var(--leading-sm);
+}
+
+.claude-usage small,
+.claude-little {
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-xs);
+}
+
+.claude-little {
+  margin-right: 6px;
+  white-space: nowrap;
+}

@@ -22,7 +22,10 @@ interface Agent {
   title: string;
   /** Null: nobody knows. */
   signedIn: boolean | null;
+  /** What it says of its own plan. Null: nobody knows. */
+  usage: string | null;
 }
+type Installed = Omit<Agent, 'signedIn' | 'usage'>;
 /** A computer with agents, in its own words. */
 interface About {
   system: string;
@@ -46,6 +49,8 @@ const WAIT_MS = 40_000;
 const MOST_ANSWER = 20_000;
 const MOST_AT_ONCE = 3;
 const FRESH_MS = 5 * 60_000;
+
+const USAGE_MS = 6_000;
 
 /** A host that is there and does not answer must not hold up anything else. */
 const HOST_MS = 10_000;
@@ -89,7 +94,7 @@ export default feature((v) => {
   // ── What there is on this computer ──
 
   /** Those that are installed, and that can be held to asking before they do something. */
-  let there: Array<Omit<Agent, 'signedIn'>> = [];
+  let there: Array<Installed> = [];
   const look = async () => {
     const found = await Promise.all([...v.read(AgentKind).get().values()].map(async ({ key, feature: of, value }) => {
       if (!value.careful) return [];
@@ -102,13 +107,18 @@ export default feature((v) => {
   v.onStop(v.read(AgentKind).subscribe(() => void look()));
 
   const accounts = new Map<string, { at: number; signedIn: Promise<boolean | null> }>();
-  const isSignedIn = ({ key, feature: of }: Omit<Agent, 'signedIn'>, profile: string): Promise<boolean | null> => {
+  const isSignedIn = ({ key, feature: of }: Installed, profile: string): Promise<boolean | null> => {
     const known = accounts.get(`${profile} ${key}`);
     if (known && Date.now() - known.at < FRESH_MS) return known.signedIn;
     const asked = Promise.resolve().then(() => v.read(AgentKind).get().get(key)?.value.account?.(v.profiles.loginOf(profile, of))).then((said) => said?.signedIn ?? null, () => null);
     const signedIn = Promise.race([asked, new Promise<null>((r) => setTimeout(() => r(null), 4_000))]);
     accounts.set(`${profile} ${key}`, { at: Date.now(), signedIn });
     return signedIn;
+  };
+  /** Its feature remembers it for a moment. */
+  const usageOf = ({ key, feature: of }: Installed, profile: string): Promise<string | null> => {
+    const asked = Promise.resolve().then(() => v.read(AgentKind).get().get(key)?.value.usage?.(v.profiles.loginOf(profile, of)) ?? null).catch(() => null);
+    return Promise.race([asked, new Promise<null>((r) => setTimeout(() => r(null), USAGE_MS))]);
   };
   let own: ReturnType<typeof machine> | null = null;
   const aboutHere = async (profile: string): Promise<About> => {
@@ -118,7 +128,10 @@ export default feature((v) => {
     return {
       ...(own ??= machine()),
       folders: [...new Set([folder, ...lately])].filter((f): f is string => Boolean(f) && existsSync(f!)).slice(0, 6),
-      agents: await Promise.all(there.map(async (a) => ({ ...a, signedIn: await isSignedIn(a, profile) }))),
+      agents: await Promise.all(there.map(async (a) => {
+        const [signedIn, usage] = await Promise.all([isSignedIn(a, profile), usageOf(a, profile)]);
+        return { ...a, signedIn, usage };
+      })),
     };
   };
 
@@ -199,7 +212,7 @@ export default feature((v) => {
     if (typeof system !== 'string' || !Array.isArray(agents)) return null;
     return {
       system: word(system, 100), programs: words(programs, 30), folders: words(folders, 400),
-      agents: agents.slice(0, 20).map((a) => ({ key: word(a?.key, 100), feature: word(a?.feature, 80), title: word(a?.title, 60), signedIn: typeof a?.signedIn === 'boolean' ? a.signedIn : null })).filter((a) => a.key && a.title),
+      agents: agents.slice(0, 20).map((a) => ({ key: word(a?.key, 100), feature: word(a?.feature, 80), title: word(a?.title, 60), signedIn: typeof a?.signedIn === 'boolean' ? a.signedIn : null, usage: word(a?.usage, 400) || null })).filter((a) => a.key && a.title),
     };
   };
   const lookAt = async (host: string, profile: string): Promise<About | null> => {
@@ -243,8 +256,8 @@ export default feature((v) => {
 
   const strengths = (profile: string, of: string) => String(v.settings(profile).get()[of] ?? '').trim();
   const others = (profile: string) => strengths(profile, 'other');
-  const nameOf = (agent: Omit<Agent, 'signedIn'>, chat: Chat) => `${agent.title}${agent.key === chat.agent ? ' (like you)' : ''}`;
-  const goodAt = (agents: Array<Omit<Agent, 'signedIn'>>, chat: Chat) => {
+  const nameOf = (agent: Installed, chat: Chat) => `${agent.title}${agent.key === chat.agent ? ' (like you)' : ''}`;
+  const goodAt = (agents: Array<Installed>, chat: Chat) => {
     const all = [...new Map([...agents].reverse().map((a) => [a.key, a])).values()].reverse();
     return [...all.map((a) => `- ${nameOf(a, chat)}: ${strengths(chat.profile, a.feature) || 'nothing is noted'}`), ...(others(chat.profile) ? [`- Others: ${others(chat.profile)}`] : [])];
   };
@@ -261,14 +274,14 @@ export default feature((v) => {
       ...goodAt([...there, ...hosts.flatMap((h) => h.about.agents)], chat),
       `Where: this computer (${(own ??= machine()).system}): ${there.map((a) => a.title).join(', ') || 'none'}.`,
       ...hosts.map(({ name, about }) => `Host “${name}” (${about.system}): ${about.agents.map((a) => a.title).join(', ')}.`),
-      'Use it when the user asks for it, or when it is worth the time and the limit of the other agent. Do small things, decisions and what needs this conversation yourself. The other agent knows nothing of this conversation. It keeps what you have handed to it before in this chat. Check what matters in its answer. The user sees everything, and is asked before it runs or changes something. It is like a subagent of your own, by another maker or on another computer: what one of yours can do as well, give to yours. vibeness--delegate_agents tells more, and what is there right now.',
+      'Use it when the user asks for it, or when it is worth the time and the limit of the other agent. Do small things, decisions and what needs this conversation yourself. The other agent knows nothing of this conversation. It keeps what you have handed to it before in this chat. Check what matters in its answer. The user sees everything, and is asked before it runs or changes something. It is like a subagent of your own, by another maker or on another computer: what one of yours can do as well, give to yours. vibeness--delegate_agents tells more: what is there right now, and what is left of the plan of each. Look there before larger work, and give it to one with enough left.',
     ];
     return lines.join('\n');
   };
 
   const map = async (chat: Chat): Promise<string> => {
     const [here, ...far] = await Promise.all([aboutHere(chat.profile), ...hostsOf(chat.profile).map(async (h) => ({ ...h, about: h.isOnline ? await lookAt(h.id, chat.profile) : null }))]);
-    const agents = (all: Agent[]) => all.map((a) => `${nameOf(a, chat)}${a.signedIn === false ? ' (nobody is signed in)' : ''}`).join(', ') || 'none that can be used';
+    const agents = (all: Agent[]) => all.map((a) => `\n- ${nameOf(a, chat)}${a.signedIn === false ? ' (nobody is signed in)' : ''}${a.usage ? `. Its plan: ${a.usage}` : ''}`).join('') || 'none that can be used';
     const place = ({ system, programs }: About) => `System: ${system}\nPrograms: ${programs.join(', ') || 'none of the usual ones'}`;
     const roles = rolesOf(chat);
     const short = (about: string) => (about.length > 110 ? `${about.slice(0, 109)}…` : about);
@@ -351,7 +364,7 @@ export default feature((v) => {
     if (!found.isOnline) throw new Error(`The host ${found.name} is not connected right now`);
     return found.id;
   };
-  const agentOf = (asked: unknown, all: Array<Omit<Agent, 'signedIn'>>) => {
+  const agentOf = (asked: unknown, all: Array<Installed>) => {
     const name = String(asked ?? '').trim().toLowerCase();
     const found = all.find((a) => [a.key, a.feature, a.title].some((n) => n.toLowerCase() === name)) ?? all.find((a) => a.title.toLowerCase().split(' ')[0] === name);
     if (!found) throw new Error(`There is no agent “${String(asked ?? '')}” ${all.length > 0 ? `there. There are: ${all.map((a) => a.title).join(', ')}` : 'there, and no other'}`);

@@ -1,7 +1,9 @@
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { AgentKind, askProgram, feature, findProgram, loginIn, PromptContext, type Account, type LoginOf } from '@vibeness/sdk/internal';
+import { AgentKind, askProgram, feature, findProgram, idThere, keptFor, loginIn, PromptContext, type Account, type LoginOf } from '@vibeness/sdk/internal';
+import { askUsage } from './ask.ts';
 import { listSessions, readSession } from './sessions.ts';
+import { inWords } from './usage.ts';
 
 const { env, login } = loginIn('CLAUDE_CONFIG_DIR', '.claude', ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN']);
 async function account(profile: LoginOf): Promise<Account | null> {
@@ -19,6 +21,9 @@ async function account(profile: LoginOf): Promise<Account | null> {
   if ({ ...process.env, ...own }.ANTHROPIC_API_KEY?.trim()) return { signedIn: true, name: 'ANTHROPIC_API_KEY' };
   return status?.loggedIn === false ? { signedIn: false } : null;
 }
+
+/** The window and other agents ask often, and each time it starts a program. */
+const usage = keptFor(2 * 60_000, login.folder, (profile: LoginOf) => askUsage(env(profile)));
 
 /** What the project says to its agents. `@file` in a line of its own stands for that file. */
 const MOST_RULES = 40_000;
@@ -40,6 +45,7 @@ export default feature((v) => {
     login,
     signIn: 'claude auth login',
     account,
+    usage: (profile) => usage(profile).then((known) => known && inWords(known)),
     sessions: { list: async (profile) => listSessions(login.folder(profile)), read: async (profile, id) => readSession(login.folder(profile), id) },
     // The rules of the user and of the project may allow commands, and a page could then have them run.
     careful: { mode: 'default', meta: { claudeCode: { options: { settingSources: [] } } } },
@@ -55,6 +61,12 @@ export default feature((v) => {
       return npx ? { command: npx, args: ['-y', '@agentclientprotocol/claude-agent-acp'], env } : { missing: 'Claude Code needs Node.js here: https://nodejs.org' };
     },
   }, { name: 'agent', order: -30 });
+  v.action('usage', async ({ chat }: { chat: string }, client) => {
+    if (client.kind !== 'owner') throw new Error('Only for the owner');
+    const { profile, login: elsewhere, loginId } = await v.chats.read(idThere(chat));
+    // One that came from another core with a login of its own: nobody here has that.
+    return elsewhere === null ? usage(v.profiles.loginOf(profile, v.id, loginId)) : null;
+  });
   // Without the settings of the user and the project, it does not read the rules of the project either. They are only words, so it is told them.
   v.add(PromptContext, (chat) => {
     if (!(chat.from || chat.isGuest) || chat.agent !== 'claude.agent' || chat.session !== null) return null;

@@ -1,5 +1,8 @@
 #!/bin/sh
 # Antigravity: `FAKE_AGY` is the code with which it says whether somebody is signed in.
+if [ "$1 $2" = 'usage --json' ] && [ "$FAKE_AGY" = 0 ]; then
+  echo '{"command":{"data":{"groups":[{"name":"Gemini Models","description":"Models within this group: Gemini Neon, Gemini Carbon","buckets":[{"window":"weekly","remaining_fraction":0.4913,"reset_time":"2099-01-04T10:34:12Z"},{"window":"5h","remaining_fraction":1}]}]}}}'
+fi
 [ "$1 $2" = 'login --status' ] || exit 0
 [ "$FAKE_AGY" = 2 ] && echo 'flag provided but not defined: -status' >&2
 exit "${FAKE_AGY:-1}"

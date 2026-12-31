@@ -1,6 +1,11 @@
-import { AgentKind, askProgram, feature, findProgram } from '@vibeness/sdk/internal';
+import { AgentKind, askProgram, feature, findProgram, keptFor } from '@vibeness/sdk/internal';
+import { askUsage } from './ask.ts';
+import { inWords } from './usage.ts';
 
-export default feature((v) =>
+/** The window and other agents ask often, and each time it starts a program. There is one login for all. */
+const usage = keptFor(2 * 60_000, () => '', askUsage);
+
+export default feature((v) => {
   v.add(AgentKind, {
     // It keeps its login in the keychain of the system, so it cannot have one per profile: no `env`.
     title: 'Antigravity',
@@ -14,6 +19,7 @@ export default feature((v) =>
       if (code === null || (code !== 0 && /unknown|unrecognized|not defined|usage/i.test(out + errors))) return null;
       return { signedIn: code === 0 };
     },
+    usage: () => usage(null).then((known) => known && inWords(known)),
     careful: { mode: 'default' },
     toolOf: ({ name, rawInput, args }) => {
       const input = rawInput ?? args;
@@ -23,5 +29,9 @@ export default feature((v) =>
       const agy = findProgram('agy');
       return agy ? { command: agy, args: ['acp'] } : { missing: 'Antigravity is not installed: https://antigravity.google' };
     },
-  }, { name: 'agent', order: -10 }),
-);
+  }, { name: 'agent', order: -10 });
+  v.action('usage', (_: { chat: string }, client) => {
+    if (client.kind !== 'owner') throw new Error('Only for the owner');
+    return usage(null);
+  });
+});

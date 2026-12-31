@@ -1,5 +1,7 @@
-import { AgentKind, askProgram, feature, findProgram, loginIn, type Account, type LoginOf } from '@vibeness/sdk/internal';
+import { AgentKind, askProgram, feature, findProgram, idThere, keptFor, loginIn, type Account, type LoginOf } from '@vibeness/sdk/internal';
+import { askUsage } from './ask.ts';
 import { listSessions, readSession } from './sessions.ts';
+import { inWords } from './usage.ts';
 
 const KEYS = ['OPENAI_API_KEY', 'CODEX_API_KEY'];
 const { env, login } = loginIn('CODEX_HOME', '.codex', KEYS);
@@ -15,7 +17,10 @@ async function account(profile: LoginOf): Promise<Account | null> {
   return /not logged in/i.test(said) ? { signedIn: false } : null;
 }
 
-export default feature((v) =>
+/** The window and other agents ask often, and each time it starts a program. */
+const usage = keptFor(2 * 60_000, login.folder, (profile: LoginOf) => askUsage(env(profile)));
+
+export default feature((v) => {
   v.add(AgentKind, {
     title: 'Codex',
     mark: { color: 'var(--harness-codex)', lines: 'M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0', shape: 'M6 8a2 2 0 1 0 4 0a2 2 0 1 0-4 0' },
@@ -23,6 +28,7 @@ export default feature((v) =>
     login,
     signIn: 'codex login',
     account,
+    usage: (profile) => usage(profile).then((known) => known && inWords(known)),
     sessions: { list: async (profile) => listSessions(login.folder(profile)), read: async (profile, id) => readSession(login.folder(profile), id) },
     careful: { mode: 'read-only' },
     // The mark is of the adapter, and not of the model.
@@ -37,5 +43,11 @@ export default feature((v) =>
       const npx = findProgram('npx');
       return npx ? { command: npx, args: ['-y', '@agentclientprotocol/codex-acp'], env } : { missing: 'Codex needs Node.js here: https://nodejs.org' };
     },
-  }, { name: 'agent', order: -20 }),
-);
+  }, { name: 'agent', order: -20 });
+  v.action('usage', async ({ chat }: { chat: string }, client) => {
+    if (client.kind !== 'owner') throw new Error('Only for the owner');
+    const { profile, login: elsewhere, loginId } = await v.chats.read(idThere(chat));
+    // One that came from another core with a login of its own: nobody here has that.
+    return elsewhere === null ? usage(v.profiles.loginOf(profile, v.id, loginId)) : null;
+  });
+});

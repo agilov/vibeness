@@ -54,6 +54,19 @@ test('a question, its answer, and what the one who is asked may do', async () =>
   await stop();
 }, 30_000);
 
+test('whom it can hand work to, and what each says of its own plan', async () => {
+  const before = process.env.FAKE_AGY;
+  process.env.FAKE_AGY = '0';
+  const { say, stop } = await start('plans');
+  const { answer } = await say('tool vibeness--delegate_agents {}');
+  expect(answer).toContain('- Antigravity. Its plan: Gemini Models: week 49% left until 2099-01-04T10:34Z and 5 hours 100% left');
+  // Nobody is signed in to that one, and the own one says nothing.
+  expect(answer).toMatch(/- Claude Code \(nobody is signed in\)$/m);
+  expect(answer).toMatch(/- Custom \(like you\)$/m);
+  await stop();
+  if (before === undefined) delete process.env.FAKE_AGY; else process.env.FAKE_AGY = before;
+}, 30_000);
+
 test('an answer that comes later finds the one who has asked, unless the user has stopped it', async () => {
   const { owner, say, stop, home, guests } = await start('later');
   const { id, answer } = await say(ask('count 40 30', 'leave'));
@@ -121,8 +134,11 @@ test('on a host: what is known of it, work there, more of it, and its end', asyn
   const project = path.join(folder, 'there');
   mkdirSync(project);
   const serverHome = path.join(folder, 'server');
+  // Of the server alone: somebody is signed in to Antigravity there.
+  process.env.FAKE_AGY = '0';
   const server = new Program({ home: serverHome, release, port: await freePort(), agent, serve: { name: 'box', folder: project }, unsigned: true });
   await server.start();
+  delete process.env.FAKE_AGY;
   const home = path.join(folder, 'desk');
   const running = await startCore({ release, home, agent, hosts: true });
   const { owner, say } = running;
@@ -134,7 +150,10 @@ test('on a host: what is known of it, work there, more of it, and its end', asyn
     const answer = async (text: string) => (await say(text, id)).answer;
 
     const map = await until('the host in the map', async () => { const said = await answer('tool vibeness--delegate_agents {}'); return said.includes(project) && said; });
-    expect(map).toMatch(/This computer\nSystem: .+ cores, \d+ GB[\s\S]*Host “box”\nSystem: .+ cores, \d+ GB\nPrograms: .*[\s\S]*Agents: Custom \(like you\)/);
+    expect(map).toMatch(/This computer\nSystem: .+ cores, \d+ GB[\s\S]*Host “box”\nSystem: .+ cores, \d+ GB\nPrograms: .*[\s\S]*Agents: \n- Custom \(like you\)/);
+    // The window asks the feature of an agent where its chat is.
+    const usage = await fetch(`${running.url}/call`, { method: 'POST', headers: { 'x-token': 'owner' }, body: JSON.stringify({ action: 'antigravity.usage', args: { chat: 'x' }, host }) }).then((r) => r.json());
+    expect((usage as any).result?.[0]?.name).toBe('Gemini Models');
     // It stands in what the tool is for, too.
     expect(await answer('about vibeness--delegate_start')).toMatch(/Who is good at what:\n- Custom \(like you\): nothing is noted\n[\s\S]*Where: this computer[\s\S]*Host “box” \(.+\): Custom/);
 
