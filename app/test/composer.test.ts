@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { statusOf } from '../src/base/chat.ts';
 import { modelsOf } from '../features/choices/models.ts';
-import { AGENT, chatOf, drop, releases, Remote, startCore, temp, textOf, until } from './help.ts';
+import { AGENT, chatOf, drop, releases, Remote, startCore, temp, textOf, until, willPick } from './help.ts';
 
 const SHOTS = process.env.SHOTS;
 let folder: string;
@@ -36,12 +36,13 @@ afterAll(async () => {
   drop(folder);
 });
 
-async function open() {
+async function open(before?: () => void) {
   const page = await browser.newPage({ viewport: { width: 1200, height: 760 } });
   page.setDefaultTimeout(3_000);
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(e.message));
   page.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
+  if (before) await page.addInitScript(before);
   await page.goto(`${running.url}/#owner`);
   const field = page.getByRole('textbox', { name: 'Message' });
   await field.waitFor();
@@ -349,6 +350,41 @@ test('the folder of a new chat, and its branch', async () => {
   await page.getByRole('menuitem', { name: 'Add another folder…' }).waitFor();
   expect(await page.getByRole('menuitem').count()).toBe(1);
   await page.keyboard.press('Escape');
+  expect(problems.filter((p) => !p.includes('500'))).toEqual([]);
+  await page.close();
+});
+
+test('in the application, folders are chosen in the dialog of the system', async () => {
+  const lib = path.join(folder, 'chosen');
+  mkdirSync(lib, { recursive: true });
+  // What the shell gives every page.
+  const { page, problems, field } = await open(() => void ((window as any).__TAURI_INTERNALS__ = { invoke: async () => {} }));
+  const picker = page.getByRole('button', { name: /^Folder:/ });
+  const browse = async (name: string) => {
+    await picker.click();
+    await page.getByRole('menuitem', { name }).click();
+    await page.getByRole('menuitem', { name }).waitFor({ state: 'detached' });
+    await page.locator('[aria-label^="Folder:"][aria-busy=false]').waitFor();
+  };
+  willPick('');
+  await browse('Browse…');
+  expect(await picker.innerText()).toBe('project');
+  willPick(`${path.join(project, 'docs')}/`);
+  await browse('Browse…');
+  await page.locator('.dt-footer-folder').getByText('docs').waitFor();
+  willPick(lib);
+  await browse('Add another folder…');
+  await page.getByRole('button', { name: `Folder: ${path.join(project, 'docs')} and 1 more` }).waitFor();
+  // Without a dialog there is our own list.
+  willPick('none');
+  await browse('Browse…');
+  await page.getByLabel('Path').fill(project);
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Select src' }).click();
+  await field.fill('session');
+  await page.keyboard.press('Enter');
+  await until('the chat', async () => (await sent()).text === 'session');
+  expect(chatOf(home(), (await sent()).chat)).toMatchObject({ folder: path.join(project, 'src'), folders: [lib] });
   expect(problems.filter((p) => !p.includes('500'))).toEqual([]);
   await page.close();
 });

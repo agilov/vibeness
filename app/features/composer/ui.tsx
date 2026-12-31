@@ -99,6 +99,9 @@ export default feature((v) => {
     }, [folder]);
     return times;
   }
+  /** A browser may show the page of a computer that is somewhere else, and there nobody would see its dialog. */
+  const isApplication = '__TAURI_INTERNALS__' in globalThis;
+  const pickFolder = (at: string) => v.base.call<string | null>('folders.pick', { at });
   const listFolders = async (at: string): Promise<Listing> => {
     const { folder, parent, folders } = await v.call<Listing>('folders', { at });
     return { folder: String(folder), parent: parent && String(parent), folders: texts(folders) };
@@ -607,7 +610,7 @@ export default feature((v) => {
               <div className="vn-env-breadcrumb">
                 <All entries={places} props={{ chat }} />
                 {/* A page belongs to one project, and there is nothing to choose. */}
-                {isOwner && <><FolderPicker key={`folder ${here}`} folder={folder} recent={[...new Set([startFolder, ...chats.filter((c) => hostOf(c.id) === here).map((c) => c.folder)])].filter(Boolean).slice(0, 5)} onChoose={isWelcome ? (path) => v.app.folder.set(path) : null} others={otherFolders} onOthers={chat && works ? null : setFolders} list={listFolders} />
+                {isOwner && <><FolderPicker key={`folder ${here}`} folder={folder} recent={[...new Set([startFolder, ...chats.filter((c) => hostOf(c.id) === here).map((c) => c.folder)])].filter(Boolean).slice(0, 5)} onChoose={isWelcome ? (path) => v.app.folder.set(path) : null} others={otherFolders} onOthers={chat && works ? null : setFolders} list={listFolders} pick={here === null && isApplication ? pickFolder : null} />
                 {place?.branch && <Branch name={place.branch} />}</>}
               </div>
             </div>
