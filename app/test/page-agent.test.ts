@@ -154,7 +154,7 @@ test('a page that is loaded again while it sends is still the one that was asked
   });
   await field.fill('tool page_get_state {}');
   await field.press('Enter');
-  const answer = await until('the answer', async () => Object.values(await chats()).flatMap((c) => (c.messages[0]?.parts[0]?.type === 'text' && c.messages[0].parts[0].text === 'tool page_get_state {}' && c.messages.length === 2 && statusOf(c) === 'idle' ? [textOf(c)] : [])).at(0), 15_000);
+  const answer = await until('the answer', async () => Object.values(await chats()).flatMap((c) => (c.messages[0]?.parts[0]?.type === 'text' && c.messages[0].parts[0].text === 'tool page_get_state {}' && c.messages.length === 2 && statusOf(c) === 'idle' ? [textOf(c)] : [])).at(0), 25_000);
   expect(isCut).toBe(true);
   expect(answer).toContain('shop.html?again');
   expect(answer).toContain('In the cart');
@@ -301,9 +301,17 @@ test('a reload in between, a link, and a new core', async () => {
   await field.waitFor();
   // The dev server begins anew: another core, and the page stays.
   const config = path.join(project, 'vite.config.mjs');
+  await page.evaluate(() => void ((window as any).isBefore = true));
   utimesSync(config, new Date(), new Date());
-  await Bun.sleep(400);
-  const after = await until('the next core', () => callAs(id, 'page_get_state').then((r) => (r.isError ? null : r)), 15_000);
+  // Whoever asks meanwhile is never told that the tab is closed.
+  const said: string[] = [];
+  const after = await until('the next core', async () => {
+    const isNext = await page.evaluate(() => !(window as any).isBefore).catch(() => false);
+    const result = await callAs(id, 'page_get_state');
+    said.push(result.content[0].text);
+    return isNext && !result.isError ? result : null;
+  }, 25_000);
+  expect(said.filter((text) => / is closed|^Nobody knows/.test(text))).toEqual([]);
   expect(after.content[0].text).toContain('/shop.html');
   await field.waitFor();
   expect(await tool('click', { text: 'Home' })).toMatch(/"clicked"/);
@@ -327,7 +335,7 @@ test('what scripts of a page could try', async () => {
   const answer = await until('the answer', () => {
     const chat = chatOf(home, id);
     return statusOf(chat) === 'idle' && textOf(chat).includes('Nobody') && textOf(chat);
-  }, 15_000);
+  }, 25_000);
   expect(answer).toContain('Nobody knows from which tab this message was sent. Open tabs: ');
   expect(await good.page.getByText('In the cart: 0').isVisible()).toBe(true);
 
@@ -365,4 +373,4 @@ test('what scripts of a page could try', async () => {
   await Bun.sleep(400);
   expect(await evil.page.getByText('In the cart: 0').isVisible()).toBe(true);
   await context.close();
-}, 60_000);
+}, 90_000);

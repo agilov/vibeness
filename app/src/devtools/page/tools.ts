@@ -1,5 +1,5 @@
 import { errorsSince, logs, type Logged } from './console.ts';
-import { Cursor, standsStill } from './cursor.ts';
+import { Cursor, scrolled } from './cursor.ts';
 import { componentOf, everywhere, filesOf, htmlOf, INTO, oneLine, selectorOf, stacksOf, textOf } from './element.ts';
 import { isOurs, openModal, sleep } from './layer.ts';
 import { take } from './picture.ts';
@@ -145,21 +145,17 @@ const TOOLS: Record<string, (args: Args) => unknown> = {
   },
 
   async scroll({ direction, amount, selector, scroll_to }) {
-    const behavior = 'smooth';
     const goal = text(scroll_to);
     if (goal) {
       const target = bySelector(goal);
-      target.scrollIntoView({ behavior, block: 'center' });
-      await standsStill(() => target.getBoundingClientRect().top);
+      await scrolled((behavior) => target.scrollIntoView({ behavior, block: 'center' }), () => target.getBoundingClientRect().top);
     }
     const wanted = text(selector);
     const container = wanted ? bySelector(wanted) : (document.scrollingElement as HTMLElement);
     if (!goal) {
       const step = number(amount, Math.round(container.clientHeight * 0.75));
-      if (direction === 'top') container.scrollTo({ top: 0, behavior });
-      else if (direction === 'bottom') container.scrollTo({ top: container.scrollHeight, behavior });
-      else container.scrollBy({ top: direction === 'up' ? -step : step, behavior });
-      await standsStill(() => container.scrollTop);
+      const top = direction === 'top' ? 0 : direction === 'bottom' ? container.scrollHeight : container.scrollTop + (direction === 'up' ? -step : step);
+      await scrolled((behavior) => container.scrollTo({ top, behavior }), () => container.scrollTop);
     }
     const { scrollTop, scrollHeight, clientHeight } = container;
     return { y: Math.round(scrollTop), height: scrollHeight, visible: clientHeight, atBottom: scrollTop + clientHeight >= scrollHeight - 2 };

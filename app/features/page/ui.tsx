@@ -74,9 +74,16 @@ export default feature((v) => {
     else void v.call('tab', { ...tab, key }).catch(() => {});
   };
   // The agent works in the tab from which it was asked.
-  const claim = (message: string) => {
-    sessionStorage.removeItem(SENDING);
-    void v.call('sent', { key, message }).catch(() => {});
+  let claiming: ReturnType<typeof setTimeout> | undefined;
+  /** Until the core has heard it: the page may be loaded once more, or not be known there yet. */
+  const claim = (message: string, end = Date.now() + 15_000) => {
+    clearTimeout(claiming);
+    const sending = sessionStorage.getItem(SENDING);
+    void v.call('sent', { key, message }).then(
+      // Another one may be on its way by now.
+      () => void (sessionStorage.getItem(SENDING) === sending && sessionStorage.removeItem(SENDING)),
+      () => void (Date.now() < end && (claiming = setTimeout(() => claim(message, end), 500))),
+    );
   };
   const stopSent = v.app.sent.subscribe(() => v.app.sent.get() && claim(v.app.sent.get()!));
   // The page may be loaded again before it has heard under which name its message was taken.
@@ -87,7 +94,7 @@ export default feature((v) => {
   });
   const since = Number(sessionStorage.getItem(SENDING));
   let stopLooking = () => {};
-  if (since && Date.now() - since < 10_000) {
+  if (since && Date.now() - since < 20_000) {
     // A new chat had no name yet. In any other one, somebody else may have written at the same time.
     const own = v.app.chat.get();
     const look = () => {
@@ -151,6 +158,7 @@ export default feature((v) => {
   v.onStop(() => {
     leaveKey();
     stopSent();
+    clearTimeout(claiming);
     stopLooking();
     stopBadge();
     window.removeEventListener('message', onMessage);

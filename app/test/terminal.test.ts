@@ -61,7 +61,7 @@ async function open() {
 }
 /** What is on the screen, without the ends of lines that are only the width. */
 const rows = (page: Page) => page.locator('.xterm-rows > div').allInnerTexts().then((all) => all.map((row) => row.replaceAll('\u00a0', ' ').trimEnd()).filter(Boolean));
-const sees = (page: Page, row: string | RegExp) => until(`${row} in the terminal`, async () => (await rows(page)).some((r) => (typeof row === 'string' ? r === row : row.test(r)))).catch(async (e: Error) => {
+const sees = (page: Page, row: string | RegExp) => until(`${row} in the terminal`, async () => (await rows(page)).some((r) => (typeof row === 'string' ? r === row : row.test(r))), 15_000).catch(async (e: Error) => {
   throw new Error(`${e.message}\n${(await rows(page)).join('\n')}`);
 });
 const press = async (page: Page, text: string) => {

@@ -16,7 +16,7 @@ type Uses = Record<string, Use[]>;
  * then, it says so when it is back.
  */
 const CLAIM_WITHIN_MS = RELOAD_MS;
-const CLAIM_LATEST_MS = 15_000;
+const CLAIM_LATEST_MS = 2 * RELOAD_MS;
 /** So that a second one who says so is noticed before the first one is believed. */
 const CLAIM_RESTS_MS = 250;
 const MOST_TEXT = 60_000;
@@ -98,6 +98,7 @@ export default feature((v) => {
     const asked = askedIn(chat);
     if (!asked) return undefined;
     for (;;) {
+      tabs.stillHere();
       const use = uses.get()[chat.id]?.find((u) => u.message === asked.id);
       if (use ? Date.now() > use.at + CLAIM_RESTS_MS : Date.now() > asked.at + CLAIM_WITHIN_MS) return use?.tab;
       await sleep(30);

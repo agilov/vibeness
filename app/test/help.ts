@@ -22,7 +22,9 @@ if (process.env.NODE_ENV === 'test') process.env.PATH = `${FAKES}${path.delimite
 const PICK = (process.env.FAKE_PICK = path.join(os.tmpdir(), `vibeness-pick-${process.pid}`));
 /** What the user chooses in the dialog for folders. '' closes it, and 'none' stands for a computer without one. */
 export const willPick = (folder: string): void => writeFileSync(PICK, folder);
-process.on('exit', () => rmSync(PICK, { force: true }));
+/** The keychain of `fake-bin/security`. A suite may have one of its own. */
+const KEYS = (process.env.FAKE_KEYCHAIN ??= path.join(os.tmpdir(), `vibeness-keychain-${process.pid}`));
+process.on('exit', () => [PICK, KEYS].forEach((file) => rmSync(file, { force: true })));
 /** For tests that look at what a shell says. */
 export const PLAIN_SHELL = path.join(FAKES, 'plain-shell');
 

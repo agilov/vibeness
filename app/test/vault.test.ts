@@ -235,9 +235,12 @@ test('a secret does not get into the changes, also where the file was there and 
   await owner.call('chats.send', { chat, text: 'hello' });
   await until('the next answer', () => statusIn(home, chat) === 'idle' && chatOf(home, chat).messages.length > 3);
   expect(readFileSync(path.join(project, '.env'), 'utf8')).toBe('A=1\nTOKEN=sk-very-secret\n');
+  const ignored = () => readdirSync(home, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('/ignored.json'));
+  // Git looks at the files after the answer, and whoever ends meanwhile has not written it down.
+  await until('git to have looked', () => ignored().length > 0);
   await stop!();
   stop = null;
-  const shadows = readdirSync(home, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('/ignored.json'));
+  const shadows = ignored();
   expect(shadows.length).toBe(1);
   expect(JSON.parse(readFileSync(path.join(home, shadows[0]!), 'utf8'))).toEqual(['.env']);
   // Objects of git are packed, so git itself is asked.

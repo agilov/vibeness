@@ -22,8 +22,12 @@ export class Connection {
   private count = 0;
 
   /** `outdated`: the core has come with another window than this one. */
-  constructor(readonly base: string, readonly token: string, outdated: () => void) {
-    // Reconnects by itself, also while the core is being changed.
+  constructor(readonly base: string, readonly token: string, private readonly outdated: () => void) {
+    this.listen();
+  }
+
+  /** Reconnects by itself, also while the core is being changed. */
+  private listen(): void {
     const events = new EventSource(this.address(`/events?window=${this.window}`));
     events.onmessage = ({ data }) => {
       const message = JSON.parse(data);
@@ -31,7 +35,7 @@ export class Connection {
         // Before its features arrive: they may count on what this window does not have.
         if (message.window !== document.documentElement.dataset.window) {
           events.close();
-          return outdated();
+          return this.outdated();
         }
         this.version.set(message.version);
         this.safe.set(message.safe);
@@ -50,16 +54,18 @@ export class Connection {
     };
     events.onerror = () => {
       this.connected.set(false);
-      // A lost connection is tried again; only an answer that is not a stream closes it for good.
-      if (events.readyState === EventSource.CLOSED) void this.askWhy();
+      // A lost connection is tried again by the browser; an answer that is not a stream closes it for good. A dev server that begins anew gives
+      // one before it is ready.
+      if (events.readyState === EventSource.CLOSED) void this.askWhy().then((isRefused) => isRefused || setTimeout(() => this.listen(), 500));
     };
   }
 
   /** The stream does not tell its status. */
-  private async askWhy(): Promise<void> {
+  private async askWhy(): Promise<boolean> {
     const response = await fetch(this.address('/events')).catch(() => null);
     this.refused.set(response?.status === 403);
     void response?.body?.cancel();
+    return this.refused.get();
   }
 
   address(path: string): string {
@@ -120,10 +126,16 @@ export class Connection {
     };
   }
 
-  /** What cannot be followed now is asked for again with the next connection. */
-  private ask(part: number): void {
+  /**
+   * Right after its start, a core may not have the feature yet that tells of it. So it is asked a few times more, and then again with the next
+   * connection.
+   */
+  private ask(part: number, times = 0): void {
     const known = this.parts.get(part)!;
-    known.asked = this.call('base.follow', { window: this.window, part, name: known.name, args: known.args(), host: known.host }).catch(() => {});
+    const asked = this.call('base.follow', { window: this.window, part, name: known.name, args: known.args(), host: known.host }).catch(() => {
+      if (times < 8) setTimeout(() => this.parts.get(part)?.asked === asked && this.connected.get() && this.ask(part, times + 1), 250 * (times + 1));
+    });
+    known.asked = asked;
   }
 
   /** Followed only while somebody looks at it. */

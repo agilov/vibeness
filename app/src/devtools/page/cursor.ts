@@ -31,8 +31,7 @@ export class Cursor {
     clearTimeout(this.leaving);
     this.doing.textContent = doing;
     this.frame.dataset.here = 'true';
-    target.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
-    await standsStill(() => target.getBoundingClientRect().top + target.getBoundingClientRect().left);
+    await scrolled((behavior) => target.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior }), () => target.getBoundingClientRect().top + target.getBoundingClientRect().left);
     const box = target.getBoundingClientRect();
     const [x, y] = [Math.round(box.left + box.width / 2), Math.round(box.top + box.height / 2)];
     this.show(true);
@@ -78,8 +77,17 @@ function mouse(target: Element, names: string[], clientX: number, clientY: numbe
   }
 }
 
-/** Until a smooth scroll is over. In a tab in the background there is none. */
-export async function standsStill(where: () => number): Promise<void> {
+/**
+ * Scrolls so that it can be seen, and is there in the end. A page that is busy has not begun to scroll when it seems to stand still already, and
+ * in a tab in the background it never does.
+ */
+export async function scrolled(go: (behavior: ScrollBehavior) => void, where: () => number): Promise<void> {
+  go('smooth');
+  await standsStill(where);
+  go('instant');
+}
+
+async function standsStill(where: () => number): Promise<void> {
   let before = where();
   for (let still = 0, i = 0; still < 3 && i < 30; i++) {
     await sleep(40);

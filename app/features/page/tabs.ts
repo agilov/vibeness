@@ -34,9 +34,10 @@ export class LoadedAgain extends Error {
   }
 }
 
-/** How long a reload may take. */
-export const RELOAD_MS = 8_000;
+/** How long a reload may take. A dev server that has just begun anew is slow with the first page. */
+export const RELOAD_MS = 15_000;
 const MOST_TABS = 100;
+const CHANGED = 'Vibeness has just been changed. Try again.';
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** Of the address, only where it is: the rest may hold what is nobody else's business. */
@@ -64,6 +65,7 @@ export class Tabs {
   private readonly tabs = new Map<string, Tab>();
   private readonly calls = new Map<string, Call>();
   private readonly startedAt = Date.now();
+  private isOver = false;
 
   static nameOf(secret: unknown): string {
     if (typeof secret !== 'string' || !/^[\w-]{30,100}$/.test(secret)) throw new Error('This is no tab');
@@ -104,6 +106,7 @@ export class Tabs {
   /** The tab, or null if it does not come back. Right after a start of the core, nobody is connected yet. */
   async find(id: string): Promise<Tab | null> {
     for (;;) {
+      this.stillHere();
       const tab = this.tabs.get(id);
       if (tab && tab.gone === null) return tab;
       if (Date.now() > (tab?.gone ?? this.startedAt) + RELOAD_MS) return null;
@@ -136,7 +139,13 @@ export class Tabs {
     call.end(typeof error === 'string' ? { error: new Error(`${FROM_PAGE}${error.slice(0, 1_000)}`) } : { result });
   }
 
+  /** Whoever waits here for a tab waits in vain after a change: it comes back to the next core. */
+  stillHere(): void {
+    if (this.isOver) throw new Error(CHANGED);
+  }
+
   stop(): void {
-    for (const call of this.calls.values()) call.end({ error: new Error('Vibeness has just been changed. Try again.') });
+    this.isOver = true;
+    for (const call of this.calls.values()) call.end({ error: new Error(CHANGED) });
   }
 }
