@@ -331,32 +331,6 @@ test('a server is added by its address, and an agent goes on in a chat', async (
   expect(problems).toEqual([]);
 }, 40_000);
 
-test('this computer is reached from another one when its user turns that on', async () => {
-  const relay = relayHere();
-  stops.push(() => relay.stop());
-  const [{ owner, page, problems }, other] = [await open(), await open()];
-  await openSettings(page, 'Remote hosts');
-  await page.getByRole('region', { name: 'Relay' }).waitFor();
-  expect(await page.getByRole('region', { name: 'This computer' }).count()).toBe(0);
-  await owner.call('relay.set', { link: relay.link });
-  const card = page.getByRole('region', { name: 'This computer' });
-  await card.getByRole('switch').click();
-  await card.getByText('Reachable').waitFor();
-  await card.getByRole('button', { name: 'Let a device in' }).click();
-  const link = await card.getByLabel('Link for a device').inputValue();
-  await other.owner.call('hosts.add', { link });
-  // It is used up, so it goes, and the device is there.
-  await card.getByLabel('Link for a device').waitFor({ state: 'detached' });
-  await card.getByRole('listitem').getByText('Connected').waitFor();
-  await card.getByRole('listitem').getByRole('button', { name: /^Remove/ }).click();
-  await card.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();
-  await card.getByRole('listitem').waitFor({ state: 'detached' });
-  await page.getByRole('button', { name: 'Remove the relay' }).click();
-  await page.getByRole('alertdialog', { name: 'Remove the relay' }).getByRole('button', { name: 'Remove' }).click();
-  await card.waitFor({ state: 'detached' });
-  expect(problems).toEqual([]);
-}, 60_000);
-
 test('a relay is set up at Cloudflare with a token', async () => {
   const accounts = [{ id: 'a1', name: 'Ann' }, { id: 'b2', name: 'Work' }];
   const cloudflare = account({ accounts, subdomain: 'ann', scripts: [{ id: SCRIPT, migration_tag: 'v1' }] });

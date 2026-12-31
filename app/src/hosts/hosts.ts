@@ -286,7 +286,6 @@ export class Hosts {
   /** With a link that the server has shown. It stays only if the server lets us in. */
   async add(link: string, profile: string, name = ''): Promise<string> {
     const { mode, url, pass, node, key, secret } = readLink(link);
-    if (key === this.options.identity.seal.key) throw new Error('This is the link of this very computer. Enter it on another one');
     const address: Address = mode === 'relay' ? { mode, node, key, url: checkRelayUrl(url), pass } : { mode, node, key, url: checkUrl(url) };
     const known = this.kept.find((h) => h.address.key === key);
     const host: Kept = known

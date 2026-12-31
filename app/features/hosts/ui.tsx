@@ -1,4 +1,4 @@
-import { Badge, Button, Input, Progress, Select, Switch } from '@vibeness/ui';
+import { Badge, Button, Input, Progress, Select } from '@vibeness/ui';
 import { Laptop, Pencil, Plus, RefreshCw, Server, Trash2, Waypoints } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { AboveComposer, AgentMark, ChatMark, ComposerCommand, ComposerPlace, feature, hostOf, Menu, Page, Shell, useLive, type Account, type AgentInfo, type Chat, type ChatSummary, type HostInfo, type LoginThere, type MenuItem, type Profile } from '@vibeness/sdk/window/internal';
@@ -94,7 +94,7 @@ export default feature((v) => {
           return { login: await v.base.call<LoginThere>('agents.login', { agent: id }, host.id) };
         } catch (e) {
           const { message } = e as Error;
-          const why = /There is no agents\.login/.test(message) ? `The Vibeness on this server is an older one${host.version ? ` (${host.version})` : ''}. Which login is used can be chosen here once it is updated.` : /This is no server/.test(message) ? 'Which login is used is chosen at that computer.' : null;
+          const why = /There is no agents\.login/.test(message) ? `The Vibeness on this server is an older one${host.version ? ` (${host.version})` : ''}. Which login is used can be chosen here once it is updated.` : null;
           if (why === null) return { trouble: message };
           return { why, account: await v.base.call<Account | null>('agents.account', { agent: id }, host.id).catch(() => null) };
         }
@@ -365,58 +365,9 @@ export default feature((v) => {
         {error && <p role="alert" className="hosts-trouble">{error}.</p>}
         {asks && relay.url !== null && (
           <footer role="alertdialog" aria-label="Remove the relay">
-            <p>This computer is not reached through it any more. The relay itself goes on, and hosts that you have added stay connected.</p>
+            <p>Servers that you add from now on need another one. The relay itself goes on, and hosts that you have added stay connected.</p>
             <Button size="sm" variant="ghost" onClick={() => setAsks(false)}>Keep</Button>
             <Button size="sm" variant="destructive" onClick={() => act('relay.remove')}>Remove</Button>
-          </footer>
-        )}
-      </section>
-    );
-  }
-
-  /** The other way round: this computer is a host for others of the user. */
-  function ThisComputer() {
-    const relay = useLive(v.base.relay);
-    const devices = useLive(v.base.devices) ?? [];
-    const [link, setLink] = useState<string | null>(null);
-    const [leaving, setLeaving] = useState<string | null>(null);
-    const [error, setError] = useState<string | null>(null);
-    const count = devices.length;
-    // The link works once: whoever has come has used it.
-    useEffect(() => setLink(null), [count, relay?.isHost]);
-    if (!relay || relay.url === null) return null;
-    const act = (action: string, args = {}) => v.base.call<any>(action, args).then((said) => (setError(null), said), (e: Error) => setError(e.message));
-    const gone = devices.find((d) => d.id === leaving);
-    return (
-      <section className="ds-card hosts-card" aria-label="This computer">
-        <div className="hosts-row">
-          <span className="hosts-icon"><Laptop size={16} /></span>
-          <div>
-            <h2>This computer {relay.isHost && (relay.isReached ? <Badge variant="success">Reachable</Badge> : <Badge variant={relay.trouble ? 'warning' : 'default'}>{relay.trouble ? 'Not reachable' : 'Connecting…'}</Badge>)}</h2>
-            <p>{relay.isHost ? 'Devices that you let in work here as you do, as long as this computer is awake' : 'Work here from another computer of yours'}</p>
-          </div>
-          <Switch aria-label="Reach this computer from elsewhere" checked={relay.isHost} onCheckedChange={(on) => void act('relay.serve', { on })} />
-        </div>
-        {relay.isHost && relay.trouble && <p role="status" className="hosts-trouble">{relay.trouble}. It is tried again by itself.</p>}
-        {relay.isHost && count > 0 && (
-          <ul aria-label="Devices that may connect">
-            {devices.map((d) => (
-              <li key={d.id}>
-                <span>{d.name}</span>
-                <small>{d.online ? 'Connected' : `Last here ${new Date(d.seenAt).toLocaleString()}`}</small>
-                <Button size="sm" variant="ghost" aria-label={`Remove ${d.name}`} onClick={() => setLeaving(d.id)}>Remove</Button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {relay.isHost && link === null && !gone && <Button size="sm" variant="outline" disabled={!relay.isReached} onClick={() => void act('devices.link').then((said) => said && setLink(said.link))}><Plus size={13} /> Let a device in</Button>}
-        {relay.isHost && link !== null && <Taken label="Link for a device" text={link}>Enter it on the other computer under Settings → Remote hosts → Add → I have a link. It works once, for ten minutes. Whoever has it can run commands on this computer.</Taken>}
-        {error && <p role="alert" className="hosts-trouble">{error}.</p>}
-        {gone && (
-          <footer role="alertdialog" aria-label={`Remove ${gone.name}`}>
-            <p>{gone.name} is out at once, and needs a new link to come back.</p>
-            <Button size="sm" variant="ghost" onClick={() => setLeaving(null)}>Keep</Button>
-            <Button size="sm" variant="destructive" onClick={() => { setLeaving(null); void act('devices.revoke', { id: gone.id }); }}>Remove</Button>
           </footer>
         )}
       </section>
@@ -498,7 +449,7 @@ export default feature((v) => {
         <label>
           <span>Link of the host</span>
           <Input autoFocus placeholder="vb2:…" value={link} onChange={(e) => { setLink(e.target.value); setError(null); }} />
-          <small>A server shows one with <code>vibeness pair</code>, a computer on this page under This computer. It works once, for ten minutes.</small>
+          <small>A server shows one with <code>vibeness pair</code>. It works once, for ten minutes.</small>
         </label>
         <label>
           <span>Name (optional)</span>
@@ -535,7 +486,6 @@ export default feature((v) => {
           </div>
         )}
         <Relay addServer={isAdding ? null : () => setAdding(true)} />
-        <ThisComputer />
         <p className="hosts-note">Only add computers that are yours: whoever is let in there can run commands on it. Logins and secrets stay where they are, so agents are signed in on each host, and use the login that is there. Tasks and importing work on this computer only.</p>
       </div>
     );

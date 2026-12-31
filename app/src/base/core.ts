@@ -1,7 +1,6 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { cell, derived, type Cell, type Readable } from '../kernel/cell.ts';
@@ -255,20 +254,13 @@ export class Core {
     this.terminals = new Terminals(options.agents, (profile, login) => this.loginsOf(profile, login === undefined ? undefined : { feature: this.logins.get(login).feature, id: login }));
     const folder = path.join(options.home, 'data');
     const identity = options.hosts || options.serve ? identityIn(folder) : null;
-    this.relay = identity && new OwnRelay({ folder, identity, isServer: options.serve !== undefined, onChange: () => this.devices?.reach() });
+    this.relay = identity && new OwnRelay({ folder, identity, onChange: () => this.devices?.reach() });
     this.relayHere = options.serve ? new RelayHere(folder) : null;
     this.hosts = identity && options.hosts
       ? new Hosts({ identity, home: options.home, release: options.release, version: options.version, profiles: () => this.profiles.list.get(), isWanted: (feature) => this.worksThere(feature), onState: (host, name, value) => this.showState(`${host}/${name}`, value) })
       : null;
     this.setup = this.hosts && this.relay && new ServerSetup({ version: options.version, relay: this.relay, hosts: this.hosts });
-    this.devices = identity && this.relay
-      ? new Devices(folder, { name: os.hostname().replace(/\.local$/, ''), ...options.serve, address: options.address, isServer: options.serve !== undefined }, identity, this.relay, {
-          version: options.version, talk: TALK,
-          // A desktop gets its versions from its user alone.
-          releases: (options.serve && options.releases) || null,
-          open: (device, say) => this.openDevice(device, say),
-        })
-      : null;
+    this.devices = this.relay && identity && options.serve ? new Devices(folder, { ...options.serve, address: options.address }, identity, this.relay, { version: options.version, talk: TALK, releases: options.releases ?? null, open: (device, say) => this.openDevice(device, say) }) : null;
     this.everywhere = derived(() => {
       const there = this.hosts?.chats.get() ?? [];
       const here = this.chats.summaries.get();
@@ -969,8 +961,7 @@ export class Core {
       this.offer(null, name, {
         feature: null,
         run: (args: A, client, profile) => {
-          if (client.kind !== 'owner' || !client.device) throw new Refused(403, 'Only for a server, from the desktop of its owner');
-          if (!this.loginsThere) throw new Refused(403, 'This is no server: which login its agents use is chosen at that computer');
+          if (!this.loginsThere || client.kind !== 'owner' || !client.device) throw new Refused(403, 'Only for a server, from the desktop of its owner');
           if (!this.brought.get(client.device)?.has(profile)) throw new Refused(403, 'This server does not belong to that profile');
           if (Object.keys(args).some((key) => !takes.includes(key))) throw new Refused(400, 'Nothing else can be set from another computer');
           return run(this.loginsThere, args, profile);
@@ -1111,7 +1102,6 @@ export class Core {
       owner<{ link: string }>('relay.set', ({ link }) => relay.set(String(link)));
       owner('relay.remove', () => relay.remove());
       owner('relay.link', () => relay.link());
-      owner<{ on: boolean }>('relay.serve', ({ on }) => relay.serve(on === true));
       owner('relay.state', () => relay.state.get());
       owner<Pick<CloudflareOptions, 'token' | 'account'> & { replace?: boolean }>('relay.cloudflare', ({ token, account, replace }) =>
         relay.onCloudflare({ token: String(token).trim(), account, replace: replace === true, code: readFileSync(path.join(this.options.release, 'relay', 'worker.js'), 'utf8') }));
@@ -1134,7 +1124,6 @@ export class Core {
       owner<{ id: string }>('hosts.remove', ({ id }) => hosts.remove(id));
     }
     if (devices) {
-      this.share(null, 'base.devices', { cell: devices.state as Cell<any>, feature: null, onlyWindow: true, view: (value) => value });
       owner<{ by?: 'direct' | 'relay' }>('devices.link', ({ by }) => devices.link(by));
       owner('devices.list', () => devices.list());
       owner<{ id: string }>('devices.revoke', ({ id }) => devices.revoke(id));
@@ -1212,8 +1201,7 @@ export class Core {
         // It asks the next core, and that one answers.
         if (this.stopped) return;
         if (value?.begin && !stop) {
-          // A server has none of its own. Those of a desktop are a matter of its user.
-          if (this.options.serve) for (const profile of value.begin) this.profiles.join(profile);
+          for (const profile of value.begin) this.profiles.join(profile);
           this.brought.set(id, new Set((value.begin as Profile[]).map((p) => p.id)));
           stop = this.tellStates(client, (m) => say(m.type === 'state' ? { state: m.name, value: m.value } : { gone: m.name }));
           say({ ready: true });

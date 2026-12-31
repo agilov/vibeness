@@ -11,7 +11,6 @@ import type { LoginThere } from '../base/logins-there.ts';
 import type { Profile, Settings } from '../base/profiles.ts';
 import type { Login, Uses } from '../base/logins.ts';
 import type { VaultsInfo } from '../base/vaults.ts';
-import type { DeviceInfo } from '../hosts/devices.ts';
 import type { RelayState } from '../hosts/own-relay.ts';
 import type { HostInfo } from '../hosts/hosts.ts';
 import type { Cell, Readable } from '../kernel/cell.ts';
@@ -85,8 +84,6 @@ export interface WindowApi extends Omit<open.WindowApi, 'call' | 'chats' | 'app'
     vaults: Readable<VaultsInfo | undefined>;
     /** The way to and from other computers. */
     relay: Readable<RelayState | undefined>;
-    /** Who may reach this computer. */
-    devices: Readable<DeviceInfo[] | undefined>;
     /** Chats that are being moved to another core. They take no messages. */
     offered: Readable<string[]>;
     /** The address of a picture that was sent in a chat. */

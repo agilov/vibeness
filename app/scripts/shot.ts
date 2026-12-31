@@ -56,17 +56,9 @@ const hosts = async (core: Remote) => {
   await new Promise((r) => setTimeout(r, 2_500));
 };
 let relay: ReturnType<typeof relayHere> | null = null;
-/** With a relay, over which another computer has been here. */
 const related = async (core: Remote) => {
-  if (relay) return;
-  relay = relayHere();
+  relay ??= relayHere();
   await core.call('relay.set', { link: relay.link });
-  await core.call('relay.serve', { on: true });
-  const { link } = await core.call<{ link: string }>('devices.link');
-  const other = new Program({ home: path.join(folder, 'other'), key: publicOf(key), release, port: await freePort(), agent: AGENT });
-  servers.push(other);
-  await other.start();
-  await new Remote(other.url, other.token).call('hosts.add', { link });
 };
 /** Two accounts more, one with a long name. */
 const logins = async (core: Remote) => {
@@ -116,18 +108,11 @@ const SCREENS: Record<string, (page: Page, core: Remote) => Promise<unknown>> = 
     await hosts(core);
     await related(core);
     await settings(page, 'Remote hosts');
-    const card = page.getByRole('region', { name: 'This computer' });
-    await card.getByRole('button', { name: 'Let a device in' }).click();
-    await card.getByLabel('Link for a device').waitFor();
+    const card = page.getByRole('region', { name: 'Relay' });
+    await card.getByRole('button', { name: 'Show link' }).click();
+    await card.getByLabel('Link of the relay').waitFor();
+    await card.getByRole('button', { name: 'Remove the relay' }).click();
     await card.scrollIntoViewIfNeeded();
-  },
-  'relay-away': async (page, core) => {
-    await related(core);
-    relay!.stop();
-    await settings(page, 'Remote hosts');
-    await page.getByText('is tried again by itself').waitFor();
-    await page.getByRole('button', { name: 'Remove the relay' }).click();
-    await page.getByRole('region', { name: 'This computer' }).scrollIntoViewIfNeeded();
   },
   'hosts-add': async (page) => {
     await settings(page, 'Remote hosts');

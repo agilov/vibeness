@@ -2,7 +2,6 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { CoreApi } from '../sdk/internal.ts';
-import { cell, type Cell } from '../kernel/cell.ts';
 import { checkUrl } from './dial.ts';
 import { takeDirect, type Socket } from './direct.ts';
 import type { Identity } from './identity.ts';
@@ -76,12 +75,10 @@ const nameOf = (value: unknown) => String(value ?? '').replace(/[\p{C}]/gu, '').
 const TOO_MANY = 'Too many devices are connected';
 const NOT_ALLOWED = 'This device may not connect. Pair it anew';
 
-/** Who may come in from outside: on a server, and on a desktop whose user wants to reach it from elsewhere. */
+/** Who may come in from outside, on a server. */
 export class Devices {
   private kept: Kept = { devices: [], links: [] };
   private relay: { at: RelayAddress; served: ReturnType<typeof serveAt> } | null = null;
-  /** For the window. */
-  readonly state: Cell<DeviceInfo[]> = cell<DeviceInfo[]>([]);
   private readonly guests = new Set<Guest>();
   /** And whether it is somebody who may be here. */
   private readonly sockets = new Map<Socket, boolean>();
@@ -89,7 +86,7 @@ export class Devices {
   private readonly direct: string | null;
   private isClosed = false;
 
-  constructor(private readonly folder: string, private readonly options: ServeOptions & { address: string; isServer: boolean }, private readonly identity: Identity, private readonly own: OwnRelay, private readonly host: Host) {
+  constructor(private readonly folder: string, private readonly options: ServeOptions & { address: string }, private readonly identity: Identity, private readonly own: OwnRelay, private readonly host: Host) {
     this.file = path.join(folder, 'devices.json');
     this.direct = options.direct ? checkUrl(options.direct) : null;
   }
@@ -98,33 +95,24 @@ export class Devices {
     rmSync(this.incoming, { recursive: true, force: true });
     if (existsSync(this.file)) {
       // Whoever is in a damaged list is unknown, so nobody comes in until somebody looks at it.
-      try {
-        const kept = JSON.parse(readFileSync(this.file, 'utf8')) as Kept;
-        if (!Array.isArray(kept.devices) || !Array.isArray(kept.links)) throw new Error('not a list of devices');
-        this.kept = kept;
-      } catch (error) {
-        if (this.options.isServer) throw new Error(`${this.file} is damaged: ${error}`);
-        // Its user works at this computer, too, and must not be kept out by it.
-        const aside = `${this.file}.damaged-${Date.now()}`;
-        renameSync(this.file, aside);
-        console.error(`The list of devices is damaged and now in ${aside}: ${error}`);
-      }
+      const kept = JSON.parse(readFileSync(this.file, 'utf8')) as Kept;
+      if (!Array.isArray(kept.devices) || !Array.isArray(kept.links)) throw new Error(`${this.file} is damaged`);
+      this.kept = kept;
     }
-    this.show();
     this.reach();
   }
 
-  /** At the relay as long as others are to reach this computer there. */
+  /** At the relay as long as this server has one. */
   reach(): void {
     if (this.isClosed) return;
-    const at = this.own.asHost;
+    const at = this.own.get();
     if (this.relay?.at.url === at?.url && this.relay?.at.key === at?.key) return;
     void this.relay?.served.close();
     this.relay = at && {
       at,
       served: serveAt(at, this.identity, (pipe) => this.take(pipe), (trouble) => {
         if (this.relay?.at !== at) return;
-        if (this.options.isServer && (trouble === null || this.own.state.get().trouble !== trouble)) console.log(trouble ?? `Reached through the relay ${at.url}`);
+        if (trouble === null || this.own.state.get().trouble !== trouble) console.log(trouble ?? `Reached through the relay ${at.url}`);
         this.own.trouble(trouble);
       }),
     };
@@ -136,7 +124,6 @@ export class Devices {
 
   private save(change: Partial<Kept>): void {
     this.kept = { ...this.kept, ...change };
-    this.show();
     mkdirSync(this.folder, { recursive: true });
     writeFileSync(`${this.file}.tmp`, JSON.stringify(this.kept, null, 2), { mode: 0o600 });
     renameSync(`${this.file}.tmp`, this.file);
@@ -144,9 +131,8 @@ export class Devices {
 
   /** For one device, once, and not for long. The secret is told here and never again. */
   link(by?: 'direct' | 'relay'): { link: string; until: number } {
-    const { name, address, isServer } = this.options;
-    const relay = this.own.asHost;
-    if (!relay && !isServer) throw new Error('Nobody reaches this computer yet. Turn that on first');
+    const { name, address } = this.options;
+    const relay = this.own.get();
     if (!relay && by === 'relay') throw new Error('This server has no relay. Give it one with: relay <link>');
     const mode = by ?? (relay && !this.direct ? 'relay' : 'direct');
     const secret = randomBytes(24).toString('base64url');
@@ -155,9 +141,6 @@ export class Devices {
     return { until, link: linkText({ mode, node: this.identity.node, key: this.identity.seal.key, secret, name, ...(mode === 'relay' ? { url: relay!.url, pass: relay!.key } : { url: this.direct ?? address }) }) };
   }
 
-  private show(): void {
-    this.state.set(this.list());
-  }
   list(): DeviceInfo[] {
     const here = new Set([...this.guests].map((g) => g.device?.id));
     return this.kept.devices.map(({ key: _, ...device }) => ({ ...device, online: here.has(device.id) }));
@@ -282,7 +265,6 @@ export class Devices {
       if (!guest.device) return this.refuse(guest, NOT_ALLOWED);
       clearTimeout(guest.late);
       guest.session.trust();
-      this.show();
     }
     const say = (answer: unknown, options?: SayOptions) => {
       try {
@@ -307,8 +289,6 @@ export class Devices {
     guest.session.close();
     guest.inbox.close();
     guest.talk?.close();
-    // When this core ends, its windows are gone before its devices.
-    if (guest.device && !this.isClosed) this.show();
   }
 
   async close(): Promise<void> {

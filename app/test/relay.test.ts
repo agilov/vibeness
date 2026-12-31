@@ -179,7 +179,7 @@ test('into an account at Cloudflare: several accounts, one that is there, and a 
   const folder = temp();
   // So that nobody outside is asked.
   setNear(`https://${SCRIPT}.ann.workers.dev`, 9);
-  const own = new OwnRelay({ folder, identity: newIdentity(), isServer: false, onChange() {} });
+  const own = new OwnRelay({ folder, identity: newIdentity(), onChange() {} });
   await expect(own.onCloudflare({ ...one, fetch: account({ subdomain: 'ann' }).fetch }, 0)).rejects.toThrow('does not answer yet');
   expect(own.get()).toBeNull();
   drop(folder);

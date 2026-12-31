@@ -101,28 +101,23 @@ export function reachRelay(relay: RelayAddress, identity: Identity, again = true
 
 export interface RelayState {
   url: string | null;
-  /** Others reach this computer through it. A server always lets them, a desktop only when its user wants it. */
-  isHost: boolean;
-  /** As a host, it is there now. */
+  /** A server is there now, for those that it lets in. */
   isReached: boolean;
   /** Why it is not. */
   trouble: string | null;
 }
-interface Kept extends RelayAddress {
-  isHost: boolean;
-}
 
 /** Which relay this computer has. Hosts keep the address that they are reached at themselves, so another one here changes nothing there. */
 export class OwnRelay {
-  readonly state: Cell<RelayState> = cell<RelayState>({ url: null, isHost: false, isReached: false, trouble: null });
-  private kept: Kept | null = null;
+  readonly state: Cell<RelayState> = cell<RelayState>({ url: null, isReached: false, trouble: null });
+  private kept: RelayAddress | null = null;
 
-  constructor(private readonly options: { folder: string; identity: Identity; isServer: boolean; onChange(): void }) {
+  constructor(private readonly options: { folder: string; identity: Identity; onChange(): void }) {
     try {
       if (!existsSync(this.file)) return;
-      const { url, key, isHost } = JSON.parse(readFileSync(this.file, 'utf8')) as Kept;
+      const { url, key } = JSON.parse(readFileSync(this.file, 'utf8')) as RelayAddress;
       if (!isRelayKey(key)) throw new Error('the key is missing');
-      this.kept = { url: checkRelayUrl(url), key, isHost: isHost === true };
+      this.kept = { url: checkRelayUrl(url), key };
       this.show();
     } catch (error) {
       console.error(`${this.file} is damaged, so there is no relay: ${error}`);
@@ -133,18 +128,14 @@ export class OwnRelay {
     return path.join(this.options.folder, 'relay.json');
   }
   private show(isReached = false, trouble: string | null = null): void {
-    this.state.set({ url: this.kept?.url ?? null, isHost: this.kept?.isHost ?? false, isReached, trouble });
+    this.state.set({ url: this.kept?.url ?? null, isReached, trouble });
   }
 
   get(): RelayAddress | null {
-    return this.kept && { url: this.kept.url, key: this.kept.key };
-  }
-  /** Where this computer is to be found, or null. */
-  get asHost(): RelayAddress | null {
-    return this.kept?.isHost ? this.get() : null;
+    return this.kept;
   }
 
-  private save(kept: Kept | null): void {
+  private save(kept: RelayAddress | null): void {
     if (kept) {
       mkdirSync(this.options.folder, { recursive: true });
       writeFileSync(`${this.file}.tmp`, JSON.stringify(kept), { mode: 0o600 });
@@ -159,7 +150,7 @@ export class OwnRelay {
   async set(text: string): Promise<void> {
     const relay = readRelay(text);
     await reachRelay(relay, this.options.identity);
-    this.save({ ...relay, isHost: this.options.isServer || (this.kept?.isHost ?? false) });
+    this.save(relay);
   }
   /** A new address at Cloudflare is not known everywhere at once. */
   async onCloudflare(options: Omit<CloudflareOptions, 'key'>, withinMs = 180_000): Promise<Exclude<Put, { url: string }> | null> {
@@ -181,10 +172,6 @@ export class OwnRelay {
   link(): string {
     if (!this.kept) throw new Error('This computer has no relay');
     return relayText(this.kept);
-  }
-  serve(isHost: boolean): void {
-    if (!this.kept) throw new Error('Without a relay nobody reaches this computer. Add one first');
-    if (this.kept.isHost !== isHost) this.save({ ...this.kept, isHost });
   }
   /** Null: it is there. */
   trouble(why: string | null): void {

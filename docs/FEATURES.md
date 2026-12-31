@@ -243,7 +243,7 @@ decides, and every window follows its list with its own `sync`.
   data/logins/<id>/       what an agent keeps for one of them
   data/relay.json         the address and the key of the relay, and whether others reach this computer through it
   data/relay-here.json    only where the relay itself runs: its key and address
-  data/devices.json       who may come in from outside; put aside on a desktop when it is damaged
+  data/devices.json       who may come in from outside, on a server
   data/vaults.json        secrets of the user by name, and which profile has which vault; readable only for the user
   data/profiles/<id>/     features/ (states of this profile)  private/<feature>/ (the login that came with it)
   cache/<hash>/           features that were built here
@@ -473,8 +473,6 @@ leads there (`--direct`), through the relay of the user once it knows that (`rel
     another, even with the key of the relay.
   - The link of a relay (`vbr1:`) has its address and key. Whoever has it can use the relay, and gets into no computer.
   - Every host keeps the relay that it is reached at, and a pairing link brings it along. So a computer without a relay can use one, and another relay here changes nothing there.
-- **This computer can be a host** (`relay.serve`, off by default): what a server does for devices, a desktop does as well. They see the profiles that both have, bring none along, change no
-  settings, and do not update it. Of two computers that are hosts of each other, each searches only itself when the other one asks.
 - **Adding a server** is a matter of its address, the user and perhaps a password (Settings → Remote hosts → Add). That begins a chat with `/vibe`, and an
   agent does the rest, also the agents that the user has here, on a server that has none. It is told what is wanted and not how (`features/hosts/guide.ts`), and
   has the tools of `features/hosts`: it looks (`hosts_look`), puts Vibeness there (`hosts_install`), and connects it
@@ -533,7 +531,7 @@ chosen, because the shell has its variables.
   for profiles that this desktop has brought along. A login in a folder that was set on the server by hand is shown without its path; whoever chooses
   another one from the desktop can set it again only there.
 - **Versions:** a server from before does not know the two, so the page shows who is signed in and says that the choice comes with its update. A desktop from
-  before gets the login of the server and never asks. A desktop that is a host is no server: its user chooses its logins there, and the page says that.
+  before gets the login of the server and never asks.
 
 `bun run --cwd app real:host claude|codex` checks with real agents that the server is changed under an answer and that the memory stays.
 

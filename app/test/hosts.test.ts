@@ -420,7 +420,7 @@ test('a device does only what a desktop needs, and nothing else is to be seen on
   device.say({ begin: [] });
   await until('it is let in', () => device.heard.some((h) => h.ready));
   expect(device.heard.flatMap((h) => h.state ?? []).sort()).toEqual(['base.agents@default', 'base.chats', 'base.profiles', 'terminal.shells@default', 'vibeness--vault.requests']);
-  for (const action of ['devices.link', 'devices.list', 'devices.revoke', 'relay.set', 'relay.remove', 'relay.link', 'relay.serve', 'relay.state', 'hosts.add', 'features.set', 'features.accept', 'settings.set', 'release.use', 'core.restart', 'profiles.remove', 'profiles.add', 'base.follow'])
+  for (const action of ['devices.link', 'devices.list', 'devices.revoke', 'relay.set', 'relay.remove', 'relay.link', 'relay.state', 'hosts.add', 'features.set', 'features.accept', 'settings.set', 'release.use', 'core.restart', 'profiles.remove', 'profiles.add', 'base.follow'])
     expect((await device.ask({ call: action, action, args: { id: 'x' } })).error).toMatch(/Not from another computer|There is no hosts.add on this server/);
   // Nor does it bring anything along but the name of a profile.
   device.say({ begin: [] });
@@ -618,64 +618,6 @@ test('a computer whose clock is wrong is let in all the same', async () => {
   // From here on it knows.
   await reachRelay({ url, key }, newIdentity(), false);
 });
-
-// ── A desktop as a host ──
-
-test('a desktop is a host only when its user wants it, and gives the profiles that both have', async () => {
-  const { here, owner, isReached } = await related();
-  const other = await desk();
-  await expect(owner.call('devices.link')).rejects.toThrow('Turn that on first');
-  await owner.call('relay.serve', { on: true });
-  await isReached(owner);
-  const { link } = await owner.call<{ link: string }>('devices.link');
-  await expect(owner.call('hosts.add', { link })).rejects.toThrow();
-  const secret = await owner.call<string>('profiles.add', { name: 'Secret', folder: here.home });
-  const project = realpathSync(repository(path.join(folder, `mine-${++count}`), { 'a.ts': '' }));
-  const [mine, hidden] = await Promise.all([owner.call<string>('chats.create', { folder: project, title: 'mine' }), owner.at<string>(null, 'chats.create', { folder: project, title: 'hidden' }, { profile: secret })]);
-
-  const id = await other.owner.call<string>('hosts.add', { link });
-  await other.owner.online(id);
-  const theirs = await other.owner.call<string>('profiles.add', { name: 'Theirs', folder: other.home });
-  await other.owner.call('hosts.assign', { id, profiles: ['default', theirs] });
-  await until('the chat', async () => (await other.owner.chats()).some((c) => c.id === `${id}~${mine}`));
-  expect((await other.owner.chats()).some((c) => c.id.endsWith(hidden))).toBe(false);
-  // A device brings no profile here.
-  expect(JSON.stringify((await owner.states())['base.profiles'])).not.toContain('Theirs');
-  await other.owner.call('chats.send', { chat: `${id}~${mine}`, text: 'hello' });
-  await until('the answer', () => textOf(chatOf(here.home, mine)).length > 0);
-
-  const [device] = await owner.call<Array<{ id: string; online: boolean }>>('devices.list');
-  expect(device!.online).toBe(true);
-  for (const action of ['relay.set', 'relay.link', 'relay.serve', 'devices.link', 'vaults.set']) await expect(other.owner.at(id, action, {})).rejects.toThrow();
-  await owner.call('relay.serve', { on: false });
-  await until('it is away', async () => (await other.owner.host(id)).state !== 'online');
-  await owner.call('relay.serve', { on: true });
-  await other.owner.call('hosts.retry', { id });
-  await other.owner.online(id);
-  await owner.call('devices.revoke', { id: device!.id });
-  await until('the refusal', async () => (await other.owner.host(id)).state === 'refused');
-}, 40_000);
-
-test('two desktops that are hosts of each other find something, and the search ends', async () => {
-  const { relay, owner, isReached } = await related();
-  const other = await desk();
-  await other.owner.call('relay.set', { link: relay.link });
-  for (const who of [owner, other.owner]) {
-    await who.call('relay.serve', { on: true });
-    await isReached(who);
-  }
-  const linkOf = async (who: Desk) => (await who.call<{ link: string }>('devices.link')).link;
-  const there = await owner.call<string>('hosts.add', { link: await linkOf(other.owner) });
-  const back = await other.owner.call<string>('hosts.add', { link: await linkOf(owner) });
-  await Promise.all([owner.online(there), other.owner.online(back)]);
-  const project = realpathSync(repository(path.join(folder, `both-${++count}`), { 'a.ts': '' }));
-  const chat = await other.owner.call<string>('chats.create', { folder: project, title: 'zebra crossing' });
-  await until('the chat', async () => (await owner.chats()).some((c) => c.id === `${there}~${chat}`));
-  const found = await owner.call<Array<{ chat: string }>>('search.find', { query: 'zebra' });
-  expect(found.map((f) => f.chat)).toEqual([`${there}~${chat}`]);
-  // It is not shown again as one that the host has from here.
-  expect((await owner.chats()).filter((c) => c.id.endsWith(chat))).toHaveLength(1);
-}, 40_000);
 
 test('a relay that talks nonsense is left and tried again, and nothing falls over', async () => {
   const { relay, server, owner } = await related();
