@@ -3,6 +3,8 @@ import { Check, Code as Source, Copy, Eye, Play } from 'lucide-react';
 import { createContext, memo, useContext, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import remarkParse from 'remark-parse';
+import { unified } from 'unified';
 import { remarkColors } from '../../../packages/ui/src/colors.ts';
 import { copyText } from '../sdk/copy.ts';
 import { isShell, languageOf, linesOf, tokensOf, type Token } from './syntax.ts';
@@ -116,6 +118,26 @@ function Link({ href = '', children }: { href?: string; children?: ReactNode }) 
     // Then it is meant as it stands there.
   }
   return <FileLink text={path}>{children}</FileLink>;
+}
+
+/** Its paragraphs, headings, blocks and points of lists, each as Markdown of its own, for whoever wants to say something about one of them. */
+export function piecesOf(text: string): string[] {
+  const pieces: string[] = [];
+  for (const node of unified().use(remarkParse).use(remarkGfm).parse(text).children) {
+    for (const { position } of node.type === 'list' ? node.children : [node]) {
+      const from = position!.start.offset!;
+      // A point that stands further in takes what is below it along, which would else be code.
+      const inset = ' '.repeat(position!.start.column - 1);
+      const piece = text.slice(from, position!.end.offset!).trimEnd();
+      if (!piece) continue;
+      // Some write a list without the signs of one: a sentence in each line, or something that begins anew in each. Words that only go on in
+      // the next line rarely begin with a capital every time.
+      const lines = node.type === 'paragraph' ? piece.split('\n') : [];
+      if ((lines.length > 1 && lines.every((line) => /[.;:!?][*_`)]*\s*$/.test(line))) || (lines.length > 2 && lines.every((line) => /^[*_`]*[\p{Lu}\p{N}]/u.test(line)))) pieces.push(...lines.map((line) => line.trim()));
+      else pieces.push(inset ? piece.replaceAll(`\n${inset}`, '\n') : piece);
+    }
+  }
+  return pieces;
 }
 
 const plugins = [remarkGfm, remarkColors];

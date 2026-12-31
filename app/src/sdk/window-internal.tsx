@@ -185,6 +185,20 @@ type Runs = {
   hear?(command: string): Promise<Ran | null>;
 };
 /** Runs commands in the terminal for a chat, and has its agent go on from what came of it. Without a chat, that waits in the message. */
+/** A plan that waits for the user. */
+export interface PlanToReview {
+  chat: string;
+  /** Markdown. */
+  text: string;
+  title: string;
+  /** What the user can say to it, besides comments. */
+  answers: Array<{ name: string; kind?: 'allow' | 'always' | 'reject'; run(): unknown }>;
+  /** Brings the comments to the agent, in words that it understands. */
+  onComments(message: string): Promise<unknown>;
+  children?: React.ReactNode;
+}
+/** Draws a plan as a document that can be commented on. For features of agents that hand over a plan in a way of their own. */
+export const PlanReview = made.one<ComponentType<PlanToReview>>('feed.plan-review');
 export const RunInChat = made.one<(chat: string | null, commands: string) => Promise<void>>('feed.run');
 export const Shell = known<Runs, Entry<Runs> | null>(open.Shell);
 export const Log = known<Adds<typeof open.Log>, Entry<Adds<typeof open.Log>> | null>(open.Log);

@@ -1,5 +1,7 @@
-import { AgentKind, askProgram, feature, findProgram, keptFor } from '@vibeness/sdk/internal';
+import { readFile, realpath } from 'node:fs/promises';
+import { AgentKind, askProgram, feature, findProgram, idThere, keptFor } from '@vibeness/sdk/internal';
 import { askUsage } from './ask.ts';
+import { BRAIN, waitingPlan } from './plan.ts';
 import { inWords } from './usage.ts';
 
 /** The window and other agents ask often, and each time it starts a program. There is one login for all. */
@@ -33,5 +35,15 @@ export default feature((v) => {
   v.action('usage', (_: { chat: string }, client) => {
     if (client.kind !== 'owner') throw new Error('Only for the owner');
     return usage(null);
+  });
+  /** The document that waits for the user in this chat, as it is now: the agent says only what it has changed in it. */
+  v.action('plan', async ({ chat }: { chat: string }, client) => {
+    if (client.kind !== 'owner') throw new Error('Only for the owner');
+    const plan = waitingPlan(await v.chats.read(idThere(chat)));
+    if (!plan) return null;
+    // The path comes from the agent, so only what is really among its documents is read.
+    const file = await realpath(plan.file);
+    if (!BRAIN.test(file)) throw new Error('This is not a document of Antigravity');
+    return (await readFile(file, 'utf8')).slice(0, 200_000);
   });
 });

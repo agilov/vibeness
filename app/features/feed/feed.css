@@ -1008,3 +1008,28 @@ button.dt-image-chip:hover {
 .feed-menu-title { display: flex; justify-content: space-between; padding: 8px 8px 2px; color: var(--text-muted); font-size: var(--font-size-xs); line-height: var(--leading-xs); }
 .feed-note { cursor: pointer; }
 .feed-note-text { align-self: stretch; max-height: 320px; margin: 0; padding: 10px 14px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-code); color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--font-size-sm); line-height: var(--leading-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* A plan that waits for the user */
+.feed-plan { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-surface); }
+.feed-plan:not(.feed-asks > *) { margin-bottom: 8px; }
+.feed-plan > header { display: flex; align-items: center; gap: 6px; color: var(--text-primary); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.feed-plan > header svg { flex: none; color: var(--accent); }
+.feed-plan > header span { margin-left: auto; color: var(--text-secondary); font-size: var(--font-size-xs); line-height: var(--leading-xs); }
+.feed-plan > footer { display: flex; flex-wrap: wrap; gap: 6px; }
+.feed-plan-text { max-height: min(560px, 52vh); margin: 0 -12px; padding: 0 12px; overflow-y: auto; }
+.feed-plan-piece { position: relative; padding: 4px 30px 4px 10px; border-left: 2px solid transparent; border-radius: var(--radius-xs); }
+.feed-plan-piece:hover, .feed-plan-piece:focus-within { background: var(--bg-elevated); }
+.feed-plan-piece[data-new] { border-left-color: var(--success); }
+.feed-plan-piece[data-commented] { border-left-color: var(--accent); }
+.feed-plan-piece > .code-button { position: absolute; top: 4px; right: 4px; opacity: 0; }
+.feed-plan-piece:hover > .code-button, .feed-plan-piece > .code-button:focus-visible, .feed-plan-piece[data-commented] > .code-button { opacity: 1; }
+@media (hover: none) { .feed-plan-piece > .code-button { opacity: 1; } }
+.feed-plan-said .dt-markdown > :first-child { margin-top: 0; }
+.feed-plan-said .dt-markdown > :last-child { margin-bottom: 0; }
+.feed-plan-comment { display: flex; align-items: flex-start; gap: 2px; margin: 4px 0; padding: 6px 6px 6px 10px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent) 12%, var(--bg-surface)); }
+.feed-plan-comment p { flex: 1; min-width: 0; margin: 0; color: var(--text-primary); font-size: var(--font-size-sm); line-height: var(--leading-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+.feed-plan-comment q { display: block; margin-bottom: 2px; color: var(--text-secondary); }
+.feed-plan-field { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin: 4px 0; }
+.feed-plan-field textarea { flex: 1 0 100%; min-width: 0; padding: 6px 8px; resize: vertical; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); outline: 0; background: var(--bg-canvas); color: var(--text-primary); font: inherit; font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.feed-plan-field textarea:focus { border-color: var(--accent); }
+.feed-plan-note { margin: 0; color: var(--text-secondary); font-size: var(--font-size-xs); line-height: var(--leading-xs); }

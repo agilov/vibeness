@@ -98,7 +98,7 @@ for (const [name, kind] of [['webkit', webkit], ['chromium', chromium]] as const
     const ask = async (words: string) => {
       await field.fill(words);
       await field.press('Enter');
-      await card.waitFor();
+      await card.or(page.locator('.feed-plan')).waitFor();
     };
     const lines = () => card.locator('.feed-ask-change pre > span').evaluateAll((all) => all.map((e) => `${(e as HTMLElement).dataset.kind ?? ''}:${e.textContent}`));
     await ask(`permit codex ${path.join(project(), 'src/cart.ts')}`);
@@ -122,11 +122,12 @@ for (const [name, kind] of [['webkit', webkit], ['chromium', chromium]] as const
     await page.getByText('You said yes').waitFor();
 
     await ask('permit plan');
-    await card.getByRole('heading', { name: 'The plan' }).waitFor();
-    expect(await card.getByRole('listitem').allInnerTexts()).toEqual(['Look', 'Change']);
+    const plan = page.getByRole('region', { name: 'Approve Plan' });
+    await plan.getByRole('heading', { name: 'The plan' }).waitFor();
+    expect(await plan.getByRole('listitem').allInnerTexts()).toEqual(['Look', 'Change']);
     await shot('plan');
-    await card.getByRole('button', { name: 'Deny' }).click();
-    await card.waitFor({ state: 'detached' });
+    await plan.getByRole('button', { name: 'Deny' }).click();
+    await plan.waitFor({ state: 'detached' });
     await until('the end', () => chatOf(home(), id).run?.working === false);
 
     await ask('permit command');

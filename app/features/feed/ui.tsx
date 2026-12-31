@@ -2,13 +2,14 @@ import { MarkdownFor, type MarkdownActions, type RunState } from '@vibeness/mark
 import { ArrowDown, ArrowLeft, Check, Copy, MoreHorizontal, Search } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@vibeness/ui';
-import { AboveComposer, All, before as goesBefore, cell, Command, copyText, draftOfMessage, feature, Feed, FileLinks, isActive, isMac, isShortcut, keepInView, MessageFooter, RunInChat, Shell, shortcut, statusOf, TitleAction, ToolLook, useLive, usePopover, withChip, wordsOf, type Chat, type Message, type Subagent, type ToolCall } from '@vibeness/sdk/window/internal';
+import { AboveComposer, All, before as goesBefore, cell, Command, copyText, draftOfMessage, feature, Feed, FileLinks, isActive, isMac, isShortcut, keepInView, MessageFooter, PlanReview, RunInChat, Shell, shortcut, statusOf, TitleAction, ToolLook, useLive, usePopover, withChip, wordsOf, type Ask, type Chat, type Message, type Subagent, type ToolCall } from '@vibeness/sdk/window/internal';
 import { OverPanel, OverWindow } from '@vibeness/sdk/window/preview';
 import { AskCard, AskFrame } from './asks.tsx';
 import { Lightbox, type Picture } from './lightbox.tsx';
 import { Find } from './find.tsx';
 import { Busy, MessageView, type Looks, type View as Shows } from './message.tsx';
 import { Questions } from './questions.tsx';
+import { planReview } from './plan.tsx';
 import { Quote, quoteOf } from './quote.tsx';
 import './feed.css';
 
@@ -334,6 +335,14 @@ export default feature((v) => {
     );
   }
 
+  const Plan = planReview(v);
+  const answer = (chat: string, rpc: Ask['rpc'], option: string | null) => v.base.call('chats.answer', { chat, rpc, option });
+  /** The message waits until the agent has heard the no, and it goes on from there. */
+  const comment = async (chat: string, { rpc, options }: Ask, text: string) => {
+    v.app.sent.set(await v.base.call<string>('chats.send', { chat, text }));
+    await answer(chat, rpc, options.find((o) => o.kind?.startsWith('reject'))?.id ?? null);
+  };
+
   function Asks({ chat }: { chat: Chat | null }) {
     const client = useLive(v.client);
     if (!chat || chat.asks.length === 0) return null;
@@ -341,7 +350,7 @@ export default feature((v) => {
     return (
       <div className="feed-asks">
         {inFrame && client.askAt && <AskFrame key={chat.id} at={client.askAt} chat={chat.id} />}
-        {!inFrame && chat.asks.map((ask) => <AskCard key={ask.rpc} ask={ask} chat={chat} onAnswer={(option) => void v.base.call('chats.answer', { chat: chat.id, rpc: ask.rpc, option })} />)}
+        {!inFrame && chat.asks.map((ask) => <AskCard key={ask.rpc} ask={ask} chat={chat} Plan={Plan} onAnswer={(option) => answer(chat.id, ask.rpc, option)} onComments={(text) => comment(chat.id, ask, text)} />)}
       </div>
     );
   }
@@ -406,6 +415,7 @@ export default feature((v) => {
   v.add(Command, { title: 'Find in this chat', keys: shortcut('f'), run: find }, { name: 'find' });
   v.add(Command, { title: 'Show more or less of the work', keys: VIEW_KEYS, run: nextView }, { name: 'view' });
   v.add(RunInChat, run);
+  v.add(PlanReview, Plan);
   v.add(TitleAction, ChatMenu);
   v.add(OverWindow, QuoteHere);
   v.add(OverPanel, QuoteHere);

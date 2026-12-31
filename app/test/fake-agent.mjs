@@ -3,6 +3,7 @@
  * `count <n> <ms>`, `ask`, `title <words>` (names the chat), `tool <name> <json>`, `context`, `remember`,
  * `storm <n>`, `env <name>…`, `crash`, `wants <tool>` (asks for a tool of Vibeness), `plan`, `edit <path>`, `run <command>`,
   * `codex <server> <tool>` (asks as Codex does),
+ * `propose` (a plan that waits for a yes, and is changed after comments), `document <path>` (a plan as Antigravity writes it),
  * `permit codex|edit|plan|command <path>` (asks as Codex or Claude Code does, before it does nothing),
  * `write <path> <text>` (really does, and says which file), `shell <path> <text>` (does it with a command), `look` (at the picture that was sent), `team` (two subagents, the second asks), `args`, `show <markdown>` (says it, `\n` is a new line), `think <words>`, `cwd`, `about <tool>` (its description), `leave <tool> <json>` (calls it and does not wait for the answer); anything else is repeated.
  *
@@ -139,6 +140,16 @@ async function turn(sessionId, prompt) {
       ...(option('asks') === 'agy' ? { name: 'call_mcp_tool', rawInput: { ServerName: rest[1] ?? 'vibeness', ToolName: rest[0] } } : { _meta: { claudeCode: { toolName: `mcp__${rest[1] ?? 'vibeness'}__${rest[0]}` } } }),
     });
     write(`You said ${outcome.optionId ?? 'nothing'}`);
+  } else if (word === 'propose' || text.startsWith('My comments on the plan:')) {
+    // As Claude Code and Codex: they ask, and after a no they wait for what is wrong.
+    const plan = `# The plan\n\n1. Look at [the shop](/elsewhere/shop.js)\n2. ${word === 'propose' ? 'Change it' : 'Change it with care'}\n\n\`\`\`sh\nnpm test\n\`\`\`\n`;
+    const { optionId } = await askFor(sessionId, { toolCallId: `t${prompts}`, title: 'Approve Plan', kind: 'switch_mode', rawInput: { plan, planFilePath: '/plans/one.md' } });
+    write(optionId === 'no' ? 'Then not.' : 'I begin.');
+  } else if (word === 'document') {
+    // As Antigravity: a file that waits for the user, and the answer is over.
+    writeFileSync(rest[0], `# The document\n\n- First ${rest[1] ?? 'thing'}\n- Second thing\n`);
+    update(sessionId, { sessionUpdate: 'tool_call', toolCallId: `t${prompts}`, title: 'Write implementation_plan.md', name: 'write_file', kind: 'edit', status: 'completed', rawInput: { Path: rest[0], ArtifactMetadata: { RequestFeedback: true, UserFacing: true } } });
+    write('I have written a plan.');
   } else if (word === 'permit') {
     const toolCallId = `t${prompts}`;
     const [how, file] = rest;

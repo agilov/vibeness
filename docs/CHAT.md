@@ -19,6 +19,7 @@ Since Dec 31, 2026:
 - **Below each message**: copy, *Fork from here*, *Go back to here and change it*, and its time.
 - **Files** that an answer names open beside the chat (feature `vibeness--files`): text, Markdown, HTML, pictures, folders. The menu has add to the message, open in the
   editor, show in Finder, copy the path. Without a file open, the panel lists what the chat has changed.
+- **A plan** that waits for the user is a document: each point of it can be commented on, all comments go to the agent at once, and the next plan shows what is new in it.
 - **Quote**: text selected in an answer, a diff, a file or the terminal becomes a chip in the message.
 - **Run** at a block of shell commands, or `!` and a command in the message field. They run in the terminal, in the folder of the chat or on its host. The block says how it
   ended, and the agent goes on from the command, its exit code and its output (the last 20,000 characters). By a setting of the feature *Chat*, that waits in the message
@@ -39,7 +40,6 @@ Since Dec 31, 2026:
 
 ## 2. What changes how one works
 
-- [ ] The plan as a document that is commented on before the agent starts (A). Until then, a part of it can be quoted
 - [ ] Two chats side by side, and a chat in a window of its own (C, A). What is on screen is one state per window (`v.app.chat`), so this begins there
 - [ ] What fills the context (C, A). What is left of the plan is there, drawn by the feature of each agent
 - [ ] Going back to a message together with the files (A). Today the files stay, and each answer has its own Undo

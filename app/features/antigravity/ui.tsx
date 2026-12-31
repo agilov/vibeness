@@ -1,5 +1,7 @@
 import { Progress } from '@vibeness/ui';
-import { AgentUsage, feature, useAfterAnswers, type Chat } from '@vibeness/sdk/window/internal';
+import { useEffect, useState } from 'react';
+import { AboveComposer, AgentUsage, feature, PlanReview, statusOf, useAfterAnswers, useLive, type Chat } from '@vibeness/sdk/window/internal';
+import { waitingPlan } from './plan.ts';
 import { periodOf, type Group } from './usage.ts';
 import './antigravity.css';
 
@@ -31,5 +33,42 @@ export default feature((v) => {
       </section>
     ));
   }
+  /** Plans that the user has put aside, by the call that has written them. */
+  const aside = v.kept<string[]>('aside', [], { own: true });
+
+  function Plan({ chat }: { chat: Chat }) {
+    const Review = useLive(v.read(PlanReview))?.value;
+    const isAside = useLive(aside);
+    const plan = waitingPlan(chat);
+    const key = plan && `${chat.id} ${plan.message} ${plan.call}`;
+    const [found, setFound] = useState<{ key: string; text: string } | null>(null);
+    useEffect(() => {
+      if (!key) return;
+      let late = false;
+      // The file may be gone. Then there is the answer, which speaks of it.
+      void v.call<string | null>('plan', { chat: chat.id }).catch(() => null).then((text) => late || (text?.trim() && setFound({ key, text })));
+      return () => void (late = true);
+    }, [key]);
+    if (!Review || !key || found?.key !== key || isAside.includes(key) || statusOf(chat) !== 'idle') return null;
+    const say = async (text: string) => v.app.sent.set(await v.base.call<string>('chats.send', { chat: chat.id, text }));
+    const mode = chat.options.find((o) => o.kind === 'mode');
+    const has = (id: string) => mode?.choices.some((c) => c.id === id) === true;
+    // While it only plans, a yes alone would have it plan on.
+    const begin = (to: string) => async () => {
+      if (mode && mode.current !== to && has(to)) await v.base.call('chats.configure', { chat: chat.id, option: mode.id, value: to });
+      await say('The plan is approved. Begin with the work.');
+    };
+    return (
+      <Review
+        chat={chat.id} text={found.text} title="Approve the plan of Antigravity?" onComments={say}
+        answers={[
+          { name: 'Yes, begin', kind: 'allow', run: begin(mode?.current === 'plan' ? 'default' : (mode?.current ?? '')) },
+          ...(has('accept-edits') && mode?.current !== 'accept-edits' ? [{ name: 'Yes, and accept edits', kind: 'allow' as const, run: begin('accept-edits') }] : []),
+          { name: 'Not now', kind: 'reject', run: () => aside.set([...aside.get().slice(-50), key]) },
+        ]}
+      />
+    );
+  }
+  v.add(AboveComposer, ({ chat }) => (chat?.agent === 'antigravity.agent' ? <Plan chat={chat} /> : null), { order: 10 });
   v.add(AgentUsage, { agent: 'antigravity.agent', render: Quota });
 });
