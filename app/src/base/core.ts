@@ -305,7 +305,12 @@ export class Core {
   private mcpFor = (run: string): McpServer => ({ type: 'http', name: 'vibeness', url: `${this.options.address}/mcp/${run}/${this.keyOf(run)}`, headers: [] });
 
   private sessionFor(chat: Chat, run: string): { mcpServers: unknown[]; _meta?: object } {
-    return { mcpServers: [this.mcpFor(run)], ...((chat.from || chat.isGuest) && { _meta: this.kindOf(chat.agent).value.careful?.meta }) };
+    const { feature, value } = this.kindOf(chat.agent);
+    const isLimited = Boolean(chat.from || chat.isGuest);
+    const own = this.hear(feature, () => value.meta?.(this.loginOf(feature, chat.profile, chat.loginId), { isWatched: !isLimited && chat.aside === null }), undefined);
+    // What limits it counts more than what the feature wishes for.
+    const meta = merged(own ?? {}, (isLimited && value.careful?.meta) || {});
+    return { mcpServers: [this.mcpFor(run)], ...(Object.keys(meta).length > 0 && { _meta: meta }) };
   }
 
   /** The tools this chat has, by the name that agents know. Names may not contain dots everywhere. */
@@ -1664,4 +1669,12 @@ function json(res: ServerResponse, status: number, value: unknown): true {
   res.writeHead(status, { 'content-type': 'application/json' });
   res.end(JSON.stringify(value));
   return true;
+}
+
+/** Of two plain objects, one within the other. Where both say something, the second counts. */
+function merged(one: object, two: object): Record<string, unknown> {
+  const isPlain = (v: unknown): v is object => typeof v === 'object' && v !== null && !Array.isArray(v);
+  const all: Record<string, unknown> = { ...one };
+  for (const [key, value] of Object.entries(two)) all[key] = isPlain(all[key]) && isPlain(value) ? merged(all[key], value) : value;
+  return all;
 }

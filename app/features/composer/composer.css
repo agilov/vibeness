@@ -739,6 +739,23 @@
   color: var(--text-primary);
 }
 
+/* What the agent thinks the user will say next stands in place of the hint, and this takes it over. */
+.comp-tab {
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-xs);
+  cursor: pointer;
+}
+
+.comp-tab:hover {
+  color: var(--text-primary);
+}
+
 /* The line below a name is as long as its part of the largest one. */
 .comp-context ul {
   display: flex;

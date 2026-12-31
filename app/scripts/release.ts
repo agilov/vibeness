@@ -57,6 +57,7 @@ async function shared(out: string): Promise<Record<string, string>> {
   for (const [name, file] of [['@vibeness/markdown', 'markdown.tsx'], ['@vibeness/terminal', 'terminal.ts']] as const)
     await bundle({ entrypoints: [path.join(ROOT, 'src/window', file)], outdir: path.join(out, 'window', 'shared'), naming: { entry: `${entry(name)}.js`, chunk: 'more-[hash].js' }, splitting: true, target: 'browser', external: [...REACT, 'lucide-react'], minify: true });
   cpSync(path.join(path.dirname(Bun.resolveSync('pdfjs-dist/package.json', ROOT)), 'legacy/build/pdf.worker.min.mjs'), path.join(out, 'window', 'shared', 'pdf-worker.js'));
+  await bundle({ entrypoints: [Bun.resolveSync('mermaid', ROOT)], outdir: path.join(out, 'window', 'shared'), naming: 'mermaid.js', target: 'browser', minify: true });
   await bundle({ entrypoints: [icons], outdir: path.join(out, 'window', 'shared'), naming: 'lucide-react.js', target: 'browser', external: REACT, minify: true });
   return Object.fromEntries(SHARED.map((n) => [n, `/assets/shared/${entry(n)}.js`]));
 }

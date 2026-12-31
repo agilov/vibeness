@@ -479,6 +479,10 @@ export default feature((v) => {
         setError(refused.length > 0 ? refused.join(' ') : null);
       });
 
+    // Where the user would write it. What was once put aside does not come back.
+    const [notWanted, setNotWanted] = useState<string | null>(null);
+    const suggested = chat && isOwner && !works && empty && chat.suggested !== notWanted ? chat.suggested : null;
+
     const onKeyDown = (e: KeyboardEvent) => {
       // Enter ends a word of another language, and not the message.
       // Safari says so only by this number.
@@ -502,6 +506,12 @@ export default feature((v) => {
           e.preventDefault();
           return take(at);
         }
+      }
+      if (suggested !== null && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === 'Tab' || e.key === 'Escape')) {
+        e.preventDefault();
+        setNotWanted(suggested);
+        if (e.key === 'Tab') editor.current.insert(suggested);
+        return;
       }
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
@@ -566,7 +576,8 @@ export default feature((v) => {
                 role="textbox"
                 aria-multiline="true"
                 aria-label="Message"
-                data-placeholder={works ? `Enter to queue · ${isMac ? '⌘↵' : 'Ctrl↵'} to send now` : isWelcome ? 'Say what to do, or ask for anything' : 'Type / for commands, @ for files'}
+                data-suggested={suggested !== null || undefined}
+                data-placeholder={suggested !== null ? suggested : works ? `Enter to queue · ${isMac ? '⌘↵' : 'Ctrl↵'} to send now` : isWelcome ? 'Say what to do, or ask for anything' : 'Type / for commands, @ for files'}
                 data-empty={!typed}
                 onInput={() => { const draft = editor.current.read(); if (draft.text === '\n') field.current!.replaceChildren(); editor.current.changed(); }}
                 onKeyUp={(e) => ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key) && setWord(editor.current.word())}
@@ -582,6 +593,7 @@ export default feature((v) => {
                 }}
               />
               <div className="dt-composer-actions">
+                {suggested !== null && <button type="button" className="comp-tab" aria-label={`Take over: ${suggested}`} title="Take it over (Tab)" onMouseDown={(e) => e.preventDefault()} onClick={() => { setNotWanted(suggested); editor.current.insert(suggested); }}>Tab</button>}
                 <All entries={actions} props={{ chat }} />
                 {typed && (
                   <button type="button" className="dt-send-btn" aria-label="Send" title={works ? 'Queue (Enter)' : 'Send (Enter)'} onMouseDown={(e) => e.preventDefault()} onClick={() => void submit(false)}><ArrowUp size={15} strokeWidth={2.25} /></button>

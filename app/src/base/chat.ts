@@ -108,6 +108,8 @@ export type ChatEvent =
   /** What a subagent was told by the one that has started it. */
   | { type: 'told'; of: string; id: string; text: string }
   | { type: 'usage'; used: number; size: number }
+  /** What the agent thinks the user will say next. Empty: nothing any more. */
+  | { type: 'suggested'; text: string }
   | { type: 'commands'; commands: Command[] }
   /** A message that waited was taken back, or put before the others. */
   | { type: 'taken'; user: string }
@@ -241,6 +243,8 @@ export interface Chat {
   subagents: Subagent[];
   /** How full the memory of the agent is, in tokens. */
   usage: { used: number; size: number } | null;
+  /** What the user may want to say next, as the agent thinks. Only right after its answer. */
+  suggested: string | null;
   run: null | {
     id: string;
     /** The only mode it may work in. */
@@ -268,7 +272,7 @@ export interface Chat {
   };
 }
 
-export const EMPTY: Chat = { id: '', folder: '', folders: [], title: '', at: 0, profile: 'default', from: null, aside: null, isGuest: false, isArchived: false, before: null, login: null, loginId: null, agent: null, options: [], commands: [], wants: {}, session: null, copyOf: null, untold: false, messages: [], waiting: [], asks: [], subagents: [], usage: null, run: null };
+export const EMPTY: Chat = { id: '', folder: '', folders: [], title: '', at: 0, profile: 'default', from: null, aside: null, isGuest: false, isArchived: false, before: null, login: null, loginId: null, agent: null, options: [], commands: [], wants: {}, session: null, copyOf: null, untold: false, messages: [], waiting: [], asks: [], subagents: [], usage: null, suggested: null, run: null };
 
 const isOtherModel = (before: Option[], now: Option[]): boolean => {
   const [a, b] = [before, now].map((all) => all.find((o) => o.kind === 'model')?.current);
@@ -389,7 +393,7 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
       if (at === -1) return chat;
       const messages = chat.messages.slice(0, at);
       const { session, copyOf, untold, usage } = chat;
-      return { ...chat, messages, waiting: [], session: null, copyOf: null, usage: null, untold: messages.some((m) => m.role === 'agent' && m.parts.length > 0), before: chat.before ?? { messages: chat.messages, session, copyOf, untold, usage } };
+      return { ...chat, messages, waiting: [], session: null, copyOf: null, usage: null, suggested: null, untold: messages.some((m) => m.role === 'agent' && m.parts.length > 0), before: chat.before ?? { messages: chat.messages, session, copyOf, untold, usage } };
     }
     case 'forth':
       return chat.before ? { ...chat, ...chat.before, before: null } : chat;
@@ -402,6 +406,7 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
         before: null,
         // Whoever writes in it needs it again.
         isArchived: false,
+        suggested: null,
         waiting: [...chat.waiting, e.id],
         messages: [...chat.messages, { id: e.id, role: 'user', at: line.at, parts: [{ type: 'text', text: e.text }], context: e.context, ...(e.chips && { chips: e.chips }) }],
       };
@@ -497,6 +502,9 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
       const rest = chat.messages.filter((m) => m !== first);
       return { ...chat, waiting: [e.user, ...chat.waiting.filter((id) => id !== e.user)], messages: [...rest.slice(0, at), first, ...rest.slice(at)] };
     }
+    case 'suggested':
+      // The user may have been quicker.
+      return { ...chat, suggested: chat.waiting.length === 0 && !chat.run?.working ? e.text || null : null };
     case 'usage':
       return { ...chat, usage: { used: e.used, size: e.size } };
     case 'ask':

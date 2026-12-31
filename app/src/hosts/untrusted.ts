@@ -82,6 +82,7 @@ const EVENTS: { [type in ChatEvent['type']]: Shape } = {
   forth: {},
   trusted: {},
   folders: { folders: list(text(4_000), 20) },
+  suggested: { text: line },
   renamed: { title: line, by: maybe(one('agent')) },
   user: { id, text: long, context: list(fields({ feature: line, text: long }), 200), chips: maybe(list(chip, 100)), call: maybe(line) },
   start: { run: id, mode: maybe(id) },

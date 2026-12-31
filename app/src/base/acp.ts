@@ -16,7 +16,7 @@ export function nextStep(chat: Chat, newRun: () => string, session: (run: string
   if (!run) return waiting.length > 0 ? { type: 'start', run: newRun() } : null;
   const id = run.sent + 1;
   if (run.sent === 0) {
-    const params = { protocolVersion: 1, clientCapabilities: { subagents: {} }, clientInfo: { name: 'vibeness', version: '0.0.1' } };
+    const params = { protocolVersion: 1, clientCapabilities: { subagents: {}, session: { promptSuggestions: {} } }, clientInfo: { name: 'vibeness', version: '0.0.1' } };
     return { type: 'out', what: 'initialize', line: line({ id, method: 'initialize', params }) };
   }
   if (!run.ready) return null;
@@ -339,6 +339,11 @@ function readUpdate(update: Row, chat: Chat): ChatEvent[] {
     }
     case 'available_commands_update':
       return [{ type: 'commands', commands: rows(update.availableCommands).filter((c) => text(c.name)).map((c) => ({ name: c.name, about: text(c.description), hint: text(c.input?.hint) })) }];
+    case 'prompt_suggestions_update': {
+      // One is enough: it stands where the user would write it.
+      const said = rows(rows(update.suggestions)[0]?.prompt).flatMap((p) => (p.type === 'text' ? (text(p.text) ?? []) : [])).join('').replace(/\s+/g, ' ').trim().slice(0, 500);
+      return said === (chat.suggested ?? '') ? [] : [{ type: 'suggested', text: said }];
+    }
     case 'usage_update':
       return update.size > 0 && update.used >= 0 ? [{ type: 'usage', used: update.used, size: update.size }] : [];
     default:

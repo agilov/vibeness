@@ -1,3 +1,6 @@
 {
-  "id": "claude", "name": "Claude Code", "description": "The agent of Anthropic, with your own login", "api": 1, "hosts": "there"
+  "id": "claude", "name": "Claude Code", "description": "The agent of Anthropic, with your own login", "api": 1, "hosts": "there",
+  "settings": [
+    { "id": "suggests", "name": "Suggest the next message", "about": "Claude thinks of what you may want to say next, and Tab takes it over. That is one small request more after each answer", "type": "switch", "default": true }
+  ]
 }

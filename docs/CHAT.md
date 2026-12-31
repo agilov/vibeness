@@ -33,6 +33,8 @@ Since Dec 31, 2026:
 - **`@` for other chats**, beside files: found by their name and by what was said. The agent gets their beginning and their end as a quote. Only chats of this computer.
 - **More than one folder** in a chat: added in the menu of its folder, before it begins or later. `@` finds files in all of them. *Changes* of an answer, with their Undo, are of the
   folder of the chat only.
+- **The next message** as the agent thinks it: it stands in the empty field, `Tab` takes it over, `Esc` puts it aside. Claude Code does that, for one small request after each answer, and a
+  setting of its feature turns it off. The adapter of Codex tells it to one client only, and Antigravity does not have it.
 - **Quote**: text selected in an answer, a diff, a file or the terminal becomes a chip in the message.
 - **Run** at a block of shell commands, or `!` and a command in the message field. They run in the terminal, in the folder of the chat or on its host. The block says how it
   ended, and the agent goes on from the command, its exit code and its output (the last 20,000 characters). By a setting of the feature *Chat*, that waits in the message
@@ -58,7 +60,6 @@ Nothing is left here.
 
 ## 3. Larger
 
-- [ ] Suggested next message, `Tab` takes it (C). Costs tokens, so it can be switched off
 - [ ] Work at a set time or again and again (A)
 - [ ] Talking instead of only dictating (C, A)
 

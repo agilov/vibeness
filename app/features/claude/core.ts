@@ -49,6 +49,8 @@ export default feature((v) => {
     sessions: { list: async (profile) => listSessions(login.folder(profile)), read: async (profile, id) => readSession(login.folder(profile), id) },
     // The rules of the user and of the project may allow commands, and a page could then have them run.
     careful: { mode: 'default', meta: { claudeCode: { options: { settingSources: [] } } } },
+    // It costs a small request after each answer, so only where somebody would see it.
+    meta: ({ settings }, { isWatched }) => ({ claudeCode: { options: { promptSuggestions: isWatched && settings.suggests !== false } } }),
     toolOf: (call) => /^mcp__vibeness__(.+)$/.exec(call._meta?.claudeCode?.toolName ?? '')?.[1] ?? null,
     command: () => {
       const claude = findProgram('claude');

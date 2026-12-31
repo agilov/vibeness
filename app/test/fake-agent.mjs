@@ -4,6 +4,7 @@
  * `storm <n>`, `env <name>…`, `crash`, `wants <tool>` (asks for a tool of Vibeness), `plan`, `edit <path>`, `run <command>`,
   * `codex <server> <tool>` (asks as Codex does),
  * `leave-running <log> <command>` (it runs on, and has left the agent behind) and `hold <command>` (below the agent), both really,
+ * `next <words>` (thinks that the user will say this, after its answer),
  * `fill <used> <size>` (how full its memory is),
  * `propose` (a plan that waits for a yes, and is changed after comments), `document <path>` (a plan as Antigravity writes it),
  * `permit codex|edit|plan|command <path>` (asks as Codex or Claude Code does, before it does nothing),
@@ -279,5 +280,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   else if (method === 'session/prompt') {
     await turn(params.sessionId, params.prompt);
     say({ id, result: { stopReason: cancelled ? 'cancelled' : 'end_turn' } });
+    const [word, ...rest] = (params.prompt.findLast((p) => p.type === 'text')?.text ?? '').split(' ');
+    if (word === 'next') update(params.sessionId, { sessionUpdate: 'prompt_suggestions_update', suggestions: [{ prompt: [{ type: 'text', text: rest.join(' ') }] }] });
   }
 });

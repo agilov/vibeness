@@ -1,7 +1,10 @@
 /** Diagrams of Mermaid. It is large, and loaded with the first one. */
-import mermaid from 'mermaid';
+import type { Mermaid } from 'mermaid';
 import { useEffect, useState, type ReactNode } from 'react';
 
+/** A file of its own (`scripts/release.ts`): in pieces, it would be two hundred that a release has to list. */
+const library = (import(new URL('./mermaid.js', import.meta.url).href) as Promise<{ default: Mermaid }>).then((m) => m.default);
+library.catch(() => {});
 let nth = 0;
 /** It draws one at a time. */
 let queue: Promise<unknown> = Promise.resolve();
@@ -22,6 +25,7 @@ function lookNow() {
 }
 
 async function draw(text: string): Promise<string> {
+  const mermaid = await library;
   const look = lookNow();
   mermaid.initialize({
     startOnLoad: false, securityLevel: 'strict', theme: 'base', maxTextSize: 30_000, suppressErrorRendering: true, fontFamily: 'system-ui, sans-serif',

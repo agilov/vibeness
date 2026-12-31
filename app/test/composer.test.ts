@@ -76,7 +76,7 @@ test('files of the project are found with @, and go where they were put', async 
   await page.keyboard.press('Enter');
   await until('the message', async () => (await sent()).text.startsWith('blocks'));
   await until('the answer', async () => statusOf(chatOf(home(), (await sent()).chat)) === 'idle');
-  expect(textOf(chatOf(home(), (await sent()).chat)).replace(/ +/g, ' ')).toBe('text:blocks compare | resource_link:src/parts/button.tsx | text: with | resource_link:src/main.ts | text: please');
+  expect(textOf(chatOf(home(), (await sent()).chat)).replace(/<context[\s\S]*?<\/context> \| text:/, '').replace(/ +/g, ' ')).toBe('text:blocks compare | resource_link:src/parts/button.tsx | text: with | resource_link:src/main.ts | text: please');
   expect(await sent()).toMatchObject({ text: 'blocks compare \uFFFC with \uFFFC please', chips: [{ kind: 'path', path: 'src/parts/button.tsx' }, { kind: 'path', path: 'src/main.ts' }] });
   // The name of the chat is in plain words.
   await page.locator('.side').getByText('blocks compare @src/parts/button.tsx with @src/main.ts').waitFor();
@@ -155,6 +155,37 @@ test('a chat works in more than one folder', async () => {
   const ofPage = new Remote(running.url, running.core.admit({ kind: 'project', folder: project }));
   await expect(ofPage.call('chats.work', { chat, folders: [lib] })).rejects.toThrow('owner');
   await expect(ofPage.call('chats.create', { folder: project, folders: [lib], title: 'x' })).rejects.toThrow('owner');
+  expect(problems).toEqual([]);
+  await page.close();
+});
+
+test('what the agent thinks will be said next is taken over with Tab', async () => {
+  const { id } = await running.say('next Run the tests, too');
+  await until('it is known', () => chatOf(home(), id).suggested === 'Run the tests, too');
+  const { page, problems, field } = await open();
+  await page.locator('[data-row]').first().click();
+  const button = page.getByRole('button', { name: 'Take over: Run the tests, too' });
+  await button.waitFor();
+  expect(await field.getAttribute('data-placeholder')).toBe('Run the tests, too');
+  await shot(page, 'suggested');
+  // It is only a hint until then: what is typed is what counts.
+  await field.click();
+  await page.keyboard.press('Enter');
+  expect(chatOf(home(), id).messages).toHaveLength(2);
+  await page.keyboard.type('x');
+  await button.waitFor({ state: 'detached' });
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Tab');
+  expect((await field.innerText()).trim()).toBe('Run the tests, too');
+  await page.keyboard.press('Enter');
+  await until('it is sent', async () => (await sent()).text === 'Run the tests, too');
+  await until('the answer', () => statusOf(chatOf(home(), id)) === 'idle');
+  expect(chatOf(home(), id).suggested).toBeNull();
+  // Put aside, it does not come back.
+  await running.say('next Something else', id);
+  await page.getByRole('button', { name: 'Take over: Something else' }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /^Take over/ }).waitFor({ state: 'detached' });
   expect(problems).toEqual([]);
   await page.close();
 });

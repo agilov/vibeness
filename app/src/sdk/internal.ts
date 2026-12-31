@@ -150,6 +150,11 @@ export interface AgentKind extends open.AgentKind {
    * nothing. The user sees it as the feature draws it (`AgentUsage`).
    */
   usage?(profile: open.LoginOf): Promise<string | null>;
+  /**
+   * What else goes along as `_meta` of ACP when a session is opened. `isWatched`: it is a chat of the user, and not one of a page, of another agent or
+   * on the side.
+   */
+  meta?(profile: open.LoginOf, chat: { isWatched: boolean }): object;
   /** The name of the tool, if this call is for one of Vibeness. By what the agent itself says, and not the model. */
   toolOf?(toolCall: Record<string, any>): string | null;
 }
