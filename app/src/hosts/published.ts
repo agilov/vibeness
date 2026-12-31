@@ -2,6 +2,8 @@
 import { TALK } from './link.ts';
 
 const REPOSITORY = 'agilov/vibeness';
+/** The files of the newest release that is not a prerelease. It serves as the update server. */
+export const NEWEST = `https://github.com/${REPOSITORY}/releases/latest/download/`;
 /** Beside the archives of every release: what `release.json` in it says (`scripts/pack-server.ts`). */
 export const ABOUT = 'release.json';
 

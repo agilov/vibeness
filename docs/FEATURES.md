@@ -451,7 +451,8 @@ built. The program has the public key, and nobody else needs to check. Developme
 - **Which one runs:** the remembered one, unless the application has brought a newer one. `passed` in `release.json` names versions that are not
   taken by themselves: the user has gone back from them, or they did not start. One that crashes again and again gives way to the one before.
 - **Update server:** a folder with `latest.json` (the first line of the release) and `vibeness-<version>.release`. It need not be trusted, and nothing
-  about the user is sent. None is built in.
+  about the user is sent. A build with the key for releases asks the newest one on GitHub (`NEWEST` in `hosts/published.ts`), unless the user names another
+  server. A build with the key of a checkout asks nobody.
 - `bun run --cwd app pack` makes the files, `pack --new-key <file>` the key. An app built without `VIBENESS_RELEASE_KEY` takes only releases of its checkout.
 - The application itself is signed and notarised if Apple's variables are set. It does not replace itself yet: that ends the agents and takes a click.
 

@@ -35,7 +35,7 @@ export default feature((v) => {
   const end = new AbortController();
   v.onStop(() => end.abort());
   const settings = v.settings();
-  const server = () => String(settings.get().server ?? '');
+  const server = () => String(settings.get().server ?? '').trim() || (now.get().releases?.server ?? '');
 
   /** What is there, seen from the version that runs now. */
   const look = async () => {
@@ -81,22 +81,23 @@ export default feature((v) => {
   }
 
   let triedAt = 0;
-  const check = () => {
+  const ask = async () => {
     triedAt = Date.now();
-    return during('checking', async () => {
-      const asked = server();
-      const parts: Uint8Array[] = [];
-      await read('latest.json', HEAD_BYTES, (bytes) => parts.push(bytes));
-      const head = Buffer.concat(parts).toString('utf8');
-      await releases.look(head);
-      writeFileSync(headFile, head);
-      await look();
-      set({ checkedAt: Date.now(), asked });
-    });
+    const asked = server();
+    const parts: Uint8Array[] = [];
+    await read('latest.json', HEAD_BYTES, (bytes) => parts.push(bytes));
+    const head = Buffer.concat(parts).toString('utf8');
+    await releases.look(head);
+    writeFileSync(headFile, head);
+    await look();
+    set({ checkedAt: Date.now(), asked });
   };
+  const check = () => during('checking', ask);
 
   const load = () =>
     during('loading', async () => {
+      // A newer one may have come since, and the server need not keep the one before.
+      await ask();
       const { offer } = now.get();
       if (!offer || offer.unfit) throw new Error('There is nothing to download');
       const out = await open(file, 'w');
@@ -132,6 +133,8 @@ export default feature((v) => {
     });
 
   const by = () => {
+    // Until then, nobody knows which server is built in.
+    if (!now.get().releases) return;
     // Another server has not been asked yet, whatever the one before has said.
     if (now.get().checkedAt !== null && now.get().asked !== server() && !now.get().doing) {
       rmSync(headFile, { force: true });

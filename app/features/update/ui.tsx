@@ -44,15 +44,15 @@ export default feature((v) => {
     );
   }
 
-  function Server({ value }: { value: string }) {
+  function Server({ value, usual }: { value: string; usual?: string }) {
     const [text, setText] = useState(value);
     useEffect(() => setText(value), [value]);
     const [error, setError] = useState<string | null>(null);
     return (
       <div className="upd-row">
-        <div>Update server<small>Whatever it sends, only what Vibeness has signed is taken.</small></div>
+        <div>Update server<small>Whatever it sends, only what Vibeness has signed is taken.{usual && ' Left empty, it is the releases on GitHub.'}</small></div>
         <form onSubmit={(e) => { e.preventDefault(); void v.base.call('settings.set', { feature: v.id, name: 'server', value: text.trim() }).then(() => setError(null), (e: Error) => setError(e.message)); }}>
-          <Input aria-label="Update server" placeholder="https://…" value={text} onChange={(e) => setText(e.target.value)} />
+          <Input aria-label="Update server" placeholder={usual ?? 'https://…'} value={text} onChange={(e) => setText(e.target.value)} />
           <Button type="submit" disabled={text.trim() === value}>Save</Button>
         </form>
         {error && <p role="alert" className="upd-trouble">{error}</p>}
@@ -62,11 +62,12 @@ export default feature((v) => {
 
   function View() {
     const all = useLive(now);
-    const { auto, server } = useLive(v.settings);
+    const { auto, server: own } = useLive(v.settings);
     const releases = all?.releases;
     if (!all || !releases) return <div className="upd"><h1>Updates</h1><p>{all?.error ?? 'Looking which version this is…'}</p></div>;
     const { offer, doing, error, checkedAt } = all;
     const { current, previous, passed } = releases;
+    const server = own || releases.server;
     const back = previous && previous.version !== offer?.version ? previous.version : null;
     return (
       <div className="upd">
@@ -99,7 +100,7 @@ export default feature((v) => {
             <div>Check by itself<small>Once a day. Only the version is asked for; nothing about you is sent.</small></div>
             <Switch aria-label="Check by itself" checked={auto === true} onCheckedChange={(value) => void v.base.call('settings.set', { feature: v.id, name: 'auto', value })} />
           </div>
-          <Server value={String(server ?? '')} />
+          <Server value={String(own ?? '')} usual={releases.server} />
         </div>
       </div>
     );

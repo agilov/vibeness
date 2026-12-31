@@ -19,6 +19,8 @@ export interface ProgramOptions {
   token?: string;
   /** The public key of whoever makes releases. Without it, only the release that the program came with runs. */
   key?: string;
+  /** Where new releases are. Without it, the user has to say so. */
+  updates?: string;
   /** For development: releases that nobody has signed run, too. */
   unsigned?: boolean;
   /** A core that is silent for this long hangs. */
@@ -279,7 +281,7 @@ export class Program {
 
   get releases(): Releases {
     const { current, previous, passed } = this.kept;
-    return { current: this.known(current), previous: previous === null ? null : this.known(previous), passed };
+    return { current: this.known(current), previous: previous === null ? null : this.known(previous), passed, server: this.options.updates };
   }
 
   look(head: string): Offer {

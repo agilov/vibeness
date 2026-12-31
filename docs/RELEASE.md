@@ -8,6 +8,10 @@ How releases are made, signed and taken is in [FEATURES.md](FEATURES.md) and [ap
 `curl -fsSL https://vibeness.app/install.sh | bash`, or `npx vibeness`, which is the same script in a package. It downloads the application from the
 latest release on GitHub, compares the checksum, and puts it into `/Applications`. Running it again brings Vibeness up to date.
 
+After that, Vibeness brings itself up to date: once a day it asks the latest release on GitHub for `latest.json`, and shows a new version in the header and under
+Settings, Updates. It is downloaded and used with a click each, while agents go on working. This changes the release and not the application around it:
+when a release needs a newer one of that, the page says so, and the command above brings it. Versions up to 0.2.1 do not know where to ask.
+
 On a server with Linux (x64 or arm64) the same command installs the program without a window: a signed release, and the Bun it runs with. It goes to
 `~/.vibeness/program`, with a service of systemd, or started with cron where there is none. Running it again brings it to the newest version. Agents
 that are at work there end with that; an update from a connected desktop does not disturb them. If the new version does not start, the one before
@@ -23,8 +27,9 @@ system may ask for the microphone again.
 The key is the one that every later release is signed with. `bun run --cwd app pack --new-key ~/keys/vibeness.pem` makes it, once. Keep a copy: without it,
 nobody who has Vibeness gets another release. It must never get into the repository.
 
-1. `VIBENESS_RELEASE_KEY=~/keys/vibeness.pem bun run app --version 0.2.0 --pack` makes `app/dist/app/pack`: the application, the archives for servers, their
-   checksums, and `release.json`, by which a desktop finds a version that fits. The first time, it writes the public half of the key into
+1. `VIBENESS_RELEASE_KEY=~/keys/vibeness.pem bun run app --version 0.2.0 --pack --notes new.md` makes `app/dist/app/pack`: the application, the archives for
+   servers, their checksums, `release.json`, by which a desktop finds a version that fits, and `latest.json` with `vibeness-0.2.0.release` for updates from
+   inside. What is in `new.md` is shown there. The first time, it writes the public half of the key into
    `apps/site/public/install.sh`: commit that. Later it refuses another key.
 2. Push, then `gh release create v0.2.0 app/dist/app/pack/* --title "Vibeness 0.2.0"`. All files belong to it, and the tag is `v` and the version.
 3. `apps/site`: `bun run picture` takes the pictures anew, `bun run deploy` publishes the site with `install.sh`. Only after step 2: its command needs a release.
@@ -44,6 +49,6 @@ gh release create v0.3.0-beta.1 app/dist/server-pack/* --prerelease --title "Vib
 ## Still open
 
 - **Signing.** An Apple Developer account and the variables from https://v2.tauri.app/distribute/sign/macos/.
-- **An update server** for updates from inside. Until then, the command above.
+- **The application does not replace itself** when a release needs a newer one: see above.
 - **The public API is sealed** with the first release: `bun run --cwd app api --released`.
 - **The application on Intel Macs, Windows and Linux** is not tried.

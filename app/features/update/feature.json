@@ -2,6 +2,6 @@
   "id": "update", "name": "Updates", "description": "Fetches new versions and changes to them while agents work", "api": 1,
   "settings": [
     {"id": "auto", "name": "Check by itself", "type": "switch", "default": true, "about": "Once a day. Only the version is asked for; nothing about you is sent."},
-    {"id": "server", "name": "Update server", "type": "text", "default": "", "about": "The address of the folder with latest.json."}
+    {"id": "server", "name": "Update server", "type": "text", "default": "", "about": "The address of the folder with latest.json. Empty: where Vibeness is published."}
   ]
 }

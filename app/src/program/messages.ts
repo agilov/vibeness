@@ -20,6 +20,8 @@ export interface Releases {
    * Versions that are not taken by themselves: the user has gone back from them, or, with a reason, they did not start.
    */
   passed: Record<string, string>;
+  /** Where this program finds new ones, unless the user names another place. */
+  server?: string;
 }
 export interface Known {
   version: string;

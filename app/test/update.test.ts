@@ -203,6 +203,22 @@ test('one that needs a newer application leads there', async () => {
   expect(await page.getByRole('link', { name: 'Get the new application' }).count()).toBe(0);
 });
 
+test('a newer one that has come after the check is what is downloaded', async () => {
+  const server = await updates();
+  const { setting, owner, now } = await begin();
+  await setting('auto', false);
+  await setting('server', server.url);
+  server.offer('1.1.0');
+  await owner.call('update.check');
+  await until('the offer', async () => (await now()).offer?.version === '1.1.0');
+  server.files.clear();
+  server.offer('1.2.0');
+  await owner.call('update.load');
+  await until('the newer one', async () => (await now()).offer?.installed);
+  expect((await now()).offer?.version).toBe('1.2.0');
+  expect((await now()).error).toBeNull();
+});
+
 test('it looks by itself once a day, if it may', async () => {
   const server = await updates();
   server.offer('1.1.0');
@@ -244,7 +260,7 @@ test('the compiled program has the key in it and takes a release that was made b
     expect(readFileSync(path.join(out, 'again', name)).equals(server.files.get(name)!)).toBe(true);
   }
   const file = path.join(folder, 'vibeness');
-  await Bun.$`bun build ${path.join(import.meta.dir, '../src/program/main.ts')} --compile --define RELEASE_KEY=${JSON.stringify(publicOf(KEY))} --outfile ${file}`.quiet();
+  await Bun.$`bun build ${path.join(import.meta.dir, '../src/program/main.ts')} --compile --define RELEASE_KEY=${JSON.stringify(publicOf(KEY))} --define UPDATE_SERVER=${JSON.stringify(server.url)} --outfile ${file}`.quiet();
   const home = path.join(folder, 'home');
   mkdirSync(home);
   const child = Bun.spawn([file, '--release', built, '--home', home, '--port', String(await freePort())], { cwd: '/', env: { PATH: '/usr/bin:/bin', HOME: home }, stdout: 'pipe' });
@@ -253,7 +269,7 @@ test('the compiled program has the key in it and takes a release that was made b
   const [url, token] = new TextDecoder().decode(value).trim().split('/#');
   const owner = new Remote(url!, token!);
   const now = async () => (await owner.states())['update.now'] as Now;
-  await owner.call('settings.set', { feature: 'update', name: 'server', value: server.url });
+  // Nobody has named a server: it is the one that was built in.
   await until('the offer', async () => (await now()).offer?.notes === 'Packed');
   await owner.call('update.load');
   await until('the file', async () => (await now()).offer?.installed);

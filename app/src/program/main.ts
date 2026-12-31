@@ -20,6 +20,8 @@ import { announce, firstStep, isCommand, run } from './serve.ts';
 
 /** The public key of whoever makes releases. The build of the application puts it in; without one, no other release runs. */
 declare const RELEASE_KEY: string | undefined;
+/** Where the releases for that key are published. */
+declare const UPDATE_SERVER: string | undefined;
 // On a server it is not compiled, and gets the key of the desktop that has set it up: `--key`. That does not replace one that is built in.
 
 const option = (name: string) => {
@@ -59,6 +61,7 @@ const program = new Program({
   ...(isServer && { serve: { name: option('name') ?? os.hostname().replace(/\.local$/, ''), direct: option('direct'), folder: path.resolve(option('folder') ?? os.homedir()) } }),
   token: process.env.VIBENESS_TOKEN,
   key: typeof RELEASE_KEY === 'string' ? RELEASE_KEY : option('key'),
+  updates: typeof UPDATE_SERVER === 'string' ? UPDATE_SERVER : undefined,
   unsigned: process.argv.includes('--unsigned'),
   log: (text) => console.error(`[program] ${text}`),
 });
