@@ -56,6 +56,8 @@ const core = new Core({
     look: (head) => call({ do: 'look', head }),
     install: (file) => call({ do: 'install', file }),
     use: (version) => call({ do: 'use', version }),
+    installApplication: (head, file) => call({ do: 'install-application', head, file }),
+    restart: () => call({ do: 'restart' }),
   },
 });
 

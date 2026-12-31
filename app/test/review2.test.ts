@@ -258,7 +258,7 @@ for (const kind of [chromium, webkit].filter((k) => existsSync(k.executablePath(
 test('after a change of the update server, the page does not say that the new one has nothing', async () => {
   const known = { current: { version: '1.0.0', notes: null }, previous: null, passed: {} };
   const offer = { version: '1.0.0', notes: null, link: null, newer: false, installed: true, unfit: null, size: 1 };
-  const running = await startCore({ release, home: path.join(folder, 'server'), releases: { known: async () => known, look: async () => offer, install: async () => '', use: async () => {} } });
+  const running = await startCore({ release, home: path.join(folder, 'server'), releases: { known: async () => known, look: async () => offer, install: async () => '', installApplication: async () => {}, restart: async () => {}, use: async () => {} } });
   const asked: string[] = [];
   const serve = (name: string) => Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => (asked.push(name), new Response('{}')) });
   const [one, two] = [serve('one'), serve('two')];

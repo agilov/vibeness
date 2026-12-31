@@ -55,6 +55,10 @@ export interface CoreApi extends Omit<open.CoreApi, 'chats' | 'profiles' | 'acti
     install(file: string): Promise<string>;
     /** Changes the core, and this feature ends with it. Fails if the core stays. */
     use(version: string): Promise<void>;
+    /** The application of the release with this first line, from an archive. It takes its place when Vibeness ends. Only when the offer has one. */
+    installApplication(head: string, file: string): Promise<void>;
+    /** Vibeness ends, and the application that waits is opened. */
+    restart(): Promise<void>;
   } | null;
   /** All there are, and what is wrong with them. */
   features: Readable<FeatureInfo[]>;

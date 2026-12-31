@@ -8,8 +8,9 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, Url};
 
-/// The program itself waits for its core and for agents: about four seconds at most.
-const ENDS_WITHIN: Duration = Duration::from_secs(6);
+/// The program itself waits for its core and for agents: about four seconds at most. Then it may put
+/// a new application in the place of this one.
+const ENDS_WITHIN: Duration = Duration::from_secs(12);
 
 #[derive(Default)]
 struct State {
@@ -19,6 +20,8 @@ struct State {
     url: Option<Url>,
     failure: Option<String>,
     quitting: bool,
+    /// The program has a new application, which takes the place of this one when the program ends.
+    opens_again: bool,
 }
 
 #[derive(Default)]
@@ -86,6 +89,11 @@ pub fn start(app: &AppHandle) {
             let program = to_open.state::<Program>();
             let mut state = program.0.lock().unwrap();
             if state.url.is_some() {
+                if line == "restart" {
+                    state.opens_again = true;
+                    drop(state);
+                    to_open.exit(0);
+                }
                 continue;
             }
             let Some(url) = Url::parse(&line).ok().filter(|url| url.host_str() == Some("127.0.0.1")) else { continue };
@@ -130,8 +138,24 @@ pub fn stop(app: &AppHandle) {
     let mut state = program.0.lock().unwrap();
     state.quitting = true;
     state._stdin = None;
+    let opens_again = state.opens_again;
     let Some(mut child) = state.child.take() else { return };
     drop(state);
+    wait_for(&mut child);
+    if opens_again {
+        open_application();
+    }
+}
+
+/// Whatever is in the place of this application now. The system starts it, as if the user had.
+fn open_application() {
+    let Ok(program) = std::env::current_exe() else { return };
+    // Vibeness.app/Contents/MacOS/vibeness-window
+    let Some(folder) = program.ancestors().nth(3) else { return };
+    let _ = Command::new("open").arg("-n").arg(folder).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+}
+
+fn wait_for(child: &mut Child) {
     let start = Instant::now();
     while matches!(child.try_wait(), Ok(None)) {
         if start.elapsed() > ENDS_WITHIN {

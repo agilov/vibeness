@@ -454,7 +454,16 @@ built. The program has the public key, and nobody else needs to check. Developme
   about the user is sent. A build with the key for releases asks the newest one on GitHub (`NEWEST` in `hosts/published.ts`), unless the user names another
   server. A build with the key of a checkout asks nobody.
 - `bun run --cwd app pack` makes the files, `pack --new-key <file>` the key. An app built without `VIBENESS_RELEASE_KEY` takes only releases of its checkout.
-- The application itself is signed and notarised if Apple's variables are set. It does not replace itself yet: that ends the agents and takes a click.
+- The application itself is signed and notarised if Apple's variables are set.
+- **The application replaces itself** (`program/application.ts`). The manifest of a published release names the archive of its application with size and hash,
+  and an `id`: a hash of what the window and the program are made of. With the same `id`, nothing but the release is fetched.
+  - If the release works in the application that is here, it takes over at once, and the new application follows when the user quits. If it cannot be
+    fetched, the update goes on without it.
+  - If the release needs it (`unfit`), Vibeness closes and opens again. While agents are at work, the user says when.
+  - The archive is unpacked in the home and tried there: its hash, the signature of macOS, the oldest macOS, and whether its program starts. When the
+    program has ended everything, the two folders change places in one step (`renamex_np`), so there is an application at any moment. The shell then opens
+    what is in its place. The release of the one before is kept in the home, to go back to.
+  - Where nothing may be written, the page leads to the site instead. A new window that does not open is not noticed: `install.sh` repairs that.
 
 ## Import
 
@@ -644,7 +653,7 @@ subagents. Not tried: signing in for real, changing the login on a real server, 
    builds `Vibeness.app` with the home `~/.vibeness`. The shell (`app/shell`) starts the program, shows the page
    at its address and ends it; nothing the user sees is in it. The program does the rest: the PATH of a terminal, a port that
    stays (drafts belong to the address), its end when the shell is gone. The page may move the window and nothing else of
-   the system. Not there: a real certificate, and an application that replaces itself.
+   the system. Not there: a real certificate.
    `bun run --cwd app shot` takes pictures of every screen. The first start asks for an
    agent, a login and a folder.
 3. **On hosts:** the user's own features.

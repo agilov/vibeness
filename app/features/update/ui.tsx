@@ -15,29 +15,40 @@ export default feature((v) => {
   const act = (name: string, args = {}) => void v.call(name, args);
 
   function New({ offer, now: { doing, part, releases } }: { offer: NonNullable<Now['offer']>; now: Now }) {
-    const { version, notes, unfit, installed, link, size } = offer;
+    const { version, notes, unfit, link, application } = offer;
+    // Vibeness starts again for it.
+    const again = application?.needed === true;
+    const trouble = again ? application.error : undefined;
+    const ready = again ? application.ready && !trouble : offer.installed;
+    const byHand = unfit !== null && !again;
+    const size = again ? `${megabytes(application.size)} to download. Vibeness starts again for it.` : `${megabytes(offer.size)} on the disk`;
     const failure = releases?.passed[version];
-    const load = (name: string, variant: 'primary' | 'ghost') => <Button variant={variant} disabled={doing !== null} onClick={() => act('load')}>{name}</Button>;
+    const update = (name: string, variant: 'primary' | 'ghost') => <Button variant={variant} disabled={doing !== null} onClick={() => act('update')}>{name}</Button>;
+    // From a signed release, and still only an address of the web.
+    const get = link && /^https?:\/\//.test(link) && <a className={`ds-btn ds-btn-md ${byHand ? 'ds-btn-primary' : 'ds-btn-ghost'}`} href={link} target="_blank" rel="noreferrer">Get the new application</a>;
     return (
-      <section className="ds-card upd-card" data-new={!unfit} aria-label={`Version ${version}`}>
+      <section className="ds-card upd-card" data-new={!byHand} aria-label={`Version ${version}`}>
         <div className="upd-row">
           <div>
             <h2>Version {version} is there</h2>
-            <p>{unfit ? 'It needs a newer application, and that cannot replace itself yet.' : installed ? 'Ready. Agents go on working while it takes over.' : `${megabytes(size)} on the disk`}</p>
+            <p>{byHand ? 'It needs a newer application, and the one here cannot replace itself where it is.' : doing === 'changing' && again ? 'Vibeness closes now and opens again.' : !ready ? size : again ? 'Ready. Vibeness starts again for it: agents and terminals that are at work stop.' : 'Ready. Agents go on working while it takes over.'}</p>
           </div>
-          {unfit ? (
-            // From a signed release, and still only an address of the web.
-            link && /^https?:\/\//.test(link) && <a className="ds-btn ds-btn-primary ds-btn-md" href={link} target="_blank" rel="noreferrer">Get the new application</a>
-          ) : installed ? (
+          {byHand ? get : trouble ? (
             <>
-              {failure && load('Download again', 'ghost')}
-              <Button variant="primary" loading={doing === 'changing'} disabled={doing !== null} onClick={() => act('use', { version })}>{failure ? 'Try again' : 'Use it now'}</Button>
+              {get}
+              {update('Try again', 'primary')}
+            </>
+          ) : ready ? (
+            <>
+              {failure && update('Download again', 'ghost')}
+              <Button variant="primary" loading={doing === 'changing'} disabled={doing !== null} onClick={() => act('use', { version })}>{failure ? 'Try again' : again ? 'Restart now' : 'Use it now'}</Button>
             </>
           ) : (
-            doing !== 'loading' && load('Download', 'primary')
+            doing !== 'loading' && update('Update', 'primary')
           )}
         </div>
         {doing === 'loading' && (part === null ? <p role="status">Downloading…</p> : <Progress value={part} label="Downloading" />)}
+        {trouble && <p role="alert" className="upd-trouble">The new application could not take the place of this one: {trouble}</p>}
         {failure && <p role="alert" className="upd-trouble">It did not start here, so the version before was taken again: {failure}</p>}
         {notes && <div className="upd-notes"><Markdown text={notes} /></div>}
       </section>
@@ -73,7 +84,7 @@ export default feature((v) => {
       <div className="upd">
         <header>
           <h1>Updates</h1>
-          <p>A new version takes over while agents go on working. Chats and settings stay.</p>
+          <p>A new version takes over while agents go on working. Only when it needs a new application, Vibeness starts again. Chats and settings stay.</p>
         </header>
         <section className="ds-card upd-card" aria-label="This version">
           <div className="upd-row">

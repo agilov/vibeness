@@ -31,6 +31,15 @@ export interface Manifest extends About {
   notes?: string;
   /** Where the application is to be had, for whoever needs a newer one. */
   link?: string;
+  /** The application that this version comes in, when it is published with one. */
+  application?: {
+    /** What it was made of. Whoever has the same needs no other. */
+    id: string;
+    /** The oldest macOS it runs on. */
+    system?: string;
+    /** An archive beside the release, by platform and processor, such as `darwin-arm64`. */
+    files: Record<string, { file: string; size: number; hash: string }>;
+  };
   files: Array<{ path: string; size: number; hash: string }>;
 }
 
@@ -101,6 +110,7 @@ export function readHead(text: string, trust: Trust): Manifest {
     if (!isPath(at)) throw new Error(`The release has a file at a place where none may be: ${at}`);
     if (!Number.isSafeInteger(size) || size < 0) throw new Error(`The release does not know the size of ${at}`);
   }
+  for (const { file, size } of Object.values(manifest.application?.files ?? {})) if (!isPath(file) || file.includes('/') || !(size > 0 && size < MOST_BYTES)) throw new Error('The release names no usable application');
   if (sizeOf(manifest) > MOST_BYTES) throw new Error('The release is too large');
   return manifest;
 }
@@ -133,20 +143,22 @@ export function sealedOf(folder: string): Manifest | null {
   }
 }
 
+type More = Pick<Manifest, 'notes' | 'link' | 'application'>;
+
 /** The first line for a folder that `scripts/release.ts` has built. Without a key, nobody has signed it. */
-function describe(folder: string, key: string | null, { notes, link }: Pick<Manifest, 'notes' | 'link'> = {}): string {
+function describe(folder: string, key: string | null, { notes, link, application }: More = {}): string {
   const files = filesIn(folder).sort().map((at) => {
     const bytes = readFileSync(path.join(folder, at));
     if (!isPath(at)) throw new Error(`A release cannot have a file with this name: ${at}`);
     return { path: at, size: bytes.length, hash: hashOf(bytes) };
   });
-  const manifest = JSON.stringify({ ...aboutOf(folder), notes, link, files } satisfies Manifest);
+  const manifest = JSON.stringify({ ...aboutOf(folder), notes, link, application, files } satisfies Manifest);
   const signature = key === null ? '' : sign(null, Buffer.from(PURPOSE + manifest), createPrivateKey(key)).toString('base64');
   return JSON.stringify({ format: 1, manifest, signature } satisfies Head);
 }
 
 /** Makes a folder a release for others. */
-export function seal(folder: string, key: string | null, about?: Pick<Manifest, 'notes' | 'link'>): string {
+export function seal(folder: string, key: string | null, about?: More): string {
   const head = describe(folder, key, about);
   writeFileSync(path.join(folder, HEAD), head);
   return head;

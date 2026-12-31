@@ -1,7 +1,8 @@
-import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { lockHome } from '../platform/lock.ts';
+import { newOne, prepare, replace, tidy as tidyApplication, waiting, type Application } from './application.ts';
 import { AgentProcesses } from './agents.ts';
 import { Door } from './door.ts';
 import { PROTOCOL, type AgentCall, type CoreConfig, type Known, type Offer, type Releases, type Serve, type ToCore, type ToProgram } from './messages.ts';
@@ -21,6 +22,10 @@ export interface ProgramOptions {
   key?: string;
   /** Where new releases are. Without it, the user has to say so. */
   updates?: string;
+  /** What this program is a part of, when it can be replaced. */
+  application?: Application;
+  /** Has the application quit, which ends this program, and open again. */
+  restart?(): void;
   /** For development: releases that nobody has signed run, too. */
   unsigned?: boolean;
   /** A core that is silent for this long hangs. */
@@ -140,6 +145,11 @@ export class Program {
   start(): Promise<void> {
     return this.inTurn(async () => {
       this.unlock = lockHome(this.options.home);
+      try {
+        tidyApplication(this.options.application, this.options.home, versionOf(this.options.release));
+      } catch (error) {
+        this.log(`The application before cannot be removed: ${error}`);
+      }
       await this.door.listen(this.options.port);
       await this.startAny();
     });
@@ -287,7 +297,58 @@ export class Program {
   look(head: string): Offer {
     const manifest = readHead(head, this.trust);
     const { version, notes = null, link = null } = manifest;
-    return { version, notes, link, newer: isNewer(version, versionOf(this.kept.current)), installed: this.folderOf(version) !== null, unfit: unfit(manifest), size: sizeOf(manifest) };
+    return { version, notes, link, newer: isNewer(version, versionOf(this.kept.current)), installed: this.folderOf(version) !== null, unfit: unfit(manifest), size: sizeOf(manifest), application: this.applicationOf(manifest) };
+  }
+
+  private applicationOf(manifest: Manifest): Offer['application'] {
+    const { application: own, home, restart } = this.options;
+    const offer = restart && newOne(manifest, own);
+    if (!offer) return undefined;
+    const note = waiting(home);
+    const ready = note?.id === offer.id && note.version === manifest.version;
+    return { file: offer.file, size: offer.size, needed: unfit(manifest) !== null, ready, error: ready ? note.error : undefined };
+  }
+
+  private installApplication(head: string, file: Buffer): Promise<void> {
+    return this.inTurn(async () => {
+      const manifest = readHead(head, this.trust);
+      if (!isNewer(manifest.version, versionOf(this.kept.current))) throw new Error(`Version ${manifest.version} is not newer than the one that runs`);
+      await prepare(file, manifest, this.options.application, this.options.home, unfit(manifest) !== null);
+    });
+  }
+
+  private restart(): void {
+    const note = waiting(this.options.home);
+    if (!note || !this.options.restart) throw new Error('No new application is here');
+    // The user wants it, whatever has been before.
+    const { [note.version]: _, ...passed } = this.kept.passed;
+    this.remember({ ...this.kept, passed });
+    this.options.restart();
+  }
+
+  /** When everything has ended: the new application takes its place, unless the user has not changed to its version. */
+  private replaceApplication(): void {
+    const { application, home, release: own } = this.options;
+    const note = waiting(home);
+    if (!application || !note) return;
+    const current = versionOf(this.kept.current);
+    if (note.version !== current && !(note.needed && isNewer(note.version, current))) return;
+    try {
+      // The release in the application goes with it, and the user may want to go back to it.
+      const stay = (release: string | null) => {
+        if (release !== own) return release;
+        const folder = folderOf(home, versionOf(own));
+        const next = path.join(path.dirname(folder), `.new-${randomUUID()}`);
+        cpSync(own, next, { recursive: true });
+        rmSync(folder, { recursive: true, force: true });
+        renameSync(next, folder);
+        return folder;
+      };
+      this.remember({ ...this.kept, current: stay(this.kept.current)!, previous: stay(this.kept.previous) });
+      replace(application, home);
+    } catch (error) {
+      this.log(`The new application does not take its place: ${error}`);
+    }
   }
 
   /** From the file of a release. Older ones are refused: only the user goes back, to one that was here. */
@@ -387,6 +448,8 @@ export class Program {
       else if (call.do === 'releases') value = this.releases;
       else if (call.do === 'look') value = this.look(call.head);
       else if (call.do === 'install') value = await this.install(readFileSync(call.file));
+      else if (call.do === 'install-application') await this.installApplication(call.head, readFileSync(call.file));
+      else if (call.do === 'restart') this.restart();
       else if (call.do === 'use') {
         const folder = this.folderOf(call.version);
         if (!folder) throw new Error(`Version ${call.version} is not on this computer`);
@@ -413,6 +476,7 @@ export class Program {
     if (core) await Promise.race([core.ended, Bun.sleep(2_000).then(() => core.kill())]);
     this.door.close();
     await this.agents.stopAll();
+    this.replaceApplication();
     this.unlock();
   }
 }

@@ -11,7 +11,7 @@ Smaller:
 - Dictation: record sound where nothing writes it down.
 - Web DevTools: tools that import code and packages of the project; a command to install an agent, and not only a link; the proxy under Bun on Linux,
   see "Not solved" in [docs/FEATURES.md](docs/FEATURES.md).
-- The application: a certificate of Apple, replacing itself when a release needs a newer one, Intel Macs, Windows and Linux, see [docs/RELEASE.md](docs/RELEASE.md).
+- The application: a certificate of Apple, Intel Macs, Windows and Linux, see [docs/RELEASE.md](docs/RELEASE.md).
 - Files of removed chats stay on the disk.
 
 ---
@@ -39,7 +39,7 @@ Smaller:
 
 ### 2. Typography & Visual Polish Pass
 - Finalize chat typography, inline code pill contrast across all dark & light themes, and micro-animations.
-- `.app` and `.dmg` build and run, see [docs/RELEASE.md](docs/RELEASE.md). Left: signing, other systems, updates.
+- `.app` and `.dmg` build and run, see [docs/RELEASE.md](docs/RELEASE.md). Left: signing, other systems.
 
 ### 3. Agent-Driven Harness & Environment Sync Across Hosts
 > Philosophy: **Simple software + clear prompt = powerful feature** (avoid building a complex brittle sync/diff engine for dotfiles & harness configs).

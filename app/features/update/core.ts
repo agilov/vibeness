@@ -7,6 +7,7 @@ import type { Now } from './state.ts';
 const DAY = 24 * 60 * 60_000;
 const HOUR = 60 * 60_000;
 const SILENT_MS = 30_000;
+const RESTARTS_WITHIN = 20_000;
 const HEAD_BYTES = 5_000_000;
 
 /** Only over a connection that nobody can read along, except on this computer. */
@@ -25,6 +26,8 @@ export default feature((v) => {
   const now = v.state<Now>('now', { doing: null, part: null, error: null, offer: null, checkedAt: null, releases: null });
   const set = (some: Partial<Now>) => now.set({ ...now.get(), ...some });
   const { releases } = v;
+  /** Agents that are at work. When Vibeness starts again, they stop. */
+  const isBusy = () => v.chats.list.get().some(({ status }) => status === 'working' || status === 'asks');
   // The core before may have ended in the middle of something.
   set({ doing: null, part: null, error: null, offer: null, releases: null });
   if (!releases) return set({ error: 'There is no program here that could change to another version.' });
@@ -99,24 +102,38 @@ export default feature((v) => {
       // A newer one may have come since, and the server need not keep the one before.
       await ask();
       const { offer } = now.get();
-      if (!offer || offer.unfit) throw new Error('There is nothing to download');
-      const out = await open(file, 'w');
-      try {
-        let had = 0;
-        // Packed, it is smaller than unpacked; the first line is not.
-        await read(`vibeness-${encodeURIComponent(offer.version)}.release`, offer.size + HEAD_BYTES, async (bytes, all) => {
-          await out.write(bytes);
-          had += bytes.length;
-          const part = all && Math.min(100, Math.floor((had / all) * 20) * 5);
-          if (part !== now.get().part) set({ part });
+      const application = offer?.application;
+      if (!offer || (offer.unfit && !application)) throw new Error('There is nothing to download');
+      let had = 0;
+      const fetchInto = async (name: string, most: number, after: number, install: () => Promise<unknown>) => {
+        const before = had;
+        const out = await open(file, 'w');
+        try {
+          await read(name, most, async (bytes, all) => {
+            await out.write(bytes);
+            had += bytes.length;
+            const part = all && Math.min(100, Math.floor((had / (before + all + after)) * 20) * 5);
+            if (part !== now.get().part) set({ part });
+          });
+          await out.close();
+          await install();
+        } finally {
+          await out.close().catch(() => {});
+          rmSync(file, { force: true });
+        }
+      };
+      // The new application has the release in it, so one that cannot do without it needs nothing else.
+      const rest = application && !application.ready ? application.size : 0;
+      // Packed, it is smaller than unpacked; the first line is not.
+      if (!offer.unfit) await fetchInto(`vibeness-${encodeURIComponent(offer.version)}.release`, offer.size + HEAD_BYTES, rest, () => releases.install(file));
+      if (application && (rest || application.error)) {
+        const fetched = fetchInto(encodeURIComponent(application.file), application.size, 0, () => releases.installApplication(readFileSync(headFile, 'utf8'), file));
+        // This version works in the application that is here, too. The next one brings a new one again.
+        await fetched.catch((error) => {
+          if (application.needed) throw error;
         });
-        await out.close();
-        await releases.install(file);
-        await look();
-      } finally {
-        await out.close().catch(() => {});
-        rmSync(file, { force: true });
       }
+      await look();
     });
 
   const use = (version: string) =>
@@ -124,13 +141,26 @@ export default feature((v) => {
       // The answer to the window leaves first: this core will be gone.
       await new Promise((r) => setTimeout(r, 50));
       try {
-        await releases.use(version);
+        const { offer } = now.get();
+        if (offer?.version !== version || !offer.application?.needed) return await releases.use(version);
+        await releases.restart();
+        // This core ends before that.
+        await new Promise((r) => setTimeout(r, RESTARTS_WITHIN));
+        throw new Error('Vibeness did not start again. Quit it and open it: the new version is ready');
       } catch (error) {
         await look();
         // Then the page says it where it offers this version.
         if (!now.get().releases?.passed[version]) throw error;
       }
     });
+
+  /** Everything after one click. Only when agents would have to stop for it, the user says when. */
+  const update = async () => {
+    await load();
+    const { error, offer } = now.get();
+    if (error || !offer) return;
+    if (offer.application?.needed ? offer.application.ready && !isBusy() : offer.installed) await use(offer.version);
+  };
 
   const by = () => {
     // Until then, nobody knows which server is built in.
@@ -147,7 +177,7 @@ export default feature((v) => {
     if (settings.get().auto && server() && !doing && isDue && Date.now() - triedAt > HOUR) void check();
   };
   v.action('check', () => void check());
-  v.action('load', () => void load());
+  v.action('update', () => void update());
   v.action('use', ({ version }: { version: string }) => void use(String(version)));
 
   // Not waited for: the program answers in its own time, and this core has to start.

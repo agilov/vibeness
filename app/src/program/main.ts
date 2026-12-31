@@ -15,6 +15,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { isFree, keptPort, likeInTerminal } from '../platform/packaged.ts';
+import { applicationAround } from './application.ts';
 import { Program } from './program.ts';
 import { announce, firstStep, isCommand, run } from './serve.ts';
 
@@ -22,12 +23,20 @@ import { announce, firstStep, isCommand, run } from './serve.ts';
 declare const RELEASE_KEY: string | undefined;
 /** Where the releases for that key are published. */
 declare const UPDATE_SERVER: string | undefined;
+/** What the application around it was made of. */
+declare const APPLICATION: string | undefined;
 // On a server it is not compiled, and gets the key of the desktop that has set it up: `--key`. That does not replace one that is built in.
 
 const option = (name: string) => {
   const at = process.argv.indexOf(`--${name}`);
   return at === -1 ? undefined : process.argv[at + 1];
 };
+const made = typeof APPLICATION === 'string' ? APPLICATION : undefined;
+// The application before asks this, to see that it runs here.
+if (process.argv.includes('--application')) {
+  console.log(made ?? '');
+  process.exit(0);
+}
 const home = path.resolve(option('home') ?? process.env.VIBENESS_HOME ?? path.join(os.homedir(), '.vibeness'));
 // Compiled, the first argument is the program itself, too.
 const [, , command, ...rest] = process.argv;
@@ -62,6 +71,9 @@ const program = new Program({
   token: process.env.VIBENESS_TOKEN,
   key: typeof RELEASE_KEY === 'string' ? RELEASE_KEY : option('key'),
   updates: typeof UPDATE_SERVER === 'string' ? UPDATE_SERVER : undefined,
+  application: forWindow ? applicationAround(process.execPath, made) : undefined,
+  // The shell reads it (`shell/src/program.rs`).
+  restart: () => console.log('restart'),
   unsigned: process.argv.includes('--unsigned'),
   log: (text) => console.error(`[program] ${text}`),
 });

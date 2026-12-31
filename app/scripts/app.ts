@@ -13,11 +13,12 @@
  * APPLE_TEAM_ID. Without them the application has a signature that names nobody ("ad hoc"): this Mac runs it, and remembers what it was allowed. A
  * browser that has downloaded it would not let it be opened, `curl` does.
  */
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { cpSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { $ } from 'bun';
 import { NEWEST } from '../src/hosts/published.ts';
-import { headOf, pack as packRelease, publicOf, seal } from '../src/program/releases.ts';
+import { pack as packRelease, publicOf, seal } from '../src/program/releases.ts';
 import { devKey, releaseKey } from './keys.ts';
 import { packServer, sum, teachInstaller } from './pack-server.ts';
 import { buildRelease } from './release.ts';
@@ -47,9 +48,20 @@ if (!/^\d+\.\d+\.\d+([-.][\w.-]+)?$/.test(version)) throw new Error(`${version} 
 const notesAt = process.argv.indexOf('--notes');
 const notes = notesAt === -1 ? undefined : readFileSync(process.argv[notesAt + 1]!, 'utf8');
 await $`${tauri} icon icons/icon.svg --output ${path.join(OUT, 'icons')}`.cwd(SHELL).quiet();
+
+/** What the window and the program are made of. While it stays the same, a new release needs no other application. */
+async function idOfApplication(): Promise<string> {
+  const hash = createHash('sha256').update(Bun.version);
+  const built = await Bun.build({ entrypoints: [path.join(ROOT, 'src/program/main.ts')], target: 'bun', minify: true });
+  hash.update(await built.outputs[0]!.text());
+  for (const file of (await $`git ls-files`.cwd(SHELL).text()).trim().split('\n')) hash.update(`\0${file}\0`).update(readFileSync(path.join(SHELL, file)));
+  return hash.digest('hex').slice(0, 16);
+}
+const application = await idOfApplication();
+const about = { notes, link: 'https://vibeness.app' };
 await Promise.all([
-  buildRelease(path.join(OUT, 'release'), version).then((release) => seal(release, key, { notes, link: 'https://vibeness.app' })),
-  $`bun build ${path.join(ROOT, 'src/program/main.ts')} --compile --define RELEASE_KEY=${JSON.stringify(publicOf(key))} ${named ? ['--define', `UPDATE_SERVER=${JSON.stringify(NEWEST)}`] : []} --outfile ${path.join(OUT, `vibeness-${platform}`)}`.quiet(),
+  buildRelease(path.join(OUT, 'release'), version).then((release) => seal(release, key, about)),
+  $`bun build ${path.join(ROOT, 'src/program/main.ts')} --compile --define APPLICATION=${JSON.stringify(application)} --define RELEASE_KEY=${JSON.stringify(publicOf(key))} ${named ? ['--define', `UPDATE_SERVER=${JSON.stringify(NEWEST)}`] : []} --outfile ${path.join(OUT, `vibeness-${platform}`)}`.quiet(),
 ]);
 // Cargo copies what is new into the bundle and would leave what is gone.
 rmSync(path.join(TARGET, 'release/release'), { recursive: true, force: true });
@@ -76,8 +88,18 @@ if (process.platform === 'darwin') {
     console.log(`${path.join(pack, name)}\n${sum(path.join(pack, name))}`);
     console.log((await packServer(path.join(OUT, 'release'), pack)).join('\n'));
     // By these, those who have Vibeness already get it from inside.
-    writeFileSync(path.join(pack, 'latest.json'), headOf(path.join(OUT, 'release')));
-    writeFileSync(path.join(pack, `vibeness-${version}.release`), packRelease(path.join(OUT, 'release')));
+    // The release in the application cannot say what that is, so this is a copy of it.
+    const published = path.join(OUT, '.published');
+    try {
+      cpSync(path.join(OUT, 'release'), published, { recursive: true });
+      const { minimumSystemVersion: system } = JSON.parse(readFileSync(path.join(SHELL, 'tauri.conf.json'), 'utf8')).bundle.macOS as { minimumSystemVersion: string };
+      const file = path.join(pack, name);
+      const head = seal(published, key, { ...about, application: { id: application, system, files: { [`${process.platform}-${process.arch}`]: { file: name, size: statSync(file).size, hash: sum(file) } } } });
+      writeFileSync(path.join(pack, 'latest.json'), head);
+      writeFileSync(path.join(pack, `vibeness-${version}.release`), packRelease(published));
+    } finally {
+      rmSync(published, { recursive: true, force: true });
+    }
     if (isTaught) console.log('apps/site/public/install.sh knows your key now. Commit it, and publish the site after the release.');
     if (!named) console.log('Not for others: the installer takes only what is signed with your key (VIBENESS_RELEASE_KEY).');
   }
