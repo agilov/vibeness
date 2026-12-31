@@ -43,7 +43,7 @@ test('it begins by itself, once, also what was missed while nobody was there', a
   await save({});
   const { id } = await running.say('hi');
   await save({ text: 'hello again', chat: id });
-  await until('both', async () => (await plans()).every((p) => p.last !== null), 15_000);
+  await until('both', async () => (await plans()).every((p) => p.last !== null), 25_000);
   const [one, two] = await plans();
   expect([one!.on, one!.next, one!.last!.error, two!.last!.chat]).toEqual([false, null, undefined, id]);
   const made = chatOf(home, one!.last!.chat!);
@@ -63,7 +63,7 @@ test('it begins by itself, once, also what was missed while nobody was there', a
   expect(file).not.toBe('');
   writeFileSync(file, readFileSync(file, 'utf8').replace(/("title":\s*"morning"[\s\S]*?"next":\s*)\d+/, `$1${Date.now() - 60_000}`).replace(/("title":\s*"long ago"[\s\S]*?"next":\s*)\d+/, `$1${Date.now() - 3 * 86_400_000}`));
   running = await startCore({ release, home });
-  await until('they are looked at', async () => (await plans()).every((p) => p.last !== null), 15_000);
+  await until('they are looked at', async () => (await plans()).every((p) => p.last !== null), 25_000);
   const [, , morning, old] = await plans();
   expect(morning!.last!.chat).not.toBeNull();
   expect(old!.last).toMatchObject({ chat: null, error: 'Vibeness was not running at that time' });
@@ -86,7 +86,10 @@ test('it is written on its page', async () => {
     await page.goto(`${running.url}/#owner`);
     const field = page.getByRole('textbox', { name: 'Message' });
     await field.click();
-    await page.keyboard.type('/schedule Sum up the new issues');
+    // On a slow computer, the feature may still be on its way.
+    await page.keyboard.type('/sched');
+    await page.getByRole('option', { name: 'schedule' }).waitFor({ timeout: 15_000 });
+    await page.keyboard.type('ule Sum up the new issues');
     await page.keyboard.press('Enter');
     const what = page.getByRole('textbox', { name: 'What is to be done' });
     expect(await what.inputValue()).toBe('Sum up the new issues');

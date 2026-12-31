@@ -229,9 +229,16 @@ async function begin({ id, hash, ui, css, internal }: FeatureInfo, scope: Scope)
   await half.default(internal ? { ...open, base } : openly(open));
 }
 
+const fetched = new Set<string>();
 const sync = () => {
   const wanted = new Map<string, Wanted>();
   for (const info of infos.get() ?? []) if (info.hash && info.ui) wanted.set(info.id, { hash: info.hash, start: (scope) => begin(info, scope) });
+  // They begin one after the other, but nobody has to wait for each to be fetched in turn.
+  for (const { hash, ui } of infos.get() ?? []) {
+    if (!hash || !ui || fetched.has(hash)) continue;
+    fetched.add(hash);
+    document.head.append(Object.assign(document.createElement('link'), { rel: 'modulepreload', href: connection.address(`/built/${hash}/${ui}`) }));
+  }
   void loader.sync(wanted);
 };
 infos.subscribe(sync);

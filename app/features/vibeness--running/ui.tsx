@@ -11,18 +11,32 @@ export default feature((v) => {
   /** Of the chat on screen. */
   const running = cell<{ chat: string; all: Running[] }>({ chat: '', all: [] });
   const stopping = cell<number[]>([]);
-  let asked = 0;
-  const look = async () => {
+  /** A browser has only a few connections, and a message must not wait behind questions that a busy computer answers late. */
+  let going: Promise<void> | null = null;
+  let again = false;
+  const look = (): Promise<void> => {
+    if (going) {
+      again = true;
+      return going;
+    }
+    going = ask().finally(() => {
+      going = null;
+      if (!again) return;
+      again = false;
+      return look();
+    });
+    return going;
+  };
+  const ask = async () => {
     const chat = v.app.chat.get();
-    const nth = ++asked;
     if (!chat || document.hidden) return;
     const all = await v.call<Running[]>('list', { chat }).catch(() => null);
-    if (nth !== asked || !all) return;
+    if (!all || v.app.chat.get() !== chat) return;
     if (running.get().chat === chat && JSON.stringify(running.get().all) === JSON.stringify(all)) return;
     running.set({ chat, all });
   };
   v.onStop(v.app.chat.subscribe(() => void look()));
-  const timer = setInterval(() => void look(), AGAIN_MS);
+  const timer = setInterval(() => going ?? void look(), AGAIN_MS);
   v.onStop(() => clearInterval(timer));
   void look();
 

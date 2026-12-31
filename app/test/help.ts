@@ -154,7 +154,8 @@ export async function startCore({ release, home, ...options }: { release: string
     await core.stop();
     server.closeAllConnections();
     server.close();
-    agents.stopAll();
+    // Whatever begins next in this process must not get the numbers of pipes that are still being closed.
+    await agents.stopAll();
   };
   const owner = new Remote(url, 'owner');
   const say = async (text: string, chat?: string) => {

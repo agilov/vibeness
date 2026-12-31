@@ -24,9 +24,20 @@ function inWords({ state, checks, review, hasConflicts }: Pull): string {
 
 export default feature((v) => {
   const known = cell<{ chat: string; pull: Pull | null }>({ chat: '', pull: null });
-  const look = (chat: string) => v.call<Pull | null>('look', { chat }).then((pull) => {
-    if (v.app.chat.get() === chat) known.set({ chat, pull });
-  }, () => {});
+  /** One question at a time, as GitHub may take long to answer, and a browser has only a few connections. */
+  let going = false;
+  let next: string | null = null;
+  const look = async (chat: string) => {
+    if (going) return void (next = chat);
+    going = true;
+    await v.call<Pull | null>('look', { chat }).then((pull) => {
+      if (v.app.chat.get() === chat) known.set({ chat, pull });
+    }, () => {});
+    going = false;
+    const waits = next;
+    next = null;
+    if (waits !== null && waits === v.app.chat.get()) void look(waits);
+  };
 
   /** Asks when the chat is opened, after each answer, and more often as long as checks run. */
   function useWatch(chat: Chat): Pull | null {

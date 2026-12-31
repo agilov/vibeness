@@ -46,8 +46,8 @@ export default feature((v) => {
         if (!isLate) void run(profile, plan, now);
       }
   };
+  // Not at once: right after the start, other features that have something to say to an agent are not there yet.
   v.every(LOOK_MS, look);
-  look();
 
   v.action('save', ({ id, text, folder, agent, chat, when }: Wish, client, profile): string => {
     owner(client);
