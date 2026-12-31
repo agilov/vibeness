@@ -76,7 +76,7 @@ test('a fork, a question beside a chat, the way back and the archive, in the jou
   expect((await say('context', aside)).answer).toContain('on the side');
   const listed = ((await owner.states())['base.chats'] as Array<{ id: string; aside: string | null }>).find((c) => c.id === aside);
   expect(listed!.aside).toBe(id);
-  expect(((await owner.states())['sidebar.layout'] as { items: Array<string | object> }).items.map(String)).not.toContain(aside);
+  expect(JSON.stringify((await owner.states())['sidebar.layout'])).not.toContain(aside);
   expect(chatOf(home, id).messages).toHaveLength(6);
 
   // Back to before “two”, and forth again; with something said since, there is only forward.

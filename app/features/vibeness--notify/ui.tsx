@@ -6,14 +6,15 @@ export default feature((v) => {
   const look = () => {
     // Nobody knows what goes on at a host that is away. What it was counts until it is back.
     const online = new Set(v.base.hosts.get().filter((h) => h.state === 'online').map((h) => h.id));
-    const all = v.chats.list.get();
+    // An agent that was asked by another one may need the user, too. What it says is not for them.
+    const all = [...v.chats.list.get(), ...v.base.asides.get()];
     const chats = all.filter((c) => hostOf(c.id) === null || online.has(hostOf(c.id)!));
-    for (const { id, title, status } of chats) {
+    for (const { id, title, status, aside } of chats) {
       const was = before.get(id);
       if (was === undefined || was === status) continue;
       const kind = status === 'asks' ? 'asks' : was === 'working' && status === 'idle' ? 'done' : was === 'working' && status === 'failed' ? 'failed' : null;
-      if (!kind) continue;
-      const isSeen = document.hasFocus() && v.app.chat.get() === id && v.app.page.get() === null;
+      if (!kind || (aside && kind !== 'asks')) continue;
+      const isSeen = document.hasFocus() && v.app.chat.get() === (aside ?? id) && v.app.page.get() === null;
       // Without the core there is nobody to tell, and the chat itself says it anyway.
       void v.call(isSeen ? 'seen' : 'tell', { chat: id, title, kind }).catch(() => {});
     }
@@ -22,4 +23,5 @@ export default feature((v) => {
   };
   look();
   v.onStop(v.chats.list.subscribe(look));
+  v.onStop(v.base.asides.subscribe(look));
 });

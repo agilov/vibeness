@@ -7,7 +7,7 @@ import { cell, type Cell } from '../kernel/cell.ts';
 import type { AgentCommand, AgentLine, Agents } from '../program/agents.ts';
 import { check, journalOf, Turns, type BroughtChat } from './bring.ts';
 import { answerAsk, cancel, fillIn, nextStep, readLine, type Judgement } from './acp.ts';
-import { beginningOf, CHIP, EMPTY, FORMAT, formatOf, isActive, NEWEST, replay, statusOf, summaryOf, type Chat, type ChatEvent, type ChatSummary, type Chip, type JournalLine, type Origin, type Rpc, wordsOf } from './chat.ts';
+import { beginningOf, CHIP, EMPTY, ENDED_WITH_US, FORMAT, formatOf, isActive, NEWEST, replay, statusOf, summaryOf, type Chat, type ChatEvent, type ChatSummary, type Chip, type JournalLine, type Origin, type Rpc, wordsOf } from './chat.ts';
 
 interface Live {
   chat: Chat;
@@ -34,6 +34,8 @@ export interface NewChat {
   from?: Origin;
   /** Of its agent, see `logins.ts`. */
   loginId?: string;
+  /** The agent of this chat has something to ask, and this is where another one answers. */
+  guestOf?: string;
   /** The call that has asked for it. */
   call?: string;
 }
@@ -77,7 +79,7 @@ interface AtRest {
   summary: ChatSummary;
 }
 /** Of the list of chats at rest. Another number, and all journals are read once. */
-const INDEX = 4;
+const INDEX = 5;
 /** So long the core may be busy with one thing. */
 const SLICE_MS = 12;
 /** So long after nobody looks at a chat, only its line in the list stays. */
@@ -216,7 +218,7 @@ export class Chats {
   private async resumeOne(live: Live): Promise<void> {
     const { run } = live.chat;
     if (run && !(await this.options.agents.has(run.id)))
-      this.append(live, [{ type: 'gone', reason: 'The agent was stopped together with Vibeness', again: true }]);
+      this.append(live, [{ type: 'gone', reason: ENDED_WITH_US, again: true }]);
     else if (run) {
       // Whether the last messages have arrived is unknown; those that have are not written again.
       const from = live.lines.findLastIndex((l) => l.events.some((e) => e.type === 'start'));
@@ -289,13 +291,13 @@ export class Chats {
     return () => void live.followers.delete(on);
   }
 
-  create({ profile, folder, title, agent, wants = {}, from, loginId, call }: NewChat): string {
+  create({ profile, folder, title, agent, wants = {}, from, loginId, guestOf, call }: NewChat): string {
     // The same call makes the same chat.
     const id = call ? `c-${call.slice(0, 32)}` : randomUUID();
     if (this.has(id)) return id;
     const live: Live = { chat: EMPTY, lines: [], file: path.join(this.options.folder, `${id}.jsonl`), followers: new Set(), unfollow: null, broken: null, patience: null };
     this.live.set(id, live);
-    this.append(live, [{ type: 'created', id, folder, title, agent, profile, from, loginId }, ...Object.entries(wants).map(([option, value]): ChatEvent => ({ type: 'want', option, value }))]);
+    this.append(live, [{ type: 'created', id, folder, title, agent, profile, from, loginId, ...(guestOf && { aside: guestOf, guest: true }) }, ...Object.entries(wants).map(([option, value]): ChatEvent => ({ type: 'want', option, value }))]);
     return id;
   }
 

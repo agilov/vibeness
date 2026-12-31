@@ -51,7 +51,7 @@ test('safe mode shows features of the user, does not run them, and they can be t
   expect(await info('mine')).toMatchObject({ on: true, paused: true, hash: null });
   expect(await info('fresh')).toMatchObject({ on: false, needs: 'new', paused: true, hash: null });
   expect(await info('notes')).toMatchObject({ customized: true, paused: true, on: true, hash: expect.any(String) });
-  expect((await say('tools')).answer).toBe('notes_add tasks_propose vibeness--vault_write vibeness--vault_names');
+  expect((await say('tools')).answer).toBe('notes_add tasks_propose vibeness--guests_ask vibeness--guests_wait vibeness--vault_write vibeness--vault_names');
   await owner.call('features.set', { id: 'mine', on: false });
   expect(await info('mine')).toMatchObject({ on: false });
   await running.stop();

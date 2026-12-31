@@ -111,6 +111,13 @@ const SCREENS: Record<string, (page: Page, core: Remote) => Promise<unknown>> = 
     await page.keyboard.press('Enter');
     await page.getByRole('region', { name: 'Side question' }).getByText(/Friday\? \(/).waitFor();
   },
+  guests: async (page) => {
+    await openChat(page, 'Plan the release');
+    await page.getByLabel('Message', { exact: true }).fill('tool vibeness--guests_ask {"agent":"Custom","question":"ask Is rounding at the end enough, or do we have to round every line?"}');
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: /needs your answer/ }).click();
+    await page.getByRole('region', { name: 'Agents together' }).getByRole('button', { name: 'Allow' }).waitFor();
+  },
   keys: (page) => page.keyboard.press('ControlOrMeta+.'),
   panels: async (page) => {
     await openChat(page, 'Explain the cart');
@@ -243,7 +250,7 @@ cpSync(release, path.join(folder, 'newer'), { recursive: true });
 writeFileSync(path.join(folder, 'newer', 'release.json'), JSON.stringify({ version: '1.1.0', protocol: PROTOCOL }));
 const latest = seal(path.join(folder, 'newer'), key, { notes: '- Chats with thousands of messages open at once\n- A task remembers which files it may change\n- **Fixed:** the terminal lost its size after a change of the window' });
 const updates = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response(latest) });
-const program = new Program({ home: path.join(folder, 'home'), key: publicOf(key), release, port: await freePort(), agent: { ...AGENT, args: [...AGENT.args, '--offers', 'config'] } });
+const program = new Program({ home: path.join(folder, 'home'), key: publicOf(key), release, port: await freePort(), agent: { ...AGENT, args: [...AGENT.args, '--offers', 'config'], careful: { mode: 'ask' } } });
 // The shell of whoever takes the pictures is their own matter.
 writeFileSync(path.join(folder, '.bash_profile'), "PS1='acme-shop $ '\n");
 // Nothing of theirs is to be seen on the pictures either.

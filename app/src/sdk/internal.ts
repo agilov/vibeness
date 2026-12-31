@@ -18,6 +18,7 @@ import { point as made, type Entry, type Opinion, type Point, type Verdict } fro
 import type { Offer, Releases } from '../program/messages.ts';
 import * as open from './core.ts';
 
+export { ENDED_WITH_US } from '../base/chat.ts';
 export * from './core.ts';
 export { idAt } from '../hosts/ids.ts';
 export { EMPTY as NO_CHAT, replay, statusOf, wordsOf } from '../base/chat.ts';
@@ -32,6 +33,8 @@ export type { AgentThere, Client, FeatureInfo, Offer, Profile, Releases, Seen, T
 
 export interface StateOptions<T> extends Omit<open.StateOptions<T>, 'view'> {
   view?(value: T, client: Client): T;
+  /** Only for the half in the core: no window and no other computer hears of it. */
+  isInside?: true;
 }
 
 export interface CoreApi extends Omit<open.CoreApi, 'chats' | 'profiles' | 'action' | 'stream' | 'state' | 'stateOf'> {
@@ -57,13 +60,15 @@ export interface CoreApi extends Omit<open.CoreApi, 'chats' | 'profiles' | 'acti
   site: Site | null;
   chats: Omit<open.CoreApi['chats'], 'list' | 'read' | 'create' | 'may'> & {
     list: Readable<ChatSummary[]>;
+    /** Questions beside a chat, of the user and of its agent. */
+    asides: Readable<ChatSummary[]>;
     has(id: string): boolean;
     read(id: string): Promise<Chat>;
     may(client: Client, id: string, what: 'read' | 'write'): Promise<boolean>;
     /** Also those of the remote hosts, with the host in front of their ids. Nothing else here knows them. */
     everywhere: Readable<ChatSummary[]>;
     /** `from`: it is for somebody else, and its agent is limited. */
-    create(chat: Parameters<open.CoreApi['chats']['create']>[0] & { from?: Origin }): Promise<string>;
+    create(chat: Parameters<open.CoreApi['chats']['create']>[0] & { from?: Origin; /** It answers the agent of this chat, and is in no list. */ guestOf?: string }): Promise<string>;
     /** The agent is not needed any more. A message would start another, which goes on with the session. */
     leave(id: string): Promise<void>;
     /**

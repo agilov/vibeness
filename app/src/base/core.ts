@@ -300,7 +300,7 @@ export class Core {
   private mcpFor = (run: string): McpServer => ({ type: 'http', name: 'vibeness', url: `${this.options.address}/mcp/${run}/${this.keyOf(run)}`, headers: [] });
 
   private sessionFor(chat: Chat, run: string): { mcpServers: unknown[]; _meta?: object } {
-    return { mcpServers: [this.mcpFor(run)], ...(chat.from && { _meta: this.kindOf(chat.agent).value.careful?.meta }) };
+    return { mcpServers: [this.mcpFor(run)], ...((chat.from || chat.isGuest) && { _meta: this.kindOf(chat.agent).value.careful?.meta }) };
   }
 
   /** The tools this chat has, by the name that agents know. Names may not contain dots everywhere. */
@@ -514,7 +514,7 @@ export class Core {
   }
 
   /** What is not said comes from the profile, as far as this client may choose it. */
-  private create({ profile, folder, title, agent, loginId, wants, from, call }: NewChat, client: Client): string {
+  private create({ profile, folder, title, agent, loginId, wants, from, guestOf, call }: NewChat, client: Client): string {
     if (typeof profile !== 'string') throw new Refused(400, 'Say in which profile');
     const { agent: usual, wants: kept } = this.profiles.get(profile);
     const agents = this.agents.get();
@@ -529,7 +529,7 @@ export class Core {
     }
     // Whatever a page says about itself: only the owner makes a chat for somebody else.
     const origin = client.kind === 'owner' ? from : client.kind === 'project' && !client.answers ? ({ kind: 'page' } as const) : undefined;
-    return this.chats.create({ profile, folder, title, call, from: origin, agent: id, loginId: loginId ?? this.mainOf(id, profile), wants: wants ?? Object.fromEntries(Object.entries(kept[id ?? ''] ?? {}).filter(may)) });
+    return this.chats.create({ profile, folder, title, call, guestOf, from: origin, agent: id, loginId: loginId ?? this.mainOf(id, profile), wants: wants ?? Object.fromEntries(Object.entries(kept[id ?? ''] ?? {}).filter(may)) });
   }
 
   /** One of each for every profile, also for those that are added later. */
@@ -743,6 +743,7 @@ export class Core {
       site: this.options.site ?? null,
       chats: {
         list: followed(derived(() => chats.summaries.get().filter((c) => c.aside === null))),
+        asides: followed(derived(() => chats.summaries.get().filter((c) => c.aside !== null))),
         everywhere: followed(derived(() => this.everywhere.get().filter((c) => c.aside === null))),
         read: async (chat) => chats.get(chat),
         has: (chat) => chats.has(chat),
@@ -786,12 +787,12 @@ export class Core {
   }
 
   /** A state of a feature: on the disk, and for the windows. */
-  private keep<T>(scope: Scope, feature: string, name: string, profile: string | null, initial: T, { view = (value) => value, steps = [] }: StateOptions<T> = {}): Cell<T> {
+  private keep<T>(scope: Scope, feature: string, name: string, profile: string | null, initial: T, { view = (value) => value, steps = [], isInside }: StateOptions<T> = {}): Cell<T> {
     const folder = profile === null ? ['features', feature] : ['profiles', profile, 'features', feature];
     const file = path.join(this.options.home, 'data', ...folder, `${name}.json`);
     const state = cell<T>(readData(file, initial, steps, (text) => this.troubles.set(feature, text)));
     scope.onStop(state.subscribe(() => writeData(file, state.get(), steps)));
-    this.share(scope, `${feature}.${name}${profile === null ? '' : `@${profile}`}`, { cell: state, feature, view, ...(profile !== null && { profile }) });
+    if (!isInside) this.share(scope, `${feature}.${name}${profile === null ? '' : `@${profile}`}`, { cell: state, feature, view, ...(profile !== null && { profile }) });
     return state;
   }
 
@@ -978,7 +979,7 @@ export class Core {
     });
     this.offer(null, 'chats.create', {
       feature: null,
-      run: (chat: Omit<NewChat, 'profile'>, client, profile, call) => {
+      run: ({ guestOf: _, ...chat }: Omit<NewChat, 'profile'>, client, profile, call) => {
         if (!startsIn(client, chat.folder)) throw new Refused(403, 'Not in this folder');
         return this.create({ ...chat, profile, call }, client);
       },

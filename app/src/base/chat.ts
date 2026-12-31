@@ -61,7 +61,7 @@ export type ChatEvent =
    * `login`: the folder its agent keeps the login in, for a chat that was moved here from a core with another one. `loginId`: the one it was
    * begun with, see `logins.ts`.
    */
-  | { type: 'created'; id: string; folder: string; title: string; agent?: string; profile?: string; from?: Origin | null; login?: string; loginId?: string; aside?: string }
+  | { type: 'created'; id: string; folder: string; title: string; agent?: string; profile?: string; from?: Origin | null; login?: string; loginId?: string; aside?: string; guest?: boolean }
   /** A question on the side has become a chat like any other. */
   | { type: 'own' }
   /** Put away: it is there, and not in the way. */
@@ -115,6 +115,9 @@ export type ChatEvent =
    * The process is gone. `fails`: it would be the same with another one, so waiting messages are not tried again. `again`: it was
    * none of its doing, so they are. */
   | { type: 'gone'; reason: string; fails?: true; again?: true };
+
+/** Why an answer was cut off when the program has ended with its agents. */
+export const ENDED_WITH_US = 'The agent was stopped together with Vibeness';
 
 export type Rpc = string | number;
 /** `load` repeats the conversation, `resume` does not. `fork` goes on in a copy of it. */
@@ -173,6 +176,8 @@ export interface Message {
   chips?: Chip[];
   context?: Array<{ feature: string; text: string }>;
   error?: string;
+  /** The user has stopped it. */
+  stopped?: boolean;
   /** The agent got this in a new session and knows nothing of what was said before. */
   anew?: boolean;
 }
@@ -205,6 +210,8 @@ export interface Chat {
   from: Origin | null;
   /** The chat beside which this was asked. It is in no list, and goes with that one. */
   aside: string | null;
+  /** The agent of that chat has asked, and not the user. */
+  isGuest: boolean;
   isArchived: boolean;
   /** What was there before it went back to an earlier message. */
   before: Pick<Chat, 'messages' | 'session' | 'copyOf' | 'untold' | 'usage'> | null;
@@ -250,12 +257,14 @@ export interface Chat {
     /** The one it has not answered yet. */
     setting: string | null;
     working: boolean;
+    /** The user has told it to stop. */
+    stopped?: boolean;
     /** It has got a message at all. */
     asked: boolean;
   };
 }
 
-export const EMPTY: Chat = { id: '', folder: '', title: '', at: 0, profile: 'default', from: null, aside: null, isArchived: false, before: null, login: null, loginId: null, agent: null, options: [], commands: [], wants: {}, session: null, copyOf: null, untold: false, messages: [], waiting: [], asks: [], subagents: [], usage: null, run: null };
+export const EMPTY: Chat = { id: '', folder: '', title: '', at: 0, profile: 'default', from: null, aside: null, isGuest: false, isArchived: false, before: null, login: null, loginId: null, agent: null, options: [], commands: [], wants: {}, session: null, copyOf: null, untold: false, messages: [], waiting: [], asks: [], subagents: [], usage: null, run: null };
 
 const isOtherModel = (before: Option[], now: Option[]): boolean => {
   const [a, b] = [before, now].map((all) => all.find((o) => o.kind === 'model')?.current);
@@ -321,7 +330,7 @@ function inAnswer(chat: Chat, change: (messages: Message[]) => Message[]): Messa
 function endTurn(chat: Chat, line: JournalLine, error?: string): Chat {
   if (!chat.run?.working) return chat;
   const messages = inAnswer(chat, (said) =>
-    said.at(-1)?.role === 'agent' || error ? answer(said, line, true, () => ({ doneAt: line.at, ...(error && { error }) })) : said,
+    said.at(-1)?.role === 'agent' || error ? answer(said, line, true, () => ({ doneAt: line.at, ...(error && { error }), ...(chat.run?.stopped && { stopped: true }) })) : said,
   );
   return { ...chat, messages, asks: [], run: { ...chat.run, working: false } };
 }
@@ -362,11 +371,11 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
   const { run } = chat;
   switch (e.type) {
     case 'created':
-      return { ...EMPTY, id: e.id, folder: e.folder, title: e.title, agent: e.agent ?? null, profile: e.profile ?? EMPTY.profile, from: e.from ?? null, aside: e.aside ?? null, login: e.login ?? null, loginId: e.loginId ?? null, at: line.at };
+      return { ...EMPTY, id: e.id, folder: e.folder, title: e.title, agent: e.agent ?? null, profile: e.profile ?? EMPTY.profile, from: e.from ?? null, aside: e.aside ?? null, isGuest: e.guest === true, login: e.login ?? null, loginId: e.loginId ?? null, at: line.at };
     case 'trusted':
       return { ...chat, from: null };
     case 'own':
-      return { ...chat, aside: null };
+      return { ...chat, aside: null, isGuest: false };
     case 'archived':
       return { ...chat, isArchived: e.on };
     case 'back': {
@@ -399,6 +408,7 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
       const opening = e.what === 'session' ? (e.how ?? 'new') : run.opening;
       const next = { ...chat, run: { ...run, sent, calls, opening } };
       if (e.what === 'option') return { ...next, run: { ...next.run, setting: e.name!, told: { ...run.told, [e.name!]: e.value! } } };
+      if (e.what === 'cancel') return { ...next, run: { ...next.run, stopped: true } };
       if (e.what === 'answer') return { ...next, asks: chat.asks.filter((a) => a.rpc !== e.rpc) };
       if (e.what !== 'prompt') return next;
       // The answer belongs below the message it answers, also when others were waiting.
@@ -413,7 +423,7 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
         messages: at === -1 ? [...rest, message] : [...rest.slice(0, at), message, ...rest.slice(at)],
         waiting: chat.waiting.filter((id) => id !== e.user),
         untold: false,
-        run: { ...next.run, working: true, asked: true },
+        run: { ...next.run, working: true, stopped: false, asked: true },
       };
     }
     case 'ready':
@@ -549,6 +559,7 @@ export interface ChatSummary {
   from: Origin | null;
   /** See `Chat`. */
   aside: string | null;
+  isGuest: boolean;
   isArchived: boolean;
   at: number;
   status: ChatStatus;
@@ -569,6 +580,7 @@ export const summaryOf = (chat: Chat, error: string | null = null): ChatSummary 
   profile: chat.profile,
   from: chat.from,
   aside: chat.aside,
+  isGuest: chat.isGuest,
   isArchived: chat.isArchived,
   at: chat.at,
   status: error === null ? statusOf(chat) : 'broken',

@@ -4,11 +4,9 @@
 
 What the site was meant to say on Dec 29, 2026, and Vibeness cannot do yet. When one of these is there, the words on vibeness.app change with it.
 
-- **Agents of different makers work together directly.** Today a chat can go on with another agent, which is told the end of what was said. Missing: they
-  ask and answer each other while both are at work, and the user sees it.
 - **Subagents on other devices and remote hosts, in parallel.** Today chats run on servers, and tasks on this computer only. Missing: tasks and their
   copies of the repository on a host, and their results back here.
-- **Clever delegation to subagents of other vendors.** Today an agent proposes a task for another one, and the user starts it. Missing: it knows what each
+- **Clever delegation to subagents of other vendors.** Today an agent asks another one a question and hears the answer (`vibeness--guests`), and proposes a task for it, which the user starts. Missing: it knows what each
   is good at and what is left of its limits, and starts it by itself within bounds that the user has set.
 - **The chat as good as those of Claude and Antigravity.** What they have and Vibeness lacks, in order: [docs/CHAT.md](docs/CHAT.md).
 

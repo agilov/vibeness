@@ -15,6 +15,7 @@ bun run test
 bun run real claude haiku        # with the real agent: uses your login and a little of your limit
 bun run real:work claude haiku   # what it does, and what it may not do for pages
 bun test/real-fork.ts claude haiku   # forks, a question beside a chat, going back
+bun test/real-guests.ts claude codex   # one agent asks another one
 bun run real:install             # the installer for servers, in containers: `ubuntu`, `alpine`, `systemd`, `arm64`, `x64`
 ```
 

@@ -29,6 +29,7 @@ Since Dec 31, 2026:
 - **Comments on lines** of what an answer has changed. They gather in the message and go together.
 - **Find** in the chat (`⌘F`), the list of the user's messages at its left edge, *Copy the whole chat*, and how much of the work is shown (`⌃O`): in one line, with thoughts, everything.
 - `Esc` stops the answer; `⌘.` lists the shortcuts; **notifications** of the system, with a sound to choose (feature `vibeness--notify`).
+- **Agents together** (feature `vibeness--guests`): an agent asks one of another maker, and what they say is in a panel beside the chat.
 - **Archive** in the menu of a chat. Writing in it brings it back.
 
 ## 1. Every day, and small

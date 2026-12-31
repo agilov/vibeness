@@ -57,6 +57,10 @@ written down before it is done. That is how a window catches up after a lost con
 - **A fork** is a new chat with everything up to an answer (`Chats.fork`). At the end of the conversation the agent goes on in a copy of its session; from anywhere before, or
   if it cannot copy, it is told the end of what was said. A **question on the side** is a fork that belongs to its chat (`aside`): it is in no list, asks before it changes
   anything, and goes with that chat.
+- **Agents ask each other** (feature `vibeness--guests`). The one who is asked answers in a chat that belongs to that of the one who asks (`aside` and `guest`): in the same
+  folder, always in the mode in which it asks, so only an agent with `careful` can be asked. It is told nothing of the other conversation but the question, remembers earlier
+  ones, and can ask nobody itself. The agent that asks waits for 40 seconds and can go on waiting or working; an answer that nobody waits for comes as a message once it rests.
+  If the user has stopped it, the others stop, too. How many questions there may be for one message of the user is a setting. Chats of a page cannot ask.
 - **Going back** to a message ends the agent and begins a new session with what is left (`back`, format 3). Until something is said, `forth` undoes it. Files stay.
 - Pictures are files beside the journal, which only names them. Long texts of tools are cut at 20,000 characters.
 - **A chat at rest is not read.** An index has its line for the sidebar; the journal is read when somebody looks, searches or writes, and

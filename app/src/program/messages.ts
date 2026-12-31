@@ -84,7 +84,7 @@ export interface CoreConfig {
   port: number;
   token: string;
   safe: boolean;
-  agent?: { command: string; args: string[] };
+  agent?: { command: string; args: string[]; careful?: { mode: string } };
   /** Without a window, for desktops from outside. */
   serve?: Serve;
 }

@@ -1,0 +1,17 @@
+.guests { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.guests-tabs { display: flex; flex: none; gap: 4px; padding: 6px 8px 0; overflow-x: auto; }
+.guests-tabs button { display: flex; flex: none; align-items: center; gap: 6px; padding: 4px 8px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-muted); font-size: var(--font-size-sm); line-height: var(--leading-sm); cursor: pointer; }
+.guests-tabs button:hover, .guests-tabs [aria-selected='true'] { background: var(--bg-hover); color: var(--text-primary); }
+.guests-head { display: flex; flex: none; align-items: center; gap: 8px; padding: 4px 8px 4px 16px; border-bottom: 1px solid var(--border); color: var(--text-primary); font-size: var(--font-size-md); line-height: var(--leading-md); }
+.guests-head > span { flex: 1; }
+.guests-note { margin: 0; padding: 16px; color: var(--text-muted); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.guests-error { margin: 0; padding: 0 12px 8px; color: var(--danger); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.guests-asks { padding: 0 12px; }
+.guests-now { display: flex; flex-direction: column; gap: 6px; margin: 0 0 8px; }
+.guests-line { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-surface); color: var(--text-primary); font-size: var(--font-size-sm); line-height: var(--leading-sm); text-align: left; cursor: pointer; }
+.guests-line:hover { background: var(--bg-elevated); }
+.guests-line > * { flex: none; }
+.guests-line small { color: var(--text-muted); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.guests-line em { flex: 1; min-width: 0; overflow: hidden; color: var(--text-secondary); font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
+.guests-line + .feed-asks { margin-top: 6px; }
+.guests-call blockquote { margin: 0 0 10px; padding: 8px 12px; border-radius: var(--radius-sm); background: var(--bg-elevated); color: var(--text-secondary); font-size: var(--font-size-md); line-height: var(--leading-md); white-space: pre-wrap; overflow-wrap: anywhere; }

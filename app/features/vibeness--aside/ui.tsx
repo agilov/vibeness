@@ -11,7 +11,7 @@ export default feature((v) => {
   const trouble = cell<Record<string, string>>({});
   /** The first question begins the chat for it, and the second one may be quicker. */
   const beginning = new Map<string, Promise<string>>();
-  const asideOf = (chat: string) => v.base.asides.get().find((c) => c.aside === chat)?.id ?? null;
+  const asideOf = (chat: string) => v.base.asides.get().find((c) => c.aside === chat && !c.isGuest)?.id ?? null;
 
   const ask = async (chat: string, text: string) => {
     trouble.set({ ...trouble.get(), [chat]: '' });
@@ -50,7 +50,7 @@ export default feature((v) => {
   }
 
   function Beside({ chat }: { chat: string }) {
-    const own = useLive(v.base.asides).find((c) => c.aside === chat)?.id;
+    const own = useLive(v.base.asides).find((c) => c.aside === chat && !c.isGuest)?.id;
     const live = useLive(useMemo(() => (own ? v.chats.live(own) : cell(NO_CHAT)), [own]));
     const feed = useLive(v.read(Feed));
     const above = useLive(v.read(AboveComposer)).filter((e) => e.feature === feed?.feature);

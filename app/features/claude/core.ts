@@ -57,7 +57,7 @@ export default feature((v) => {
   }, { name: 'agent', order: -30 });
   // Without the settings of the user and the project, it does not read the rules of the project either. They are only words, so it is told them.
   v.add(PromptContext, (chat) => {
-    if (!chat.from || chat.agent !== 'claude.agent' || chat.session !== null) return null;
+    if (!(chat.from || chat.isGuest) || chat.agent !== 'claude.agent' || chat.session !== null) return null;
     const rules = rulesOf(chat.folder);
     return rules && `The rules of this project (CLAUDE.md):\n\n${rules}`;
   }, { name: 'rules' });

@@ -13,7 +13,7 @@ export interface ProgramOptions {
   release: string;
   port: number;
   /** One more than features bring, and the first. */
-  agent?: { command: string; args: string[] };
+  agent?: { command: string; args: string[]; careful?: { mode: string } };
   /** Without a window. */
   serve?: Serve;
   token?: string;
