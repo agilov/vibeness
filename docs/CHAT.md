@@ -17,7 +17,9 @@ Since Dec 31, 2026:
 
 - **Code** in the colours of its language, in answers, diffs and files. A block is copied with one click; one of Markdown is shown as a preview, with its source one click away.
 - **Below each message**: copy, *Fork from here*, *Go back to here and change it*, and its time.
-- **Files** that an answer names open beside the chat (feature `vibeness--files`): text, Markdown, HTML, pictures, folders. The menu has add to the message, open in the
+- **Files** that an answer names open beside the chat (feature `vibeness--files`): text, Markdown, HTML, PDF, pictures,
+  folders. A name in the middle of a sentence is a link, too, once it is known that there is such a file. Text can be changed there and saved with `⌘S`; if the agent has written the
+  file in the meantime, the user is asked first. The menu has add to the message, open in the
   editor, show in Finder, copy the path. Without a file open, the panel lists what the chat has changed.
 - **A plan** that waits for the user is a document: each point of it can be commented on, all comments go to the agent at once, and the next plan shows what is new in it.
 - **Quote**: text selected in an answer, a diff, a file or the terminal becomes a chip in the message.
@@ -36,7 +38,7 @@ Since Dec 31, 2026:
 
 ## 1. Every day, and small
 
-- [ ] A bare name of a file in the middle of a sentence is no link; only names in the font of code and links are
+Nothing is left here.
 
 ## 2. What changes how one works
 
@@ -47,7 +49,6 @@ Since Dec 31, 2026:
 ## 3. Larger
 
 - [ ] What a chat has made, in one place: links and background work, too (C, A). Files are there
-- [ ] Editing files beside the chat, and previews of PDF (C, A)
 - [ ] The dev server of the project in a browser beside the chat (C, A). Web DevTools do the other half of this
 - [ ] Background commands of an agent: see them, stop them (C, A)
 - [ ] `@` for other chats (A)

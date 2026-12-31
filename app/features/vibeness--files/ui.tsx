@@ -1,10 +1,10 @@
 import { Button } from '@vibeness/ui';
-import { codeLines, CopyButton, languageOfFile, Markdown } from '@vibeness/markdown';
-import { ArrowLeft, Clipboard, Code, Eye, File, FileText, Folder, FolderOpen, MoreHorizontal, PanelRightOpen, Paperclip, SquarePen } from 'lucide-react';
+import { codeLines, CopyButton, languageOfFile, Markdown, Pdf } from '@vibeness/markdown';
+import { ArrowLeft, Clipboard, Code, Eye, File, FileText, Folder, FolderOpen, MoreHorizontal, PanelRightOpen, Paperclip, Pencil, SquarePen } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { cell, copyText, feature, FileLinks, isMac, Panel, useLive, withChip, type Chat } from '@vibeness/sdk/window/internal';
+import { cell, copyText, feature, FileLinks, isMac, Panel, useDerived, useLive, withChip, type Chat } from '@vibeness/sdk/window/internal';
 import { OverWindow, type NamedFile } from '@vibeness/sdk/window/preview';
-import type { Known, Shown } from './types.ts';
+import { CHANGED, type Known, type Shown } from './types.ts';
 import './files.css';
 
 /** Drawn at once. A file is read further by scrolling, and nobody waits for the lines below. */
@@ -159,8 +159,9 @@ export default feature((v) => {
   };
 
   /** What is in the file, and again whenever it changes. */
-  function useFile(folder: string, file: string): { shown: Shown | null; error: string | null } {
+  function useFile(folder: string, file: string): { shown: Shown | null; error: string | null; again(): void } {
     const [state, setState] = useState<{ shown: Shown | null; error: string | null }>({ shown: null, error: null });
+    const now = useRef(() => {});
     useEffect(() => {
       let late = false;
       let at: number | undefined;
@@ -180,6 +181,7 @@ export default feature((v) => {
           },
         ).finally(() => (busy = false));
       };
+      now.current = look;
       look();
       const timer = setInterval(look, 2_000);
       return () => {
@@ -187,7 +189,7 @@ export default feature((v) => {
         clearInterval(timer);
       };
     }, [folder, file]);
-    return state;
+    return { ...state, again: () => now.current() };
   }
 
   function Lines({ text, language, line, nth }: { text: string; language: string | null; line?: number; nth: number }) {
@@ -206,8 +208,70 @@ export default feature((v) => {
     );
   }
 
+  /** What was typed and not saved, by the file. It stays while something else is shown. */
+  const unsaved = cell<Record<string, { text: string; at: number }>>({});
+  const keepUnsaved = (key: string, now: { text: string; at: number } | null) => {
+    const { [key]: _, ...others } = unsaved.get();
+    unsaved.set(now ? { ...others, [key]: now } : others);
+  };
+
+  function Editor({ chat, file, shown, onEnd }: { chat: Chat; file: Opened; shown: Extract<Shown, { kind: 'text' }>; onEnd(): void }) {
+    const key = `${chat.id}\n${file.path}`;
+    const { text, at } = useLive(unsaved)[key]!;
+    const [error, setError] = useState<string | null>(null);
+    const [busy, setBusy] = useState(false);
+    const field = useRef<HTMLTextAreaElement>(null);
+    const language = languageOfFile(file.path);
+    const lines = useMemo(() => codeLines(text, language), [text, language]);
+    const isStale = shown.at !== at;
+    useEffect(() => {
+      const { current } = field;
+      if (!current) return;
+      const from = file.line ? text.split('\n').slice(0, file.line - 1).join('\n').length + 1 : 0;
+      current.focus({ preventScroll: true });
+      current.setSelectionRange(from, from);
+    }, []);
+    const save = async (anyway = false) => {
+      if (busy) return;
+      setBusy(true);
+      try {
+        await v.call<number>('write', { folder: chat.folder, file: file.path, text, at: anyway ? null : at });
+        keepUnsaved(key, null);
+        onEnd();
+      } catch (e) {
+        setError((e as Error).message);
+      } finally {
+        setBusy(false);
+      }
+    };
+    const onKey = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+      if (e.nativeEvent.isComposing) return;
+      if (e.key === 's' && (isMac ? e.metaKey : e.ctrlKey)) void save();
+      // As one step that can be undone. With Shift, it leads on to the next button as everywhere.
+      else if (e.key === 'Tab' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) document.execCommand('insertText', false, /^\t/m.test(text) ? '\t' : /^ {4}\S/m.test(text) && !/^ {2}\S/m.test(text) ? '    ' : '  ');
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    const hasChanged = isStale || error === CHANGED;
+    return (
+      <div className="files-editor">
+        <div className="files-typed" style={{ '--digits': String(lines.length).length } as React.CSSProperties}>
+          <div className="files-lines" aria-hidden="true">{lines.map((said, i) => <div key={i} data-line={i + 1}>{Array.isArray(said) && said.length === 0 ? '\n' : said}</div>)}</div>
+          <textarea ref={field} aria-label={`Text of ${nameOf(file.path)}`} value={text} spellCheck={false} autoCapitalize="off" autoCorrect="off" wrap="off" onChange={(e) => keepUnsaved(key, { text: e.target.value, at })} onKeyDown={onKey} />
+        </div>
+        <footer>
+          <span role={hasChanged || error ? 'alert' : undefined}>{hasChanged ? CHANGED : error}</span>
+          <Button size="sm" variant="ghost" onClick={() => { keepUnsaved(key, null); onEnd(); }}>Discard</Button>
+          <Button size="sm" disabled={busy} onClick={() => void save(hasChanged)}>{hasChanged ? 'Save over it' : 'Save'}</Button>
+        </footer>
+      </div>
+    );
+  }
+
   function Body({ shown, file, isPreview, onOpen }: { shown: Shown; file: Opened; isPreview: boolean; onOpen(name: string): void }): ReactNode {
     if (shown.kind === 'picture') return <div className="files-picture"><img src={shown.data} alt={nameOf(file.path)} /></div>;
+    if (shown.kind === 'pdf') return <div className="files-picture"><Pdf data={shown.data} /></div>;
     if (shown.kind === 'folder') return <ul className="files-list">{shown.names.map((name) => <li key={name}><button type="button" onClick={() => onOpen(name)}>{name.endsWith('/') ? <Folder size={14} /> : <File size={14} />}<span>{name.replace(/\/$/, '')}</span></button></li>)}</ul>;
     if (shown.kind === 'other') return <p className="files-note">This file cannot be shown here ({sizeOf(shown.size)}).</p>;
     if (isPreview && /\.html?$/i.test(file.path)) {
@@ -225,26 +289,29 @@ export default feature((v) => {
   }
 
   function OneFile({ chat, file }: { chat: Chat; file: Opened }) {
-    const { shown, error } = useFile(chat.folder, file.path);
+    const { shown, error, again } = useFile(chat.folder, file.path);
     const mayPreview = shown?.kind === 'text' && /\.(?:md|markdown|mdx|html?)$/i.test(file.path);
     const [isSource, setSource] = useState(file.line !== undefined);
     // A line can only be shown in the source.
     useEffect(() => {
       if (file.line !== undefined) setSource(true);
     }, [file.nth, file.line]);
-    const isPreview = mayPreview && !isSource;
+    const key = `${chat.id}\n${file.path}`;
+    const isEdited = useDerived(() => key in unsaved.get(), [key]);
+    const isPreview = mayPreview && !isSource && !isEdited;
     return (
       <section className="files" aria-label={file.path}>
         <header>
           <button type="button" className="code-button" aria-label="All files of this chat" title="All files of this chat" onClick={() => opened.set(null)}><ArrowLeft size={14} /></button>
           <span className="files-name" title={file.path}><bdi>{file.path}</bdi></span>
-          {mayPreview && <button type="button" className="code-button" aria-label={isPreview ? 'Show the source' : 'Show the preview'} title={isPreview ? 'Show the source' : 'Show the preview'} onClick={() => setSource(isPreview)}>{isPreview ? <Code size={14} /> : <Eye size={14} />}</button>}
+          {shown?.kind === 'text' && !shown.isCut && !isEdited && <button type="button" className="code-button" aria-label="Change the file" title="Change the file" onClick={() => keepUnsaved(key, { text: shown.text.replace(/\r\n/g, '\n'), at: shown.at })}><Pencil size={14} /></button>}
+          {mayPreview && !isEdited && <button type="button" className="code-button" aria-label={isPreview ? 'Show the source' : 'Show the preview'} title={isPreview ? 'Show the source' : 'Show the preview'} onClick={() => setSource(isPreview)}>{isPreview ? <Code size={14} /> : <Eye size={14} />}</button>}
           {shown?.kind === 'text' && <CopyButton text={shown.text} label="Copy the file" size={14} />}
           <button type="button" className="code-button" aria-label="More" title="More" aria-haspopup="menu" onClick={(e) => { const { right, bottom } = e.currentTarget.getBoundingClientRect(); menu.set({ chat, file, x: right - 220, y: bottom + 4 }); }}><MoreHorizontal size={14} /></button>
         </header>
         <div className="files-body" data-quote>
           {error && <p className="files-note" role="status">{error}</p>}
-          {shown && <Body shown={shown} file={file} isPreview={isPreview} onOpen={(name) => open(chat, { path: `${file.path.replace(/\/$/, '')}/${name.replace(/\/$/, '')}` })} />}
+          {shown?.kind === 'text' && isEdited ? <Editor chat={chat} file={file} shown={shown} onEnd={() => again()} /> : shown && <Body shown={shown} file={file} isPreview={isPreview} onOpen={(name) => open(chat, { path: `${file.path.replace(/\/$/, '')}/${name.replace(/\/$/, '')}` })} />}
         </div>
       </section>
     );

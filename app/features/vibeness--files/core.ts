@@ -1,14 +1,15 @@
 import { execFile } from 'node:child_process';
 import { isUtf8 } from 'node:buffer';
-import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { feature, type Client } from '@vibeness/sdk';
-import type { Known, Shown } from './types.ts';
+import { CHANGED, type Known, type Shown } from './types.ts';
 
 /** Nobody reads more than that in a window. */
 const MOST_TEXT = 1024 * 1024;
 const MOST_PICTURE = 15 * 1024 * 1024;
+const MOST_PDF = 40 * 1024 * 1024;
 const MOST_ASKED = 200;
 const PICTURES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', avif: 'image/avif', ico: 'image/x-icon' };
 
@@ -86,6 +87,7 @@ export default feature((v) => {
     if (!stat.isFile()) return { ...known, kind: 'other' };
     const type = PICTURES[path.extname(whole).slice(1).toLowerCase()];
     if (type) return stat.size > MOST_PICTURE ? { ...known, kind: 'other' } : { ...known, kind: 'picture', data: `data:${type};base64,${readFileSync(whole).toString('base64')}` };
+    if (/\.pdf$/i.test(whole)) return stat.size > MOST_PDF ? { ...known, kind: 'other' } : { ...known, kind: 'pdf', data: readFileSync(whole).toString('base64') };
     const bytes = Buffer.alloc(Math.min(stat.size, MOST_TEXT));
     const handle = openSync(whole, 'r');
     let length = 0;
@@ -100,6 +102,20 @@ export default feature((v) => {
     if (isCut) said = said.subarray(0, said.lastIndexOf(10) + 1 || length);
     if (said.includes(0) || !isUtf8(said)) return { ...known, kind: 'other' };
     return { ...known, kind: 'text', text: said.toString('utf8'), isCut };
+  });
+
+  /** What the user has written in the window. `at`: the file as they have read it; null if it may have changed since. Says when it was written. */
+  v.action('write', ({ folder, file, text, at }: { folder: string; file: string; text: string; at: number | null }, client): number => {
+    owner(client);
+    const whole = wholeOf(folder, file);
+    const stat = statSync(whole, { throwIfNoEntry: false });
+    if (!stat?.isFile()) throw new Error('This file is not there any more');
+    if (stat.size > MOST_TEXT) throw new Error('This file is too large to be changed here');
+    if (at !== null && at !== stat.mtimeMs) throw new Error(CHANGED);
+    // The field of a page knows only one way to end a line.
+    const isWindows = /\r\n/.test(readFileSync(whole, 'utf8'));
+    writeFileSync(whole, isWindows ? String(text).replace(/\r?\n/g, '\r\n') : String(text));
+    return statSync(whole).mtimeMs;
   });
 
   const present = (folder: string, file: string): string => {

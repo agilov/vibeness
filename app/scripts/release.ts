@@ -51,8 +51,10 @@ async function shared(out: string): Promise<Record<string, string>> {
   const ui = path.join(ROOT, '../packages/ui/src/index.ts');
   const icons = Bun.resolveSync('lucide-react', ROOT);
   await bundle({ entrypoints: [ui], outdir: path.join(out, 'window', 'shared'), naming: `${entry('@vibeness/ui')}.js`, target: 'browser', external: [...REACT, 'lucide-react'], minify: true });
+  // Large things that few answers need are files of their own, which are loaded with the first of them.
   for (const [name, file] of [['@vibeness/markdown', 'markdown.tsx'], ['@vibeness/terminal', 'terminal.ts']] as const)
-    await bundle({ entrypoints: [path.join(ROOT, 'src/window', file)], outdir: path.join(out, 'window', 'shared'), naming: `${entry(name)}.js`, target: 'browser', external: [...REACT, 'lucide-react'], minify: true });
+    await bundle({ entrypoints: [path.join(ROOT, 'src/window', file)], outdir: path.join(out, 'window', 'shared'), naming: { entry: `${entry(name)}.js`, chunk: 'more-[hash].js' }, splitting: true, target: 'browser', external: [...REACT, 'lucide-react'], minify: true });
+  cpSync(path.join(path.dirname(Bun.resolveSync('pdfjs-dist/package.json', ROOT)), 'legacy/build/pdf.worker.min.mjs'), path.join(out, 'window', 'shared', 'pdf-worker.js'));
   await bundle({ entrypoints: [icons], outdir: path.join(out, 'window', 'shared'), naming: 'lucide-react.js', target: 'browser', external: REACT, minify: true });
   return Object.fromEntries(SHARED.map((n) => [n, `/assets/shared/${entry(n)}.js`]));
 }

@@ -44,3 +44,10 @@
 .code-ran > details > summary { cursor: pointer; }
 .code-ran > details > summary[data-failed='true'] { color: var(--danger); }
 .code-ran > details > pre { max-height: 280px; margin: 6px 0 0; padding: 10px 16px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-code); color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--font-size-sm); line-height: var(--leading-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Of `src/window/pdf.tsx`. A page is paper, whatever the theme. */
+.pdf { display: flex; flex-direction: column; gap: 12px; }
+.pdf > p { margin: 0; color: var(--text-muted); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+.pdf-page { position: relative; overflow: hidden; border-radius: var(--radius-sm); background: Canvas; color-scheme: light; }
+.pdf-page > canvas { display: block; width: 100%; height: 100%; }
+.pdf-words ::selection { background: var(--accent-bg); }

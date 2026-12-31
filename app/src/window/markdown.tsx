@@ -1,6 +1,6 @@
 /** `@vibeness/markdown`: exists once in a window, so that a copy of a feature needs no packages. */
 import { Check, Code as Source, Copy, Eye, Play } from 'lucide-react';
-import { createContext, memo, useContext, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
+import { createContext, lazy, memo, Suspense, useContext, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
@@ -54,11 +54,15 @@ export function CopyButton({ text, label = 'Copy', size = 13 }: { text: string |
   );
 }
 
+const Pages = lazy(() => import('./pdf.tsx'));
+/** A PDF, with the file in base64. */
+export const Pdf = ({ data }: { data: string }) => <Suspense fallback={null}><Pages data={data} /></Suspense>;
+
 interface Node {
   type: string;
   value?: string;
   tagName?: string;
-  properties?: { className?: unknown };
+  properties?: { className?: unknown; dataFile?: unknown };
   children?: Node[];
 }
 const textOf = (node: Node): string => node.value ?? (node.children ?? []).map(textOf).join('');
@@ -140,11 +144,46 @@ export function piecesOf(text: string): string[] {
   return pieces;
 }
 
-const plugins = [remarkGfm, remarkColors];
+/** A name with an ending, with or without the way to it, and perhaps a line. Whether there is such a file is found out later. */
+const NAMED = /(?<![\p{L}\p{N}_@/:.~\\-])(?:~\/|\.{1,2}\/|\/)?(?:[\p{L}\p{N}_@.+-]+\/)*[\p{L}\p{N}_@.+-]*[\p{L}\p{N}_]\.[a-z][a-z\d]{0,9}(?::\d+(?:[:-]\d+)?)?(?![\p{L}\p{N}_/@]|\.\p{L})/giu;
+interface Said {
+  type: string;
+  value?: string;
+  children?: Said[];
+  data?: { hName: string; hProperties: Record<string, unknown> };
+}
+/** Files that an answer names in the middle of a sentence. */
+function remarkFiles() {
+  const split = (node: Said): Said[] => {
+    const text = node.value ?? '';
+    const out: Said[] = [];
+    let end = 0;
+    for (const { 0: name, index } of text.matchAll(NAMED)) {
+      if (index > end) out.push({ type: 'text', value: text.slice(end, index) });
+      out.push({ type: 'fileName', data: { hName: 'span', hProperties: { dataFile: name } }, children: [{ type: 'text', value: name }] });
+      end = index + name.length;
+    }
+    return out.length === 0 ? [node] : end < text.length ? [...out, { type: 'text', value: text.slice(end) }] : out;
+  };
+  const walk = (node: Said): void => {
+    node.children = node.children?.flatMap((child) => {
+      if (child.type === 'text') return split(child);
+      if (!/^link/.test(child.type)) walk(child);
+      return [child];
+    });
+  };
+  return (tree: unknown): void => walk(tree as Said);
+}
+
+const plugins = [remarkGfm, remarkFiles, remarkColors];
 const components: Components = {
   a: ({ href, children }) => <Link href={href}>{children}</Link>,
   pre: ({ node }) => <Block node={node as Node} />,
   code: ({ node, children }) => <FileLink text={node ? textOf(node as Node) : ''}><code>{children}</code></FileLink>,
+  span: ({ node, ...props }) => {
+    const name = (node as Node | undefined)?.properties?.dataFile;
+    return typeof name === 'string' ? <FileLink text={name}>{props.children}</FileLink> : <span {...props} />;
+  },
   table: ({ node: _, ...props }) => <div className="dt-table"><table {...props} /></div>,
   // A picture from elsewhere would be loaded without a question, and its address can carry away what the agent knows.
   img: ({ src, alt }) => <a href={typeof src === 'string' ? src : undefined} target="_blank" rel="noreferrer noopener">{alt || 'Picture'}</a>,
