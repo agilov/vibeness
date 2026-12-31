@@ -16,6 +16,19 @@ import { PROTOCOL } from '../src/program/messages.ts';
 export const AGENT = { command: 'node', args: [path.join(import.meta.dir, 'fake-agent.mjs')] };
 
 // The page of features asks the agents who is signed in. In a test, these are never the real ones of whoever runs it.
+/**
+ * Bun 1.3.11 closes the pipes behind the first three of a process once more when it forgets the process, long after they were closed. By then
+ * their numbers belong to something else, such as the port of a core, which is gone without a word. Playwright starts browsers with such pipes,
+ * so those processes are not forgotten. Vibeness itself has none.
+ */
+const kept: unknown[] = [];
+const spawn = Bun.spawn as (...args: any[]) => any;
+Bun.spawn = ((...args: any[]) => {
+  const child = spawn(...args);
+  if ((args[0]?.stdio ?? args[1]?.stdio)?.length > 3) kept.push(child);
+  return child;
+}) as typeof Bun.spawn;
+
 const FAKES = path.join(import.meta.dir, 'fake-bin');
 if (process.env.NODE_ENV === 'test') process.env.PATH = `${FAKES}${path.delimiter}${process.env.PATH}`;
 // The same for the older Vibeness, which could be imported.

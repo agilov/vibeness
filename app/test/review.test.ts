@@ -203,8 +203,11 @@ test('while a core lets go, open connections get no wrong answers', async () => 
 }, 20_000);
 
 test('no process is left behind', async () => {
-  const { made, owner } = await program({ agent: ODD('stays') });
-  const alive = () => Bun.spawnSync(['pgrep', '-f', `${ODD('stays').args.join(' ')}`]).stdout.toString().split('\n').filter(Boolean).length;
+  // Of this run alone: another one may be going on beside it.
+  const { command, args } = ODD('stays');
+  const agent = { command, args: [...args, `run-${process.pid}`] };
+  const { made, owner } = await program({ agent });
+  const alive = () => Bun.spawnSync(['pgrep', '-f', agent.args.join(' ')]).stdout.toString().split('\n').filter(Boolean).length;
   // A core that asks what there is, and does not live to hear it.
   const lost = owner.call('agents.ask', { agent: 'base.custom' }).catch(() => {});
   await until('the process', () => alive() === 1);
