@@ -939,6 +939,54 @@
   padding: 8px;
 }
 
+.vn-folder-more {
+  color: var(--text-muted);
+}
+
+/* Where else the agent works. Beside the way to the next one. */
+.vn-folder-other {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  padding: 0 4px 0 10px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-md);
+  line-height: var(--leading-md);
+}
+
+.vn-folder-other > svg {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.vn-folder-other > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vn-folder-other > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.vn-folder-other > button:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
 .vn-folder-pop-header {
   padding: 4px 10px 6px;
   font-size: var(--font-size-xs);

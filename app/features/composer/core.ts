@@ -1,4 +1,4 @@
-import { feature, type Client } from '@vibeness/sdk';
+import { feature, PromptContext, type Client } from '@vibeness/sdk/internal';
 import { execFile } from 'node:child_process';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import os from 'node:os';
@@ -49,19 +49,28 @@ export default feature((v) => {
     const kept = known.get(folder);
     if (kept && Date.now() - kept.at < 5_000) return kept.files;
     const files = git(folder, 'ls-files', '-z', '--cached', '--others', '--exclude-standard').then((out) => (out === null ? walk(folder) : [...new Set(out.split('\0').filter(Boolean))]));
-    known.clear();
+    for (const [of, { at }] of known) if (Date.now() - at >= 5_000) known.delete(of);
     known.set(folder, { at: Date.now(), files });
     return files;
   };
 
-  v.action('files', async ({ folder, query }: { folder: string; query: string }, client) => {
+  v.action('files', async ({ folder, others = [], query }: { folder: string; others?: string[]; query: string }, client) => {
     const wanted = query.toLowerCase();
-    const all = await filesIn(folderFor(client, folder));
+    // Those of the other folders with the whole way to them, or nobody would know which are meant.
+    const there = client.kind === 'owner' ? others.filter((other) => existsSync(other)) : [];
+    const all = (await Promise.all([filesIn(folderFor(client, folder)), ...there.map(async (other) => (await filesIn(folderFor(client, other))).map((file) => path.join(other, file)))])).flat();
     const name = (file: string) => file.slice(file.lastIndexOf('/') + 1).toLowerCase();
     // The beginning of a name counts most, then any part of it, then the way there.
     const rank = (file: string) => (name(file).startsWith(wanted) ? 0 : name(file).includes(wanted) ? 1 : file.toLowerCase().includes(wanted) ? 2 : 3);
     return all.map((file) => ({ file, rank: rank(file) })).filter((f) => f.rank < 3).sort((a, b) => a.rank - b.rank || a.file.length - b.file.length).slice(0, 25).map((f) => f.file);
   });
+
+  /** What the agent can reach is told to its program. That the user means them, too, is told to the agent, and again when it has changed. */
+  v.add(PromptContext, ({ folders, messages }) => {
+    const said = folders.length > 0 ? `Besides the current folder, the user wants you to work in these:\n${folders.join('\n')}` : 'You work only in the current folder again.';
+    const last = messages.flatMap((m) => m.context ?? []).findLast((c) => c.feature === v.id)?.text;
+    return said === last || (folders.length === 0 && last === undefined) ? null : said;
+  }, { name: 'folders' });
 
   /** The branch, unless it is the usual one. The folder of a chat may be gone. */
   v.action('branch', async ({ folder }: { folder: string }, client) => {

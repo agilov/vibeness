@@ -27,6 +27,8 @@ export default feature((v) => {
     return { agent, ...(login && { loginId: login }), ...(Object.keys(wants).length > 0 && { wants }) };
   };
 
+  /** Where the agent of the next new chat works besides its folder. */
+  const alsoIn = cell<string[]>([]);
   /** What did not go well, and in which chat. */
   const problem = cell<{ chat: string | null; text: string } | null>(null);
   /** It goes back where it came from, before what was typed in the meantime. */
@@ -42,7 +44,8 @@ export default feature((v) => {
     if (!v.app.folder.get() && v.app.here.get() !== null) throw new Error('Nothing is known of this host yet. Wait until it is connected');
     const title = wordsOf({ parts: [{ type: 'text', text }], chips: chips.map((c) => (c.kind === 'file' ? { ...c, id: '' } : c)) });
     const own = v.app.draftOf(null);
-    const id = await v.base.call<string>('chats.create', { folder: v.app.folder.get(), title: beginningOf(title), ...settings() });
+    const id = await v.base.call<string>('chats.create', { folder: v.app.folder.get(), title: beginningOf(title), ...(alsoIn.get().length > 0 && { folders: alsoIn.get() }), ...settings() });
+    alsoIn.set([]);
     v.app.login.set(null);
     if (v.app.chat.get() === null && v.app.profile.get() === profile) {
       // What was typed in the meantime is for the chat that has just begun.
@@ -134,17 +137,17 @@ export default feature((v) => {
     return [...(chat ? [RENAME] : []), ...others, ...(here === null ? ownCommands([...others, RENAME]) : [])];
   }
 
-  function useFiles(folder: string, here: string | null, query: string | null): string[] {
+  function useFiles(folder: string, others: string[], here: string | null, query: string | null): string[] {
     const [found, setFound] = useState<string[]>([]);
     useEffect(() => {
       if (query === null) return;
       let late = false;
-      const timer = setTimeout(() => void v.call('files', { folder, query }).then((files) => late || setFound(texts(files)), () => late || setFound([])), 60);
+      const timer = setTimeout(() => void v.call('files', { folder, others, query }).then((files) => late || setFound(texts(files)), () => late || setFound([])), 60);
       return () => {
         late = true;
         clearTimeout(timer);
       };
-    }, [folder, here, query]);
+    }, [folder, others.join('\n'), here, query]);
     return query === null ? [] : found;
   }
 
@@ -299,6 +302,13 @@ export default feature((v) => {
     const kind = useLive(v.client).kind;
     const startFolder = useLive(v.app.folder);
     const folder = chat?.folder ?? startFolder;
+    const next = useLive(alsoIn);
+    const otherFolders = chat ? chat.folders : next;
+    const setFolders = (folders: string[]) => {
+      if (!chat) return alsoIn.set(folders);
+      setError(null);
+      void v.base.call('chats.work', { chat: chat.id, folders }).catch((e: Error) => setError(e.message));
+    };
     const commands = useCommands(chat);
     const draftNow = useLive(v.app.draft);
     const problemNow = useLive(problem);
@@ -400,7 +410,7 @@ export default feature((v) => {
     // Whoever opens a chat wants to write in it.
     useEffect(() => editor.current?.focus(), [chat?.id]);
 
-    const files = useFiles(folder, here, word?.sign === '@' ? word.text : null);
+    const files = useFiles(folder, otherFolders, here, word?.sign === '@' ? word.text : null);
     const sources = useLive(v.read(MentionSource));
     const [others, setOthers] = useState<Suggestion[]>([]);
     const named = isOwner && word?.sign === '@' ? word.text : null;
@@ -585,7 +595,7 @@ export default feature((v) => {
               <div className="vn-env-breadcrumb">
                 <All entries={places} props={{ chat }} />
                 {/* A page belongs to one project, and there is nothing to choose. */}
-                {isOwner && <><FolderPicker key={`folder ${here}`} folder={folder} recent={[...new Set([startFolder, ...chats.filter((c) => hostOf(c.id) === here).map((c) => c.folder)])].filter(Boolean).slice(0, 5)} onChoose={isWelcome ? (path) => v.app.folder.set(path) : null} list={listFolders} />
+                {isOwner && <><FolderPicker key={`folder ${here}`} folder={folder} recent={[...new Set([startFolder, ...chats.filter((c) => hostOf(c.id) === here).map((c) => c.folder)])].filter(Boolean).slice(0, 5)} onChoose={isWelcome ? (path) => v.app.folder.set(path) : null} others={otherFolders} onOthers={chat && works ? null : setFolders} list={listFolders} />
                 {place?.branch && <Branch name={place.branch} />}</>}
               </div>
             </div>

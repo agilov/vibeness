@@ -198,6 +198,8 @@ Features are the same everywhere, because habits belong to the person, and the p
 - **What is left of the plan** belongs to the feature of the agent, and nothing of it is shared, as every maker counts in its own way. It asks its program
   (`claude`: `get_usage`, `codex app-server`: `account/rateLimits/read`, `agy usage --json`), which costs nothing and leaves no session. It draws the answer itself, in the
   place `AgentUsage`: in full where the user looks at the context, and `isShort` beside it once there is little left. For other agents it says it in a few words (`usage` of `AgentKind`).
+- **Other folders** of a chat (`folders`) go to the agent as `additionalDirectories` of ACP, when its session is opened; so after a change its process begins again. The message
+  field tells the agent, too, that the user means them. `bun test/real-folders.ts <agent>` tries it.
 - **What fills the context** only the agent knows. Claude Code is asked for it (`get_context_usage`, in a process of its own that loads the session and says nothing to a model) and
   draws it in the place `AgentContext`. For the others the message field tells what it can count in the chat, and says that this is an estimate.
 - **What an agent leaves running** is found by the processes themselves and not by what the agent says, as each says it differently and some leave their servers behind.

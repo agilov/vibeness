@@ -28,6 +28,8 @@ interface Live {
 export interface NewChat {
   profile: string;
   folder: string;
+  /** Where its agent works, too. */
+  folders?: string[];
   title: string;
   agent?: string;
   wants?: Record<string, string>;
@@ -291,13 +293,13 @@ export class Chats {
     return () => void live.followers.delete(on);
   }
 
-  create({ profile, folder, title, agent, wants = {}, from, loginId, guestOf, call }: NewChat): string {
+  create({ profile, folder, folders = [], title, agent, wants = {}, from, loginId, guestOf, call }: NewChat): string {
     // The same call makes the same chat.
     const id = call ? `c-${call.slice(0, 32)}` : randomUUID();
     if (this.has(id)) return id;
     const live: Live = { chat: EMPTY, lines: [], file: path.join(this.options.folder, `${id}.jsonl`), followers: new Set(), unfollow: null, broken: null, patience: null };
     this.live.set(id, live);
-    this.append(live, [{ type: 'created', id, folder, title, agent, profile, from, loginId, ...(guestOf && { aside: guestOf, guest: true }) }, ...Object.entries(wants).map(([option, value]): ChatEvent => ({ type: 'want', option, value }))]);
+    this.append(live, [{ type: 'created', id, folder, title, agent, profile, from, loginId, ...(guestOf && { aside: guestOf, guest: true }) }, ...(folders.length > 0 ? [{ type: 'folders' as const, folders }] : []), ...Object.entries(wants).map(([option, value]): ChatEvent => ({ type: 'want', option, value }))]);
     return id;
   }
 
@@ -330,6 +332,7 @@ export class Chats {
       agent: agent ?? undefined, login: login ?? undefined, loginId: loginId ?? undefined, from: from ?? undefined, wants: chat.wants, turns: turns.all,
       ...(aside && { aside: id }), ...(isWhole && { session: chat.session!, copy: true }),
     });
+    if (chat.folders.length > 0 && this.get(made).folders.length === 0) this.append(this.writable(made), [{ type: 'folders', folders: chat.folders }]);
     // Somebody is waiting for this one.
     this.settle();
     return made;
@@ -361,6 +364,18 @@ export class Chats {
   /** The conversation goes on from before this message. */
   back = (id: string, message: string): Promise<void> => this.anew(id, { type: 'back', to: message });
   forth = (id: string): Promise<void> => this.anew(id, { type: 'forth' });
+
+  /** Where the agent works, too. It hears of that when its session is opened, so it begins its process again with the next message. */
+  async work(id: string, folders: string[]): Promise<void> {
+    const live = this.writable(id);
+    if (['working', 'asks'].includes(statusOf(live.chat))) throw new Error('The agent is at work. Stop it first');
+    if (live.starting) this.giveUp(live, 'It works in other folders now');
+    const run = live.chat.run?.id;
+    this.append(live, [...(run ? [{ type: 'gone' as const, reason: 'It works in other folders now' }] : []), { type: 'folders', folders }]);
+    live.unfollow?.();
+    live.unfollow = null;
+    if (run) await this.options.agents.stop(run);
+  }
 
   /** A question on the side becomes a chat of its own. */
   async own(id: string): Promise<void> {

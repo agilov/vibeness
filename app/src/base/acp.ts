@@ -24,7 +24,7 @@ export function nextStep(chat: Chat, newRun: () => string, session: (run: string
     if (run.opening) return null;
     const before = chat.copyOf ?? chat.session;
     const how = (before && run.can[0]) || 'new';
-    const params = { ...(how !== 'new' && { sessionId: before }), cwd: chat.folder, ...session(run.id) };
+    const params = { ...(how !== 'new' && { sessionId: before }), cwd: chat.folder, ...(chat.folders.length > 0 && { additionalDirectories: chat.folders }), ...session(run.id) };
     return { type: 'out', what: 'session', how, line: line({ id, method: `session/${how}`, params }) };
   }
   // The next message is for the model that was chosen for it.

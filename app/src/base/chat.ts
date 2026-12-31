@@ -74,6 +74,8 @@ export type ChatEvent =
   | { type: 'forth' }
   /** The owner has said that its agent may work as in any other chat. An older core goes on asking. */
   | { type: 'trusted' }
+  /** Where the agent works besides the folder of the chat: all of them, each time. */
+  | { type: 'folders'; folders: string[] }
   /** `by`: the agent has thought of it. Without it, somebody who has meant it. */
   | { type: 'renamed'; title: string; by?: 'agent' }
   | { type: 'user'; id: string; text: string; context: Array<{ feature: string; text: string }>; chips?: Chip[]; call?: string }
@@ -202,6 +204,8 @@ export interface Subagent {
 export interface Chat {
   id: string;
   folder: string;
+  /** Others where the agent works, too. */
+  folders: string[];
   title: string;
   /** The title is one of the agent, so it may think of another one. */
   isTitled?: boolean;
@@ -264,7 +268,7 @@ export interface Chat {
   };
 }
 
-export const EMPTY: Chat = { id: '', folder: '', title: '', at: 0, profile: 'default', from: null, aside: null, isGuest: false, isArchived: false, before: null, login: null, loginId: null, agent: null, options: [], commands: [], wants: {}, session: null, copyOf: null, untold: false, messages: [], waiting: [], asks: [], subagents: [], usage: null, run: null };
+export const EMPTY: Chat = { id: '', folder: '', folders: [], title: '', at: 0, profile: 'default', from: null, aside: null, isGuest: false, isArchived: false, before: null, login: null, loginId: null, agent: null, options: [], commands: [], wants: {}, session: null, copyOf: null, untold: false, messages: [], waiting: [], asks: [], subagents: [], usage: null, run: null };
 
 const isOtherModel = (before: Option[], now: Option[]): boolean => {
   const [a, b] = [before, now].map((all) => all.find((o) => o.kind === 'model')?.current);
@@ -374,6 +378,8 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
       return { ...EMPTY, id: e.id, folder: e.folder, title: e.title, agent: e.agent ?? null, profile: e.profile ?? EMPTY.profile, from: e.from ?? null, aside: e.aside ?? null, isGuest: e.guest === true, login: e.login ?? null, loginId: e.loginId ?? null, at: line.at };
     case 'trusted':
       return { ...chat, from: null };
+    case 'folders':
+      return { ...chat, folders: e.folders };
     case 'own':
       return { ...chat, aside: null, isGuest: false };
     case 'archived':

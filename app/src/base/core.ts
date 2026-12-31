@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { cell, derived, type Cell, type Readable } from '../kernel/cell.ts';
@@ -518,7 +519,7 @@ export class Core {
   }
 
   /** What is not said comes from the profile, as far as this client may choose it. */
-  private create({ profile, folder, title, agent, loginId, wants, from, guestOf, call }: NewChat, client: Client): string {
+  private create({ profile, folder, folders, title, agent, loginId, wants, from, guestOf, call }: NewChat, client: Client): string {
     if (typeof profile !== 'string') throw new Refused(400, 'Say in which profile');
     const { agent: usual, wants: kept } = this.profiles.get(profile);
     const agents = this.agents.get();
@@ -533,7 +534,17 @@ export class Core {
     }
     // Whatever a page says about itself: only the owner makes a chat for somebody else.
     const origin = client.kind === 'owner' ? from : client.kind === 'project' && !client.answers ? ({ kind: 'page' } as const) : undefined;
-    return this.chats.create({ profile, folder, title, call, guestOf, from: origin, agent: id, loginId: loginId ?? this.mainOf(id, profile), wants: wants ?? Object.fromEntries(Object.entries(kept[id ?? ''] ?? {}).filter(may)) });
+    if (folders !== undefined && client.kind !== 'owner') throw new Refused(403, 'Only the owner chooses that');
+    return this.chats.create({ profile, folder, folders: folders && this.othersOf(folder, folders), title, call, guestOf, from: origin, agent: id, loginId: loginId ?? this.mainOf(id, profile), wants: wants ?? Object.fromEntries(Object.entries(kept[id ?? ''] ?? {}).filter(may)) });
+  }
+
+  /** Folders beside that of a chat, as they can be used. */
+  private othersOf(folder: string, folders: unknown): string[] {
+    const all = [...new Set((Array.isArray(folders) ? folders : []).map((f) => path.resolve(String(f).replace(/^~(?=$|[\\/])/, os.homedir()))))].filter((f) => f !== path.resolve(folder));
+    if (all.length > 10) throw new Refused(400, 'Ten other folders are the most');
+    const gone = all.find((f) => !statSync(f, { throwIfNoEntry: false })?.isDirectory());
+    if (gone) throw new Refused(404, `There is no folder ${gone}`);
+    return all;
   }
 
   /** One of each for every profile, also for those that are added later. */
@@ -1005,6 +1016,7 @@ export class Core {
       }
       return { removed: !this.chats.has(chat), verdict, reasons };
     });
+    owner<{ chat: string; folders: string[] }>('chats.work', ({ chat, folders }) => this.chats.work(chat, this.othersOf(this.chats.get(chat).folder, folders)));
     owner<{ chat: string }>('chats.trust', ({ chat }) => this.chats.trust(chat));
     this.offer(null, 'chats.restore', {
       feature: null,

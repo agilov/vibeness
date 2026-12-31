@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ChevronLeft, Folder, FolderOpen, GitBranch } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, Folder, FolderOpen, FolderPlus, GitBranch, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { keepInView, usePopover } from '@vibeness/sdk/window/internal';
 
@@ -16,11 +16,15 @@ interface FolderProps {
   recent: string[];
   /** Null: this chat has its folder. */
   onChoose: ((folder: string) => void) | null;
+  /** Others in which the agent works, too. */
+  others: string[];
+  /** Null: not now, as the agent is at work. */
+  onOthers: ((folders: string[]) => void) | null;
   list(at: string): Promise<Listing>;
 }
 
 /** Where the agent works, and where the next one will. */
-export function FolderPicker({ folder, recent, onChoose, list }: FolderProps) {
+export function FolderPicker({ folder, recent, onChoose, others, onOthers, list }: FolderProps) {
   const { ref, isOpen, setOpen, close } = usePopover();
   const [at, setAt] = useState<Listing | null>(null);
   const [typed, setTyped] = useState('');
@@ -34,32 +38,41 @@ export function FolderPicker({ folder, recent, onChoose, list }: FolderProps) {
       },
       (e: Error) => setError(e.message),
     );
-  if (!onChoose)
-    return (
-      <span className="vn-footer-cwd" title={folder}><Folder size={12} /><span className="dt-footer-folder">{nameOf(folder)}</span></span>
-    );
+  /** The folder that is looked for comes beside the first one, and not in its place. */
+  const [adds, setAdds] = useState(false);
   const choose = (path: string) => {
     close();
     setAt(null);
-    onChoose(path);
+    if (adds) onOthers?.([...others.filter((o) => o !== path), path]);
+    else onChoose?.(path);
   };
+  const title = [folder, ...others].join('\n');
   return (
     <div className="dt-dropdown-wrap" ref={ref}>
-      <button type="button" className="dt-meta-trigger vn-env-part" data-open={isOpen} aria-expanded={isOpen} aria-label={`Folder: ${folder}`} title={folder} onClick={() => { setAt(null); setOpen(!isOpen); }}>
-        <span className="dt-footer-folder">{nameOf(folder)}</span><ChevronDown size={11} className="dt-meta-caret" />
+      <button type="button" className="dt-meta-trigger vn-env-part" data-open={isOpen} aria-expanded={isOpen} aria-label={`Folder: ${folder}${others.length > 0 ? ` and ${others.length} more` : ''}`} title={title} onClick={() => { setAt(null); setAdds(false); setOpen(!isOpen); }}>
+        {!onChoose && <Folder size={12} />}<span className="dt-footer-folder">{nameOf(folder)}</span>{others.length > 0 && <span className="vn-folder-more">+{others.length}</span>}<ChevronDown size={11} className="dt-meta-caret" />
       </button>
       {isOpen && (
         <div ref={keepInView} className={`dt-custom-popover dt-popover-left vn-folder-popover ${at ? 'is-browsing' : ''}`} data-dir="up" role="menu">
           {!at ? (
             <>
-              {recent.length > 0 && <div className="vn-folder-pop-header">Recent</div>}
-              {recent.map((path) => (
+              {onChoose && recent.length > 0 && <div className="vn-folder-pop-header">Recent</div>}
+              {onChoose && recent.map((path) => (
                 <button key={path} type="button" role="menuitem" className="dt-menu-item vn-folder-recent-item" title={path} onClick={() => choose(path)}>
                   <span className="vn-folder-recent-col"><span className="dt-menu-label">{nameOf(path)}</span><span className="vn-folder-recent-path">{above(path)}</span></span>
                   {path === folder && <Check size={13} className="dt-menu-check" />}
                 </button>
               ))}
-              <button type="button" role="menuitem" className="dt-menu-item" onClick={() => look(folder)}><FolderOpen size={13} className="dt-menu-icon" /><span className="dt-menu-label">Browse…</span></button>
+              {onChoose && <button type="button" role="menuitem" className="dt-menu-item" onClick={() => { setAdds(false); look(folder); }}><FolderOpen size={13} className="dt-menu-icon" /><span className="dt-menu-label">Browse…</span></button>}
+              {(others.length > 0 || !onChoose) && <div className="vn-folder-pop-header">The agent works in</div>}
+              {(others.length > 0 || !onChoose) && <div className="vn-folder-other" title={folder}><Folder size={12} /><span>{nameOf(folder)}</span></div>}
+              {others.map((path) => (
+                <div key={path} className="vn-folder-other" title={path}>
+                  <Folder size={12} /><span>{nameOf(path)}</span>
+                  <button type="button" aria-label={`Without ${nameOf(path)}`} title="The agent does not work there any more" disabled={!onOthers} onClick={() => onOthers?.(others.filter((o) => o !== path))}><X size={12} /></button>
+                </div>
+              ))}
+              <button type="button" role="menuitem" className="dt-menu-item" disabled={!onOthers} title={onOthers ? undefined : 'Wait until the agent is done'} onClick={() => { setAdds(true); look(folder.replace(/[\\/][^\\/]+[\\/]?$/, '') || folder); }}><FolderPlus size={13} className="dt-menu-icon" /><span className="dt-menu-label">Add another folder…</span></button>
               {error && <div className="vn-folder-browser-err" role="alert">{error}</div>}
             </>
           ) : (

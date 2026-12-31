@@ -29,6 +29,8 @@ Since Dec 31, 2026:
 - **The pull request** of a chat (feature `vibeness--pull-request`), beside its title and in the overview: checks, reviews, conflicts, and a button that asks the agent to fix what
   failed. It is the one that the agent has opened, or that of the branch. GitHub's own program `gh` is asked; without it, nothing is shown.
 - **`@` for other chats**, beside files: found by their name and by what was said. The agent gets their beginning and their end as a quote. Only chats of this computer.
+- **More than one folder** in a chat: added in the menu of its folder, before it begins or later. `@` finds files in all of them. *Changes* of an answer, with their Undo, are of the
+  folder of the chat only.
 - **Quote**: text selected in an answer, a diff, a file or the terminal becomes a chip in the message.
 - **Run** at a block of shell commands, or `!` and a command in the message field. They run in the terminal, in the folder of the chat or on its host. The block says how it
   ended, and the agent goes on from the command, its exit code and its output (the last 20,000 characters). By a setting of the feature *Chat*, that waits in the message
@@ -57,7 +59,6 @@ Nothing is left here.
 - [ ] Suggested next message, `Tab` takes it (C). Costs tokens, so it can be switched off
 - [ ] Work at a set time or again and again (A)
 - [ ] Diagrams, formulas and small interactive pages in an answer (A). They must not reach anything outside of their frame
-- [ ] More than one folder in a chat (C)
 - [ ] Talking instead of only dictating (C, A)
 
 What an agent has to offer for it (limits, background work) differs, so each of these begins with a look at what comes through ACP
