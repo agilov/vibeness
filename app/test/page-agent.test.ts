@@ -48,6 +48,8 @@ async function open(context: BrowserContext, at = '/shop.html') {
   const page = await context.newPage();
   page.setDefaultTimeout(6_000);
   await withPanel(page);
+  /** What the panel has for pages comes a moment after its field. */
+  const ready = page.waitForRequest((r) => !!r.postData()?.includes('"page.tab"'), { timeout: 20_000 }).catch(() => null);
   await page.goto(`${site.url}${at}`);
   const panel = page.frameLocator('iframe[title=Vibeness]');
   const field = panel.getByRole('textbox', { name: 'Message' });
@@ -67,7 +69,7 @@ async function open(context: BrowserContext, at = '/shop.html') {
   const tool = (name: string, args: object = {}) => say(`tool page_${name} ${JSON.stringify(args)}`);
   const ask = async (name: string, args: object = {}) => JSON.parse((await tool(name, args)).replace(/^[^{]*/, ''));
   const chat = async () => (await panel.locator('body').evaluate(() => sessionStorage.getItem('vibeness:chat')))!;
-  return { page, panel, field, say, tool, ask, chat };
+  return { page, panel, field, ready, say, tool, ask, chat };
 }
 /** Every new start of the dev server has another key for the pages. */
 const remote = async () => new Remote(site.core, /"token":"(\w+)"/.exec(await (await fetch(`${site.url}/__vibeness/panel`)).text())![1]!);
@@ -141,9 +143,22 @@ test('waits for new code, and tells what broke', async () => {
   await context.close();
 }, 60_000);
 
+test('a message that is sent before the panel knows of pages has its tab, too', async () => {
+  const context = await browser.newContext();
+  await context.route('**/built/**', async (route) => {
+    const response = await route.fetch();
+    if ((await response.text()).includes('vibeness:sending')) await Bun.sleep(1_500);
+    await route.fulfill({ response }).catch(() => {});
+  });
+  const { ask } = await open(context);
+  expect(await ask('scroll', { direction: 'top' })).toMatchObject({ y: 0 });
+  await context.close();
+}, 40_000);
+
 test('a page that is loaded again while it sends is still the one that was asked', async () => {
   const context = await browser.newContext();
-  const { page, field } = await open(context);
+  const { page, field, ready } = await open(context);
+  await ready;
   // The core has the message, and the page never hears so.
   let isCut = false;
   await page.route('**/__vibeness/call*', async (route) => {

@@ -73,6 +73,8 @@ export default feature((v) => {
     if (isNew) v.follow<object>('tab', () => ({ ...tab, key }), say);
     else void v.call('tab', { ...tab, key }).catch(() => {});
   };
+  // The page may be loaded again before it has heard under which name its message was taken.
+  const SENDING = 'vibeness:sending';
   // The agent works in the tab from which it was asked.
   let claiming: ReturnType<typeof setTimeout> | undefined;
   /** Until the core has heard it: the page may be loaded once more, or not be known there yet. */
@@ -85,9 +87,10 @@ export default feature((v) => {
       () => void (Date.now() < end && (claiming = setTimeout(() => claim(message, end), 500))),
     );
   };
-  const stopSent = v.app.sent.subscribe(() => v.app.sent.get() && claim(v.app.sent.get()!));
-  // The page may be loaded again before it has heard under which name its message was taken.
-  const SENDING = 'vibeness:sending';
+  const claimSent = () => v.app.sent.get() && claim(v.app.sent.get()!);
+  const stopSent = v.app.sent.subscribe(claimSent);
+  // The field may be there before this is, and somebody has been quick.
+  claimSent();
   v.add(BeforeSend, () => {
     sessionStorage.setItem(SENDING, String(Date.now()));
     return '';

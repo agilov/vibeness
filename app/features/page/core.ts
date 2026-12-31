@@ -63,7 +63,8 @@ export default feature((v) => {
     // Much later, only somebody who has read it says so.
     if (Date.now() - chat.messages.find((m) => m.id === message)!.at > CLAIM_LATEST_MS) return;
     const known = uses.get()[chat.id]?.find((u) => u.message === message);
-    if (known?.tab === tab) return;
+    // What the user has allowed stays, whoever says so once more.
+    if (known?.tab === tab || known?.at === 0) return;
     keep(chat.id, { message, tab: known ? null : tab, at: Date.now() });
   });
 
