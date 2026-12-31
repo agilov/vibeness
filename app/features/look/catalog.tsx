@@ -420,7 +420,7 @@ export function Catalog() {
           <div className="look-demo-label">Chat Composer Frame</div>
           <div className="look-composer">
             <div className="look-composer-placeholder">
-              Describe a task, or ask for anything
+              Say what to do, or ask for anything
             </div>
             <div className="look-inline-control">
               <Button variant="outline" size="icon" aria-label="Attach"><Plus size={13} /></Button>

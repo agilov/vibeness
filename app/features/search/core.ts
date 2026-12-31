@@ -64,7 +64,7 @@ export default feature((v) => {
   v.onStop(v.chats.list.subscribe(soon));
   v.onStop(() => clearTimeout(timer));
 
-  /** Chats of the hosts, found there. What else they have, such as tasks, cannot be opened from here. */
+  /** Chats of the hosts, found there. What else they have, such as notes, cannot be opened from here. */
   const foundThere = async (query: string, profile: string): Promise<Found[]> => {
     const text = (value: unknown) => (typeof value === 'string' ? value.slice(0, 2_000) : '');
     const own = new Set(v.chats.everywhere.get().map((c) => c.id));

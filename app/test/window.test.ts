@@ -40,11 +40,10 @@ async function open(url: string) {
   return { page, problems };
 }
 
-test('the desktop: chat, tasks, features, a change of the core', async () => {
+test('the desktop: chat, features, a change of the core', async () => {
   const home = path.join(folder, 'desktop');
   const program = new Program({ unsigned: true, home, release: one, port: await freePort(), agent: AGENT });
   await program.start();
-  // Tasks need a repository.
   await new Remote(program.url, program.token).call('profiles.change', { id: 'default', folder: repository(path.join(folder, 'project')) });
   const { page, problems } = await open(`${program.url}/#${program.token}`);
   const send = async (text: string) => {
@@ -69,14 +68,9 @@ test('the desktop: chat, tasks, features, a change of the core', async () => {
   await page.getByRole('button', { name: 'Allow' }).click();
   await feed.getByText('You said yes').waitFor();
 
-  await send('tool tasks_propose {"title":"Tidy the shed","brief":"hello"}');
-  await openPanel(page, 'Tasks');
-  await page.getByRole('button', { name: 'Proposed by an agent' }).click();
-  await page.getByRole('button', { name: 'Start' }).click();
-  await page.getByText('This chat works on the task').waitFor();
-  await shot(page, 'task');
-  await page.getByRole('button', { name: 'Remove Tidy the shed' }).click();
-  await page.getByRole('alertdialog').getByText('Finish the task first').waitFor();
+  await page.getByRole('button', { name: 'New chat' }).click();
+  await send('Tidy the shed');
+  await feed.getByText('Tidy the shed (').waitFor();
 
   // The same folder as in the dev server on Node, and one that breaks only in the window.
   cpSync(path.join(SITE, '.vibeness/features/greeting'), path.join(home, 'user-features/greeting'), { recursive: true });
@@ -98,7 +92,7 @@ test('the desktop: chat, tasks, features, a change of the core', async () => {
 
   // Off and on again, without loading the window.
   await openSettings(page, 'Features');
-  await page.locator('[data-feature=tasks]').getByRole('switch').click();
+  await page.locator('[data-feature=notes]').getByRole('switch').click();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'idle Tidy the shed' }).click();
   await page.getByRole('alert').getByText('cannot draw').waitFor();
@@ -484,12 +478,12 @@ test('panels: one at a time, kept with the window, and put away for the settings
   await notes.waitFor();
   await page.reload();
   await notes.waitFor();
-  await openPanel(page, 'Tasks');
-  await page.getByRole('region', { name: 'Tasks', exact: true }).waitFor();
+  await openPanel(page, 'Files');
+  await page.getByRole('region', { name: 'Files', exact: true }).waitFor();
   expect(await notes.count()).toBe(0);
   // Its feature goes and comes back, and the others are there in the meantime.
   const owner = new Remote(program.url, program.token);
-  await owner.call('features.set', { id: 'tasks', on: false });
+  await owner.call('features.set', { id: 'vibeness--files', on: false });
   await page.getByRole('region', { name: 'Panels' }).getByRole('button', { name: 'Notes' }).waitFor();
   // Under them is the way to one of one's own: a new chat, with the words begun. What was typed there stays.
   const field = page.getByLabel('Message', { exact: true });
@@ -500,17 +494,17 @@ test('panels: one at a time, kept with the window, and put away for the settings
   await page.getByRole('button', { name: 'Vibecode anything you want now' }).click();
   expect(await field.innerText()).toBe('/vibe make new tool for me: a clock');
   await field.fill('');
-  await owner.call('features.set', { id: 'tasks', on: true });
-  await page.getByRole('region', { name: 'Tasks', exact: true }).waitFor();
+  await owner.call('features.set', { id: 'vibeness--files', on: true });
+  await page.getByRole('region', { name: 'Files', exact: true }).waitFor();
   await openSettings(page, 'Design System');
   // They are above the window, which stays as it is and gets no keys.
   const settings = page.getByRole('dialog', { name: 'Settings' });
-  const tasks = page.getByRole('region', { name: 'Tasks', exact: true });
-  expect(await tasks.count()).toBe(0);
+  const files = page.getByRole('region', { name: 'Files', exact: true });
+  expect(await files.count()).toBe(0);
   expect(await page.locator('.desk-main').evaluate((e) => (e as HTMLElement).inert)).toBe(true);
   await settings.getByRole('button', { name: 'Close the settings' }).click();
   await settings.waitFor({ state: 'detached' });
-  await tasks.waitFor();
+  await files.waitFor();
   // A click beside them closes them. A panel that is opened from there stands beside them, and stays.
   await openSettings(page, 'Design System');
   await page.mouse.click(8, 400);

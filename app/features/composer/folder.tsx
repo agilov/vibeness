@@ -96,7 +96,7 @@ export function FolderPicker({ folder, recent, onChoose, list }: FolderProps) {
 /** Agents and terminals change it, so it is asked for again after them. */
 export interface Place {
   branch: string | null;
-  /** There is no such folder any more, as with the copy of a task that is closed. */
+  /** There is no such folder any more. */
   gone: boolean;
 }
 

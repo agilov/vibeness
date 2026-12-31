@@ -63,7 +63,7 @@ export default feature((v) => {
     return all.map((file) => ({ file, rank: rank(file) })).filter((f) => f.rank < 3).sort((a, b) => a.rank - b.rank || a.file.length - b.file.length).slice(0, 25).map((f) => f.file);
   });
 
-  /** The branch, unless it is the usual one. The folder of a chat may be gone, such as the copy of a task that is closed. */
+  /** The branch, unless it is the usual one. The folder of a chat may be gone. */
   v.action('branch', async ({ folder }: { folder: string }, client) => {
     if (client.kind === 'owner' && !existsSync(folder)) return { gone: true };
     const branch = (await git(folderFor(client, folder), 'symbolic-ref', '--short', '-q', 'HEAD'))?.trim();

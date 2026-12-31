@@ -184,7 +184,7 @@ await settled(page);
 // ── The hands ──
 
 const vibeness = path.join(home, '.vibeness');
-const roots = [realpathSync(work), path.join(realpathSync(home), '.vibeness/files/tasks/copies')];
+const roots = [realpathSync(work)];
 /** That of the app, and one for each project with Web DevTools. */
 const homes = () => [vibeness, ...(existsSync(path.join(vibeness, 'devtools')) ? readdirSync(path.join(vibeness, 'devtools')).map((n) => path.join(vibeness, 'devtools', n)) : [])];
 const chats = (): Chat[] =>

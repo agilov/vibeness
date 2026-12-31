@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { CoreOptions } from '../src/base/core.ts';
 import { buildRelease } from '../scripts/release.ts';
-import { accept, chatOf, DESKTOP, drop, Remote, repository, startCore, temp, textOf, until, writeFeature } from './help.ts';
+import { accept, DESKTOP, drop, Remote, startCore, temp, until, writeFeature } from './help.ts';
 
 let release: string;
 let home: string;
@@ -29,7 +29,6 @@ const start = async (options: Partial<CoreOptions> = {}) => {
 /** What an agent and the user notice of the features. */
 async function whatIsThere({ owner, say }: Awaited<ReturnType<typeof start>>) {
   const { answer: tools } = await say('tools');
-  await owner.call('tasks.add', { title: 'Find me', brief: 'count 2', folder: repository(path.join(home, 'project')) });
   await owner.call('notes.add', { text: 'find me too' });
   const found = (await owner.call<Array<{ title: string }>>('search.find', { query: 'find me' })).map((f) => f.title);
   const states = Object.keys(await owner.states()).sort();
@@ -46,8 +45,8 @@ test('1. the order of loading changes nothing', async () => {
     drop(home);
     home = temp();
   }
-  expect(seen[0]!.tools).toBe('notes_add tasks_propose vibeness--delegate_agents vibeness--delegate_start vibeness--delegate_wait vibeness--delegate_stop vibeness--vault_write vibeness--vault_names');
-  expect(seen[0]!.found).toEqual(['find me too', 'Find me']);
+  expect(seen[0]!.tools).toBe('notes_add vibeness--delegate_agents vibeness--delegate_start vibeness--delegate_wait vibeness--delegate_stop vibeness--vault_write vibeness--vault_names');
+  expect(seen[0]!.found).toEqual(['find me too']);
   expect(seen[1]).toEqual(seen[0]!);
   expect(seen[2]).toEqual(seen[0]!);
 });
@@ -55,14 +54,13 @@ test('1. the order of loading changes nothing', async () => {
 test('2. every optional feature can be off, and the others work', async () => {
   const running = await start();
   const { owner, info, say } = running;
-  const project = repository(path.join(home, 'project'));
-  for (const id of ['tasks', 'search', 'notes']) {
+  for (const id of ['search', 'notes']) {
     await owner.call('features.set', { id, on: false });
     expect(await info(id)).toMatchObject({ on: false, hash: null });
     expect(Object.keys(await owner.states()).some((name) => name.startsWith(`${id}.`))).toBe(false);
     const { answer } = await say('tools');
-    expect(answer).toBe({ tasks: 'notes_add vibeness--delegate_agents vibeness--delegate_start vibeness--delegate_wait vibeness--delegate_stop vibeness--vault_write vibeness--vault_names', search: 'notes_add tasks_propose vibeness--delegate_agents vibeness--delegate_start vibeness--delegate_wait vibeness--delegate_stop vibeness--vault_write vibeness--vault_names', notes: 'tasks_propose vibeness--delegate_agents vibeness--delegate_start vibeness--delegate_wait vibeness--delegate_stop vibeness--vault_write vibeness--vault_names' }[id]!);
-    for (const [other, action, args] of [['tasks', 'tasks.add', { title: 'x', brief: 'x', folder: project }], ['notes', 'notes.add', { text: 'x' }], ['search', 'search.find', { query: 'x' }]] as const) {
+    expect(answer).toBe({ search: 'notes_add vibeness--delegate_agents vibeness--delegate_start vibeness--delegate_wait vibeness--delegate_stop vibeness--vault_write vibeness--vault_names', notes: 'vibeness--delegate_agents vibeness--delegate_start vibeness--delegate_wait vibeness--delegate_stop vibeness--vault_write vibeness--vault_names' }[id]!);
+    for (const [other, action, args] of [['notes', 'notes.add', { text: 'x' }], ['search', 'search.find', { query: 'x' }]] as const) {
       const call = owner.call(action, args);
       if (other === id) await expect(call).rejects.toThrow('There is no action');
       else await call;
@@ -70,7 +68,7 @@ test('2. every optional feature can be off, and the others work', async () => {
     await owner.call('features.set', { id, on: true });
   }
   // Turning off keeps the data.
-  expect((await owner.states())['notes.all']).toHaveLength(2);
+  expect((await owner.states())['notes.all']).toHaveLength(1);
   // The window cannot go.
   await owner.call('features.set', { id: 'desktop', on: false });
   expect(await info('desktop')).toMatchObject({ on: true });
@@ -131,34 +129,20 @@ test('a copy takes the place of the original, with its data, and gives it back',
   const text = readFileSync(file, 'utf8');
   writeFileSync(file, text.replace("name: 'add' }", "name: 'write' }"));
   await until('the change', async () => (await info('notes'))?.needs === 'changed');
-  expect((await say('tools')).answer).toBe('notes_add tasks_propose vibeness--delegate_agents vibeness--delegate_start vibeness--delegate_wait vibeness--delegate_stop vibeness--vault_write vibeness--vault_names');
+  expect((await say('tools')).answer).toBe('notes_add vibeness--delegate_agents vibeness--delegate_start vibeness--delegate_wait vibeness--delegate_stop vibeness--vault_write vibeness--vault_names');
   await accept(owner, 'notes');
-  expect((await say('tools')).answer).toBe('notes_write tasks_propose vibeness--delegate_agents vibeness--delegate_start vibeness--delegate_wait vibeness--delegate_stop vibeness--vault_write vibeness--vault_names');
+  expect((await say('tools')).answer).toBe('notes_write vibeness--delegate_agents vibeness--delegate_start vibeness--delegate_wait vibeness--delegate_stop vibeness--vault_write vibeness--vault_names');
   expect((await owner.states())['notes.all']).toEqual(['kept']);
   // A copy that no longer builds goes on as it was approved.
   writeFileSync(file, 'export default (');
   await until('the mistake', async () => (await info('notes'))?.needs === 'broken');
-  expect((await say('tools')).answer).toBe('notes_write tasks_propose vibeness--delegate_agents vibeness--delegate_start vibeness--delegate_wait vibeness--delegate_stop vibeness--vault_write vibeness--vault_names');
+  expect((await say('tools')).answer).toBe('notes_write vibeness--delegate_agents vibeness--delegate_start vibeness--delegate_wait vibeness--delegate_stop vibeness--vault_write vibeness--vault_names');
   await owner.call('features.restore', { id: 'notes' });
-  expect((await say('tools')).answer).toBe('notes_add tasks_propose vibeness--delegate_agents vibeness--delegate_start vibeness--delegate_wait vibeness--delegate_stop vibeness--vault_write vibeness--vault_names');
+  expect((await say('tools')).answer).toBe('notes_add vibeness--delegate_agents vibeness--delegate_start vibeness--delegate_wait vibeness--delegate_stop vibeness--vault_write vibeness--vault_names');
   expect(await info('notes')).toMatchObject({ origin: 'release', customized: false });
 }, 20_000);
 
-test('tasks use everything and import nothing of the core', async () => {
-  const { owner, say } = await start();
-  const project = await owner.call<string>('chats.create', { folder: repository(path.join(home, 'project')), title: 'x' });
-  const { answer } = await say('tool tasks_propose {"title":"Count","brief":"count 3"}', project);
-  expect(answer).toContain('T1');
-  await owner.call('tasks.start', { id: 'T1' });
-  const [task] = (await owner.states())['tasks.all'];
-  await until('the work', () => textOf(chatOf(home, task.chat)) === '1 2 3 ');
-  expect(chatOf(home, task.chat).messages[0]!.context![0]!.text).toContain('“Count”');
-  expect((await say('tools', task.chat)).answer).toBe('notes_add tasks_report vibeness--delegate_agents vibeness--delegate_start vibeness--delegate_wait vibeness--delegate_stop vibeness--vault_write vibeness--vault_names');
-  expect(await owner.call('chats.remove', { chat: task.chat })).toMatchObject({ removed: false, verdict: 'deny' });
-  await say('tool tasks_report {"summary":"Counted"}', task.chat);
-  expect((await owner.states())['tasks.all'][0]).toMatchObject({ state: 'started', result: { summary: 'Counted' } });
-  await owner.call('tasks.drop', { id: 'T1' });
-  expect(await owner.call('chats.remove', { chat: task.chat })).toMatchObject({ removed: true });
+test('features import nothing of the core', () => {
   const sources = new Bun.Glob('**/*.{ts,tsx}').scanSync(path.join(import.meta.dir, '../features'));
   for (const name of sources) {
     const text = readFileSync(path.join(import.meta.dir, '../features', name), 'utf8');
@@ -183,13 +167,13 @@ test('everybody sees only what is theirs', async () => {
 
   const seen = await project.states();
   expect(seen['base.chats'].map((c: any) => c.id)).toEqual([mine]);
-  expect(Object.keys(seen)).not.toContain('tasks.all');
+  expect(Object.keys(seen)).not.toContain('sidebar.layout');
   expect(seen['base.features'].map((f: any) => f.id).sort()).toEqual(['changes', 'choices', 'composer', 'feed', 'moves', 'notes', 'voice']);
 
   for (const [client, action, args] of [
     [project, 'chats.send', { chat: other, text: 'x' }],
     [project, 'chats.create', { folder: '/projects/ab', title: 'x' }],
-    [project, 'tasks.add', { title: 'x' }],
+    [project, 'terminal.open', { folder: '/projects/a' }],
     [project, 'features.set', { id: 'notes', on: false }],
     [project, 'chats.remove', { chat: mine }],
     [new Remote(url, 'guess'), 'chats.send', { chat: mine, text: 'x' }],

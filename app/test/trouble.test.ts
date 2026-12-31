@@ -51,7 +51,7 @@ test('safe mode shows features of the user, does not run them, and they can be t
   expect(await info('mine')).toMatchObject({ on: true, paused: true, hash: null });
   expect(await info('fresh')).toMatchObject({ on: false, needs: 'new', paused: true, hash: null });
   expect(await info('notes')).toMatchObject({ customized: true, paused: true, on: true, hash: expect.any(String) });
-  expect((await say('tools')).answer).toBe('notes_add tasks_propose vibeness--delegate_agents vibeness--delegate_start vibeness--delegate_wait vibeness--delegate_stop vibeness--vault_write vibeness--vault_names');
+  expect((await say('tools')).answer).toBe('notes_add vibeness--delegate_agents vibeness--delegate_start vibeness--delegate_wait vibeness--delegate_stop vibeness--vault_write vibeness--vault_names');
   await owner.call('features.set', { id: 'mine', on: false });
   expect(await info('mine')).toMatchObject({ on: false });
   await running.stop();
@@ -76,11 +76,11 @@ test('a slow update does not undo what came after it', async () => {
   ({ stop } = running);
   writeFeature(user, 'mine', saying("'x'"));
   await until('the slow build', () => builds === 1);
-  await running.owner.call('features.set', { id: 'tasks', on: false });
+  await running.owner.call('features.set', { id: 'notes', on: false });
   await until('the slow update', () => done);
   await Bun.sleep(100);
-  expect(await running.info('tasks')).toMatchObject({ on: false, hash: null });
-  expect(Object.keys(await running.owner.states())).not.toContain('tasks.all');
+  expect(await running.info('notes')).toMatchObject({ on: false, hash: null });
+  expect(Object.keys(await running.owner.states())).not.toContain('notes.all');
 });
 
 test('no error of a feature ends the core, wherever it comes from', async () => {

@@ -134,10 +134,6 @@ test('a day with a remote host', async () => {
   await page.getByRole('button', { name: 'idle ask' }).click();
   await tabs.getByRole('tab', { name: 'far-shop' }).waitFor();
   await page.keyboard.press('ControlOrMeta+j');
-  await openPanel(page, 'Tasks');
-  await page.getByText('Tasks work on this computer only').waitFor();
-  expect(await page.getByRole('button', { name: 'New task' }).count()).toBe(0);
-  await page.getByRole('button', { name: 'Hide the panels' }).click();
 
   // Both cores change during one answer, and the window notices nothing.
   await page.evaluate(() => void ((window as any).same = true));

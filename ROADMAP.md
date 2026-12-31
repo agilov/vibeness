@@ -4,10 +4,8 @@
 
 What the site was meant to say on Dec 29, 2026, and Vibeness cannot do yet. When one of these is there, the words on vibeness.app change with it.
 
-- **Subagents on other devices and remote hosts, in parallel.** Today chats run on servers, and tasks on this computer only. Missing: tasks and their
-  copies of the repository on a host, and their results back here.
-- **Clever delegation to subagents of other vendors.** Today an agent hands questions and small work to another one, also on a host ([docs/DELEGATION.md](docs/DELEGATION.md)), and proposes tasks, which the user starts. Missing: it knows
-  what is left of the limits of each, and starts tasks by itself within bounds that the user has set.
+- **Clever delegation.** Today an agent hands questions and work to another one, also on a host ([docs/DELEGATION.md](docs/DELEGATION.md)). Missing: it knows what is left of the limits
+  of each, and several can work on changes at the same time, each in its own copy of the repository, without coming in each other's way.
 - **The chat as good as those of Claude and Antigravity.** What they have and Vibeness lacks, in order: [docs/CHAT.md](docs/CHAT.md).
 
 Smaller:
@@ -74,16 +72,6 @@ Smaller:
 - Model facts (input types, context, price) come from a public catalogue such as `https://models.dev/api.json` (7 MB: the core fetches it, agents never do). What a model is good at: a short card with sources, written once per new model by an agent. Cards ship with Vibeness; a local agent only fills the gaps.
 - Hosts: measured hardware plus notes from the person ("the GPU box").
 
-**Task tracker**
-- Done, on one host: task = order + scope + chat + result, each in its own working copy, merged by the user. See `app/features/tasks`. Use it on Vibeness itself for a week before adding epics, checklists or anything below.
-- Epic (optional) → task → checklist (optional, plain items). No other nesting.
-- Available to agents of all harnesses on all hosts of the profile. A task may belong to an agent, a harness on a host, or a person.
-- Giving a task to an agent opens a visible chat linked to the task; the result and files come back to the task. The person can stop it. Agents may create tasks, but starting other agents has a depth and budget limit.
-- An agent claims a task for a limited time, so two never work on the same one and a crashed one does not block it.
-- **Where it lives.** One host: the tracker is local. Several hosts: a task stays on its host until it is shared, i.e. given to an agent on another host or put into a shared epic or project. Shared tasks go through the relay of the user, so a server gets its task while the desktop is asleep.
-- The relay keeps shared tasks encrypted, like what goes through it: it sees ids, versions and times, not titles or text. Needs a key shared by the hosts of a profile, and removing a host must change that key. The relay stores no content today, so this is a new part.
-- Files go to an inbox folder of the task, never to an arbitrary path.
-
 **Secrets**
 - One vault per profile, encrypted, with the key in the system keychain. Approval by the system (Touch ID) that an agent cannot give itself. Today's `secrets.json` is plain text and readable by agents.
 - **Decided: the agent gets a placeholder, and a local proxy in the core puts the real value into the request**, as Docker Sandboxes and Infisical Agent Vault do.
@@ -107,4 +95,4 @@ Smaller:
 - Connections to remote hosts live in the UI (`apps/desktop/src/ui/host-transport.ts`), and hosts do not know each other.
 - Only context usage is known today, not account limits.
 
-**Suggested order**: harness information in the core (useful at once: new chats switch instantly) → MCP server with a token per chat, and chats → host connections in the core → task tracker (local, then shared) → secrets (vault and approved commands, then the proxy, then SSH).
+**Suggested order**: harness information in the core (useful at once: new chats switch instantly) → MCP server with a token per chat, and chats → host connections in the core → secrets (vault and approved commands, then the proxy, then SSH).

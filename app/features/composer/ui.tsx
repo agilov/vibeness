@@ -81,7 +81,7 @@ export default feature((v) => {
   const texts = (value: unknown) => (Array.isArray(value) ? value.filter((t): t is string => typeof t === 'string').slice(0, 500) : []);
   const placeOf = (folder: string): Promise<Place> =>
     v.call('branch', { folder }).then((said) => ({ branch: typeof said === 'string' ? said : null, gone: (said as { gone?: unknown } | null)?.gone === true }));
-  /** A task may be closed beside its chat, and nothing in the chat says so. */
+  /** The folder may be deleted beside its chat, and nothing in the chat says so. */
   function useGoes(folder: string | null): number {
     const [times, setTimes] = useState(0);
     useEffect(() => {
@@ -529,7 +529,7 @@ export default feature((v) => {
                 role="textbox"
                 aria-multiline="true"
                 aria-label="Message"
-                data-placeholder={works ? `Enter to queue · ${isMac ? '⌘↵' : 'Ctrl↵'} to send now` : isWelcome ? 'Describe a task, or ask for anything' : 'Type / for commands, @ for files'}
+                data-placeholder={works ? `Enter to queue · ${isMac ? '⌘↵' : 'Ctrl↵'} to send now` : isWelcome ? 'Say what to do, or ask for anything' : 'Type / for commands, @ for files'}
                 data-empty={!typed}
                 onInput={() => { const draft = editor.current.read(); if (draft.text === '\n') field.current!.replaceChildren(); editor.current.changed(); }}
                 onKeyUp={(e) => ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key) && setWord(editor.current.word())}

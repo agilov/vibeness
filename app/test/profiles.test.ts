@@ -4,7 +4,7 @@ import path from 'node:path';
 import { buildRelease } from '../scripts/release.ts';
 import { statusOf } from '../src/base/chat.ts';
 import { Program } from '../src/program/program.ts';
-import { accept, AGENT, chatOf, drop, freePort, Remote, repository, startCore, temp, textOf, until, writeFeature, newLogin } from './help.ts';
+import { accept, AGENT, chatOf, drop, freePort, Remote, startCore, temp, textOf, until, writeFeature, newLogin } from './help.ts';
 
 let folder: string;
 let release: string;
@@ -134,25 +134,29 @@ test('new settings need the approval of the user like new code', async () => {
   await until('the mistake', async () => (await info('mine'))?.error?.includes('unknown type magic'));
 });
 
-test('chats, tasks and what is found stay in their profile', async () => {
+test('chats, what features keep and what is found stay in their profile', async () => {
   const { owner, core, url } = await begin();
   const work = await owner.call<string>('profiles.add', { name: 'Work' });
-  const project = repository(path.join(home, 'project'));
-  await owner.call('tasks.add', { title: 'Shed at home', brief: 'hello', folder: project });
-  await owner.call('tasks.add', { title: 'Shed at work', brief: 'hello', folder: project }, work);
-  // An agent proposes to its own profile, and a task is worked on there.
-  const proposing = await owner.call<string>('chats.create', { folder: project, title: 'x' }, work);
-  await say(owner, 'tool tasks_propose {"title":"Shed, proposed","brief":"hello"}', { chat: proposing });
-  await owner.call('tasks.start', { id: 'T1' }, work);
+  writeFeature(path.join(home, 'user-features'), 'plans', { 'core.ts': `import { AgentTool, feature, SearchSource } from '@vibeness/sdk';
+    export default feature((v) => {
+      const plans = v.stateOf('all', []);
+      const add = (profile, title) => plans(profile).set([...plans(profile).get(), title]);
+      v.action('add', ({ title }, _, profile) => add(profile, title));
+      v.add(AgentTool, { description: '', input: {}, run: ({ title }, chat) => add(chat.profile, title) }, { name: 'propose' });
+      v.add(SearchSource, (query, profile) => plans(profile).get().filter((t) => t.toLowerCase().includes(query)).map((title) => ({ title, detail: '' })));
+    });` });
+  await accept(owner, 'plans');
+  await owner.call('plans.add', { title: 'Shed at home' });
+  await owner.call('plans.add', { title: 'Shed at work' }, work);
+  // An agent does it in its own profile.
+  const { id: chat } = await say(owner, 'tool plans_propose {"title":"Shed, proposed"}', { profile: work });
   const states = await owner.states();
-  expect(states['tasks.all'].map((t: any) => t.title)).toEqual(['Shed at home']);
-  expect(states[`tasks.all@${work}`].map((t: any) => t.title)).toEqual(['Shed at work', 'Shed, proposed']);
-  const { chat } = states[`tasks.all@${work}`][0];
+  expect(states['plans.all']).toEqual(['Shed at home']);
+  expect(states[`plans.all@${work}`]).toEqual(['Shed at work', 'Shed, proposed']);
   expect(chatOf(home, chat).profile).toBe(work);
   const found = async (profile?: string) => (await owner.call<Array<{ title: string }>>('search.find', { query: 'shed' }, profile)).map((f) => f.title);
   expect(await found()).toEqual(['Shed at home']);
   expect(await found(work)).not.toContain('Shed at home');
-  await until('the task to rest', () => statusOf(chatOf(home, chat)) === 'idle');
 
   // A page sees the profile it was let into, whatever it asks for.
   const at = (profile?: string) => new Remote(url, core.admit({ kind: 'project', folder: home, profile }));
@@ -160,7 +164,7 @@ test('chats, tasks and what is found stay in their profile', async () => {
   expect(chatOf(home, id).profile).toBe(work);
   const [first, second] = [await at().states(), await at(work).states()];
   expect(first['base.chats']).toEqual([]);
-  expect(second['base.chats']).toHaveLength(3);
+  expect(second['base.chats']).toHaveLength(2);
   expect(second['base.profiles']).toEqual([{ id: work, name: 'Work', color: expect.any(String) }]);
   expect(Object.keys(second).filter((name) => name === 'base.agents' || name === 'base.settings')).toEqual([]);
   await expect(at().call('chats.send', { chat: id, text: 'x' })).rejects.toThrow('no such chat');

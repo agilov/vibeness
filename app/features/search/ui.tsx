@@ -115,7 +115,7 @@ export default feature((v) => {
           <div className="search-field">
             <Search size={16} />
             <input
-              autoFocus role="combobox" aria-expanded aria-controls="search-results" aria-activedescendant={current && `search ${current.key}`} aria-label="Search" placeholder="Search chats, tasks and commands" spellCheck={false}
+              autoFocus role="combobox" aria-expanded aria-controls="search-results" aria-activedescendant={current && `search ${current.key}`} aria-label="Search" placeholder="Search chats, notes and commands" spellCheck={false}
               value={query} onChange={(e) => { setQuery(e.target.value); setChosen(0); setGoes(false); }}
             />
           </div>

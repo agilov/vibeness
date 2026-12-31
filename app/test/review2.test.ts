@@ -195,18 +195,6 @@ for (const kind of [chromium, webkit].filter((k) => existsSync(k.executablePath(
     expect({ side, isInside: x + width <= SMALLEST.width }).toEqual({ side: 0, isInside: true });
   }, 15_000);
 
-  test(`${name}: a task that is being written stays in its profile`, async () => {
-    const page = await open();
-    await openPanel(page, 'Tasks');
-    await page.getByRole('button', { name: 'New task' }).click();
-    await page.getByRole('textbox', { name: /^Title/ }).fill('Private matter');
-    await pickProfile(page, 'Work');
-    await page.getByRole('button', { name: 'Profile: Work' }).waitFor();
-    await page.waitForTimeout(200);
-    const title = page.getByRole('textbox', { name: /^Title/ });
-    expect((await title.isVisible()) ? await title.inputValue() : '').toBe('');
-  }, 15_000);
-
   test(`${name}: Enter in the search opens nothing that was found for other words`, async () => {
     const page = await open();
     await page.getByRole('button', { name: 'Search', exact: true }).click();

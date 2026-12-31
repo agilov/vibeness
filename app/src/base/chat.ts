@@ -476,7 +476,7 @@ function step(chat: Chat, e: ChatEvent, line: JournalLine): Chat {
       const agent = chat.subagents.find((a) => a.id === e.of);
       if (!agent || agent.messages.some((m) => m.id === e.id)) return chat;
       const message: Message = { id: e.id, role: 'user', at: line.at, parts: [{ type: 'text', text: e.text }] };
-      // Only its task says what it is for.
+      // Only what it was told says what it is for.
       const title = agent.title === 'Subagent' ? e.text.split('\n')[0]!.slice(0, 120) : agent.title;
       return changeSubagent(chat, e.of, ({ messages }) => ({ title, messages: [...done(messages, line.at), message] }));
     }
@@ -537,7 +537,7 @@ export function wordsOf({ parts, chips = [] }: Pick<Message, 'parts' | 'chips'>)
 /** What a chat is called until somebody or its agent has thought of something better: the beginning of the first message. */
 export const beginningOf = (text: string): string => text.replace(/\s+/g, ' ').trim().slice(0, 60).trim();
 
-/** Whether the agent may name it. A name that somebody has given stays, and so does that of a task or of a chat from elsewhere. */
+/** Whether the agent may name it. A name that somebody has given stays, and so does that of a chat from elsewhere. */
 export function mayTitle({ title, isTitled, messages }: Chat): boolean {
   const first = messages.find((m) => m.role === 'user');
   return isTitled === true || (first !== undefined && beginningOf(wordsOf(first)) === beginningOf(title));

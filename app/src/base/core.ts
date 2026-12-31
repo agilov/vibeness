@@ -755,7 +755,6 @@ export class Core {
             throw error;
           }),
         stop: async (chat) => chats.stop(chat),
-        leave: (chat) => chats.leave(chat),
         remove: (chat) => chats.remove(chat),
         bring: async (chat) => {
           this.profiles.get(chat.profile);

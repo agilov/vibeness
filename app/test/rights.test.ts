@@ -3,7 +3,7 @@ import { mkdirSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { buildRelease } from '../scripts/release.ts';
 import { statusOf } from '../src/base/chat.ts';
-import { accept, AGENT, chatOf, drop, journalText, linesOf, Remote, repository, startCore, temp, textOf, until, writeFeature } from './help.ts';
+import { accept, AGENT, chatOf, drop, journalText, linesOf, Remote, startCore, temp, textOf, until, writeFeature } from './help.ts';
 
 let folder: string;
 let home: string;
@@ -56,9 +56,10 @@ test('a client of a project cannot leave its folder', async () => {
 
 test('nobody gets what was sent to the agent; context only where its feature may be used', async () => {
   const { owner } = running;
-  await owner.call('tasks.add', { title: 'Private title', brief: 'hello', folder: repository(path.join(home, 'project')) });
-  await owner.call('tasks.start', { id: 'T1' });
-  const { chat } = (await owner.states())['tasks.all'][0];
+  writeFeature(path.join(home, 'user-features'), 'tells', { 'core.ts': "import { feature, PromptContext } from '@vibeness/sdk'; export default feature((v) => v.add(PromptContext, () => 'A private matter'));" });
+  await accept(owner, 'tells');
+  const chat = await owner.call<string>('chats.create', { folder: home, title: 'x' });
+  await owner.call('chats.send', { chat, text: 'hello' });
   await until('the answer', () => chatOf(home, chat).messages.length === 2 && statusOf(chatOf(home, chat)) === 'idle');
   const lines = linesOf(home, chat).length;
   expect(JSON.stringify(linesOf(home, chat))).toContain('/mcp/');
@@ -70,8 +71,8 @@ test('nobody gets what was sent to the agent; context only where its feature may
     expect(text).not.toContain('jsonrpc');
     expect(text).toContain('hello');
   }
-  expect(mine).toContain('Private title');
-  expect(project).not.toContain('You work on the task');
+  expect(mine).toContain('A private matter');
+  expect(project).not.toContain('A private matter');
 });
 
 test('an agent that cannot be told to ask is not there for pages', async () => {

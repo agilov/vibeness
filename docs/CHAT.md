@@ -11,7 +11,7 @@ code, texts, icons or pictures of theirs.
 
 Queue and *Send now*, taking a queued message back, `/` commands and `@` files, any file as an attachment, thoughts and tools folded into one line, the plan with
 its progress, subagents that can be opened, permission cards above the field, changes of an answer with undo and redo, context meter and `/compact`, search in all chats,
-groups and pins, dictation, tasks proposed by an agent, going on with another agent, moving a chat to Web DevTools, chats on hosts.
+groups and pins, dictation, going on with another agent, moving a chat to Web DevTools, chats on hosts.
 
 Since Dec 31, 2026:
 

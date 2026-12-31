@@ -73,7 +73,7 @@ export default feature((v) => {
     for (const send of all) send(now);
   };
 
-  // Tasks work in copies of their own, and are looked at as a whole.
+  // What features keep in folders of their own is no project of the user.
   const isOurs = ({ folder }: Chat) => existsSync(folder) && !`${folder}${path.sep}`.startsWith(path.dirname(v.folder) + path.sep);
   const snapshot = async (place: Place | null): Promise<Snapshot | null> => {
     if (!place || tooLarge.has(place.root) || isOver) return null;

@@ -14,7 +14,7 @@ feature: a folder of TypeScript that can be turned off, copied and changed, with
 | **Kernel** | points, state, lifetimes, the loader | – |
 | **Base** | chats, agents, profiles, settings and secrets, connections and their rights | – |
 | **Required features** | window, sidebar, chat, composer, the page of features | replace with a copy |
-| **Other features** | agents (Claude Code, Codex, Antigravity), profiles (switching and changing them), tasks, search, notes, terminal, import, … | anything |
+| **Other features** | agents (Claude Code, Codex, Antigravity), profiles (switching and changing them), delegation, search, notes, terminal, import, … | anything |
 
 Each layer knows only those above it in this table. The kernel has never heard of chats, the base of no feature.
 The core is kernel and base. It comes with the features as one **release**: one version, tested together.
@@ -36,8 +36,8 @@ for several additions belongs to the point.** Features do not know of each other
 - There is no kind that changes a value and hands it on: only there would the order of features matter. A feature
   *adds* to a message for the agent (`PromptContext`), it cannot rewrite one.
 - A point gets its additions sorted, never in the order of loading.
-- All points of Vibeness are in the SDK, whoever reads them. A feature of the user may declare its own in its `api.ts`. Search reads `SearchSource`, tasks add to
-  it. With search off, nobody reads that, and tasks need no `if`. So features have no list of requirements.
+- All points of Vibeness are in the SDK, whoever reads them. A feature of the user may declare its own in its `api.ts`. Search reads `SearchSource`, notes add to
+  it. With search off, nobody reads that, and notes need no `if`. So features have no list of requirements.
 
 ### State with one owner
 
@@ -53,7 +53,7 @@ written down before it is done. That is how a window catches up after a lost con
 - A damaged journal is shown up to the damage, with the reason. Nothing is written to it, and the other chats open.
 - **Subagents** are part of the chat that has started them, with messages of their own.
 - **A chat is called** by the beginning of its first message until its agent has thought of a name. Claude Code and Codex do that by themselves, with a small
-  model, and tell (`session_info_update`). A name that somebody has given stays, by hand or with `/rename`, and so does that of a task (`mayTitle` in `base/chat.ts`).
+  model, and tell (`session_info_update`). A name that somebody has given stays, by hand or with `/rename` (`mayTitle` in `base/chat.ts`).
 - **A fork** is a new chat with everything up to an answer (`Chats.fork`). At the end of the conversation the agent goes on in a copy of its session; from anywhere before, or
   if it cannot copy, it is told the end of what was said. A **question on the side** is a fork that belongs to its chat (`aside`): it is in no list, asks before it changes
   anything, and goes with that chat.
@@ -86,7 +86,7 @@ All that a feature adds belongs to its scope and goes with it: entries, actions,
 ## A feature
 
 ```text
-tasks/
+notes/
   feature.json   { "id", "name", "description", "api": 1, "on", "clients", "settings" }
   core.ts        optional: runs in the core
   ui.tsx         optional: runs in the window
@@ -95,26 +95,26 @@ tasks/
 
 ```ts
 // core.ts
-import { AgentTool, CanRemoveChat, feature, SearchSource } from '@vibeness/sdk';
+import { AgentTool, feature, SearchSource } from '@vibeness/sdk';
 
 export default feature((v) => {
-  const tasks = v.state<Task[]>('all', []);
-  v.action('add', ({ title }) => tasks.set([...tasks.get(), newTask(title)]));
-  v.add(AgentTool, { description: 'Propose a task', input, run }, { name: 'propose' });
-  v.add(CanRemoveChat, (chat) => worksOn(chat) && { deny: 'Finish the task first.' });
-  v.add(SearchSource, (query) => tasks.get().filter(matches(query)));
+  const notes = v.state<string[]>('all', []);
+  const add = (text: string) => notes.set([...notes.get(), text]);
+  v.action('add', ({ text }) => add(text));
+  v.add(AgentTool, { description: 'Write a note for the user', input, run: ({ text }) => add(text) }, { name: 'add' });
+  v.add(SearchSource, (query) => notes.get().filter(matches(query)));
 });
 ```
 
 ```tsx
 // ui.tsx
 export default feature((v) => {
-  const tasks = v.live<Task[]>('all');
-  v.add(Panel, { title: 'Tasks', icon: ListTodo, count: () => waiting(tasks.get()), render: List }, { name: 'panel' });
+  const notes = v.live<string[]>('all');
+  v.add(Panel, { title: 'Notes', icon: StickyNote, render: List }, { name: 'panel' });
 });
 ```
 
-(Shortened: the real tasks have working copies, scopes and reviews, see `app/features/tasks`.)
+(Shortened, see `app/features/notes`.)
 
 **What is public holds for ever** ([HUB.md](HUB.md)). The SDK has a door for each promise, and whatever goes through the last two is marked on the
 page of features, unless it is ours:
@@ -175,13 +175,13 @@ folder of another profile.
 | --- | --- | --- |
 | Features | which are on, their code, the order of things | – |
 | Settings | what is a habit of the person | what belongs to an account |
-| Data | `v.state`: notes | chats; `v.stateOf`: tasks |
+| Data | `v.state`: notes | chats; `v.stateOf`: the order of the sidebar |
 | Agents | which there are, their logins | which logins it has, offered models, what new chats begin with |
 
 Features are the same everywhere, because habits belong to the person, and the person does not change with the profile.
 
 - **The core has no active profile.** Every chat names its own, every window is in one, and every call says which. So agents of two
-  profiles work at the same time, and a task in the background cannot end up in the wrong one. A feature that starts a chat has
+  profiles work at the same time, and work in the background cannot end up in the wrong one. A feature that starts a chat has
   to say where.
 - **A login is a record of its own** (`base/logins.ts`, [ENTITIES](ENTITIES.md)): that of the computer, one in a folder that Vibeness keeps, or one in a
   folder of the user. A profile points at any number of them, and one is the main one. A chat remembers which it was begun with (`loginId`).
@@ -202,7 +202,7 @@ Features are the same everywhere, because habits belong to the person, and the p
 - An agent without `env` has one login for all profiles, and the window says so. Antigravity is one: it uses the keychain.
 - **Another main login is for new chats.** If the login of a chat is removed, the chat goes on with the main one. Its session is unknown there;
   the agent begins anew, and the window says so.
-- What new chats begin with (agent, model, effort) is kept in the profile and holds for tasks, too. The mode of the profile
+- What new chats begin with (agent, model, effort) is kept in the profile. The mode of the profile
   is only for chats that the owner starts, and not for those of a page.
 - **A new profile takes over nothing.** Each of its agents begins with a new login; whoever wants one that is there adds it. `"added"` in the
   declaration of a setting is what it is in profiles other than the first. On a server it is the other way round, see [Logins on a server](#logins-on-a-server).
@@ -210,7 +210,7 @@ Features are the same everywhere, because habits belong to the person, and the p
 
 What an agent keeps in its own folder (skills, MCP servers, `CLAUDE.md`) is its own; Vibeness does not write there.
 
-Removing a profile takes its chats, shells and settings, and its logins and its vault stay; a task in progress forbids it, and the first profile stays.
+Removing a profile takes its chats, shells and settings, and its logins and its vault stay. A feature may forbid it (`CanRemoveChat`), and the first profile stays.
 
 ## Loading
 
@@ -243,7 +243,7 @@ decides, and every window follows its list with its own `sync`.
   data/chats/*.jsonl      journals
   data/features/<id>/     states of features
   data/chats/files/       what was sent along in chats
-  files/<id>/             files of a feature that are not data (`v.folder`), such as working copies
+  files/<id>/             files of a feature that are not data (`v.folder`), such as what an answer has changed
   data/profiles.json      profiles and settings; put aside when it is damaged
   data/secrets.json       secrets, readable only for the user
   data/logins.json        logins, and which profile has which; put aside when it is damaged
@@ -337,7 +337,7 @@ A second window with another list of features (`products.json`), and not a secon
 | Core runs in | the program, on Bun | the dev server, on Node |
 | Features are built by | Bun | the Vite of the project |
 | Frame | `desktop` | `panel` |
-| Only there | sidebar, search, tasks | `page`: picking elements, pictures, the hands of the agent; `deck`: tools of the project |
+| Only there | sidebar, search, delegation | `page`: picking elements, pictures, the hands of the agent; `deck`: tools of the project |
 | The same | kernel, base, chat, composer, `changes` (what an answer has changed, with undo) | |
 | Features of the project | *planned* | yes |
 
@@ -461,7 +461,7 @@ message field over there brings the chat; back it goes in the same way (`base/mo
   puts its copy aside when it finds out (`<chat>.jsonl.moved`).
 - Offers are in `moves/` in the home of the desktop. The link is a secret; the offer holds paths and no keys.
 - A chat that was held on a page stays as limited as there, because any script of the page could have written in it. The owner can lift that (*Trust it*).
-- Not while the agent works, not for a chat that belongs to a task, and not for one of a remote host.
+- Not while the agent works, and not for a chat of a remote host.
 
 ## Servers
 
@@ -516,7 +516,7 @@ leads there (`--direct`), through the relay of the user once it knows that (`rel
   `"hosts": "there"` asks its core half at that host, one with `"both"` asks all of them (`v.hosts.ask`), such as the search.
 - A host belongs to profiles. The same profile is there under the same id, with its name and looks. Logins and secrets never go over: agents use the
   login that is there, or are signed in in its terminal.
-- Not there: tasks, importing and the user's own features on a host; a way between two computers without the relay when they could reach each other;
+- Not there: importing and the user's own features on a host; a way between two computers without the relay when they could reach each other;
   letting a new desktop in from one that is trusted already.
 
 ### Logins on a server
@@ -620,7 +620,7 @@ subagents. Not tried: signing in for real, changing the login on a real server, 
 
 ## The way there
 
-1. **Base** and **window** are there: chats, agents, profiles, signing in, feed, composer, sidebar, tasks, terminal. Missing in the base:
+1. **Base** and **window** are there: chats, agents, profiles, signing in, feed, composer, sidebar, terminal. Missing in the base:
    going on with a chat in the agents' own programs.
 2. **Use it every day**, with a home of its own, in a browser or in a window: `bun run --cwd app app --open`
    builds `Vibeness.app` with the home `~/.vibeness`. The shell (`app/shell`) starts the program, shows the page
@@ -629,7 +629,7 @@ subagents. Not tried: signing in for real, changing the login on a real server, 
    the system. Not there: a real certificate, and an application that replaces itself.
    `bun run --cwd app shot` takes pictures of every screen. The first start asks for an
    agent, a login and a folder.
-3. **On hosts:** tasks and the user's own features.
+3. **On hosts:** the user's own features.
 4. **Web DevTools** with its own core, then connected.
 5. **Releases:** a key, a place to have them.
 

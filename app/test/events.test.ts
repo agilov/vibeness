@@ -36,10 +36,10 @@ test('an agent names its chat, until somebody else does', async () => {
   await owner.call('chats.rename', { chat: id, title: 'By hand' });
   await running.say('title Something else', id);
   expect(await titleOf(id)).toBe('By hand');
-  // One that was called something from the start, such as that of a task.
-  const task = await owner.call<string>('chats.create', { folder: home, title: 'A task' });
-  await running.say('title Something else', task);
-  expect(await titleOf(task)).toBe('A task');
+  // One that was called something from the start.
+  const named = await owner.call<string>('chats.create', { folder: home, title: 'A name' });
+  await running.say('title Something else', named);
+  expect(await titleOf(named)).toBe('A name');
   // An older core reads it as any other new name.
   expect(linesOf(home, id).flatMap((l) => l.events).filter((e) => e.type === 'renamed')).toEqual([{ type: 'renamed', title: 'Fix the cart', by: 'agent' }, { type: 'renamed', title: 'Mend the cart', by: 'agent' }, { type: 'renamed', title: 'By hand' }]);
 });

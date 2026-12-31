@@ -157,12 +157,6 @@ const SCREENS: Record<string, (page: Page, core: Remote) => Promise<unknown>> = 
     await page.locator('.xterm').waitFor();
     await page.waitForTimeout(600);
   },
-  'hosts-tasks': async (page, core) => {
-    await hosts(core);
-    await openChat(page, 'Speed up the build');
-    await page.getByRole('button', { name: /^Show the panels/ }).click();
-    await page.getByRole('region', { name: 'Panels' }).getByRole('button', { name: /^Tasks/ }).click();
-  },
   'hosts-away': async (page, core) => {
     await hosts(core);
     await openChat(page, 'Tidy the backups');
@@ -173,13 +167,6 @@ const SCREENS: Record<string, (page: Page, core: Remote) => Promise<unknown>> = 
     await page.keyboard.press('ControlOrMeta+j');
     await page.locator('.xterm').waitFor();
     await page.waitForTimeout(600);
-  },
-  tasks: async (page, core) => {
-    await openChat(page, 'Explain the cart');
-    await core.call('tasks.add', { folder: path.join(folder, 'acme-shop'), title: 'Round the total', brief: 'count 3', scope: 'src' }).catch((e) => console.error(String(e)));
-    await page.getByRole('button', { name: /^Show the panels/ }).click();
-    await page.getByRole('region', { name: 'Panels' }).getByRole('button', { name: /^Tasks/ }).click();
-    await page.waitForTimeout(200);
   },
   features: async (page) => {
     await settings(page, 'Features');
@@ -248,7 +235,7 @@ const project = repository(path.join(folder, 'acme-shop'), { 'src/cart.ts': 'exp
 const key = generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }) as string;
 cpSync(release, path.join(folder, 'newer'), { recursive: true });
 writeFileSync(path.join(folder, 'newer', 'release.json'), JSON.stringify({ version: '1.1.0', protocol: PROTOCOL }));
-const latest = seal(path.join(folder, 'newer'), key, { notes: '- Chats with thousands of messages open at once\n- A task remembers which files it may change\n- **Fixed:** the terminal lost its size after a change of the window' });
+const latest = seal(path.join(folder, 'newer'), key, { notes: '- Chats with thousands of messages open at once\n- An agent can hand work to another one\n- **Fixed:** the terminal lost its size after a change of the window' });
 const updates = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response(latest) });
 const program = new Program({ home: path.join(folder, 'home'), key: publicOf(key), release, port: await freePort(), agent: { ...AGENT, args: [...AGENT.args, '--offers', 'config'], careful: { mode: 'ask' } } });
 // The shell of whoever takes the pictures is their own matter.

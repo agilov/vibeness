@@ -35,7 +35,7 @@ test('an id belongs to one feature for ever', () => {
   for (const id of ['notes', 'page-theme', 'octocat--weather', 'a1--b-2']) expect([id, isId(id)]).toEqual([id, true]);
   for (const id of ['', 'Notes', 'a_b', 'a.b', '-a', 'a-', 'a---b', 'a--b--c', '--a', 'a--', 'ü']) expect([id, isId(id)]).toEqual([id, false]);
   // Somebody may have one of any other name by now, with data of its own. So whatever is added to Vibeness is called `vibeness--…`.
-  const first = ['agents', 'antigravity', 'changes', 'choices', 'claude', 'codex', 'composer', 'deck', 'desktop', 'feed', 'first', 'hosts', 'import', 'look', 'manager', 'moves', 'notes', 'page', 'panel', 'profiles', 'search', 'sidebar', 'tasks', 'terminal', 'update', 'voice'];
+  const first = ['agents', 'antigravity', 'changes', 'choices', 'claude', 'codex', 'composer', 'deck', 'desktop', 'feed', 'first', 'hosts', 'import', 'look', 'manager', 'moves', 'notes', 'page', 'panel', 'profiles', 'search', 'sidebar', 'terminal', 'update', 'voice'];
   expect(readdirSync(FEATURES).filter((id) => !first.includes(id) && !/^vibeness--[a-z0-9-]+$/.test(id))).toEqual([]);
   // What can be added to is in the SDK, so a release changes nothing that somebody has approved.
   expect(readdirSync(FEATURES).filter((id) => existsSync(path.join(FEATURES, id, 'api.ts')))).toEqual([]);
@@ -75,7 +75,7 @@ test('feature.json: what does not fit says why, and what is not known is passed 
 });
 
 test('a feature finds only what is public, unless it goes through the other door', async () => {
-  const look = (door: string) => ({ 'core.ts': `import { feature } from '${door}'; export default feature((v) => v.action('look', () => ['terminals', 'releases', 'features', 'site', 'hosts'].filter((name) => name in v).concat(['leave', 'bring', 'everywhere'].filter((name) => name in v.chats), 'loginOf' in v.profiles ? 'loginOf' : [])));` });
+  const look = (door: string) => ({ 'core.ts': `import { feature } from '${door}'; export default feature((v) => v.action('look', () => ['terminals', 'releases', 'features', 'site', 'hosts'].filter((name) => name in v).concat(['remove', 'bring', 'everywhere'].filter((name) => name in v.chats), 'loginOf' in v.profiles ? 'loginOf' : [])));` });
   writeFeature(user, 'open', look('@vibeness/sdk'));
   writeFeature(user, 'inside', look('@vibeness/sdk/internal'));
   writeFeature(user, 'half', { ...look('@vibeness/sdk'), 'ui.tsx': "import { feature } from '@vibeness/sdk/window/internal'; export default feature(() => {});" });
@@ -83,14 +83,14 @@ test('a feature finds only what is public, unless it goes through the other door
   const { owner, info } = await start();
   for (const id of ['open', 'inside', 'half', 'trying']) await accept(owner, id);
   expect(await owner.call('open.look')).toEqual([]);
-  expect(await owner.call('inside.look')).toEqual(['terminals', 'releases', 'features', 'site', 'hosts', 'leave', 'bring', 'everywhere', 'loginOf']);
+  expect(await owner.call('inside.look')).toEqual(['terminals', 'releases', 'features', 'site', 'hosts', 'remove', 'bring', 'everywhere', 'loginOf']);
   expect(await info('open')).toMatchObject({ internal: false, fragile: false });
   // Each half has its own door: this one has none in the window.
   expect(await info('inside')).toMatchObject({ internal: false, fragile: true });
   expect(await owner.call('half.look')).toEqual([]);
   expect(await info('half')).toMatchObject({ internal: true, fragile: true });
   expect(await info('trying')).toMatchObject({ internal: false, fragile: true });
-  expect(await info('tasks')).toMatchObject({ internal: true, fragile: false });
+  expect(await info('search')).toMatchObject({ internal: true, fragile: false });
 });
 
 test('a guest takes a place with room for one only when the user says so', async () => {

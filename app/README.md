@@ -6,7 +6,7 @@ It writes only to `dist/` and temporary folders; the app has a home of its own.
 ```bash
 bun run dev          # with Web DevTools in it, on http://127.0.0.1:1520/#dev. `--window` opens the window of the application
 bun run app --open   # Vibeness.app in dist/app, with the home ~/.vibeness (or VIBENESS_HOME)
-bun run shot         # pictures of every screen, in a home of its own: `bun run shot welcome tasks --light`
+bun run shot         # pictures of every screen, in a home of its own: `bun run shot welcome chat --light`
 bun run pack --version 1.2.0 --dev   # a release as one signed file, with latest.json, in dist/pack
 bun run server:pack --version 1.2.0   # what servers download, in dist/server-pack. `bun run app --pack` makes it, too
 bun run devtools   # the package of Web DevTools in dist/devtools-package. Nothing is published

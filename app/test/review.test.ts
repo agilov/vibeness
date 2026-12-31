@@ -150,7 +150,7 @@ test('one odd line of an agent, and one odd feature, harm nobody else', async ()
   expect((await infoOf(owner, 'odd'))!.error).toBe('no view');
   await running.stop();
   const again = await core();
-  expect((await again.say('tools')).answer).toBe('notes_add tasks_propose vibeness--delegate_agents vibeness--delegate_start vibeness--delegate_wait vibeness--delegate_stop vibeness--vault_write vibeness--vault_names');
+  expect((await again.say('tools')).answer).toBe('notes_add vibeness--delegate_agents vibeness--delegate_start vibeness--delegate_wait vibeness--delegate_stop vibeness--vault_write vibeness--vault_names');
 });
 
 test('a message goes out once, although the core dies before it can say so', async () => {

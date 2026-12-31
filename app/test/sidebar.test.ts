@@ -8,7 +8,7 @@ import {
 } from '../features/sidebar/layout.ts';
 import { buildRelease } from '../scripts/release.ts';
 import { statusOf } from '../src/base/chat.ts';
-import { chatOf, drop, Remote, repository, startCore, temp, until, writeFeature, pickProfile } from './help.ts';
+import { accept, chatOf, drop, Remote, startCore, temp, until, writeFeature, pickProfile } from './help.ts';
 
 /** `a [g: b c] d` for a list of items. */
 const show = (items: SidebarItem[]): string => items.map((i) => (isGroup(i) ? `[${i.group}: ${show(i.items)}]` : i.chat)).join(' ');
@@ -599,11 +599,12 @@ test('a chat is removed here or elsewhere, and one that is needed is not', async
   await pick(page, 'c', 'Remove');
   await becomes(() => tree(page), ['Work', 'd']);
 
-  await owner.call('tasks.add', { title: 'needed', brief: 'hello', folder: repository(path.join(home, 'project')) });
-  await owner.call('tasks.start', { id: 'T1' });
+  writeFeature(path.join(home, 'user-features'), 'holds', { 'core.ts': "import { CanRemoveChat, feature } from '@vibeness/sdk'; export default feature((v) => v.add(CanRemoveChat, (chat) => (chat.title === 'needed' ? { deny: 'Somebody needs it.' } : undefined)));" });
+  await accept(owner, 'holds');
+  await owner.call('chats.create', { folder: home, title: 'needed' });
   await becomes(() => tree(page), ['needed', 'Work', 'd']);
   await pick(page, 'needed', 'Remove');
-  await page.getByRole('alertdialog').getByText('Finish the task first').waitFor();
+  await page.getByRole('alertdialog').getByText('Somebody needs it').waitFor();
   await shot(page, 'question');
   await page.getByRole('button', { name: 'OK', exact: true }).click();
   await page.getByRole('alertdialog').waitFor({ state: 'detached' });

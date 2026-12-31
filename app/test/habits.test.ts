@@ -206,7 +206,7 @@ for (const [name, kind] of [['webkit', webkit], ['chromium', chromium]] as const
       // The widest sidebar there is.
       if (width === 961) for (let i = 0; i < 12; i++) await page.getByRole('separator', { name: 'Width of the sidebar' }).press('ArrowRight');
       await openChat(page, 'Asks');
-      await openPanel(page, 'Tasks');
+      await openPanel(page, 'Notes');
       await page.locator('.desk-panel').waitFor();
       await shot(`narrow-${width}`);
       const [chat, panel, box] = [await page.locator('.desk-chat').boundingBox(), await page.locator('.desk-panel').boundingBox(), await field.boundingBox()];
@@ -225,7 +225,7 @@ for (const [name, kind] of [['webkit', webkit], ['chromium', chromium]] as const
   test(`${name}: beside Web DevTools, too, however wide the panel was made`, async () => {
     const { page } = await open(1512, 800);
     await openChat(page, 'Asks');
-    await openPanel(page, 'Tasks');
+    await openPanel(page, 'Notes');
     const grip = page.getByRole('separator', { name: 'Width of the panel' });
     for (let i = 0; i < 30; i++) await grip.press('ArrowLeft');
     // As they make room for themselves (devtools/page/shell.ts).

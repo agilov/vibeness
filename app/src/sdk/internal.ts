@@ -71,8 +71,6 @@ export interface CoreApi extends Omit<open.CoreApi, 'chats' | 'profiles' | 'acti
     everywhere: Readable<ChatSummary[]>;
     /** `from`: it is for somebody else, and its agent is limited. */
     create(chat: Parameters<open.CoreApi['chats']['create']>[0] & { from?: Origin; /** It answers the agent of this chat, and is in no list. */ guestOf?: string }): Promise<string>;
-    /** The agent is not needed any more. A message would start another, which goes on with the session. */
-    leave(id: string): Promise<void>;
     /**
      * A chat that was held elsewhere, with everything that was said and when. It goes on with its session if the agent still has
      * it. The same key gives the same chat again. Throws, and changes nothing, if it makes no sense or was removed here.

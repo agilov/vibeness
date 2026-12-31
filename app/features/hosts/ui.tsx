@@ -469,7 +469,7 @@ export default feature((v) => {
           </div>
         )}
         <Relay />
-        <p className="hosts-note">Only add computers that are yours: whoever is let in there can run commands on it. Logins and secrets stay where they are, so agents are signed in on each host, and use the login that is there. Tasks and importing work on this computer only.</p>
+        <p className="hosts-note">Only add computers that are yours: whoever is let in there can run commands on it. Logins and secrets stay where they are, so agents are signed in on each host, and use the login that is there. Importing works on this computer only.</p>
       </div>
     );
   }

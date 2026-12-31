@@ -17,7 +17,7 @@ interface Window {
   remembered: Cell<string | null>;
 }
 
-/** The window is in one profile. Where new chats start, and with what, is kept there, so that tasks begin in the same way. */
+/** The window is in one profile. Where new chats start, and with what, is kept there. */
 export function keepProfile({ connection, profiles: own, host, folder, start, login, chat, remembered }: Window): void {
   const { profile } = connection;
   const isOwner = () => connection.client.get().kind === 'owner';

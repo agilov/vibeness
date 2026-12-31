@@ -100,7 +100,7 @@ export default feature((v) => {
         <label className="prof-field">
           <span>Profile name</span>
           <Input autoFocus={!p} value={draft.name} placeholder="Work, Personal, Client…" onChange={(e) => patch({ name: e.target.value })} />
-          <small>Chats and tasks of a profile stay in it. {!p && 'Agents begin with a new login in it, or share one that you have. '}Switch with <kbd>{KEYS}</kbd>.</small>
+          <small>Chats of a profile stay in it. {!p && 'Agents begin with a new login in it, or share one that you have. '}Switch with <kbd>{KEYS}</kbd>.</small>
         </label>
         <div className="prof-field" role="group" aria-label="Colour">
           <span>Accent color</span>
