@@ -3,10 +3,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use tauri::ipc::CapabilityBuilder;
-use tauri::webview::NewWindowResponse;
+use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, Listener, Manager, Url, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 mod links;
+mod notifications;
 mod program;
 mod window_controls;
 
@@ -22,14 +23,15 @@ fn start_again(app: AppHandle) {
     program::start(&app);
 }
 
-/// The page of the program. It may move the window by its header, and nothing else of the system.
+/// The page of the program. It may move the window by its header and show notifications, and nothing else of the system.
 pub fn open(app: &AppHandle, url: Url) {
     let page = CapabilityBuilder::new("page")
         .local(false)
         .remote(url.origin().ascii_serialization())
         .window(WINDOW)
         .permission("core:window:allow-start-dragging")
-        .permission("core:window:allow-internal-toggle-maximize");
+        .permission("core:window:allow-internal-toggle-maximize")
+        .permission("allow-notify");
     if let Err(error) = app.add_capability(page) {
         eprintln!("The window cannot be moved by its header: {error}");
     }
@@ -88,10 +90,14 @@ fn main() {
         // The window opens at the size and place it was left in.
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(program::Program::default())
+        .manage(notifications::Clicked::default())
         .manage(window_controls::WindowControlsState::default())
         .setup(|app| {
             let config = app.config().app.windows.first().expect("a window in tauri.conf.json").clone();
             let handle = app.handle().clone();
+            // The page of the shell itself.
+            app.add_capability(CapabilityBuilder::new("start").window(WINDOW).permission("allow-failure").permission("allow-start-again"))?;
+            notifications::follow(app.handle());
             let window = WebviewWindowBuilder::from_config(app.handle(), &config)?
                 .initialization_script_for_all_frames(links::SCRIPT)
                 .on_new_window(|url, _features| {
@@ -99,7 +105,10 @@ fn main() {
                     NewWindowResponse::Deny
                 })
                 .on_navigation(move |url| is_start(url) || url.scheme() == "about" || program::is_own(&handle, url))
-                .on_page_load(|window, _| {
+                .on_page_load(|window, load| {
+                    if load.event() == PageLoadEvent::Finished {
+                        notifications::tell(window.app_handle());
+                    }
                     let controls = window_controls::window_controls(window.state());
                     show_controls(&window, &serde_json::to_string(&controls).unwrap_or("null".into()));
                 })
@@ -118,7 +127,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![failure, start_again])
+        .invoke_handler(tauri::generate_handler![failure, start_again, notifications::notify])
         .build(tauri::generate_context!())
         .expect("the window of Vibeness")
         .run(|app, event| {

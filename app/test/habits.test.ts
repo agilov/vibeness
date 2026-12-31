@@ -137,6 +137,35 @@ for (const [name, kind] of [['webkit', webkit], ['chromium', chromium]] as const
     await page.close();
   }, 40_000);
 
+  test(`${name}: in the application, a click on a notification leads to its chat`, async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    page.setDefaultTimeout(5_000);
+    // What the shell gives every page.
+    await page.addInitScript(() => {
+      const w = window as any;
+      w.told = [];
+      w.__TAURI_INTERNALS__ = { invoke: async (command: string, args: object) => void w.told.push({ command, ...args }) };
+    });
+    await page.goto(`${running.url}/#owner`);
+    await page.getByRole('textbox', { name: 'Message' }).waitFor();
+    const id = await chatIn('Far away');
+    await chatIn('In view');
+    await openChat(page, 'In view');
+    await running.owner.call('chats.send', { chat: id, text: 'count 3 100' });
+    const [told] = await until('the shell is told', async () => {
+      const all = (await page.evaluate(() => (window as any).told)) as Array<Record<string, string>>;
+      return all.length > 0 ? all : null;
+    });
+    expect(told).toMatchObject({ command: 'notify', title: 'Far away', text: 'The answer is done', sound: null });
+    await openSettings(page, 'Profiles');
+    await page.evaluate((about) => {
+      (window as any).vibenessClicked = about;
+      dispatchEvent(new Event('vibeness:clicked'));
+    }, told!.about);
+    await page.getByText('1 2 3').waitFor();
+    await page.close();
+  }, 30_000);
+
   test(`${name}: the second click of two is not for what has come under the pointer`, async () => {
     const id = await chatIn('Short lived');
     const { page, field } = await open();

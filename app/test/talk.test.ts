@@ -130,6 +130,14 @@ test('the system is told once, and not of what somebody sees; files are for the 
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain('--|Title "a"|The answer is done');
     await owner.call('settings.set', { feature: 'vibeness--notify', name: 'done', value: false });
+    await owner.call('settings.set', { feature: 'vibeness--notify', name: 'asks', value: true });
+    // A window of the application shows it itself, unless it cannot.
+    const own = { title: 'Own', text: 'The agent waits for your answer', sound: null };
+    expect(await owner.call('vibeness--notify.tell', { chat: 'd', title: 'Own', kind: 'asks', canShow: true })).toEqual(own);
+    expect(readFileSync(said, 'utf8')).not.toContain('Own');
+    await owner.call('vibeness--notify.instead', own);
+    await until('it is told in its place', () => readFileSync(said, 'utf8').includes('--|Own|'));
+    writeFileSync(said, `${lines[0]}\n`);
     await tell('c');
     await Bun.sleep(700);
     expect(readFileSync(said, 'utf8').trim().split('\n')).toHaveLength(1);

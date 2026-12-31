@@ -29,13 +29,13 @@ Since Dec 31, 2026:
 - **Side question** (`/btw`, `⌘;`, feature `vibeness--aside`): asked while the agent works, in a copy of its conversation. It can be kept as a chat.
 - **Comments on lines** of what an answer has changed. They gather in the message and go together.
 - **Find** in the chat (`⌘F`), the list of the user's messages at its left edge, *Copy the whole chat*, and how much of the work is shown (`⌃O`): in one line, with thoughts, everything.
-- `Esc` stops the answer; `⌘.` lists the shortcuts; **notifications** of the system, with a sound to choose (feature `vibeness--notify`).
+- `Esc` stops the answer; `⌘.` lists the shortcuts; **notifications** of the system, with a sound to choose (feature `vibeness--notify`). In the
+  application they come from it, and a click leads to the chat (`app/shell/src/notifications.rs`). Where it may not show any, `osascript` does, without a click.
 - **Delegation** (feature `vibeness--delegate`): an agent hands work to one of another maker, also on a host, and what they say is in a panel beside the chat.
 - **Archive** in the menu of a chat. Writing in it brings it back.
 
 ## 1. Every day, and small
 
-- [ ] A click on a notification opens the chat. They come from the core through `osascript`, which cannot do that; the application would have to send them (`app/shell`)
 - [ ] A bare name of a file in the middle of a sentence is no link; only names in the font of code and links are
 
 ## 2. What changes how one works
