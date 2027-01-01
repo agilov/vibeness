@@ -37,6 +37,8 @@ export async function buildPackage(out: string, version: string): Promise<string
           ...Object.fromEntries(Object.entries(OPEN).map(([name, file]) => [name, [`./dist/types/app/src/sdk/${file.replace(/\.tsx?$/, '.d.ts')}`]])),
           '@vibeness/ui': ['./dist/types/ui.d.ts'],
           'lucide-react': ['./dist/types/icons.d.ts'],
+          // Code of the project. This file lies in `node_modules/@vibeness/devtools` of it.
+          '@project/*': ['../../../*'],
         },
       },
     }));

@@ -13,6 +13,8 @@ import { freePort, Remote, until } from '../../../app/test/help.ts';
 
 const WISH = '/vibe Give yourself a cat above the message field. It sleeps while you are idle, and types while you work.';
 const NEXT = 'Write a haiku about your new cat.';
+const BUG = 'The cart counts shipping for every item. Find out why, and fix it.';
+const WORDS = 'And write two sentences about shipping for the shop.';
 const at = process.argv.indexOf('--out');
 const out = at === -1 ? path.join(import.meta.dir, '../public') : path.resolve(process.argv[at + 1]!);
 const folder = mkdtempSync(path.join(os.tmpdir(), 'vibeness-film-'));
@@ -23,6 +25,13 @@ if (!ffmpeg) throw new Error('It needs ffmpeg');
 const script = (name: string, text: string) => writeFileSync(path.join(bin, name), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
 script('claude', `echo '{"loggedIn":true}'`);
 script('claude-agent-acp', `exec node "${path.join(import.meta.dir, 'agent.mjs')}"`);
+script('codex', `echo 'Logged in using ChatGPT'`);
+script('codex-acp', `exec node "${path.join(import.meta.dir, 'agent.mjs')}" codex`);
+/** Where new chats begin, as the first steps offer it. */
+const project = path.join(home, 'Vibeness');
+mkdirSync(project);
+writeFileSync(path.join(project, 'cart.ts'), `const SHIPPING = 5;\n\nexport const total = (items: Array<{ price: number }>) =>\n  items.reduce((sum, item) => sum + item.price + SHIPPING, 0);\n`);
+await $`git init -q -b main && git add -A && git -c user.name=Ann -c user.email=ann@example.com commit -qm first`.cwd(project);
 for (const name of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME']) delete process.env[name];
 Object.assign(process.env, { HOME: home, PATH: `${bin}${path.delimiter}${process.env.PATH}` });
 
@@ -97,7 +106,33 @@ try {
   await page.keyboard.press('Enter');
   await wait(800);
   await answered();
-  await wait(3_500);
+  await wait(1_800);
+  // Another maker gets other work, and both are watched side by side.
+  await click(page.getByRole('button', { name: 'New chat', exact: true }).first());
+  await wait(400);
+  await click(page.getByRole('button', { name: /^Agent: Claude Code/ }));
+  await wait(400);
+  await click(page.getByRole('menuitemradio', { name: /^Codex/ }));
+  await wait(300);
+  await click(field);
+  await type(BUG);
+  await wait(300);
+  await page.keyboard.press('Enter');
+  await wait(1_200);
+  const cat = page.locator('[data-row]').filter({ hasText: 'Give yourself a cat' });
+  await click(cat.getByRole('button', { name: 'More options' }));
+  await wait(300);
+  await click(page.getByRole('menuitem', { name: 'Open beside' }));
+  await page.locator('.desk-pane').nth(1).waitFor();
+  await type(WORDS);
+  await wait(200);
+  await page.keyboard.press('Enter');
+  await until('both answers', async () => (await core.states())['base.chats'].every((c: { status: string }) => c.status === 'idle'), 40_000);
+  await wait(900);
+  await click(page.locator('.chg header > button').first());
+  await wait(300);
+  await click(page.locator('.chg-file button').first());
+  await wait(3_800);
   const end = Date.now() / 1000;
   await film.send('Page.stopScreencast');
   const list = taken.map(({ file, at }, i) => `file '${file}'\nduration ${Math.max(0.001, (taken[i + 1]?.at ?? end) - at).toFixed(4)}`).join('\n');

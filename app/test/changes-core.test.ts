@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, expect, test } from 'bun:test';
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { buildRelease } from '../scripts/release.ts';
 import { AgentProcesses } from '../src/program/agents.ts';
@@ -51,6 +51,13 @@ test('two chats at once: each takes back its own', async () => {
   const [first, second] = await Promise.all([ask(running.owner, one, 'write one.ts x'), ask(running.owner, two, 'write two.ts x')]);
   const of = async (chat: string, answer: string) => (await changed(chat, answer)).files.filter((f) => f.named).map((f) => f.path);
   expect([await of(one, first), await of(two, second)]).toEqual([['one.ts'], ['two.ts']]);
+  // What the other one has edited is no news here, and what nobody names is.
+  const all = async (chat: string, answer: string) => (await changed(chat, answer)).files.map((f) => f.path);
+  expect([await all(one, first), await all(two, second)]).toEqual([['one.ts'], ['two.ts']]);
+  const [third] = await Promise.all([ask(running.owner, one, 'count 30 20', () => writeFileSync(path.join(project, 'mine.txt'), 'x')), ask(running.owner, two, 'write four.ts x')]);
+  expect(await all(one, third)).toEqual(['mine.txt']);
+  rmSync(path.join(project, 'mine.txt'));
+  rmSync(path.join(project, 'four.ts'));
   await running.owner.call('changes.toggle', { chat: one, answer: first });
   expect(readdirSync(project).filter((f) => f.endsWith('.ts'))).toEqual(['two.ts']);
 });

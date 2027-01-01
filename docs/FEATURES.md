@@ -402,7 +402,7 @@ Code of the page can get at the key of the panel. That is why it opens one proje
 - What an answer has changed lies by itself (`files/changes/kept/<chat>/<answer>`) and goes with the chat, or when there is too much of it. Files over 20 MB are named and not kept.
 - **Only the folder of the chat**, also in a larger repository.
 - **Undo takes back what an edit of the agent names.** A command names nothing, and the user or another chat may have saved something meanwhile. Nobody can tell these apart, so
-  they are listed, and the user says which of them go, too. In a file that both have changed during the answer, they cannot be told apart either.
+  they are listed, and the user says which of them go, too. What an edit of another chat names in the same time is listed only there. In a file that both have changed during the answer, they cannot be told apart either.
 - **All or nothing:** what was changed since is merged or refused; right before writing, all files are looked at once more, and what fails in the middle is taken back.
 - A repository that git cannot look through in four seconds has no Undo for a week.
 

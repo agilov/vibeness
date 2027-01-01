@@ -51,12 +51,15 @@ test('installed in a project with Vite, on Node: the panel, a chat, a tool with 
     'package.json': '{ "name": "shop", "private": true, "type": "module" }',
     'index.html': '<!doctype html><html><head><title>Shop</title></head><body><h1>Shop</h1><script type="module" src="/main.ts"></script></body></html>',
     'main.ts': 'document.body.dataset.shop = "open";',
+    'price.ts': 'export const price = (n: number): string => `${n} €`;',
     'vite.config.ts': `import { defineConfig } from 'vite';\nimport { vibenessWebDevtools } from '@vibeness/devtools';\nexport default defineConfig({ plugins: [vibenessWebDevtools({ agent: ${JSON.stringify({ ...AGENT, args: [...AGENT.args, '--offers', 'config'], careful: { mode: 'ask' } })} })] });`,
     '.vibeness/tsconfig.json': '{ "extends": "@vibeness/devtools/tsconfig.json" }',
   };
   mkdirSync(path.join(project, '.vibeness'));
   for (const [name, text] of Object.entries(files)) writeFileSync(path.join(project, name), text);
   writeFeature(path.join(project, '.vibeness/features'), 'page-theme', readme(), { name: 'Page theme' });
+
+  writeFeature(path.join(project, '.vibeness/features'), 'price', { 'ui.tsx': "import { Card, feature } from '@vibeness/sdk/window'; import { price } from '@project/price'; export default feature((v) => { v.add(Card, { title: 'Price', render: () => <b>{price(42)}</b> }, { name: 'card' }); });" }, { name: 'Price' });
 
   const port = await freePort();
   const home = path.join(folder, 'user');
@@ -74,6 +77,7 @@ test('installed in a project with Vite, on Node: the panel, a chat, a tool with 
   await panel.getByLabel('Message', { exact: true }).press('Enter');
   await panel.getByRole('log').getByText('done').waitFor();
   await panel.getByRole('button', { name: /^Tools/ }).click();
+  await panel.getByText('42 €', { exact: true }).waitFor();
   await panel.getByRole('button', { name: 'Dark', exact: true }).click();
   expect(await page.evaluate(() => document.documentElement.style.colorScheme)).toBe('dark');
   expect(problems).toEqual([]);

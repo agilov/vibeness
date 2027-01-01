@@ -140,6 +140,14 @@ dialog in the middle would be too far to one side. While it is docked, `<html>` 
 }
 ```
 
+## New in 0.4
+
+- Tools can import code of the project, and its packages (`@project/…`).
+- An agent that is missing is there with the command that installs it.
+- Going back to a message takes the files along that were changed since.
+- Where the browser does not write down what is said, a voice message is recorded.
+- Chats that were removed go from the disk after 30 days.
+
 ## Updating from 0.2
 
 - **Tools** in `.vibeness/devtools/{local,shared}/*.tool.tsx` do not run any more. Nothing is deleted: **Tools** in the panel says how many there are, and **Convert**

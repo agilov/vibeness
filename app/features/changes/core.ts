@@ -108,13 +108,35 @@ export default feature((v) => {
     ...chat.subagents.flatMap((a) => a.messages.filter((m) => m.role === 'agent' && (m.doneAt ?? Infinity) >= at)),
   ].flatMap((m) => m.parts);
 
+  /** What others that worked in the same folder in the meantime say that they have edited. It stands below their answers, and there it is taken back. */
+  const namedElsewhere = async (chat: Chat, at: number, folders: string[]): Promise<Set<string>> => {
+    const inside = (folder: string) => folders.some((f) => folder === f || folder.startsWith(f + path.sep) || f.startsWith(folder + path.sep));
+    const others = v.chats.list.get().filter((c) => c.id !== chat.id && (c.at >= at || c.status === 'working' || c.status === 'asks') && inside(path.resolve(c.folder)));
+    const all = await Promise.all(others.map(async ({ id, folder: theirs }) => {
+      const other = await v.chats.read(id).catch(() => null);
+      const parts = [...(other?.messages ?? []), ...(other?.subagents ?? []).flatMap((a) => a.messages)].filter((m) => m.role === 'agent' && (m.doneAt ?? Infinity) >= at).flatMap((m) => m.parts);
+      // What they name by itself begins in their folder, which may be another part of the project.
+      const own = [...namedBy(parts, [path.resolve(theirs)]).files].flatMap((file) => {
+        const at = path.join(path.resolve(theirs), file);
+        const folder = folders.find((f) => at.startsWith(f + path.sep));
+        return folder ? [path.relative(folder, at).split(path.sep).join('/')] : [];
+      });
+      return [...own, ...namedBy(parts.filter((p) => p.type === 'tool' && p.diffs), folders).files];
+    }));
+    return new Set(all.flat());
+  };
+
   const finish = async (chat: Chat, answer: string, { place, done, at }: Going, before: Snapshot | null, after: Snapshot | null) => {
     if (!place || !before || !after || isOver) return;
     const files = await shadowOf(place.root).compare(before, after, place.inside, (blob, bytes) => isOver || store.keep(chat.id, answer, blob, bytes));
     if (files.length === 0 || isOver) return;
     const folder = path.join(place.root, place.inside);
-    const named = namedBy(doneIn(chat, done, at), [...new Set([path.resolve(chat.folder), folder.replace(/[\\/]$/, '')])]);
-    store.write(chat.id, answer, { folder, ran: named.ran, undone: [], files: files.map((f) => ({ ...f, named: named.files.has(f.path) })) });
+    const folders = [...new Set([path.resolve(chat.folder), folder.replace(/[\\/]$/, '')])];
+    const named = namedBy(doneIn(chat, done, at), folders);
+    const elsewhere = await namedElsewhere(chat, at, folders);
+    const own = files.map((f) => ({ ...f, named: named.files.has(f.path) })).filter((f) => f.named || !elsewhere.has(f.path));
+    if (own.length === 0 || isOver) return;
+    store.write(chat.id, answer, { folder, ran: named.ran, undone: [], files: own });
     tell(chat.id);
   };
 
