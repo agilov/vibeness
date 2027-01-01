@@ -644,7 +644,7 @@ the SDK kept a variable of its own, so a feature did not notice changes in anoth
   loads again; what was typed stays.
 - **A call of a tool when the core crashes** is lost if it was running; one that comes later waits.
 - **A feature that hangs** stops the core until the program notices, five seconds later. Real isolation needs a process per feature.
-- **Old journals** only grow. A chat with 1,500 questions (12 MB) opens in one to two seconds; much longer ones need a beginning that was
+- **Old journals** only grow, and are read from the beginning. That is fast enough for 1,500 questions (0.4 s, see [ROADMAP](../ROADMAP.md)); much longer ones would need a beginning that was
   put together before.
 - **In the window:** text selected in an answer that is still being
   written loses its selection; muted text has a contrast a little below 4.5 (the tokens of the desktop).
