@@ -209,6 +209,23 @@ for (const [name, kind] of [['webkit', webkit], ['chromium', chromium]] as const
     expect(problems).toEqual([]);
   }, 60_000);
 
+  test(`${name}: who goes on writing while the chat is made keeps the cursor`, async () => {
+    const { page, context } = await open();
+    const field = page.getByRole('textbox', { name: 'Message' });
+    // At which letter the chat arrives is chance.
+    for (let i = 0; i < 6; i++) {
+      await page.keyboard.press('ControlOrMeta+n');
+      await field.click();
+      await page.keyboard.type(`quick ${i}`);
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('what comes after it', { delay: 4 + i });
+      await page.locator('.desk-title').getByText(`quick ${i}`).waitFor();
+      expect(await field.innerText()).toBe('what comes after it');
+    }
+    await context.close();
+    expect(problems).toEqual([]);
+  }, 60_000);
+
   test(`${name}: a window of its own`, async () => {
     const id = await chat('Apart', 'alone');
     await chat('Main', 'main');

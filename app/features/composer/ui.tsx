@@ -331,7 +331,8 @@ export default feature((v) => {
     const picker = useRef<HTMLInputElement>(null);
     /** Length of the text when it first did not fit into one line. */
     const wrapped = useRef<number | null>(null);
-    const broken = chats.find((c) => c.id === chat?.id)?.error;
+    // Never undefined, as for a chat that is only being made: the field would begin anew in the middle of a word.
+    const broken = chats.find((c) => c.id === chat?.id)?.error ?? null;
     const isOwner = kind === 'owner';
     const runs = useLive(v.read(RunInChat));
     const mayRun = useLive(v.read(Shell))?.value.hear !== undefined && isOwner && runs !== null;
@@ -379,7 +380,9 @@ export default feature((v) => {
         pane.draft.set(own);
       };
       editor.current = made;
+      const hadFocus = document.activeElement === field.current;
       made.write(own);
+      if (hadFocus) made.focus();
       const stop = pane.draft.subscribe(() => {
         const next = pane.draft.get();
         if (next === own) return;
