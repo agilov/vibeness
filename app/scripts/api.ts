@@ -1,5 +1,5 @@
 /**
- * What is public, as one list: `bun run api` brings `api/1.json` up to date. After the first release (`"released": true` in
+ * What is public, as one list: `bun run api` brings `api/1.json` up to date. From version 1.0.0 on (`"released": true` in
  * it), the list only grows: whatever would be missing or different is an error, because some feature out there counts on it.
  * What is different and still fits everything that was made before goes into `api/allowed.json`, exactly as it was and is, with
  * the reason: `{ "Menu()": { "from": "…", "to": "…", "reason": "…" } }`. Nothing that is gone can be allowed.

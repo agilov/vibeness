@@ -7,6 +7,10 @@ What is there is in [docs/FEATURES.md](docs/FEATURES.md) and [docs/CHAT.md](docs
 - **A certificate of Apple** (an Apple Developer account). With it, the application can be downloaded with a button, and macOS no longer takes every version for another application.
 - **Intel Macs, Windows and Linux**: the application there is not tried. See [docs/RELEASE.md](docs/RELEASE.md).
 
+## With version 1.0.0
+
+- **The public API is sealed** (`bun run --cwd app api --released`), and features of others work in every later version. No release before it does that. See [docs/HUB.md](docs/HUB.md).
+
 ## Descriptions of models that come from measuring
 
 What a model is good at is written by the user (Settings, Models). It should be filled by a measurement of our own: what makers say of their models is advertising, and public lists are about other work and grow old. To think through

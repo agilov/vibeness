@@ -131,7 +131,7 @@ page of features, unless it is ours:
 | `@vibeness/sdk/window/preview` | `preview.ts` | places that are being tried |
 | `@vibeness/sdk/internal`, `@vibeness/sdk/window/internal` | `internal.ts`, `window-internal.tsx` | what only our own features need |
 
-- `app/api/1.json` is the list of all public names. `bun run --cwd app api` brings it up to date, and a test compares. After the first release (`api --released`), a name that is gone or
+- `app/api/1.json` is the list of all public names. `bun run --cwd app api` brings it up to date, and a test compares. From version 1.0.0 on (`api --released`, not before), a name that is gone or
   different is an error.
 - `app/test/museum` has features as they were published. They have to work in every later version, and are never changed.
 - **An id stays for ever**: settings, data and chats remember it. Ours are one word, and those that are added from now on `vibeness--<name>`, because somebody may have one of any

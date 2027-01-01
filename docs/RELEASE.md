@@ -49,5 +49,5 @@ gh release create v0.3.0-beta.1 app/dist/server-pack/* --prerelease --title "Vib
 ## Still open
 
 - **Signing.** An Apple Developer account and the variables from https://v2.tauri.app/distribute/sign/macos/.
-- **The public API is sealed** with the first release: `bun run --cwd app api --released`.
+- **The public API is sealed with version 1.0.0**, and with none before: `bun run --cwd app api --released`. Until then, a release may still change it.
 - **The application on Intel Macs, Windows and Linux** is not tried.

@@ -54,8 +54,8 @@ Less at first is the safe side: something can always be added, and never taken a
    - `app/api/1.json` has every public name with its type, also tokens, icons and fields of `feature.json`. What is gone, different, or new and not optional in something that a feature
      gives, fails. A type that is wider and still fits everything goes into `api/allowed.json`, as it was and as it is, with the reason;
    - `app/test/museum`: features as they were published, never touched again, which have to build, start and do their work. Also as they were built at
-     the first release: while a change waits for the user, the last build runs, with the SDK of its time inside.
-5. **The first release turns this on:** `bun run --cwd app api --released`. Until then, the list may still change.
+     version 1.0.0: while a change waits for the user, the last build runs, with the SDK of its time inside.
+5. **Version 1.0.0 turns this on:** `bun run --cwd app api --released`. The releases before it promise nothing, and the list may still change (decided on Jan 1, 2027).
 6. **Better ways do not remove the old one.** It is marked `@deprecated`, and the hub shows it to the author.
 
 What the machine does not see is the **meaning**: that a list keeps its order, how long something may take. The museum looks at some of it. Times are at least one second for
@@ -175,7 +175,7 @@ declared. The build on the computer of the user from sources that can be read. A
 ## 6. The order
 
 1. ~~Before the release: the table in section 1, the public types as a file, the first features of the museum.~~ Done.
-2. **With the release:** `api --released`, `@vibeness/sdk` on npm, the template.
+2. **With version 1.0.0:** `api --released`, `@vibeness/sdk` on npm, the template.
 3. **After it:** the repository of the hub, the check, the site, *Find more*. First with two or three features that we make ourselves *outside* of our
    repository. If one of them needs something internal, the API is not finished, and we learn it before others do. Three were made that way on Dec 28, 2026, by an agent that knew
    only the documents (`app/test/outsider`: git status, prompt templates, a budget). They work, and what they lacked is in the API now, or can be added: search results that run a command,
