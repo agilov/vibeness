@@ -45,7 +45,8 @@ export default feature((v) => {
 \`\`\`
 
 - The page: \`window.parent\` and \`window.parent.document\`. What a tool has changed there, it takes back in \`v.onStop(() => …)\`.
-- Imports: \`react\`, \`lucide-react\`, \`@vibeness/ui\` (Button, Input, Textarea, Select, Switch, Checkbox, Slider, Badge, Alert), \`@vibeness/sdk\` in core.ts, \`@vibeness/sdk/window\` in ui.tsx, own files and own CSS. Nothing else of the project: call a script of it from core.ts instead.
+- Imports: \`react\`, \`lucide-react\`, \`@vibeness/ui\` (Button, Input, Textarea, Select, Switch, Checkbox, Slider, Badge, Alert), \`@vibeness/sdk\` in core.ts, \`@vibeness/sdk/window\` in ui.tsx, own files and own CSS.
+- Code of the project, in both halves: \`import { price } from "@project/src/price"\`, from the folder in which its dev server runs. Its aliases and its installed packages work, too. Use what is there instead of writing it again. The tool is made anew when that file changes. It is a copy of its own: a store or a context that the page has filled is empty here, so reach for that through \`window.parent\`. In ui.tsx, only what runs in a browser, and no single-file components (.vue, .svelte).
 - The card is about 340 pixels wide. No title inside of it, it has one. Colours, sizes and radii come from tokens: \`var(--text-secondary)\`, \`var(--border)\`, \`var(--bg-elevated)\`, \`var(--accent)\`, \`var(--radius-sm)\`, \`var(--font-size-sm)\` with \`var(--leading-sm)\`. Prefix your classes with the id.
 - Small settings of the look: \`v.kept('name', initial)\`, read with \`useLive\`.
 - \`place: 'chip' | 'above' | 'menu'\` in the card also puts it beside the button Tools, above the message or into the + menu. The user can change that.

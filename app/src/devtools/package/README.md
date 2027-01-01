@@ -96,6 +96,9 @@ export default feature((v) => {
 
 An action that cannot do what it should throws an `Error` with words for people. The panel shows them at the tool, with a button to have it repaired.
 
+Both halves can import code of your project as `@project/…` (`import { price } from '@project/src/price'`), with its aliases, and the packages that are installed there. A tool is made anew when that
+code changes. It has a copy of its own: what the page keeps in memory is reached through `window.parent`. Single-file components (`.vue`, `.svelte`) cannot be imported.
+
 They are built by themselves. For an editor that knows their types, install `@types/react` and add `.vibeness/tsconfig.json`:
 
 ```json

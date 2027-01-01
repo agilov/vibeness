@@ -1,14 +1,24 @@
 import { existsSync, realpathSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { createRequire, isBuiltin } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { SHARED, Sources, TEXT, type Build } from './builder.ts';
+import { ICONS, SHARED, Sources, TEXT, type Build } from './builder.ts';
+
+/** What the dev server of the project does with its code, as far as its tools need the same. */
+export interface OfProject {
+  alias?: unknown;
+  tsconfigPaths?: boolean;
+  /** `import.meta.env` */
+  env?: Record<string, unknown>;
+}
+const isPackage = (file: string) => /[\\/]node_modules[\\/]/.test(file);
 
 /** On Node, in a dev server: features of the project are built by the Vite that is there anyway. */
-export const viteBuild = (project: string | null): Build => async (folder, aliases) => {
+export const viteBuild = (project: string | null, ofProject: () => OfProject = () => ({})): Build => async (folder, aliases) => {
   const found = findVite(project);
   const vite = (await import(pathToFileURL(found).href)) as typeof import('vite');
   const sources = new Sources(folder, aliases);
+  const { alias, tsconfigPaths, env } = aliases.project ? ofProject() : {};
   const half = async (file: string, browser: boolean) => {
     const entry = path.join(folder, file);
     if (!existsSync(entry)) return {};
@@ -22,12 +32,25 @@ export const viteBuild = (project: string | null): Build => async (folder, alias
       ...(Number.parseInt(vite.version, 10) >= 8 ? { oxc: { jsx: { runtime: 'automatic' as const, development: false } } } : { esbuild: { jsx: 'automatic', jsxDev: false } as object }),
       // Otherwise it runs a config that it finds in the folder, and that is before the user has approved anything.
       css: { postcss: { plugins: [] } },
-      define: { 'process.env.NODE_ENV': '"production"' },
+      define: { 'process.env.NODE_ENV': '"production"', ...(env && { 'import.meta.env': JSON.stringify(env) }) },
+      ...(aliases.project && { resolve: { ...(alias ? { alias: alias as [] } : {}), ...(tsconfigPaths && { tsconfigPaths }) } as object }),
       plugins: [
         {
           name: 'vibeness',
           enforce: 'pre',
-          resolveId: (name: string) => sources.resolve(name),
+          async resolveId(name: string, importer: string | undefined) {
+            const own = sources.resolve(name);
+            if (own || !aliases.project || !importer) return own;
+            const inProject = sources.inProject(name);
+            const from = importer.split('?')[0]!;
+            if (browser && !inProject && !(name === ICONS && !sources.isOwn(from))) return null;
+            if (!browser && isBuiltin(name)) return null;
+            const found = await this.resolve(inProject ?? name, importer, { skipSelf: true });
+            if (!found || browser) return found;
+            // A package of the project runs in the dev server as it does for the project: some bring files that cannot be put into another one.
+            const file = found.id.split('?')[0]!;
+            return path.isAbsolute(file) && isPackage(realpathSync(file)) && !sources.isOwn(realpathSync(file)) ? { id: pathToFileURL(file).href, external: true } : found;
+          },
           load(id: string) {
             const file = id.split('?')[0]!;
             if (!path.isAbsolute(file)) return null;
@@ -41,7 +64,7 @@ export const viteBuild = (project: string | null): Build => async (folder, alias
         minify: false,
         ssr: browser ? false : entry,
         lib: browser ? { entry, formats: ['es'], fileName: 'ui', cssFileName: 'ui' } : undefined,
-        rollupOptions: { external: browser ? SHARED : [/^node:/] },
+        rollupOptions: { external: browser ? (name: string, from?: string) => SHARED.includes(name) && !(name === ICONS && aliases.project && from && !sources.isOwn(from)) : [/^(node|file):/] },
       },
       ssr: { noExternal: true },
     });
@@ -52,7 +75,7 @@ export const viteBuild = (project: string | null): Build => async (folder, alias
     };
   };
   const [core, ui] = await Promise.all([half('core.ts', false), half('ui.tsx', true)]).catch((error) => {
-    throw new Error(readable(error instanceof Error ? error.message : String(error), folder));
+    throw sources.failed(error, readable(error instanceof Error ? error.message : String(error), folder));
   });
   return { core: core.js, ui: ui.js, css: ui.css, sources: sources.files, doors: [...sources.doors].sort() };
 };

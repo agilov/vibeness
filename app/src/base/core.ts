@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unwatchFile, watchFile, writeFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -612,8 +612,30 @@ export class Core {
     this.relayHere?.open();
     this.devices?.open();
     for (const folder of [this.features.userFolder, this.options.trustProject ? this.features.openProject() : null]) if (folder) this.watch(folder);
+    this.followProject();
     // Watching begins a moment after it was asked for, and nobody tells of what changes until then.
     this.secondLook = setTimeout(() => void this.refresh(), 1_000);
+  }
+
+  private readonly followed = new Set<string>();
+  private projectTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly projectChanged = () => {
+    clearTimeout(this.projectTimer);
+    this.projectTimer = setTimeout(() => void this.refresh(), 80);
+  };
+  /** Tools of the project are made anew when its code changes that they use. Each file by itself: all of a project would be too much to watch. */
+  private followProject(): void {
+    const now = new Set(this.stopped ? [] : this.features.filesOfProject);
+    for (const file of this.followed) {
+      if (now.has(file)) continue;
+      unwatchFile(file, this.projectChanged);
+      this.followed.delete(file);
+    }
+    for (const file of now) {
+      if (this.followed.has(file)) continue;
+      this.followed.add(file);
+      watchFile(file, { interval: 400, persistent: false }, this.projectChanged);
+    }
   }
 
   private watch(folder: string): void {
@@ -642,6 +664,8 @@ export class Core {
     clearTimeout(this.secondLook);
     closeDialog();
     for (const watcher of this.watchers) watcher.close();
+    clearTimeout(this.projectTimer);
+    this.followProject();
     this.moves.close();
     this.chats.release();
     this.hosts?.close();
@@ -663,6 +687,7 @@ export class Core {
       const resolved = await this.features.resolve();
       if (this.stopped) return;
       this.resolved = resolved;
+      this.followProject();
       await this.run();
     });
     this.updates = this.nextUpdate.catch(() => {});

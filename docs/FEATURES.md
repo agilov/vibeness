@@ -386,6 +386,8 @@ Code of the page can get at the key of the panel. That is why it opens one proje
 
 - **A tool is a feature of the project** with a `Card`. Its files are enough: no build, no question, no reload. The deck shows it, says why it does not work, and
   has it moved, shared, deleted (into `local/removed`, with a way back) and put beside the message. One in `local/` wins over a shared one with its id.
+- **A tool may use the code of its project** and its packages (`@project/…`, its aliases, `node_modules`), as the dev server runs all of that anyway. What it uses is part of its sources, so it is made
+  anew when one of these files changes. In the half for Node, packages are not put into the tool but loaded from where they are. A feature of the user has none of this: what is approved must be all there is.
 - **The agent learns it when it needs to** (`features/deck`): one sentence with the first message, `deck_guide` with an example, and `deck_tools`: what there
   is, what is wrong, and what tools did lately. Actions of tools are noted by themselves, the rest with `log`.
 - **What a page may do with files is what cannot do harm:** `project.place`, `remove` and `restore` take the id of a feature that is there and never a path.

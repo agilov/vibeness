@@ -2,7 +2,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, re
 import path from 'node:path';
 import { cell, type Cell } from '../kernel/cell.ts';
 import type { Choices } from '../kernel/point.ts';
-import { hashOf, type Aliases, type Build, type Built, type Output } from '../platform/builder.ts';
+import { hashOf, outside, type Aliases, type Build, type Built, type FailedBuild, type Output } from '../platform/builder.ts';
 import type { Client } from './clients.ts';
 import { isNewer, isVersion } from '../platform/versions.ts';
 import { settingsOf, type Setting } from './profiles.ts';
@@ -283,6 +283,7 @@ export class Features {
       found.set(id, copy.built ? { ...copy, info } : { built: original.built, info: { ...original.info, ...pick(info), hash: original.info.hash } });
     }
     for (const id of user) if (!found.has(id)) found.set(id, await this.examine(id, 'user', path.join(this.userFolder, id), false));
+    for (const id of this.used.keys()) if (!this.inProject().has(id)) this.used.delete(id);
     for (const [id, at] of this.inProject()) {
       const own = await this.examine(id, 'project', path.join(this.options.project!, at), trustProject);
       Object.assign(own.info, { at });
@@ -353,6 +354,12 @@ export class Features {
     return last && readJson<Built>(path.join(this.cache, last.hash, 'built.json'));
   }
 
+  /** Files of the project that its tools are made of, too, by tool. */
+  private readonly used = new Map<string, string[]>();
+  get filesOfProject(): string[] {
+    return [...new Set([...this.used.values()].flat())];
+  }
+
   private async build(id: string, origin: Origin, folder: string, manifest: string): Promise<Built> {
     if (origin === 'release') {
       const ready = path.join(this.options.release, 'built', id);
@@ -363,8 +370,15 @@ export class Features {
     const aliases: Aliases = {
       sdk: path.join(this.options.release, 'sdk'),
       feature: (other) => [folder, path.join(this.userFolder, other)].find((f) => path.basename(f) === other && existsSync(path.join(f, 'api.ts'))) ?? null,
+      // Its dev server runs all of it anyway.
+      ...(origin === 'project' && this.options.trustProject && this.options.project && { project: this.options.project }),
     };
-    const output = await this.options.build(folder, aliases);
+    const seen = (sources: Record<string, string>) => aliases.project && this.used.set(id, outside(sources, aliases.project));
+    const output = await this.options.build(folder, aliases).catch((error: FailedBuild) => {
+      seen(error.sources ?? {});
+      throw error;
+    });
+    seen(output.sources);
     if (output.core === undefined && output.ui === undefined) throw new Error('It has neither core.ts nor ui.tsx');
     const built = writeBuilt(this.cache, output, manifest);
     mkdirSync(path.join(this.cache, 'sources'), { recursive: true });

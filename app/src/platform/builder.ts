@@ -31,7 +31,13 @@ export interface Aliases {
   sdk: string;
   /** The folder of a feature, to find its `api.ts`. */
   feature(id: string): string | null;
+  /** The project that the feature is for, if it may use its code and its packages, as `@project/…` or by any other way. */
+  project?: string;
 }
+
+/** With a failed build: what it had read until then. Somebody may mend it there. */
+export type FailedBuild = Error & { sources?: Record<string, string> };
+export const PROJECT = '@project/';
 
 /** The doors of the SDK, each with its file. Only the first two hold for ever, see docs/HUB.md. */
 export const DOORS: Record<string, string> = {
@@ -73,9 +79,10 @@ export class Sources {
   private readonly roots: Array<{ name: string; folder: string }>;
   private readonly sdk: string;
 
-  constructor(folder: string, private readonly aliases: Aliases) {
+  constructor(private readonly folder: string, private readonly aliases: Aliases) {
     this.roots = [{ name: '', folder: realpathSync(folder) }];
     this.sdk = realpathSync(aliases.sdk) + path.sep;
+    if (aliases.project) this.roots.push({ name: PROJECT, folder: realpathSync(aliases.project) }, { name: '@workspace/', folder: workspaceOf(aliases.project) });
     // They say how the others are read.
     for (const name of ['package.json', 'tsconfig.json']) if (existsSync(path.join(folder, name))) this.read(path.join(folder, name));
   }
@@ -89,16 +96,40 @@ export class Sources {
     return found;
   }
 
+  /** Of the feature itself, and not of the project around it. */
+  isOwn = (file: string): boolean => file.startsWith(this.roots[0]!.folder + path.sep) || file.startsWith(path.resolve(this.folder) + path.sep);
+
+  /** `@project/src/price`, as a path without an end that the builder has to find. */
+  inProject = (name: string): string | null => (this.aliases.project && name.startsWith(PROJECT) ? path.join(this.aliases.project, name.slice(PROJECT.length)) : null);
+
+  failed(error: unknown, message = error instanceof Error ? error.message : String(error)): FailedBuild {
+    return Object.assign(new Error(message), { sources: this.files });
+  }
+
   read(file: string): string {
     const real = realpathSync(file);
     const text = readFileSync(real, 'utf8');
     if (real.startsWith(this.sdk)) return text;
     const root = this.roots.find((r) => real.startsWith(r.folder + path.sep));
-    if (!root) throw new Error(`${path.basename(file)} is outside of the feature`);
+    if (!root) throw new Error(`${path.basename(file)} is outside of the feature${this.aliases.project ? ' and of the project' : ''}`);
     this.files[root.name + path.relative(root.folder, real).replaceAll(path.sep, '/')] = hashOf(text);
     return text;
   }
 }
+
+/** Packages of a monorepo, and those that all of it share, lie above the project. */
+function workspaceOf(project: string): string {
+  const real = realpathSync(project);
+  for (let at = real; path.dirname(at) !== at; at = path.dirname(at)) if (['.git', 'pnpm-workspace.yaml', 'pnpm-lock.yaml', 'yarn.lock', 'package-lock.json', 'bun.lock'].some((name) => existsSync(path.join(at, name)))) return at;
+  return real;
+}
+
+/** The files behind the names of sources that are not in the feature, but for packages, which change only when somebody installs them. */
+export const outside = (sources: Record<string, string>, project: string): string[] =>
+  Object.keys(sources).flatMap((name) => {
+    const [, root, rest] = /^(@project|@workspace)\/(.+)$/.exec(name) ?? [];
+    return !rest || /(^|\/)node_modules\//.test(rest) ? [] : [path.join(root === '@project' ? realpathSync(project) : workspaceOf(project), rest)];
+  });
 
 /** Files that a build reads as text. */
 export const TEXT = /\.(?:[cm]?[jt]sx?|json|css)$/;
@@ -106,6 +137,8 @@ export const TEXT = /\.(?:[cm]?[jt]sx?|json|css)$/;
 /** Exist once in a window: React has to, the design system and the icons would be in every feature otherwise. */
 export const REACT = ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom', 'react-dom/client'];
 export const SHARED = [...REACT, '@vibeness/ui', '@vibeness/markdown', '@vibeness/terminal', 'lucide-react'];
+/** The project may have another version of it, with other icons. So its own code gets its own. */
+export const ICONS = 'lucide-react';
 
 function resolveAlias(name: string, aliases: Aliases): string | null {
   if (DOORS[name]) return path.join(aliases.sdk, `${DOORS[name]}.js`);

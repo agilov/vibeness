@@ -24,7 +24,7 @@ export function vibeness({ afterChange, ...options }: ViteOptions = {}): Plugin 
     config: () => ({ server: { watch: { ignored: ['**/.vibeness/**'] } } }),
     configureServer(server) {
       const { root, logger } = server.config;
-      const devtools = startDevtools({ ...options, project: root, build: viteBuild(root), say: (text) => logger.warn(text, { timestamp: true }), headers: server.config.server.headers, site: (home) => siteOf(server, home, afterChange) });
+      const devtools = startDevtools({ ...options, project: root, build: viteBuild(root, () => ({ alias: server.config.resolve.alias, tsconfigPaths: (server.config.resolve as { tsconfigPaths?: boolean }).tsconfigPaths, env: server.config.env })), say: (text) => logger.warn(text, { timestamp: true }), headers: server.config.server.headers, site: (home) => siteOf(server, home, afterChange) });
       server.middlewares.use(async (req, res, next) => {
         if (!(await devtools.handle(req, res))) next();
       });
