@@ -1,5 +1,7 @@
 .voice { position: relative; display: inline-flex; }
 .voice-heard { position: absolute; z-index: 20; right: 0; bottom: calc(100% + 10px); width: max-content; max-width: min(420px, 60vw); padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-popover); box-shadow: var(--shadow-popover); color: var(--text-secondary); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
+@keyframes voice-records { 50% { opacity: 0.25; } }
+.voice-records { margin-right: 4px; fill: var(--danger); color: var(--danger); animation: voice-records 1.2s ease-in-out infinite; }
 .talk { display: flex; align-items: center; gap: 10px; min-width: 0; margin-bottom: 8px; padding: 6px 6px 6px 14px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-surface); }
 .talk > span { flex: none; color: var(--text-primary); font-size: var(--font-size-sm); font-weight: 500; line-height: var(--leading-sm); }
 .talk > q { flex: 1; min-width: 0; overflow: hidden; color: var(--text-muted); font-size: var(--font-size-sm); line-height: var(--leading-sm); quotes: none; text-overflow: ellipsis; white-space: nowrap; }
@@ -12,7 +14,7 @@
 .talk > i > b:nth-child(4) { animation-delay: -0.15s; }
 .talk-error { margin: 0 0 8px; color: var(--danger); font-size: var(--font-size-sm); line-height: var(--leading-sm); }
 @keyframes talk-wave { to { height: 14px; } }
-@media (prefers-reduced-motion: reduce) { .talk > i > b { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .talk > i > b, .voice-records { animation: none; } }
 /* In a narrow window the field needs the room. The search has it, too (⌘K). */
 .talk-begin { display: inline-flex; }
 @media (max-width: 760px) { .talk-begin { display: none; } }

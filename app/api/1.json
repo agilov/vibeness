@@ -411,6 +411,7 @@
   "PromptContext()": "point.list 'base.context'",
   "PromptContext{}": "(chat: Chat, message: string, info: PromptInfo) => MaybePromise<string | null | undefined>",
   "PromptInfo": "interface",
+  "PromptInfo.files": "files: string[]",
   "PromptInfo.isTyped": "isTyped: boolean",
   "Readable": "interface<T>",
   "Readable.get": "get(): T",

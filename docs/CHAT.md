@@ -41,6 +41,8 @@ Since Dec 31, 2026:
 - **Talking** (feature *Voice*): it listens, sends after a pause, says the answer aloud while it is written, and listens again. `Esc` takes the word from it. Code, tables and addresses are
   not read; the agent is told that it is heard and not read. The browser or the system does the listening and the speaking, so how good the voices are depends on it. The language is a setting,
   for dictation as well.
+- **A voice message**: where nothing writes down what is said, as in Firefox or with dictation turned off, the microphone records instead, and the agent gets the sound as a file with a word
+  about what it is. Whether it can hear it depends on the agent and on the programs of the computer.
 - **Quote**: text selected in an answer, a diff, a file or the terminal becomes a chip in the message.
 - **Run** at a block of shell commands, or `!` and a command in the message field. They run in the terminal, in the folder of the chat or on its host. The block says how it
   ended, and the agent goes on from the command, its exit code and its output (the last 20,000 characters). By a setting of the feature *Chat*, that waits in the message

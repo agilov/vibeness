@@ -147,6 +147,8 @@ export const AgentTool = point.map<AgentTool>('base.tool');
 export interface PromptInfo {
   /** The user has written the message in their window, and no feature. */
   isTyped: boolean;
+  /** The names of files that go along. */
+  files: string[];
 }
 /** Something to tell the agent with a message. Features add to a message; none can change it. */
 export const PromptContext = point.list<(chat: Chat, message: string, info: PromptInfo) => MaybePromise<string | null | undefined>>('base.context');

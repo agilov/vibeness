@@ -1309,7 +1309,7 @@ export class Core {
     if (!existsSync(chat.folder)) throw new Refused(410, 'The folder of this chat is gone, so it can only be read');
     const found = await Promise.all(
       this.points.read(PromptContext).get().map(async ({ feature, value }) => {
-        const said = await within(1_000, Promise.resolve().then(() => value(chat, text, { isTyped }))).catch(() => null);
+        const said = await within(1_000, Promise.resolve().then(() => value(chat, text, { isTyped, files: (chips ?? []).flatMap((c) => (c.kind === 'file' ? [String(c.name)] : [])) }))).catch(() => null);
         return said ? [{ feature, text: said }] : [];
       }),
     );

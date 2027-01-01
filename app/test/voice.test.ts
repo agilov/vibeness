@@ -51,6 +51,9 @@ test('what is dictated goes into the message of the chat it was begun in', async
   await page.evaluate(() => { const { mic } = window as any; mic.onerror({ error: 'aborted', message: 'Siri and Dictation are disabled' }); mic.onend(); });
   await page.getByRole('alert').getByText('System Settings → Keyboard → Dictation').waitFor();
   // Whoever ends it hears of no error.
+  // From now on it is recorded, and loading the window again tries the other way once more.
+  await page.getByRole('button', { name: 'Record a voice message' }).waitFor();
+  await page.reload();
   await page.getByRole('button', { name: 'Dictate' }).click();
   await page.evaluate(() => { const { mic } = window as any; mic.stop = () => (mic.onerror({ error: 'aborted' }), mic.onend()); });
   await page.getByRole('button', { name: 'Stop dictation' }).click();
@@ -59,10 +62,10 @@ test('what is dictated goes into the message of the chat it was begun in', async
   expect(problems).toEqual([]);
 
   const without = await browser.newPage();
-  await without.addInitScript(() => { delete (window as any).webkitSpeechRecognition; delete (window as any).SpeechRecognition; });
+  await without.addInitScript(() => { delete (window as any).webkitSpeechRecognition; delete (window as any).SpeechRecognition; delete (window as any).MediaRecorder; });
   await without.goto(`${running.url}/#owner`);
   await without.getByRole('textbox', { name: 'Message' }).waitFor();
-  expect(await without.getByRole('button', { name: 'Dictate' }).count()).toBe(0);
+  expect(await without.getByRole('button', { name: /Dictate|Record/ }).count()).toBe(0);
   await browser.close();
   await running.stop();
   drop(folder);
@@ -163,3 +166,44 @@ test('a conversation: it listens, sends after a pause, says the answer, and list
     drop(folder);
   }
 }, 60_000);
+
+test('where nothing writes it down, a recording goes to the agent as a file', async () => {
+  const folder = temp();
+  const { one: release } = await releases(folder);
+  const home = path.join(folder, 'home');
+  const running = await startCore({ release, home });
+  const { id } = await running.say('AAA');
+  await running.say('BBB');
+  const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 760 } });
+    page.setDefaultTimeout(5_000);
+    await page.addInitScript(() => { delete (window as any).webkitSpeechRecognition; delete (window as any).SpeechRecognition; });
+    await page.goto(`${running.url}/#owner`);
+    const open = (title: string) => page.getByRole('button', { name: `idle ${title}`, exact: true }).click();
+    const field = page.getByRole('textbox', { name: 'Message' });
+    const record = page.getByRole('button', { name: 'Record a voice message' });
+    await open('AAA');
+    // Whoever goes elsewhere in the middle has recorded nothing.
+    await record.click();
+    await page.getByRole('status').getByText('0:01').waitFor();
+    await open('BBB');
+    await record.waitFor();
+    await open('AAA');
+    expect((await field.innerText()).trim()).toBe('');
+    await record.click();
+    await page.getByRole('status').getByText('0:01').waitFor();
+    await page.getByRole('button', { name: 'Stop recording' }).click();
+    await field.getByText(/Voice message 0\.0\d\.\w+/).waitFor();
+    await field.press('Enter');
+    const message = await until('the message', () => chatOf(home, id).messages.filter((m) => m.role === 'user')[1]);
+    expect(message.chips).toMatchObject([{ kind: 'file', name: expect.stringMatching(/^Voice message/) }]);
+    expect(message.context).toMatchObject([{ feature: 'voice', text: expect.stringContaining('recordings of the user speaking') }]);
+    const { bytes } = running.core.chats.file(id, (message.chips![0] as { id: string }).id)!;
+    expect(bytes.length).toBeGreaterThan(500);
+  } finally {
+    await browser.close();
+    await running.stop();
+    drop(folder);
+  }
+}, 40_000);

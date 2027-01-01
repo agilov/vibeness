@@ -1,16 +1,20 @@
 import { Mic, MicOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { ComposerAction, feature, IconButton, useLive, usePane, type Chat } from '@vibeness/sdk/window/internal';
+import { cell, ComposerAction, feature, IconButton, useLive, usePane, type Chat } from '@vibeness/sdk/window/internal';
 import { BeforeSend } from '@vibeness/sdk/window/preview';
 import { languageNow, REASONS, IS_OFF, type Known, type Recognition } from './recognition.ts';
+import { mayRecord, recording } from './record.tsx';
 import { talking } from './talk.tsx';
 import './voice.css';
 
 export default feature((v) => {
   const { SpeechRecognition, webkitSpeechRecognition } = window as Known;
   const Recognizer = SpeechRecognition ?? webkitSpeechRecognition;
-  // Without it, there is no button that could only fail.
-  if (!Recognizer) return;
+  const Record = recording(v);
+  // Without either, there is no button that could only fail.
+  if (!Recognizer) return void (mayRecord() && v.add(ComposerAction, ({ chat }: { chat: Chat | null }) => <Record chat={chat} why={null} />));
+  /** Why what is said is not written down here, once somebody has tried. Until the window is loaded again, it is recorded instead. */
+  const isDeaf = cell<string | null>(null);
 
   /** Of the dictation that goes on: the words that are not sure yet. Takes them and ends it. */
   let takeRest: (() => string) | null = null;
@@ -57,7 +61,9 @@ export default feature((v) => {
         // What was ended here is over already, and nobody has to hear of it.
         if (running.current !== recognition || isStopped.current || reason === 'no-speech') return;
         // The microphone may be allowed, and what writes the words down is still turned off. WebKit calls that "aborted".
-        if (/siri|dictation/i.test(message ?? '')) setError(IS_OFF);
+        const isOff = /siri|dictation/i.test(message ?? '') ? IS_OFF : reason === 'service-not-allowed' || reason === 'network' ? REASONS[reason]! : null;
+        if (isOff && mayRecord()) isDeaf.set(isOff);
+        if (isOff) setError(isOff);
         else setError(REASONS[reason] ?? `Dictation has ended: ${message || reason}`);
       };
       recognition.onend = () => {
@@ -77,6 +83,7 @@ export default feature((v) => {
         setError((e as Error).message);
       }
     };
+    const deaf = useLive(isDeaf);
     const isOn = heard !== null;
     useEffect(() => {
       if (heard === null) return;
@@ -91,12 +98,12 @@ export default feature((v) => {
     }, [heard]);
     return (
       <span className="voice">
-        {(heard || error) && <span className="voice-heard" role={error ? 'alert' : 'status'}>{error ?? heard}</span>}
-        <IconButton label={isOn ? 'Stop dictation' : 'Dictate'} icon={isOn ? MicOff : Mic} isOn={isOn} onClick={() => {
+        {(heard || error) && <span className="voice-heard" role={error ? 'alert' : 'status'}>{error ?? heard}{error && deaf && ' Until then, the microphone records a voice message.'}</span>}
+        {deaf ? <span onClickCapture={() => setError(null)}><Record chat={chat} why={deaf} /></span> : <IconButton label={isOn ? 'Stop dictation' : 'Dictate'} icon={isOn ? MicOff : Mic} isOn={isOn} onClick={() => {
           if (!isOn) return start();
           isStopped.current = true;
           running.current?.stop();
-        }} />
+        }} />}
       </span>
     );
   }
