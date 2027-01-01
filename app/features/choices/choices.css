@@ -377,4 +377,4 @@
 .choices-login-of { display: flex; align-items: center; gap: 8px; padding: 6px 8px 4px; color: var(--text-secondary); font-size: var(--font-size-md); line-height: var(--leading-md); }
 .choices-login-row { padding-left: 30px; }
 .vn-md-row-tier.choices-out { color: var(--warning); }
-.choices-facts { margin: 0; padding: 8px 10px; border-top: 1px solid var(--border); color: var(--text-muted); font-size: var(--font-size-xs); line-height: var(--leading-xs); }
+.choices-note { margin: 0; padding: 8px 10px; border-top: 1px solid var(--border); color: var(--text-muted); font-size: var(--font-size-xs); line-height: var(--leading-xs); }

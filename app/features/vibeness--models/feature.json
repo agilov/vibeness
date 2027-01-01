@@ -1,6 +1,1 @@
-{
-  "id": "vibeness--models",
-  "name": "Facts about models",
-  "description": "What a model takes in, how much fits into it and what it costs, for you and for agents that hand on work. Asks the open catalogue models.dev for its list once a week at most, and says nothing about you",
-  "api": 1
-}
+{ "id": "vibeness--models", "name": "Models", "description": "What each model is good at, in your words. Agents read it when they hand on work, and you see it where you choose a model", "api": 1 }

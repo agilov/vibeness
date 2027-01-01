@@ -26,10 +26,9 @@ In the description of `start`, so in every chat, and short: who there is, what e
 rest at the moment it is asked: programs, folders, who is not signed in, what is left of the plan of each, roles, and how much may still be handed on. What is left is said by
 the feature of that agent in its own words (`usage`), as every maker counts differently.
 
-**Models** (feature `vibeness--models`). `agents` names those that each agent offers, the usual one first and without the older ones of a series, with what goes into a model, how much, and its price over
-the API. `start` takes one of them as `model`. The facts are from the open catalogue [models.dev](https://models.dev): the whole list at once, when somebody wants to know for the first time and then
-once a week at most, so nobody there learns which models are used here. Only the numbers and five words for what goes in are taken from it. A model that is not clearly the same one has no facts. They hold for
-the model: its agent may pass on less. The user sees them in the menu with the models. `VIBENESS_MODELS` names another address of the same form.
+**Models** (feature `vibeness--models`). `agents` names those that each agent offers, the usual one first and without the older ones of a series, and `start` takes one of them as `model`. What a model is good
+at is a description that the user writes under Settings, Models. Agents read it here, and the user sees it in the menu with the models. Without one, only the name is told: what the agent says of its own models is a hint for
+the user who writes, and not handed on. How the descriptions could be filled is in the [ROADMAP](../ROADMAP.md).
 
 **Computers.** Measured are system, processor, memory, graphics (`nvidia-smi`; on a Mac with Apple silicon, the chip) and what is free on the disk. What a computer is for, only the user knows: a line on the card of the
 host, and for this computer in the settings of Delegation.

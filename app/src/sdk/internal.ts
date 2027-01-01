@@ -16,13 +16,12 @@ import { asRoot, FINDS, quoted, readTarget, ssh, type Target } from '../hosts/ss
 import type { Cell, Readable } from '../kernel/cell.ts';
 import { point as made, type Entry, type Opinion, type Point, type Verdict } from '../kernel/point.ts';
 import type { Offer, Releases } from '../program/messages.ts';
-import type { ModelFacts, Offered } from './facts.ts';
+import type { Offered } from './models.ts';
 import * as open from './core.ts';
 
 export { ENDED_WITH_US } from '../base/chat.ts';
 export * from './core.ts';
-export { inWords, type ModelFacts, type Offered } from './facts.ts';
-export { modelsOf, usualOf } from './models.ts';
+export { modelsOf, usualOf, type Offered } from './models.ts';
 export { AWAY, hostOf, idAt, idThere } from '../hosts/ids.ts';
 export { EMPTY as NO_CHAT, replay, statusOf, wordsOf } from '../base/chat.ts';
 export { keptFor } from '../kernel/fresh.ts';
@@ -193,8 +192,8 @@ export const PromptContext = known<Context, Array<Entry<Context>>>(open.PromptCo
 type About = (chat: ChatSummary) => Opinion | Promise<Opinion>;
 export const CanRemoveChat = known<About, (chat: ChatSummary) => Promise<Verdict>>(open.CanRemoveChat);
 
-/** What is known of models, in the order of the question. Null for one that nobody knows. */
-export const FactsOfModels = made.one<(models: Offered[]) => Promise<Array<ModelFacts | null>>>('models.facts');
+/** What a model is good at, as the user has written it. `agent`: its key. Null where nothing is written. */
+export const ModelNotes = made.one<(agent: string, model: Offered) => string | null>('models.notes');
 
 type Source = (query: string, profile: string) => open.MaybePromise<open.Found[]>;
 

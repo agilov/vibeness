@@ -1,7 +1,9 @@
 import { Check, ChevronDown, ChevronRight, ChevronUp, Loader2, RotateCw } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { AgentMark, ComposerFooter, FactsOfModels, feature, inWords, keepInView, modelsOf, statusOf, tierOf, useLive, usePane, usePopover, usualOf, type Account, type AgentInfo, type Chat, type Model, type ModelFacts, type Option } from '@vibeness/sdk/window/internal';
+import { AgentMark, cell, ComposerFooter, feature, keepInView, ModelNotes, modelsOf, statusOf, tierOf, useLive, usePane, usePopover, usualOf, type Account, type AgentInfo, type Chat, type Model, type Option } from '@vibeness/sdk/window/internal';
 import './choices.css';
+
+const NOTHING = cell<unknown>(null);
 
 export default feature((v) => {
   /** Which agents are being asked what they offer, and what came of it. */
@@ -117,16 +119,9 @@ export default feature((v) => {
     const [efforts, setEfforts] = useState<string | null>(null);
     const models = useMemo(() => modelsOf(model), [model]);
     const id = agent?.id;
-    const factsOf = useLive(v.read(FactsOfModels))?.value;
-    const [facts, setFacts] = useState<Map<string, ModelFacts>>(new Map());
-    // Only for whoever looks at them.
-    useEffect(() => {
-      if (!isOpen || !factsOf || models.length === 0) return;
-      let late = false;
-      const all = models.map((m) => ({ id: usualOf(m), name: m.name, about: m.about }));
-      void factsOf(all).then((found) => late || setFacts(new Map(all.flatMap((m, i) => (found[i] ? [[m.name, found[i]]] : [])))), () => {});
-      return () => void (late = true);
-    }, [isOpen, factsOf, models]);
+    const written = useLive(v.read(ModelNotes))?.value;
+    useLive(written?.changed ?? NOTHING);
+    const noteFor = (m: Model) => written?.of(id ?? '', m) ?? null;
     const isPanel = useLive(v.client).kind === 'project';
     const loginsOf = useLogins();
     const login = chat && loginsOf(chat.agent ?? '').find((l) => l.id === chat.loginId)?.name;
@@ -173,7 +168,7 @@ export default feature((v) => {
       return (
         <div key={m.name} className="vn-md-row-wrap">
           <div className="choices-row">
-            <button type="button" role="menuitemradio" aria-checked={isChosen} className="vn-md-row" data-selected={isChosen} title={[m.about ?? m.name, facts.has(m.name) && inWords(facts.get(m.name)!)].filter(Boolean).join('\n')} onClick={() => { if (!isChosen) choose({ [model!.id]: usualOf(m) }); close(); }}>
+            <button type="button" role="menuitemradio" aria-checked={isChosen} className="vn-md-row" data-selected={isChosen} title={noteFor(m) ?? m.about ?? m.name} onClick={() => { if (!isChosen) choose({ [model!.id]: usualOf(m) }); close(); }}>
               <span className="vn-md-row-main"><span className="vn-md-row-name">{m.name}</span>{isChosen && tier && <span className="vn-md-row-tier">{tier}</span>}</span>
               {isChosen && <Check size={13} className="vn-hm-check" />}
             </button>
@@ -218,7 +213,7 @@ export default feature((v) => {
                   </div>
                 )}
               </div>
-              {chosen && facts.has(chosen.name) && <p className="choices-facts" title="From models.dev. Prices are for a million tokens over the API">{chosen.name.replace(/\s*\(recommended\)\s*/i, '')}: {inWords(facts.get(chosen.name)!)}</p>}
+              {chosen && noteFor(chosen) && <p className="choices-note">{noteFor(chosen)}</p>}
               {chat && others.length > 0 && !['working', 'asks'].includes(statusOf(chat)) && (
                 <div className="vn-md-modes">
                   <button type="button" className="vn-hm-older-toggle" aria-expanded={showOthers} title="It is told the end of what was said" onClick={() => setShowOthers(!showOthers)}><span>Go on with another agent</span>{showOthers ? <ChevronUp size={12} /> : <ChevronDown size={12} />}</button>

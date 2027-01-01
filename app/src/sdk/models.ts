@@ -1,6 +1,13 @@
 /** Models as agents offer them, and as people know them. */
 import type { Option } from '../base/chat.ts';
 
+/** As an agent offers it. */
+export interface Offered {
+  id: string;
+  name: string;
+  about?: string;
+}
+
 /** One model as people know it. Some agents have a model for every effort, others one option beside the model. */
 export interface Model {
   name: string;

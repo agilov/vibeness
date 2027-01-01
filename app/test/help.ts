@@ -30,8 +30,6 @@ Bun.spawn = ((...args: any[]) => {
 }) as typeof Bun.spawn;
 
 const FAKES = path.join(import.meta.dir, 'fake-bin');
-// Nobody is there: no test asks the internet for the catalogue of models.
-process.env.VIBENESS_MODELS ??= 'http://127.0.0.1:9/';
 if (process.env.NODE_ENV === 'test') process.env.PATH = `${FAKES}${path.delimiter}${process.env.PATH}`;
 // The same for the older Vibeness, which could be imported.
 const PICK = (process.env.FAKE_PICK = path.join(os.tmpdir(), `vibeness-pick-${process.pid}`));

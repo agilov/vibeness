@@ -1,6 +1,6 @@
 import { existsSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { AgentKind, AgentTool, AWAY, ENDED_WITH_US, FactsOfModels, feature, hostOf, idAt, idThere, inWords, modelsOf, PromptContext, usualOf, type Chat, type ChatSummary, type Client, type Offered } from '@vibeness/sdk/internal';
+import { AgentKind, AgentTool, AWAY, ENDED_WITH_US, feature, hostOf, idAt, idThere, ModelNotes, modelsOf, PromptContext, usualOf, type Chat, type ChatSummary, type Client, type Offered } from '@vibeness/sdk/internal';
 import { graphics, machine, room } from './machine.ts';
 import { rolesIn, type Role } from './roles.ts';
 
@@ -311,11 +311,9 @@ export default feature((v) => {
 
   const map = async (chat: Chat): Promise<string> => {
     const [here, ...far] = await Promise.all([aboutHere(chat.profile), ...hostsOf(chat.profile).map(async (h) => ({ ...h, about: h.isOnline ? await lookAt(h.id, chat.profile) : null }))]);
-    const offers = [here, ...far.map((h) => h.about)].flatMap((about) => about?.agents ?? []).flatMap((a) => a.models);
-    const facts = (await v.read(FactsOfModels).get()?.value(offers).catch(() => null)) ?? [];
-    const factsOf = new Map(offers.flatMap((model, i) => (facts[i] ? [[model, inWords(facts[i])] as const] : [])));
-    const models = (all: Offered[]) => (all.length === 0 ? '' : `\n  Models: ${all.map((m, i) => [`${m.name}${i === 0 ? ' (the usual one)' : ''}`, factsOf.get(m)].filter(Boolean).join(': ')).join('; ')}`);
-    const agents = (all: Agent[]) => all.map((a) => `\n- ${nameOf(a, chat)}${a.signedIn === false ? ' (nobody is signed in)' : ''}${a.usage ? `. Its plan: ${a.usage}` : ''}${models(a.models)}`).join('') || 'none that can be used';
+    const about = v.read(ModelNotes).get()?.value;
+    const models = (agent: Agent) => (agent.models.length === 0 ? '' : `\n  Models: ${agent.models.map((m, i) => `${m.name}${[i === 0 && ' (the usual one)', about?.(agent.key, m) && `: ${about(agent.key, m)}`].filter(Boolean).join('')}`).join('; ')}`);
+    const agents = (all: Agent[]) => all.map((a) => `\n- ${nameOf(a, chat)}${a.signedIn === false ? ' (nobody is signed in)' : ''}${a.usage ? `. Its plan: ${a.usage}` : ''}${models(a)}`).join('') || 'none that can be used';
     const place = ({ system, free, programs }: About, note: string) => `${note ? `The user says: ${note}\n` : ''}System: ${system}${free ? `, ${free} free on the disk` : ''}\nPrograms: ${programs.join(', ') || 'none of the usual ones'}`;
     const roles = rolesOf(chat);
     const short = (about: string) => (about.length > 110 ? `${about.slice(0, 109)}…` : about);
@@ -324,7 +322,6 @@ export default feature((v) => {
       `\nThis computer\n${place(here, strengths(chat.profile, 'here'))}\nAgents: ${agents(here.agents)}\nThey work in your folder, ${chat.folder}, and see your files as they are.`,
       ...far.map(({ name, note, isOnline: on, about }) => `\nHost “${name}”\n${!on ? 'Not connected right now.' : !about ? 'Connected, but its Vibeness knows nothing of delegation yet.' : `${place(about, note)}\nAgents: ${agents(about.agents)}\nIt has files of its own and not yours: say how to get what is needed, such as a branch to fetch. Folders: ${about.folders.join(', ') || 'none is known'}`}`),
       ...(roles.length > 0 ? [`\nRoles that the user has described, for any of them ("role"):\n${roles.map((role) => `- ${role.name}${role.about ? `: ${short(role.about)}` : ''}`).join('\n')}`] : []),
-      ...(factsOf.size > 0 ? ['\nPrices are for a million tokens over the API. On a plan they only tell how much of it a model uses, next to another one. What is said of a model holds for the model, and its agent may pass on less, such as no sound. What is not said is not known.'] : []),
       `\nLeft for this message of the user: ${Math.max(0, mostOf(chat) - (counts.get()[chat.id] ?? 0))}. At most ${MOST_AT_ONCE} at once.`,
     ].join('\n');
   };
