@@ -87,6 +87,9 @@ const SLICE_MS = 12;
 /** So long after nobody looks at a chat, only its line in the list stays. */
 const REST_AFTER_MS = 5 * 60_000;
 
+/** So long the journal of a removed chat stays, for whoever has removed the wrong one. */
+const REMOVED_FOR_MS = 30 * 24 * 60 * 60_000;
+
 /** The end of a name, with its kind. Disks count bytes, and not letters. */
 function lastBytes(name: string, most: number): string {
   const letters = [...name];
@@ -120,7 +123,11 @@ export class Chats {
       else this.load(file);
     }
     this.summarize();
-    this.timer = setInterval(() => this.rest(), REST_AFTER_MS / 5);
+    this.forgetRemoved();
+    this.timer = setInterval(() => {
+      this.rest();
+      if (Date.now() - this.forgotAt > 24 * 60 * 60_000) this.forgetRemoved();
+    }, REST_AFTER_MS / 5);
     this.timer.unref?.();
   }
 
@@ -616,7 +623,28 @@ export class Chats {
     live.patience = step === null ? null : { step, timer: setTimeout(() => void this.end(live, run!.session ? `The agent did not answer for ${ms / 1000} s` : `The agent did not start: it said nothing for ${ms / 1000} s`), ms) };
   }
 
-  /** The journal stays on the disk under another name. */
+  private forgotAt = 0;
+  /** What was removed long ago goes from the disk, with what was sent along in it. */
+  forgetRemoved(now = Date.now()): void {
+    this.forgotAt = now;
+    const { folder } = this.options;
+    for (const name of readdirSync(folder)) {
+      if (!name.endsWith('.jsonl.removed')) continue;
+      const id = name.slice(0, -'.jsonl.removed'.length);
+      try {
+        // Another name changes only the time of the entry, and not that of what is in the file.
+        const { mtimeMs, ctimeMs } = statSync(path.join(folder, name));
+        if (now - Math.max(mtimeMs, ctimeMs) < REMOVED_FOR_MS) continue;
+        // One of this name may have come back from another computer.
+        if (!this.has(id)) rmSync(path.join(folder, 'files', id), { recursive: true, force: true });
+        rmSync(path.join(folder, name), { force: true });
+      } catch (error) {
+        console.error(`The chat ${id}, which was removed, stays on the disk:`, error);
+      }
+    }
+  }
+
+  /** The journal stays on the disk under another name, for 30 days. */
   async remove(id: string): Promise<void> {
     const live = this.find(id);
     live.removed = true;

@@ -263,7 +263,7 @@ decides, and every window follows its list with its own `sync`.
   releases/<version>/     core/  window/  sdk/  features/ (sources)  built/
   user-features/<id>/     belongs to the user; updates never touch it
   features.json           what is on, what was approved, what the user picked; put aside when it is damaged
-  data/chats/*.jsonl      journals
+  data/chats/*.jsonl      journals; `.removed` behind the name for 30 days after a chat was removed, then it goes with its files
   data/features/<id>/     states of features
   data/chats/files/       what was sent along in chats
   files/<id>/             files of a feature that are not data (`v.folder`), such as what an answer has changed

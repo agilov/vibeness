@@ -241,6 +241,22 @@ test('a removed chat does not come back, and a feature may write in one while it
   expect(chatOf(home, id).messages.some((m) => m.error)).toBe(false);
 }, 20_000);
 
+test('what was removed a month ago goes from the disk, and nothing else', async () => {
+  const { core: running, owner, say } = await core();
+  const at = (...name: string[]) => path.join(home, 'data/chats', ...name);
+  const picture = { kind: 'file', name: 'a.txt', type: 'text/plain', data: Buffer.from('hello').toString('base64') };
+  const [gone, stays] = [(await say('gone')).id, (await say('stays')).id];
+  for (const chat of [gone, stays]) await owner.call('chats.send', { chat, text: 'look', chips: [picture] });
+  await until('rest', () => [gone, stays].every((id) => statusOf(chatOf(home, id)) === 'idle'));
+  await owner.call('chats.remove', { chat: gone, sure: true });
+  running.chats.forgetRemoved(Date.now() + 29 * 24 * 3_600_000);
+  expect([existsSync(at(`${gone}.jsonl.removed`)), existsSync(at('files', gone))]).toEqual([true, true]);
+  running.chats.forgetRemoved(Date.now() + 31 * 24 * 3_600_000);
+  expect([existsSync(at(`${gone}.jsonl.removed`)), existsSync(at('files', gone))]).toEqual([false, false]);
+  expect([existsSync(at(`${stays}.jsonl`)), existsSync(at('files', stays))]).toEqual([true, true]);
+  await expect(owner.call('chats.restore', { chat: gone })).rejects.toThrow('cannot be brought back');
+}, 20_000);
+
 test('a page reads the chats of the owner and does not write in them', async () => {
   const { owner, core: running, url, say } = await core();
   const { id } = await say('hello');

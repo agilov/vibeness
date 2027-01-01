@@ -6,7 +6,6 @@
 - Web DevTools: tools that import code and packages of the project; a command to install an agent, and not only a link; the proxy under Bun on Linux,
   see "Not solved" in [docs/FEATURES.md](docs/FEATURES.md).
 - The application: a certificate of Apple, Intel Macs, Windows and Linux, see [docs/RELEASE.md](docs/RELEASE.md).
-- Files of removed chats stay on the disk.
 
 ---
 
