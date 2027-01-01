@@ -14,7 +14,7 @@ export default feature((v) => {
     if (typeof own === 'string' || there.has(own.id)) return;
     const command = () => {
       const { args } = own;
-      if (known && !findProgram(known.program)) return { missing: `${known.name} is not installed: ${known.install}` };
+      if (known && !findProgram(known.program)) return { missing: `${known.name} is not installed`, install: known.install };
       const at = findProgram(own.command);
       if (at) return { command: at, args };
       const npx = known?.npx && findProgram('npx');

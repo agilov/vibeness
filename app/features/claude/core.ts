@@ -54,7 +54,7 @@ export default feature((v) => {
     toolOf: (call) => /^mcp__vibeness__(.+)$/.exec(call._meta?.claudeCode?.toolName ?? '')?.[1] ?? null,
     command: () => {
       const claude = findProgram('claude');
-      if (!claude) return { missing: 'Claude Code is not installed: https://docs.anthropic.com/en/docs/claude-code' };
+      if (!claude) return { missing: 'Claude Code is not installed: https://code.claude.com/docs/en/setup', ...(process.platform !== 'win32' && { install: 'curl -fsSL https://claude.ai/install.sh | bash' }) };
       // The adapter brings another one along. The user has chosen this one, signed in to it and updates it.
       const env = { CLAUDE_CODE_EXECUTABLE: process.env.CLAUDE_CODE_EXECUTABLE || claude };
       const adapter = findProgram('claude-agent-acp');

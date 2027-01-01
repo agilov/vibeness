@@ -56,11 +56,11 @@ test('an agent comes with a feature, and goes with it', async () => {
 
 test('a program that is not installed is said to be missing', async () => {
   const { owner } = await begin();
-  writeFeature(path.join(home, 'user-features'), 'mine', agent("{ missing: 'Install Mine first' }"));
+  writeFeature(path.join(home, 'user-features'), 'mine', agent("{ missing: 'Install Mine first', install: 'npm i -g mine' }"));
   writeFeature(path.join(home, 'user-features'), 'throws', agent("(() => { throw new Error('oops'); })()"));
   for (const id of ['mine', 'throws']) await accept(owner, id);
   const agents = await agentsOf(owner);
-  expect(agents.find((a) => a.id === 'mine.agent')).toMatchObject({ title: 'Mine', missing: 'Install Mine first' });
+  expect(agents.find((a) => a.id === 'mine.agent')).toMatchObject({ title: 'Mine', missing: 'Install Mine first', install: 'npm i -g mine' });
   expect(agents.find((a) => a.id === 'throws.agent')).toMatchObject({ missing: 'oops' });
   const chat = await owner.call<string>('chats.create', { folder: home, title: 'x', agent: 'mine.agent' });
   await owner.call('chats.send', { chat, text: 'hello' });

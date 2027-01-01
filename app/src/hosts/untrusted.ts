@@ -60,7 +60,7 @@ const option = fields({ id, kind: one('model', 'effort', 'mode', 'other'), name:
 const command = fields({ name: line, about: maybe(text(5_000)), hint: maybe(line) });
 /** Its sign is drawn from what the agent of the same name has here. */
 export const readAgents: Read<AgentInfo[]> = list(
-  (v) => ({ ...fields({ id: agentName, title: line, missing: orNull(line), oneLogin: flag, signIn: orNull(line), options: list(option, 100), commands: list(command, 2_000) })(v), mark: null }),
+  (v) => ({ ...fields({ id: agentName, title: line, missing: orNull(line), install: maybe(line), oneLogin: flag, signIn: orNull(line), options: list(option, 100), commands: list(command, 2_000) })(v), mark: null }),
   200,
 );
 export const readProfiles: Read<Profile[]> = list(fields({ id: name, name: line, color: exact(/^#[0-9a-f]{6}$/i), icon: maybe(text(20)), folder: text(4_000), agent: maybe(agentName), wants: (v) => (isRecord(v) ? Object.fromEntries(Object.entries(v).slice(0, 200).map(([agent, wants]) => [agent.slice(0, 200), words(300)(wants)])) : wrong('wishes')) }), 1_000);

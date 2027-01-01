@@ -112,12 +112,20 @@ export default feature((v) => {
   }
 
   /** The same for every agent: its feature says how to ask and how to sign in. */
-  function Login({ agent: { missing, oneLogin, signIn }, account, onEnd }: { agent: AgentInfo; account: Account | null | undefined; onEnd(): void }) {
+  function Login({ agent: { missing, install, oneLogin, signIn }, account, onEnd }: { agent: AgentInfo; account: Account | null | undefined; onEnd(): void }) {
     const shell = useLive(v.read(Shell));
     const [error, setError] = useState<string | null>(null);
     const own = useRef<HTMLDivElement>(null);
     const [copied, setCopied] = useState(false);
-    if (missing) return <p>{missing}</p>;
+    if (missing) {
+      return (
+        <div ref={own} className="mgr-login" role="group" aria-label="Installation">
+          <span>{missing}</span>
+          {install && (shell ? <Button size="sm" variant="outline" title={install} onClick={() => void shell.value.run(install).then(() => v.base.call('base.look')).then(onEnd, (e: Error) => setError(e.message))}>Install</Button> : <code>{install}</code>)}
+          {error && <p role="alert" className="mgr-needs">{error}</p>}
+        </div>
+      );
+    }
     if (!signIn && !account) return null;
     const run = () =>
       void shell!.value.run(signIn!).then(() => {

@@ -57,7 +57,9 @@ export function First({ v, agents, onChoose }: { v: WindowApi; agents: AgentInfo
         <ol>
           <li data-done={!missing}>
             <b>Install it</b>
-            {missing ? <p>{missing.replace(LINK, '').replace(/[:\s]+$/, '')}.{link && <> <a href={link} target="_blank" rel="noreferrer">How to install it</a></>}</p> : <p>It is on this computer.</p>}
+            {missing ? <p>{missing.replace(LINK, '').replace(/[:\s]+$/, '')}.{agent.install && ' Type this in a terminal:'}{link && !agent.install && <> <a href={link} target="_blank" rel="noreferrer">How to install it</a></>}</p> : <p>It is on this computer.</p>}
+            {missing && agent.install && <TypeThis text={agent.install} />}
+            {missing && agent.install && link && <p><a href={link} target="_blank" rel="noreferrer">Other ways to install it</a></p>}
           </li>
           <li>
             <b>{signedIn[agent.id] === false ? 'Sign in' : 'Sign in, if you have not yet'}</b>

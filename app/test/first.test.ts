@@ -3,7 +3,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { chromium, type Browser } from 'playwright';
 import { Program } from '../src/program/program.ts';
-import { drop, freePort, releases, Remote, temp, until, willPick, newLogin } from './help.ts';
+import { accept, drop, freePort, releases, Remote, temp, until, willPick, writeFeature, newLogin } from './help.ts';
 
 const SHOTS = process.env.SHOTS;
 let folder: string;
@@ -106,3 +106,21 @@ test('it can be skipped, and does not come to whoever has chats', async () => {
   await until('the end of the first steps', async () => (await asks.owner.states())['first.done'] === true);
   await asks.end();
 }, 40_000);
+
+test('an agent that is not there is installed with one click, in the terminal', async () => {
+  const { owner, page, problems, shot, end } = await begin('install');
+  const program = path.join(folder, 'install', 'mine');
+  writeFeature(path.join(folder, 'install/vibeness/user-features'), 'mine', {
+    'core.ts': `import { existsSync } from 'node:fs'; import { AgentKind, feature } from '@vibeness/sdk'; export default feature((v) => { v.add(AgentKind, { title: 'Mine', signIn: 'true', command: () => existsSync('${program}') ? { command: '${program}', args: [] } : { missing: 'Mine is not installed', install: 'touch ${program}' } }, { name: 'agent' }); });`,
+  });
+  await accept(owner, 'mine');
+  await page.getByRole('button', { name: /^Mine/ }).click();
+  await page.getByText('Mine is not installed').waitFor();
+  expect(await page.getByRole('button', { name: 'Go on' }).isDisabled()).toBe(true);
+  await shot('install');
+  await page.getByRole('button', { name: 'Install' }).click();
+  await until('it to be there', () => page.getByRole('button', { name: 'Go on' }).isEnabled());
+  expect(existsSync(program)).toBe(true);
+  expect(problems).toEqual([]);
+  await end();
+}, 20_000);

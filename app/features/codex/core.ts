@@ -35,7 +35,7 @@ export default feature((v) => {
     toolOf: ({ rawInput, _meta }) => (_meta?.is_mcp_tool_approval === true && rawInput?.server === 'vibeness' ? String(rawInput.tool) : null),
     command: () => {
       const codex = findProgram('codex');
-      if (!codex) return { missing: 'Codex is not installed: https://developers.openai.com/codex/cli' };
+      if (!codex) return { missing: 'Codex is not installed: https://developers.openai.com/codex/cli', ...(process.platform !== 'win32' && { install: 'curl -fsSL https://chatgpt.com/codex/install.sh | sh' }) };
       // The adapter brings another one along. The user has chosen this one, signed in to it and updates it.
       const env = { CODEX_PATH: process.env.CODEX_PATH || codex };
       const adapter = findProgram('codex-acp');

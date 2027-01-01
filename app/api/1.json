@@ -183,7 +183,7 @@
   "AgentKind.careful?": "{}",
   "AgentKind.careful?.meta?": "meta?: object",
   "AgentKind.careful?.mode": "mode: string",
-  "AgentKind.command": "command(): MaybePromise<{ command: string; args: string[]; env?: Record<string, string | null> } | { missing: string }>",
+  "AgentKind.command": "command(): MaybePromise<{ command: string; args: string[]; env?: Record<string, string | null> } | { missing: string; install?: string }>",
   "AgentKind.env?": "env?(profile: LoginOf): MaybePromise<Record<string, string | null>>",
   "AgentKind.mark?": "mark?: Mark",
   "AgentKind.signIn?": "signIn?: string",

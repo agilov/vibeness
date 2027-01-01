@@ -162,7 +162,8 @@ test('before the first chat: an agent is chosen, and how to get and to use it is
   await panel.getByRole('heading', { name: 'Who should answer?' }).waitFor();
   await shot('first');
   await panel.getByRole('button', { name: /^Codex/ }).click();
-  await panel.getByRole('link', { name: 'How to install it' }).waitFor();
+  await panel.getByRole('link', { name: 'Other ways to install it' }).waitFor();
+  await panel.getByText('curl -fsSL https://chatgpt.com/codex/install.sh | sh').waitFor();
   await panel.getByText('codex login').waitFor();
   expect(await panel.getByRole('button', { name: 'Start' }).isDisabled()).toBe(true);
   await shot('first-setup');

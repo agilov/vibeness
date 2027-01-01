@@ -86,8 +86,8 @@ export interface LoginOf {
 export interface AgentKind {
   title: string;
   mark?: Mark;
-  /** Asked at every start of a process, and to show whether it is installed. */
-  command(): MaybePromise<{ command: string; args: string[]; env?: Record<string, string | null> } | { missing: string }>;
+  /** Asked at every start of a process, and to show whether it is installed. `install`: what the user would type in a terminal to have it. */
+  command(): MaybePromise<{ command: string; args: string[]; env?: Record<string, string | null> } | { missing: string; install?: string }>;
   /**
    * What makes the agent use the login of a profile. Null takes a variable away. Without this, all profiles share one
    * login, and the window says so. Every agent of a profile gets the variables of all: one may start another.

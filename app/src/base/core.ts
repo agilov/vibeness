@@ -85,6 +85,8 @@ export interface AgentInfo {
   mark: Mark | null;
   /** What to do before it can be used. */
   missing: string | null;
+  /** What installs it, in a terminal. */
+  install?: string;
   /** It cannot keep logins apart: all profiles have the same one. */
   oneLogin: boolean;
   /** What its last session in this profile offered, to choose from before there is another. */
@@ -439,19 +441,20 @@ export class Core {
   private async lookAtAgents(): Promise<void> {
     const look = ++this.looks;
     const kinds = [...this.points.read(AgentKind).get().values()];
-    const missing = new Map<string, string | null>();
-    const missingOf = (found: Awaited<ReturnType<AgentKind['command']>>) => ('missing' in found ? found.missing : null);
-    const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
+    type Missing = Pick<AgentInfo, 'missing' | 'install'>;
+    const missing = new Map<string, Missing>();
+    const missingOf = (found: Awaited<ReturnType<AgentKind['command']>>): Missing => ('missing' in found ? { missing: found.missing, ...(found.install && { install: found.install }) } : { missing: null });
+    const reason = (error: unknown): Missing => ({ missing: error instanceof Error ? error.message : String(error) });
     const show = () =>
-      this.agents.set(kinds.map(({ key: id, value: { title, mark = null, env, signIn = null } }) => ({ id, title, mark, missing: missing.has(id) ? missing.get(id)! : 'Nobody knows yet whether it is installed', oneLogin: !env, signIn })));
+      this.agents.set(kinds.map(({ key: id, value: { title, mark = null, env, signIn = null } }) => ({ id, title, mark, ...(missing.get(id) ?? { missing: 'Nobody knows yet whether it is installed' }), oneLogin: !env, signIn })));
     const later = kinds.flatMap(({ key, value }) => {
       try {
         const found = value.command();
         if (found instanceof Promise) {
           // What it was the last time, until it has answered.
           const before = this.agents.get().find((a) => a.id === key);
-          if (before) missing.set(key, before.missing);
-          return [answered(value.title, () => found).then(missingOf, reason).then((text) => void missing.set(key, text))];
+          if (before) missing.set(key, { missing: before.missing, ...(before.install && { install: before.install }) });
+          return [answered(value.title, () => found).then(missingOf, reason).then((found) => void missing.set(key, found))];
         }
         missing.set(key, missingOf(found));
       } catch (error) {

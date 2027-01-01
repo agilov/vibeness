@@ -29,7 +29,7 @@ export default feature((v) => {
     },
     command: () => {
       const agy = findProgram('agy');
-      return agy ? { command: agy, args: ['acp'] } : { missing: 'Antigravity is not installed: https://antigravity.google' };
+      return agy ? { command: agy, args: ['acp'] } : { missing: 'Antigravity is not installed: https://antigravity.google/docs/cli/install', ...(process.platform !== 'win32' && { install: 'curl -fsSL https://antigravity.google/cli/install.sh | bash' }) };
     },
   }, { name: 'agent', order: -10 });
   v.action('usage', (_: { chat: string }, client) => {

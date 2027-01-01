@@ -93,7 +93,14 @@ export default feature((v) => {
         {step === 1 && agent && (
           <section>
             <h1>Set up {agent.title}</h1>
-            {agent.missing ? <p>{agent.missing}</p> : account?.signedIn ? <p role="status">Signed in{account.name && ` as ${account.name}`}.</p> : (
+            {agent.missing ? (
+              <>
+                <p>{agent.missing}</p>
+                {agent.install && (shell
+                  ? <Button variant="outline" title={agent.install} onClick={() => void shell.value.run(agent.install!).then(() => v.base.call('base.look')).then(() => setAgain((n) => n + 1), (e: Error) => setError(e.message))}>Install</Button>
+                  : <code>{agent.install}</code>)}
+              </>
+            ) : account?.signedIn ? <p role="status">Signed in{account.name && ` as ${account.name}`}.</p> : (
               <>
                 <p>{account === null ? 'It cannot be found out whether you are signed in. If you are, go on.' : `Sign in with your own account. ${shell ? 'A terminal opens beside this and says what to do.' : 'Type this in a terminal:'}`}</p>
                 {agent.signIn && (shell
