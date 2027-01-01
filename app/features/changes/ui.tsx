@@ -1,7 +1,7 @@
 import { ChevronRight, Plus, Redo2, Undo2 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Code, languageOfFile } from '@vibeness/markdown';
-import { cell, feature, MessageFooter, useLive, withChip, type Chat, type Message, type Readable } from '@vibeness/sdk/window/internal';
+import { cell, derived, feature, FilesGoBack, MessageFooter, useLive, withChip, type Chat, type Message, type Readable } from '@vibeness/sdk/window/internal';
 import type { Shown, ShownFile } from './types.ts';
 import './changes.css';
 
@@ -188,5 +188,16 @@ export default feature((v) => {
       </section>
     );
   }
+  const goesBack = new Map<string, ReturnType<typeof filesOf>>();
+  const filesOf = (chat: string) => derived(() => Object.fromEntries(Object.entries(changesOf(chat).get()).map(([answer, { files, undone, back = [] }]) => {
+    const free = files.filter((f) => !f.stays && !undone.includes(f.path));
+    const pathsOf = (named: boolean) => free.filter((f) => f.named === named).map((f) => f.path);
+    return [answer, { own: pathsOf(true), others: pathsOf(false), back }];
+  })));
+  v.add(FilesGoBack, {
+    of: (chat) => goesBack.get(chat) ?? goesBack.set(chat, filesOf(chat)).get(chat)!,
+    back: (chat, message, others) => v.call('back', { chat, message, others }),
+    forth: (chat) => v.call('forth', { chat }),
+  });
   v.add(MessageFooter, ({ chat, message }) => (message.role === 'agent' && message.doneAt !== undefined ? <Card chat={chat} message={message} /> : null));
 });

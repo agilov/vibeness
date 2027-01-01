@@ -2,8 +2,9 @@ import { MarkdownFor, type MarkdownActions, type RunState } from '@vibeness/mark
 import { ArrowDown, ArrowLeft, Check, Copy, MoreHorizontal, Search } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@vibeness/ui';
-import { AboveComposer, All, before as goesBefore, cell, Command, copyText, draftOfMessage, feature, Feed, FileLinks, isActive, isMac, isShortcut, keepInView, MessageFooter, PlanReview, RunInChat, Shell, shortcut, statusOf, TitleAction, ToolLook, useLive, usePopover, withChip, wordsOf, type Ask, type Chat, type Message, type Subagent, type ToolCall } from '@vibeness/sdk/window/internal';
+import { AboveComposer, All, before as goesBefore, cell, Command, copyText, draftOfMessage, feature, Feed, FileLinks, FilesGoBack, isActive, isMac, isShortcut, keepInView, MessageFooter, PlanReview, RunInChat, Shell, shortcut, statusOf, TitleAction, ToolLook, useLive, usePopover, withChip, wordsOf, type Ask, type Chat, type FilesOfAnswer, type Message, type Subagent, type ToolCall } from '@vibeness/sdk/window/internal';
 import { OverPanel, OverWindow } from '@vibeness/sdk/window/preview';
+import type { WhichFiles } from './actions.tsx';
 import { AskCard, AskFrame } from './asks.tsx';
 import { Lightbox, type Picture } from './lightbox.tsx';
 import { Find } from './find.tsx';
@@ -19,6 +20,9 @@ const ENDS = { running: null, waiting: null, done: 'Finished.', failed: 'Failed.
 
 const VIEW_KEYS = isMac ? '⌃O' : 'Ctrl+O';
 const NOTHING_KNOWN = cell(0);
+const NO_FILES = cell<Record<string, FilesOfAnswer>>({});
+/** The same file in several answers is one. */
+const pathsIn = (files: Record<string, FilesOfAnswer>, messages: Message[], which: keyof FilesOfAnswer) => [...new Set(messages.flatMap((m) => files[m.id]?.[which] ?? []))];
 const VIEWS: Array<{ id: Shows; title: string }> = [
   { id: 'folded', title: 'In one line' },
   { id: 'thoughts', title: 'With thoughts' },
@@ -246,12 +250,26 @@ export default feature((v) => {
     now.current = chat;
     const fork = useCallback(async (message: Message) => v.app.chat.set(await v.base.call<string>('chats.fork', { chat: id, message: message.id })), [id]);
     /** What was written then comes back into the field, before what is there now. */
-    const edit = useCallback(async (message: Message) => {
+    const goBack = useLive(v.read(FilesGoBack))?.value;
+    const files = useLive(goBack?.of(id) ?? NO_FILES);
+    const filesNow = useRef(files);
+    filesNow.current = files;
+    const filesAfter = useCallback((message: Message) => {
+      const after = now.current.messages.slice(now.current.messages.indexOf(message));
+      const own = pathsIn(filesNow.current, after, 'own');
+      return { own, others: pathsIn(filesNow.current, after, 'others').filter((f) => !own.includes(f)) };
+    }, []);
+    const edit = useCallback(async (message: Message, which?: WhichFiles) => {
       const draft = await draftOfMessage(now.current, message, v.base.file);
-      await v.base.call('chats.back', { chat: id, message: message.id });
+      // Files first: they may say no, and then nothing has happened.
+      if (which) await goBack!.back(id, message.id, which === 'all');
+      await v.base.call('chats.back', { chat: id, message: message.id }).catch(async (error: Error) => {
+        if (which) await goBack!.forth(id);
+        throw error;
+      });
       const own = v.app.draftOf(id);
       own.set(goesBefore(draft, own.get()));
-    }, [id]);
+    }, [id, goBack]);
     const addressOf = useCallback((file: string) => v.base.file(id, file), [id]);
     const openSubagent = useCallback((agent: string) => v.app.subagent.set({ chat: id, id: agent }), [id]);
     const close = useCallback(() => setPicture(null), []);
@@ -268,7 +286,7 @@ export default feature((v) => {
           {messages.slice(hidden).map((m) => (
             <Fragment key={m.id}>
               {m.anew && <p className="feed-anew">The agent has started anew. It was told the end of what was said before.</p>}
-              <MessageView message={m} view={view} onFork={mayChange && m.doneAt !== undefined ? fork : null} onEdit={mayChange && !works ? edit : null} waits={chat.waiting.includes(m.id)} going={m === going} asks={asks && m === going} looks={looks} addressOf={addressOf} onOpenPicture={setPicture} onOpenSubagent={openSubagent} />
+              <MessageView message={m} view={view} onFork={mayChange && m.doneAt !== undefined ? fork : null} onEdit={mayChange && !works ? edit : null} filesAfter={filesAfter} waits={chat.waiting.includes(m.id)} going={m === going} asks={asks && m === going} looks={looks} addressOf={addressOf} onOpenPicture={setPicture} onOpenSubagent={openSubagent} />
               {footers.length > 0 && <All entries={footers} props={{ chat, message: m }} />}
             </Fragment>
           ))}
@@ -358,13 +376,23 @@ export default feature((v) => {
   /** The chat has gone back to an earlier message, and nothing was said since. */
   function WentBack({ chat }: { chat: Chat | null }) {
     const [error, setError] = useState<string | null>(null);
+    const goBack = useLive(v.read(FilesGoBack))?.value;
+    const files = useLive(chat?.before ? (goBack?.of(chat.id) ?? NO_FILES) : NO_FILES);
     if (!chat?.before) return null;
     const { id } = chat;
+    const gone = chat.before.messages.slice(chat.messages.length);
+    const back = pathsIn(files, gone, 'back');
+    const stay = [...new Set([...pathsIn(files, gone, 'own'), ...pathsIn(files, gone, 'others')])];
     const goes = chat.before.messages.length - chat.messages.length;
-    const undo = () => void v.base.call('chats.forth', { chat: id }).then(() => setError(null), (e: Error) => setError(e.message));
+    // The messages come in any case. What stands in the way of the files is said, and each answer has its Redo.
+    const undo = () => void v.base.call('chats.forth', { chat: id }).then(() => {
+      setError(null);
+      if (back.length > 0) goBack!.forth(id).catch((e: Error) => trouble.set({ chat: id, text: `The messages are back, the files are not. ${e.message}` }));
+    }, (e: Error) => setError(e.message));
+    const says = `${goes === 1 ? '1 message' : `${goes} messages`}${back.length > 0 ? ` and ${back.length === 1 ? '1 file' : `${back.length} files`}` : ''} taken back.${stay.length > 0 ? ` ${stay.length === 1 ? '1 changed file stays' : `${stay.length} changed files stay`}.` : ''}`;
     return (
       <div className="feed-back" role="status">
-        <span title="What the answers have changed in files stays. Undo is below each answer.">{error ?? `${goes === 1 ? '1 message' : `${goes} messages`} taken back. Files stay as they are.`}</span>
+        <span title={[...back.map((f) => `${f}: taken back`), ...stay.map((f) => `${f}: stays`)].join('\n') || undefined}>{error ?? says}</span>
         <Button size="sm" variant="ghost" onClick={undo}>Undo</Button>
       </div>
     );

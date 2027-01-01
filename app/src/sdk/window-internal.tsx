@@ -223,6 +223,24 @@ export interface PlanToReview {
 }
 /** Draws a plan as a document that can be commented on. For features of agents that hand over a plan in a way of their own. */
 export const PlanReview = made.one<ComponentType<PlanToReview>>('feed.plan-review');
+/** What an answer has changed in files, by their paths, and still could take back. */
+export interface FilesOfAnswer {
+  /** Edits of the agent name them. */
+  own: string[];
+  /** They changed in the meantime, and nobody knows by whom. */
+  others: string[];
+  /** Taken back together with the answer. */
+  back: string[];
+}
+/** Files go back together with the chat. Without it, they stay when messages are taken back. */
+export const FilesGoBack = made.one<{
+  /** By the id of the answer, also of those that were taken back. */
+  of(chat: string): Readable<Record<string, FilesOfAnswer>>;
+  /** Before the chat goes back: everything after this message, or nothing and the reason. */
+  back(chat: string, message: string, others: boolean): Promise<unknown>;
+  /** After the chat has its messages again. */
+  forth(chat: string): Promise<unknown>;
+}>('feed.files-go-back');
 export const RunInChat = made.one<(chat: string | null, commands: string) => Promise<void>>('feed.run');
 export const Shell = known<Runs, Entry<Runs> | null>(open.Shell);
 export const Log = known<Adds<typeof open.Log>, Entry<Adds<typeof open.Log>> | null>(open.Log);

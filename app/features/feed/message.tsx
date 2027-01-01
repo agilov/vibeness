@@ -29,6 +29,7 @@ export interface MessageProps {
   onOpenSubagent(id: string): void;
   onFork: ActionsProps['onFork'];
   onEdit: ActionsProps['onEdit'];
+  filesAfter: ActionsProps['filesAfter'];
 }
 
 /** What is said stays apart; thoughts and tools between are one line. */
@@ -68,7 +69,7 @@ function ChipView({ chip, isOpen, onToggle, addressOf, onOpenPicture }: { chip: 
   );
 }
 
-function UserMessage({ message, waits, onFork, onEdit, addressOf, onOpenPicture }: MessageProps) {
+function UserMessage({ message, waits, onFork, onEdit, filesAfter, addressOf, onOpenPicture }: MessageProps) {
   /** A note whose text is shown. */
   const [open, setOpen] = useState<number | null>(null);
   const opened = open === null ? undefined : message.chips?.[open];
@@ -82,12 +83,12 @@ function UserMessage({ message, waits, onFork, onEdit, addressOf, onOpenPicture 
         })}
       </div>
       {opened?.kind === 'note' && <pre className="feed-note-text">{opened.text}</pre>}
-      {!waits && <MessageActions message={message} onFork={onFork} onEdit={onEdit} />}
+      {!waits && <MessageActions message={message} onFork={onFork} onEdit={onEdit} filesAfter={filesAfter} />}
     </article>
   );
 }
 
-function AgentMessage({ message, view, going, asks, looks, onOpenSubagent, onFork, onEdit }: MessageProps) {
+function AgentMessage({ message, view, going, asks, looks, onOpenSubagent, onFork, onEdit, filesAfter }: MessageProps) {
   const groups = inGroups(message.parts, view === 'thoughts');
   return (
     <article className="dt-msg dt-msg-assistant" data-message={message.id} data-role="agent">
@@ -107,7 +108,7 @@ function AgentMessage({ message, view, going, asks, looks, onOpenSubagent, onFor
         {message.error && <div role="alert" className="dt-error-banner" data-kind={limitOf(message.error)}>{message.error}</div>}
         {going && groups.length === 0 && !message.plan && <Busy text="Thinking…" asks={asks} />}
       </div>
-      {!going && message.doneAt !== undefined && <MessageActions message={message} onFork={onFork} onEdit={onEdit} />}
+      {!going && message.doneAt !== undefined && <MessageActions message={message} onFork={onFork} onEdit={onEdit} filesAfter={filesAfter} />}
     </article>
   );
 }

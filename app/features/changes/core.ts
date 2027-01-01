@@ -5,7 +5,7 @@ import { text } from './git.ts';
 import { namedBy } from './named.ts';
 import { placeOf, Shadow, type Place, type Snapshot } from './repo.ts';
 import { Store } from './store.ts';
-import type { Changes, Shown } from './types.ts';
+import type { Changed, Changes, Shown } from './types.ts';
 import { change } from './undo.ts';
 
 /** Longer than that, looking at the files is not worth it. */
@@ -34,7 +34,7 @@ export default feature((v) => {
   };
   const going = new Map<string, Going>();
   /** Answers that are done and are being compared. */
-  let finishing = 0;
+  const finishing = new Set<Promise<void>>();
   /** From then on, the files belong to the next one. Git may still be looking. */
   let isOver = false;
   v.onStop(() => void (isOver = true));
@@ -65,7 +65,7 @@ export default feature((v) => {
   const answers = ({ messages }: Chat) => messages.filter((m) => m.role === 'agent' && m.doneAt !== undefined);
 
   // Nobody needs to know what cannot be shown.
-  const shown = (chat: string): Shown => Object.fromEntries(Object.entries(store.all(chat)).map(([id, { files, ran, undone }]) => [id, { ran, undone, files: files.map(({ before: _, after: __, private: ___, ...file }) => file) }]));
+  const shown = (chat: string): Shown => Object.fromEntries(Object.entries(store.all(chat)).map(([id, { files, ran, undone, back }]) => [id, { ran, undone, ...(back && { back }), files: files.map(({ before: _, after: __, private: ___, ...file }) => file) }]));
   const tell = (chat: string) => {
     const all = followers.get(chat);
     if (!all?.size) return;
@@ -137,11 +137,11 @@ export default feature((v) => {
       going.set(id, next);
     } else going.delete(id);
     void keepGoing();
-    finishing++;
-    void Promise.all([one.before, after])
+    const work: Promise<void> = Promise.all([one.before, after])
       .then(([a, b]) => finish(chat, all.at(-1)!.id, one, a, b))
       .catch((error) => console.error('Changes of an answer:', error))
-      .finally(() => finishing--);
+      .finally(() => void finishing.delete(work));
+    finishing.add(work);
   };
   const look = () => {
     // One that was removed in this very moment has nothing to be shown any more.
@@ -162,7 +162,7 @@ export default feature((v) => {
     for (const chat of store.tidy()) tell(chat);
     for (const name of existsSync(reposIn) ? readdirSync(reposIn) : []) {
       // What they have seen is needed until the end.
-      if (going.size > 0 || finishing > 0 || isOver) return;
+      if (going.size > 0 || finishing.size > 0 || isOver) return;
       const at = path.join(reposIn, name);
       const root = existsSync(path.join(at, 'root')) ? readFileSync(path.join(at, 'root'), 'utf8') : '';
       const index = statSync(path.join(at, 'index'), { throwIfNoEntry: false });
@@ -207,11 +207,16 @@ export default feature((v) => {
     return [...mode, ...(start === -1 ? [] : [said.slice(start + 1).trimEnd()])].join('\n') || 'The file is empty.';
   });
   let turn: Promise<unknown> = Promise.resolve();
+  // One after the other: two clicks would both begin with the same files.
+  const inTurn = <T,>(work: () => Promise<T>): Promise<T> => {
+    const next = turn.then(work);
+    turn = next.catch(() => {});
+    return next;
+  };
   /** `also`: files that no edit of the agent names, and the user wants to have taken back with the others. */
   v.action('toggle', async ({ chat, answer, also = [] }: { chat: string; answer: string; also?: string[] }, client) => {
     await find(client, chat, answer, 'write');
-    // One after the other: two clicks would both begin with the same files.
-    const work = turn.then(async () => {
+    return inTurn(async () => {
       // It would count as something that the agent has done.
       if (works(await v.chats.read(chat))) throw new Error('The agent is at work. Wait until it is done');
       const changes = await find(client, chat, answer, 'write');
@@ -219,11 +224,75 @@ export default feature((v) => {
       const wanted = changes.files.filter((f) => !f.stays && (isRedo ? changes.undone.includes(f.path) : f.named || (Array.isArray(also) && also.includes(f.path))));
       if (wanted.length === 0) throw new Error('Choose what to take back');
       await change(changes.folder, wanted, isRedo, (blob) => store.bytes(chat, answer, blob));
-      store.write(chat, answer, { ...changes, undone: isRedo ? [] : wanted.map((f) => f.path) });
+      const { back: _, ...rest } = changes;
+      store.write(chat, answer, { ...rest, undone: isRedo ? [] : wanted.map((f) => f.path) });
       tell(chat);
     });
-    turn = work.catch(() => {});
-    return work;
+  });
+
+  /** Files of several answers, each as a step that builds on the one before. All of them or none. */
+  const walk = async (chat: string, steps: Array<{ answer: string; changes: Changes; files: Changed[] }>, isRedo: boolean) => {
+    const go = ({ answer, changes, files }: (typeof steps)[number], way: boolean) => change(changes.folder, files, way, (blob) => store.bytes(chat, answer, blob));
+    const done: typeof steps = [];
+    try {
+      for (const step of steps) {
+        await go(step, isRedo);
+        done.unshift(step);
+      }
+    } catch (error) {
+      for (const step of done) {
+        await go(step, !isRedo).catch((e: Error) => {
+          throw new Error(`It has stopped in the middle: ${(error as Error).message} And what was done could not be taken back: ${e.message}`);
+        });
+      }
+      throw error;
+    }
+  };
+  /** Before the chat goes back to this message: everything that the answers after it have changed. `others`: also what no edit of the agent names. */
+  v.action('back', async ({ chat, message, others }: { chat: string; message: string; others?: boolean }, client) => {
+    if (!(await v.chats.may(client, String(chat), 'write'))) throw new Error('There is no such chat');
+    return inTurn(async () => {
+      await Promise.all(finishing);
+      const now = await v.chats.read(chat);
+      if (works(now)) throw new Error('The agent is at work. Stop it first');
+      const at = now.messages.findIndex((m) => m.id === message);
+      if (at === -1) throw new Error('This message is not there any more');
+      const steps = now.messages.slice(at).flatMap(({ id: answer }) => {
+        const changes = store.read(chat, answer);
+        const files = changes?.files.filter((f) => !f.stays && !changes.undone.includes(f.path) && (f.named || others === true)) ?? [];
+        return changes && files.length > 0 ? [{ answer, changes, files }] : [];
+      });
+      await walk(chat, steps.toReversed(), false);
+      for (const { answer, changes, files } of steps) {
+        const back = files.map((f) => f.path);
+        store.write(chat, answer, { ...changes, undone: [...changes.undone, ...back], back });
+      }
+      tell(chat);
+    });
+  });
+  /** The messages are there again. If their files cannot be, each answer still has its Redo. */
+  v.action('forth', async ({ chat }: { chat: string }, client) => {
+    if (!(await v.chats.may(client, String(chat), 'write'))) throw new Error('There is no such chat');
+    return inTurn(async () => {
+      const now = await v.chats.read(chat);
+      if (works(now)) throw new Error('The agent is at work. Wait until it is done');
+      const steps = now.messages.flatMap(({ id: answer }) => {
+        const changes = store.read(chat, answer);
+        return changes?.back ? [{ answer, changes, files: changes.files.filter((f) => changes.back!.includes(f.path)) }] : [];
+      });
+      const settle = (isDone: boolean) => {
+        for (const { answer, changes } of steps) {
+          const { back, ...rest } = changes;
+          store.write(chat, answer, { ...rest, undone: isDone ? rest.undone.filter((f) => !back!.includes(f)) : rest.undone });
+        }
+        tell(chat);
+      };
+      await walk(chat, steps, true).catch((error) => {
+        settle(false);
+        throw error;
+      });
+      settle(true);
+    });
   });
   mkdirSync(reposIn, { recursive: true, mode: 0o700 });
 });

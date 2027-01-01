@@ -60,7 +60,8 @@ written down before it is done. That is how a window catches up after a lost con
 - **An agent hands work to another one** (feature `vibeness--delegate`, [DELEGATION.md](DELEGATION.md)). It is done in a chat that belongs to that of the one who asks (`aside` and
   `guest`), always in the mode in which the agent asks, so only one with `careful` can get work. On a host, `aside` is `away-` and the id of the chat at the computer of the user.
   Chats of a page cannot hand on anything.
-- **Going back** to a message ends the agent and begins a new session with what is left (`back`, format 3). Until something is said, `forth` undoes it. Files stay.
+- **Going back** to a message ends the agent and begins a new session with what is left (`back`, format 3). Until something is said, `forth` undoes it. The
+  base leaves files alone. The feature with the changes of answers takes them back first (`FilesGoBack`), from the last answer to the first; if one file cannot be, nothing has happened.
 - Pictures are files beside the journal, which only names them. Long texts of tools are cut at 20,000 characters.
 - **A chat at rest is not read.** An index has its line for the sidebar; the journal is read when somebody looks, searches or writes, and
   let go after five minutes. Whether the index is still right shows in the size and time of the journal.

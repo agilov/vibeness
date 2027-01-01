@@ -18,7 +18,8 @@ Since Dec 31, 2026:
 - **Code** in the colours of its language, in answers, diffs and files. A block is copied with one click; one of Markdown is shown as a preview, with its source one click away.
 - **Diagrams** (Mermaid), **formulas** and SVG pictures are drawn, with their source one click away. A block of HTML can be opened as a **small page** that works in the answer. Nothing of
   it loads or sends anything: diagrams are shown as pictures, and a page runs in a frame that knows nothing of the window and cannot leave.
-- **Below each message**: copy, *Fork from here*, *Go back to here and change it*, and its time.
+- **Below each message**: copy, *Fork from here*, *Go back to here and change it*, and its time. If answers after it have changed files, these can go back with the chat,
+  all of them or none, and *Undo* brings both. What changed in the meantime and no edit of the agent names stays, unless the user picks it, too.
 - **Files** that an answer names open beside the chat (feature `vibeness--files`): text, Markdown, HTML, PDF, pictures,
   folders. A name in the middle of a sentence is a link, too, once it is known that there is such a file. Text can be changed there and saved with `⌘S`; if the agent has written the
   file in the meantime, the user is asked first. The menu has add to the message, open in the
@@ -57,7 +58,6 @@ Since Dec 31, 2026:
 ## What is left
 
 - [ ] Two chats side by side, and a chat in a window of its own (C, A). What is on screen is one state per window (`v.app.chat`), so this begins there
-- [ ] Going back to a message together with the files (A). Today the files stay, and each answer has its own Undo
 
 What an agent has to offer differs, so whatever depends on it begins with a look at what comes through ACP
 from Claude Code, Codex and Antigravity. Where one cannot do it, the button is not there. All three can copy a conversation (`session/fork`): `bun test/real-fork.ts <agent>` in

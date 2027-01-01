@@ -86,3 +86,37 @@ test('what is kept is there for the next core, and goes with its chat', async ()
   expect((await changed(chat, answer)).undone).toEqual(['web/a.ts']);
   expect(textOf(chatOf(home, chat))).toBe('Wrote web/a.ts');
 });
+
+test('a chat goes back together with its files, all of them or none', async () => {
+  const { owner } = running;
+  const at = (file: string) => path.join(project, file);
+  const read = (file: string) => readFileSync(at(file), 'utf8');
+  const chat = await owner.call<string>('chats.create', { folder: project, title: 'x' });
+  const first = await ask(owner, chat, 'write web/a.ts two');
+  const second = await ask(owner, chat, 'write web/a.ts three', () => writeFileSync(at('mine.txt'), 'mine\n'));
+  const third = await ask(owner, chat, 'write b.ts new');
+  for (const answer of [first, second, third]) await changed(chat, answer);
+  const message = chatOf(home, chat).messages[2]!.id;
+  const back = (others = false) => owner.call('changes.back', { chat, message, others });
+
+  // The last one could go, and the one before cannot.
+  const three = read('web/a.ts');
+  writeFileSync(at('web/a.ts'), 'of the user\n');
+  await expect(back()).rejects.toThrow('web/a.ts: it was changed in the same places since');
+  expect([read('web/a.ts'), read('b.ts').length > 0, (await changed(chat, third)).undone]).toEqual(['of the user\n', true, []]);
+  writeFileSync(at('web/a.ts'), three);
+
+  await back();
+  await owner.call('chats.back', { chat, message });
+  expect([read('web/a.ts').trim(), readdirSync(project).includes('b.ts'), read('mine.txt')]).toEqual(['two', false, 'mine\n']);
+  await owner.call('chats.forth', { chat });
+  await owner.call('changes.forth', { chat });
+  expect([read('web/a.ts'), read('b.ts').trim(), (await changed(chat, second)).undone]).toEqual([three, 'new', []]);
+  // Nothing waits any more that could come again.
+  await owner.call('changes.forth', { chat });
+
+  await back(true);
+  expect(readdirSync(project).includes('mine.txt')).toBe(false);
+  await owner.call('changes.forth', { chat });
+  expect(read('mine.txt')).toBe('mine\n');
+});

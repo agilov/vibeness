@@ -27,8 +27,10 @@ export interface Changes {
   ran: boolean;
   /** Taken back at the moment. Only these can be brought back. */
   undone: string[];
+  /** Of these, what was taken back because the chat has gone back to before this answer. It comes again with the answer. */
+  back?: string[];
 }
 
 /** Of one chat, by the id of the answer, as a window gets it. */
 export type ShownFile = Omit<Changed, 'before' | 'after' | 'private'>;
-export type Shown = Record<string, Pick<Changes, 'ran' | 'undone'> & { files: ShownFile[] }>;
+export type Shown = Record<string, Pick<Changes, 'ran' | 'undone' | 'back'> & { files: ShownFile[] }>;
