@@ -637,8 +637,8 @@ the SDK kept a variable of its own, so a feature did not notice changes in anoth
 
 ## Not solved
 
-- **The proxy of Web DevTools under Bun on Linux:** after a browser has closed, the next page sometimes never finishes loading (seen in CI, Dec 29, 2026; one test
-  is left out there for it). On a Mac and under Node it has not been seen.
+- **The proxy of Web DevTools under Bun on Linux:** in CI, a page sometimes never finished loading after a browser had closed (Dec 29, 2026). On Jan 1, 2027 it did not happen in
+  259 visits in a container (arm64, with two processors and with one), so the test is on again. On x64 it was not tried.
 - **Sharing features:** the hub is a proposal, see [HUB.md](HUB.md). What the API needed for it is done.
 - **In the page:** nothing is seen of what is inside its frames and closed shadow roots. If a framework removes an open modal dialog without closing it, the panel in it
   loads again; what was typed stays.

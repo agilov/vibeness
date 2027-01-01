@@ -3,8 +3,6 @@
 ## Next
 
 - Dictation: record sound where nothing writes it down.
-- Web DevTools: the proxy under Bun on Linux,
-  see "Not solved" in [docs/FEATURES.md](docs/FEATURES.md).
 - The application: a certificate of Apple, Intel Macs, Windows and Linux, see [docs/RELEASE.md](docs/RELEASE.md).
 
 ---
