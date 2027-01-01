@@ -46,6 +46,8 @@ export default feature((v) => {
 
   /** How wide all chats are together. */
   const stage = cell(Infinity);
+  /** Where they begin. The sidebar may be wider than it was made, as the buttons of the window need their room. */
+  const stageFrom = cell(0);
   const isSplit = derived(() => panes.all.get().length > 1 && stage.get() >= LEAST_TWO);
   /** The part of the first one. */
   const split = v.kept('split', 0.5);
@@ -202,6 +204,7 @@ export default feature((v) => {
     const isTwo = useLive(isSplit);
     const part = useLive(split);
     const wide = useLive(stage);
+    const begin = useLive(stageFrom);
     const main = useRef<HTMLDivElement>(null);
     const [from, setFrom] = useState(0);
     // What is at the left of it has the width it needs, and each title stands above its chat all the same.
@@ -224,7 +227,7 @@ export default feature((v) => {
           </div>
         </div>
         <div ref={main} className="desk-top-main" data-split={isTwo} inert={isCovered} data-tauri-drag-region>
-          {isTwo && all.map((pane, i) => <PaneTitle key={pane.id} pane={pane} width={i === 0 ? Math.max(90, side + part * wide - from) : undefined} />)}
+          {isTwo && all.map((pane, i) => <PaneTitle key={pane.id} pane={pane} width={i === 0 ? Math.max(90, begin + part * wide - from) : undefined} />)}
           {hasTitle && !isTwo && <span className="desk-title" data-tauri-drag-region>{title}</span>}
           {hasTitle && !isTwo && <OfTitle pane={v.app.pane} />}
           {safe && <em role="status">Safe mode: your features do not run</em>}
@@ -328,7 +331,10 @@ export default feature((v) => {
     const wide = useLive(stage);
     const at = useRef<HTMLDivElement>(null);
     useEffect(() => {
-      const observer = new ResizeObserver(() => stage.set(at.current!.offsetWidth));
+      const observer = new ResizeObserver(() => {
+        stage.set(at.current!.offsetWidth);
+        stageFrom.set(at.current!.getBoundingClientRect().left - edges().left);
+      });
       observer.observe(at.current!);
       return () => observer.disconnect();
     }, []);

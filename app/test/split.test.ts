@@ -106,6 +106,15 @@ for (const [name, kind] of [['webkit', webkit], ['chromium', chromium]] as const
       return Math.abs(title.x + title.width - below.x) < 2;
     };
     await until('the title', isAbove);
+    // As the shell says it where its buttons are over the page, which makes the sidebar wider.
+    const controls = (left: string | null) => page.evaluate((px) => {
+      const root = document.documentElement;
+      if (px) root.style.setProperty('--window-controls-inset-left', px), (root.dataset.windowControls = 'left');
+      else delete root.dataset.windowControls;
+    }, left);
+    await controls('120px');
+    await until('the title', isAbove);
+    await controls(null);
     await page.keyboard.press('ControlOrMeta+b');
     await until('the title', isAbove);
     await shot('folded');
