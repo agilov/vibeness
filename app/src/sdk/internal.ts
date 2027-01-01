@@ -5,7 +5,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import type { BroughtChat } from '../base/bring.ts';
-import type { Chat, ChatSummary, Origin } from '../base/chat.ts';
+import type { Chat, ChatSummary, Option, Origin } from '../base/chat.ts';
 import type { Client } from '../base/clients.ts';
 import type { FeatureInfo } from '../base/features.ts';
 import type { Profile } from '../base/profiles.ts';
@@ -16,10 +16,13 @@ import { asRoot, FINDS, quoted, readTarget, ssh, type Target } from '../hosts/ss
 import type { Cell, Readable } from '../kernel/cell.ts';
 import { point as made, type Entry, type Opinion, type Point, type Verdict } from '../kernel/point.ts';
 import type { Offer, Releases } from '../program/messages.ts';
+import type { ModelFacts, Offered } from './facts.ts';
 import * as open from './core.ts';
 
 export { ENDED_WITH_US } from '../base/chat.ts';
 export * from './core.ts';
+export { inWords, type ModelFacts, type Offered } from './facts.ts';
+export { modelsOf, usualOf } from './models.ts';
 export { AWAY, hostOf, idAt, idThere } from '../hosts/ids.ts';
 export { EMPTY as NO_CHAT, replay, statusOf, wordsOf } from '../base/chat.ts';
 export { keptFor } from '../kernel/fresh.ts';
@@ -75,6 +78,8 @@ export interface CoreApi extends Omit<open.CoreApi, 'chats' | 'profiles' | 'acti
     may(client: Client, id: string, what: 'read' | 'write'): Promise<boolean>;
     /** Also those of the remote hosts, with the host in front of their ids. Nothing else here knows them. */
     everywhere: Readable<ChatSummary[]>;
+    /** Chooses for a chat, such as another model. */
+    configure(id: string, option: string, value: string): void;
     /** `from`: it is for somebody else, and its agent is limited. */
     create(chat: Parameters<open.CoreApi['chats']['create']>[0] & { from?: Origin; /** It answers the agent of this chat, and is in no list. */ guestOf?: string }): Promise<string>;
     /**
@@ -86,7 +91,7 @@ export interface CoreApi extends Omit<open.CoreApi, 'chats' | 'profiles' | 'acti
   /** For a feature with `"hosts": "both"`. */
   hosts: {
     /** The other computers of the user. */
-    list: Readable<Array<{ id: string; name: string; profiles: string[]; isOnline: boolean }>>;
+    list: Readable<Array<{ id: string; name: string; note: string; profiles: string[]; isOnline: boolean }>>;
     /** Asks this feature on every remote host that is there. Whatever they say is of another computer: look at it before you use it. */
     ask(action: string, args: unknown, profile: string): Promise<Array<{ host: string; value: unknown }>>;
     /** Asks this feature on one of them, and fails if it does. The same holds for what it says. */
@@ -100,6 +105,8 @@ export interface CoreApi extends Omit<open.CoreApi, 'chats' | 'profiles' | 'acti
     read(profile: string, name: string): Promise<string>;
     set(profile: string, name: string, value: string): Promise<void>;
   } | null;
+  /** What can be chosen of an agent in a profile, as it has said the last time. Nothing if it was never used there. */
+  offered(profile: string, agent: string): Option[];
   profiles: {
     list: Readable<Profile[]>;
     /** What a feature with an agent is asked with (`AgentKind`), without secrets. `id`: the login of a chat (`loginId`), and not the main one. */
@@ -185,6 +192,9 @@ type Context = (chat: Chat, message: string, info: open.PromptInfo) => open.Mayb
 export const PromptContext = known<Context, Array<Entry<Context>>>(open.PromptContext);
 type About = (chat: ChatSummary) => Opinion | Promise<Opinion>;
 export const CanRemoveChat = known<About, (chat: ChatSummary) => Promise<Verdict>>(open.CanRemoveChat);
+
+/** What is known of models, in the order of the question. Null for one that nobody knows. */
+export const FactsOfModels = made.one<(models: Offered[]) => Promise<Array<ModelFacts | null>>>('models.facts');
 
 type Source = (query: string, profile: string) => open.MaybePromise<open.Found[]>;
 

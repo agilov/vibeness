@@ -23,6 +23,8 @@ import { lineOf } from './wire.ts';
 interface Kept {
   id: string;
   name: string;
+  /** What it is for, in the words of the user. Agents that hand on work read it. */
+  note?: string;
   /** The profiles of this computer that see it. */
   profiles: string[];
   address: Address;
@@ -34,6 +36,7 @@ interface Kept {
 export interface HostInfo extends LinkState {
   id: string;
   name: string;
+  note: string;
   profiles: string[];
   way: 'direct' | 'relay';
   /** Its own address, or that of the relay. */
@@ -140,9 +143,9 @@ export class Hosts {
 
   private show(): void {
     this.list.set(
-      this.kept.flatMap(({ id, name, profiles, address }) => {
+      this.kept.flatMap(({ id, name, note = '', profiles, address }) => {
         const link = this.links.get(id);
-        return link ? [{ id, name, profiles, way: address.mode, url: address.url, ...link.now }] : [];
+        return link ? [{ id, name, note, profiles, way: address.mode, url: address.url, ...link.now }] : [];
       }),
     );
   }
@@ -318,6 +321,12 @@ export class Hosts {
     this.find(id);
     if (!line(name)) throw new Error('The host needs a name');
     this.change(id, { name: line(name) });
+  }
+
+  /** Nothing takes the note away. */
+  describe(id: string, note: string): void {
+    this.find(id);
+    this.change(id, { note: note.replace(/\s+/g, ' ').trim().slice(0, 300) || undefined });
   }
 
   /** In which profiles its chats are seen. */

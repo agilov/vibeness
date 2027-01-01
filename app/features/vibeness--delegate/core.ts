@@ -1,7 +1,7 @@
 import { existsSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { AgentKind, AgentTool, AWAY, ENDED_WITH_US, feature, hostOf, idAt, idThere, PromptContext, type Chat, type ChatSummary, type Client } from '@vibeness/sdk/internal';
-import { machine } from './machine.ts';
+import { AgentKind, AgentTool, AWAY, ENDED_WITH_US, FactsOfModels, feature, hostOf, idAt, idThere, inWords, modelsOf, PromptContext, usualOf, type Chat, type ChatSummary, type Client, type Offered } from '@vibeness/sdk/internal';
+import { graphics, machine, room } from './machine.ts';
 import { rolesIn, type Role } from './roles.ts';
 
 /** Work that an agent has handed on. */
@@ -24,11 +24,15 @@ interface Agent {
   signedIn: boolean | null;
   /** What it says of its own plan. Null: nobody knows. */
   usage: string | null;
+  /** Those it has offered the last time. The first is the one it takes by itself. */
+  models: Offered[];
 }
-type Installed = Omit<Agent, 'signedIn' | 'usage'>;
+type Installed = Omit<Agent, 'signedIn' | 'usage' | 'models'>;
 /** A computer with agents, in its own words. */
 interface About {
   system: string;
+  /** What is left on its disk. */
+  free: string | null;
   programs: string[];
   /** Where chats begin there, and where some were lately. */
   folders: string[];
@@ -41,6 +45,8 @@ interface Work {
   prompt: string;
   /** Who the other agent is to be, in the words of the user. */
   role?: string;
+  /** By its id, one of those that the agent offers. */
+  model?: string;
   mayChange: boolean;
 }
 
@@ -51,6 +57,7 @@ const MOST_AT_ONCE = 3;
 const FRESH_MS = 5 * 60_000;
 
 const USAGE_MS = 6_000;
+const MOST_MODELS = 20;
 
 /** A host that is there and does not answer must not hold up anything else. */
 const HOST_MS = 10_000;
@@ -121,16 +128,27 @@ export default feature((v) => {
     return Promise.race([asked, new Promise<null>((r) => setTimeout(() => r(null), USAGE_MS))]);
   };
   let own: ReturnType<typeof machine> | null = null;
+  const here = () => (own ??= machine());
+  /** Asked once, as nobody changes it while Vibeness runs. */
+  const withGraphics = graphics().catch(() => null).then((found) => void (found && (own = { ...here(), system: `${here().system}, ${found}` })));
+  /** As people know them, without the older ones of a series and without one for each effort. */
+  const modelsFor = (agent: string, profile: string): Offered[] => {
+    const option = v.offered(profile, agent).find((o) => o.kind === 'model');
+    const all = modelsOf(option).filter((m) => !m.isOld || m.variants.some((x) => x.id === option!.current));
+    const isNow = (m: (typeof all)[number]) => m.variants.some((x) => x.id === option!.current);
+    return all.toSorted((a, b) => Number(isNow(b)) - Number(isNow(a))).slice(0, MOST_MODELS).map((m) => ({ id: isNow(m) ? option!.current : usualOf(m), name: m.name, ...(m.about && { about: m.about }) }));
+  };
   const aboutHere = async (profile: string): Promise<About> => {
-    await look();
+    await Promise.all([look(), withGraphics]);
     const folder = v.profiles.list.get().find((p) => p.id === profile)?.folder;
     const lately = v.chats.list.get().filter((c) => c.profile === profile).map((c) => c.folder);
     return {
-      ...(own ??= machine()),
+      ...here(),
+      free: room(),
       folders: [...new Set([folder, ...lately])].filter((f): f is string => Boolean(f) && existsSync(f!)).slice(0, 6),
       agents: await Promise.all(there.map(async (a) => {
         const [signedIn, usage] = await Promise.all([isSignedIn(a, profile), usageOf(a, profile)]);
-        return { ...a, signedIn, usage };
+        return { ...a, signedIn, usage, models: modelsFor(a.key, profile) };
       })),
     };
   };
@@ -139,15 +157,25 @@ export default feature((v) => {
 
   /** Said with the next message, and by nobody else. */
   const toTell = new Map<string, string>();
-  const take = async (chat: string, profile: string, { agent, folder, title, prompt, ...how }: Work): Promise<string> => {
+  const take = async (chat: string, profile: string, { agent, folder, title, prompt, model, ...how }: Work): Promise<string> => {
     await look();
     if (!there.some((a) => a.key === agent)) throw new Error('This agent is not there, or cannot be told to ask before it does something');
     if (!path.isAbsolute(folder) || !statSync(folder, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`There is no folder ${folder}`);
-    const guest = await v.chats.create({ profile, folder, title: (title || prompt).replace(/\s+/g, ' ').slice(0, 60).trim(), agent, guestOf: chat });
+    const guest = await v.chats.create({ profile, folder, title: (title || prompt).replace(/\s+/g, ' ').slice(0, 60).trim(), agent, guestOf: chat, ...(model && { wants: { [optionOf(profile, agent, model)]: model } }) });
     await more(guest, { prompt, ...how });
     return guest;
   };
-  const more = async (guest: string, { prompt, ...how }: Pick<Work, 'prompt' | 'role' | 'mayChange'>) => {
+  /** The option of an agent with which this model is chosen. Another computer may name one that is not there. */
+  const optionOf = (profile: string, agent: string, model: string): string => {
+    const option = v.offered(profile, agent).find((o) => o.kind === 'model');
+    if (!option?.choices.some((c) => c.id === model)) throw new Error('This agent does not offer that model there');
+    return option.id;
+  };
+  const more = async (guest: string, { prompt, model, ...how }: Pick<Work, 'prompt' | 'role' | 'model' | 'mayChange'>) => {
+    if (model) {
+      const { profile, agent } = await v.chats.read(guest);
+      v.chats.configure(guest, optionOf(profile, agent ?? '', model), model);
+    }
     toTell.set(guest, rules(how));
     await v.chats.send(guest, prompt);
   };
@@ -167,7 +195,7 @@ export default feature((v) => {
     if (!taken.get().includes(id) || !v.chats.has(id)) throw new Error('There is no such work');
     return id;
   };
-  const howOf = ({ role, mayChange }: Partial<Work>) => ({ mayChange: mayChange === true, ...(typeof role === 'string' && role && { role }) });
+  const howOf = ({ role, model, mayChange }: Partial<Work>) => ({ mayChange: mayChange === true, ...(typeof model === 'string' && model && { model }), ...(typeof role === 'string' && role && { role }) });
   v.action('about', (_: unknown, client, profile) => (owner(client), aboutHere(profile)));
   v.action('take', async ({ chat, agent, folder, title, prompt, ...how }: Work & { chat: string }, client, profile) => {
     owner(client);
@@ -207,12 +235,13 @@ export default feature((v) => {
 
   /** Of the hosts, by host and profile. What they say is of another computer: only texts, and not too many. */
   const known = new Map<string, { at: number; about: About | null }>();
+  const readModels = (value: unknown): Offered[] => (Array.isArray(value) ? value.slice(0, MOST_MODELS).map((m) => ({ id: word(m?.id, 200), name: word(m?.name, 80), about: word(m?.about, 200) })).filter((m) => m.id && m.name) : []);
   const readAbout = (value: unknown): About | null => {
-    const { system, programs, folders, agents } = (value ?? {}) as Record<string, unknown>;
+    const { system, free, programs, folders, agents } = (value ?? {}) as Record<string, unknown>;
     if (typeof system !== 'string' || !Array.isArray(agents)) return null;
     return {
-      system: word(system, 100), programs: words(programs, 30), folders: words(folders, 400),
-      agents: agents.slice(0, 20).map((a) => ({ key: word(a?.key, 100), feature: word(a?.feature, 80), title: word(a?.title, 60), signedIn: typeof a?.signedIn === 'boolean' ? a.signedIn : null, usage: word(a?.usage, 400) || null })).filter((a) => a.key && a.title),
+      system: word(system, 200), free: word(free, 20) || null, programs: words(programs, 30), folders: words(folders, 400),
+      agents: agents.slice(0, 20).map((a) => ({ key: word(a?.key, 100), feature: word(a?.feature, 80), title: word(a?.title, 60), signedIn: typeof a?.signedIn === 'boolean' ? a.signedIn : null, usage: word(a?.usage, 400) || null, models: readModels(a?.models) })).filter((a) => a.key && a.title),
     };
   };
   const lookAt = async (host: string, profile: string): Promise<About | null> => {
@@ -255,6 +284,7 @@ export default feature((v) => {
   };
 
   const strengths = (profile: string, of: string) => String(v.settings(profile).get()[of] ?? '').trim();
+  const noteHere = (profile: string) => (strengths(profile, 'here') ? `; the user says: ${strengths(profile, 'here')}` : '');
   const others = (profile: string) => strengths(profile, 'other');
   const nameOf = (agent: Installed, chat: Chat) => `${agent.title}${agent.key === chat.agent ? ' (like you)' : ''}`;
   const goodAt = (agents: Array<Installed>, chat: Chat) => {
@@ -264,16 +294,16 @@ export default feature((v) => {
 
   /** Short, because it stands in every chat. */
   const summary = (chat: Chat): string => {
-    const hosts = hostsOf(chat.profile).flatMap(({ id, name, isOnline: on }) => {
+    const hosts = hostsOf(chat.profile).flatMap(({ id, name, note, isOnline: on }) => {
       const about = known.get(`${id} ${chat.profile}`)?.about;
-      return on && about && about.agents.length > 0 ? [{ name, about }] : [];
+      return on && about && about.agents.length > 0 ? [{ name, note, about }] : [];
     });
     const lines = [
       'Hands work to another agent of the user and brings you what came of it: a question, a second opinion, looking through much text or code, a check, something that you cannot do yourself such as making a picture or hearing audio, or a build and tests on another system.',
       'Who is good at what:',
       ...goodAt([...there, ...hosts.flatMap((h) => h.about.agents)], chat),
-      `Where: this computer (${(own ??= machine()).system}): ${there.map((a) => a.title).join(', ') || 'none'}.`,
-      ...hosts.map(({ name, about }) => `Host “${name}” (${about.system}): ${about.agents.map((a) => a.title).join(', ')}.`),
+      `Where: this computer (${here().system}${noteHere(chat.profile)}): ${there.map((a) => a.title).join(', ') || 'none'}.`,
+      ...hosts.map(({ name, note, about }) => `Host “${name}” (${about.system}${note && `; the user says: ${note}`}): ${about.agents.map((a) => a.title).join(', ')}.`),
       'Use it when the user asks for it, or when it is worth the time and the limit of the other agent. Do small things, decisions and what needs this conversation yourself. The other agent knows nothing of this conversation. It keeps what you have handed to it before in this chat. Check what matters in its answer. The user sees everything, and is asked before it runs or changes something. It is like a subagent of your own, by another maker or on another computer: what one of yours can do as well, give to yours. vibeness--delegate_agents tells more: what is there right now, and what is left of the plan of each. Look there before larger work, and give it to one with enough left.',
     ];
     return lines.join('\n');
@@ -281,15 +311,20 @@ export default feature((v) => {
 
   const map = async (chat: Chat): Promise<string> => {
     const [here, ...far] = await Promise.all([aboutHere(chat.profile), ...hostsOf(chat.profile).map(async (h) => ({ ...h, about: h.isOnline ? await lookAt(h.id, chat.profile) : null }))]);
-    const agents = (all: Agent[]) => all.map((a) => `\n- ${nameOf(a, chat)}${a.signedIn === false ? ' (nobody is signed in)' : ''}${a.usage ? `. Its plan: ${a.usage}` : ''}`).join('') || 'none that can be used';
-    const place = ({ system, programs }: About) => `System: ${system}\nPrograms: ${programs.join(', ') || 'none of the usual ones'}`;
+    const offers = [here, ...far.map((h) => h.about)].flatMap((about) => about?.agents ?? []).flatMap((a) => a.models);
+    const facts = (await v.read(FactsOfModels).get()?.value(offers).catch(() => null)) ?? [];
+    const factsOf = new Map(offers.flatMap((model, i) => (facts[i] ? [[model, inWords(facts[i])] as const] : [])));
+    const models = (all: Offered[]) => (all.length === 0 ? '' : `\n  Models: ${all.map((m, i) => [`${m.name}${i === 0 ? ' (the usual one)' : ''}`, factsOf.get(m)].filter(Boolean).join(': ')).join('; ')}`);
+    const agents = (all: Agent[]) => all.map((a) => `\n- ${nameOf(a, chat)}${a.signedIn === false ? ' (nobody is signed in)' : ''}${a.usage ? `. Its plan: ${a.usage}` : ''}${models(a.models)}`).join('') || 'none that can be used';
+    const place = ({ system, free, programs }: About, note: string) => `${note ? `The user says: ${note}\n` : ''}System: ${system}${free ? `, ${free} free on the disk` : ''}\nPrograms: ${programs.join(', ') || 'none of the usual ones'}`;
     const roles = rolesOf(chat);
     const short = (about: string) => (about.length > 110 ? `${about.slice(0, 109)}…` : about);
     return [
       'Good at:', ...goodAt([...here.agents, ...far.flatMap((h) => h.about?.agents ?? [])], chat),
-      `\nThis computer\n${place(here)}\nAgents: ${agents(here.agents)}\nThey work in your folder, ${chat.folder}, and see your files as they are.`,
-      ...far.map(({ name, isOnline: on, about }) => `\nHost “${name}”\n${!on ? 'Not connected right now.' : !about ? 'Connected, but its Vibeness knows nothing of delegation yet.' : `${place(about)}\nAgents: ${agents(about.agents)}\nIt has files of its own and not yours: say how to get what is needed, such as a branch to fetch. Folders: ${about.folders.join(', ') || 'none is known'}`}`),
+      `\nThis computer\n${place(here, strengths(chat.profile, 'here'))}\nAgents: ${agents(here.agents)}\nThey work in your folder, ${chat.folder}, and see your files as they are.`,
+      ...far.map(({ name, note, isOnline: on, about }) => `\nHost “${name}”\n${!on ? 'Not connected right now.' : !about ? 'Connected, but its Vibeness knows nothing of delegation yet.' : `${place(about, note)}\nAgents: ${agents(about.agents)}\nIt has files of its own and not yours: say how to get what is needed, such as a branch to fetch. Folders: ${about.folders.join(', ') || 'none is known'}`}`),
       ...(roles.length > 0 ? [`\nRoles that the user has described, for any of them ("role"):\n${roles.map((role) => `- ${role.name}${role.about ? `: ${short(role.about)}` : ''}`).join('\n')}`] : []),
+      ...(factsOf.size > 0 ? ['\nPrices are for a million tokens over the API. On a plan they only tell how much of it a model uses, next to another one. What is said of a model holds for the model, and its agent may pass on less, such as no sound. What is not said is not known.'] : []),
       `\nLeft for this message of the user: ${Math.max(0, mostOf(chat) - (counts.get()[chat.id] ?? 0))}. At most ${MOST_AT_ONCE} at once.`,
     ].join('\n');
   };
@@ -370,6 +405,14 @@ export default feature((v) => {
     if (!found) throw new Error(`There is no agent “${String(asked ?? '')}” ${all.length > 0 ? `there. There are: ${all.map((a) => a.title).join(', ')}` : 'there, and no other'}`);
     return found;
   };
+  const modelOf = (asked: unknown, agent: Installed, host: string | null, chat: Chat): string | undefined => {
+    const name = String(asked ?? '').trim().toLowerCase();
+    if (!name) return undefined;
+    const all = host === null ? modelsFor(agent.key, chat.profile) : (known.get(`${host} ${chat.profile}`)?.about?.agents.find((a) => a.key === agent.key)?.models ?? []);
+    const found = all.find((m) => m.name.toLowerCase() === name || m.id.toLowerCase() === name);
+    if (!found) throw new Error(all.length > 0 ? `${agent.title} has no model “${String(asked)}” there. It has: ${all.map((m) => m.name).join(', ')}` : `It is not known which models ${agent.title} has there, as it was not used there yet or nobody has looked since: vibeness--delegate_agents does. Leave out "model" otherwise`);
+    return found.id;
+  };
   const talkWith = (chat: Chat, agent: string, host: string | null, folder?: string) =>
     talks.get().findLast((t) => t.chat === chat.id && t.agent === agent && hostOf(t.guest) === host && (folder === undefined || t.folder === folder) && summaryOf(t.guest)?.aside === chat.id);
   const agentsAt = async (host: string | null, chat: Chat) => (host === null ? there : ((known.get(`${host} ${chat.profile}`)?.about ?? (await lookAt(host, chat.profile)))?.agents ?? []));
@@ -398,6 +441,7 @@ export default feature((v) => {
       agent: AGENT,
       prompt: { type: 'string', description: 'The whole work: the goal, where to look, what you know already, how long and in which form the answer should be, and how to tell that it is done. No secrets and nothing private' },
       description: { type: 'string', description: 'The work in three to five words' },
+      model: { type: 'string', description: 'One of its models, by the name that vibeness--delegate_agents lists. Without it, the usual one, which is right for most work' },
       role: { type: 'string', description: 'One of the roles that the user has described, such as those in .claude/agents and .codex/agents. The other agent gets its text' },
       host: HOST,
       folder: { type: 'string', description: 'Only with a host: the folder there, as a whole path. Without it, where chats begin there' },
@@ -410,10 +454,12 @@ export default feature((v) => {
       const prompt = String(args.prompt ?? '').trim();
       if (!prompt) throw new Error('Say what is to be done in "prompt"');
       const role = roleOf(args.role, chat);
-      const how = { mayChange: args.may_change === true, ...(role && { role: `${role.name}\n${role.prompt}` }) };
+      let how: Pick<Work, 'mayChange' | 'role' | 'model'> = { mayChange: args.may_change === true, ...(role && { role: `${role.name}\n${role.prompt}` }) };
       const host = hostOfName(args.host, chat);
       const agent = agentOf(args.agent, await agentsAt(host, chat));
+      const model = modelOf(args.model, agent, host, chat);
       const folder = host === null ? chat.folder : String(args.folder ?? '').trim() || known.get(`${host} ${chat.profile}`)?.about?.folders[0] || '';
+      if (model) how = { ...how, model };
       if (!folder) throw new Error('Say in which folder of the host, in "folder"');
       const most = mostOf(chat);
       const count = counts.get()[chat.id] ?? 0;

@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { statusOf } from '../src/base/chat.ts';
-import { modelsOf } from '../features/choices/models.ts';
+import { modelsOf } from '../src/sdk/models.ts';
 import { AGENT, chatOf, drop, releases, Remote, startCore, temp, textOf, until, willPick } from './help.ts';
 
 const SHOTS = process.env.SHOTS;

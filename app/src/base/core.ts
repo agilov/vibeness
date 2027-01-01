@@ -803,6 +803,7 @@ export class Core {
             throw error;
           }),
         stop: async (chat) => chats.stop(chat),
+        configure: (chat, option, value) => chats.configure(chat, option, value),
         remove: (chat) => chats.remove(chat),
         bring: async (chat) => {
           this.profiles.get(chat.profile);
@@ -810,7 +811,7 @@ export class Core {
         },
       },
       hosts: {
-        list: followed(derived(() => (this.hosts?.list.get() ?? []).map(({ id: host, name, profiles, state }) => ({ id: host, name, profiles, isOnline: state === 'online' })))),
+        list: followed(derived(() => (this.hosts?.list.get() ?? []).map(({ id: host, name, note, profiles, state }) => ({ id: host, name, note, profiles, isOnline: state === 'online' })))),
         ask: async (action, args, profile) => (await this.hosts?.askAll(`${id}.${action}`, args, profile)) ?? [],
         tell: async (host, action, args, profile) => {
           if (!this.hosts) throw new Error('There are no hosts here');
@@ -818,6 +819,7 @@ export class Core {
         },
         setup: this.setup,
       },
+      offered: (profile, agent) => this.offerOf(profile, agent).options,
       vaults: this.vaults && {
         of: (profile) => this.vaults!.of(profile),
         read: (profile, name) => this.vaults!.read(this.vaults!.of(profile).id, name),
@@ -1178,6 +1180,7 @@ export class Core {
       this.share(null, 'base.hosts', { cell: hosts.list as Cell<any>, feature: null, onlyWindow: true, view: (value) => value });
       owner<{ link: string; name?: string }>('hosts.add', ({ link, name }, profile) => hosts.add(String(link), profile, name));
       owner<{ id: string; name: string }>('hosts.rename', ({ id, name }) => hosts.rename(id, name));
+      owner<{ id: string; note: string }>('hosts.note', ({ id, note }) => hosts.describe(id, String(note)));
       owner<{ id: string; profiles: string[] }>('hosts.assign', ({ id, profiles }) => hosts.assign(id, profiles));
       owner<{ id: string }>('hosts.retry', ({ id }) => hosts.retry(id));
       owner<{ id: string }>('hosts.remove', ({ id }) => hosts.remove(id));

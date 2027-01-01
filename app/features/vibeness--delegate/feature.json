@@ -9,6 +9,7 @@
     { "id": "codex", "name": "What Codex is good at", "type": "text", "default": "Long work in the terminal, tests, refactoring, a second look at code. Makes and sees pictures, searches the web. Hears no audio" },
     { "id": "antigravity", "name": "What Antigravity is good at", "type": "text", "default": "Reading very much at once. Understands pictures, audio and video, makes pictures, searches the web" },
     { "id": "other", "name": "What other agents are good at", "about": "Each with its name, such as “Pi: quick small edits; Goose: …”", "type": "text", "default": "" },
+    { "id": "here", "name": "What this computer is good for", "about": "Such as “long builds” or “everything with a GPU”. That of a remote host is under Settings, Remote hosts", "type": "text", "default": "" },
     { "id": "most", "name": "Most work handed on for one message of yours", "about": "Each uses the limit of the agent that gets it", "type": "number", "min": 1, "max": 50, "default": 8 }
   ]
 }

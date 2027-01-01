@@ -150,7 +150,11 @@ test('on a host: what is known of it, work there, more of it, and its end', asyn
     const answer = async (text: string) => (await say(text, id)).answer;
 
     const map = await until('the host in the map', async () => { const said = await answer('tool vibeness--delegate_agents {}'); return said.includes(project) && said; });
-    expect(map).toMatch(/This computer\nSystem: .+ cores, \d+ GB[\s\S]*Host “box”\nSystem: .+ cores, \d+ GB\nPrograms: .*[\s\S]*Agents: \n- Custom \(like you\)/);
+    expect(map).toMatch(/This computer\nSystem: .+ cores, \d+ GB[\s\S]*Host “box”\nSystem: .+ cores, \d+ GB.*\nPrograms: .*[\s\S]*Agents: \n- Custom \(like you\)/);
+    await owner.call('hosts.note', { id: host, note: '  the one with\nthe GPU ' });
+    const noted = await answer('tool vibeness--delegate_agents {}');
+    expect(noted).toMatch(/Host “box”\nThe user says: the one with the GPU\nSystem: [\s\S]*free on the disk/);
+    expect(await answer('about vibeness--delegate_start')).toContain('the user says: the one with the GPU');
     // The window asks the feature of an agent where its chat is.
     const usage = await fetch(`${running.url}/call`, { method: 'POST', headers: { 'x-token': 'owner' }, body: JSON.stringify({ action: 'antigravity.usage', args: { chat: 'x' }, host }) }).then((r) => r.json());
     expect((usage as any).result?.[0]?.name).toBe('Gemini Models');
@@ -164,6 +168,11 @@ test('on a host: what is known of it, work there, more of it, and its end', asyn
     expect(await there()).toHaveLength(1);
     expect(guest!.isGuest && guest!.id.startsWith(`${host}~`)).toBe(true);
     expect(await answer(start('settings'))).toContain(' ask');
+    // Which models there are is known once it was used there, and somebody has looked.
+    expect(await answer(start('x', { model: 'BIG' }))).toContain('It is not known which models');
+    expect(await answer('tool vibeness--delegate_agents {}')).toMatch(/Host “box”[\s\S]*- Custom \(like you\)\n {2}Models: SMALL/);
+    expect(await answer(start('settings', { model: 'BIG' }))).toContain('big low ask');
+    expect(await answer(start('x', { model: 'huge' }))).toContain('has no model “huge” there');
     expect(await answer(start('x', { folder: '/nowhere' }))).toContain('There is no folder /nowhere');
     expect(await answer(start('x', { host: 'moon' }))).toContain('There are: box');
     // Later, and nobody has waited.

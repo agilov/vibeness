@@ -170,6 +170,14 @@ export default feature((v) => {
     return newer ? <p role="status" className="hosts-trouble">It runs version {version}, which is newer than this one. Update Vibeness on this computer.</p> : null;
   }
 
+  /** Agents that have work to give read it beside what is measured there. */
+  function Note({ host, onSave }: { host: HostInfo; onSave(note: string): void }) {
+    const [note, setNote] = useState(host.note);
+    useEffect(() => setNote(host.note), [host.note]);
+    const save = () => note.trim() !== host.note && onSave(note);
+    return <Input aria-label={`What ${host.name} is good for`} placeholder="What it is good for, such as “the one with the GPU”. Agents read this" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === 'Enter' && save()} />;
+  }
+
   function Host({ host }: { host: HostInfo }) {
     const profiles = useLive(v.profiles);
     const profile = useLive(v.app.profile);
@@ -197,6 +205,7 @@ export default feature((v) => {
           <Button size="icon" variant="ghost" aria-label={`Rename ${host.name}`} title="Rename" onClick={() => setName(host.name)}><Pencil size={13} /></Button>
           <Button size="icon" variant="ghost" aria-label={`Remove ${host.name}`} title="Remove" onClick={() => setAsks(true)}><Trash2 size={13} /></Button>
         </div>
+        <Note host={host} onSave={(note) => act('note', { note })} />
         {host.why && host.state !== 'online' && <p role="status" className="hosts-trouble">{host.why}.</p>}
         <Version host={host} />
         {host.update && 'error' in host.update && <Button size="sm" variant="outline" onClick={() => act('retry')}>Try again</Button>}

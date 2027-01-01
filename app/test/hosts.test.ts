@@ -818,7 +818,7 @@ test('a desktop from the very beginning still brings a server of today to a newe
   const file = pack(releaseOf('1.1.0', KEY));
   const head = file.subarray(0, file.indexOf('\n')).toString();
   expect((await device.ask({ release: 'part' }, Buffer.from('AAAA'))).error).toContain('No release was offered');
-  expect((await device.ask({ release: 'offer', head: pack(releaseOf('0.9.0', KEY)).subarray(0, 50_000).toString().split('\n')[0] })).error).toContain('not newer');
+  expect((await device.ask({ release: 'offer', head: pack(releaseOf('0.9.0', KEY)).toString('latin1').split('\n')[0] })).error).toContain('not newer');
   expect((await device.ask({ release: 'offer', head })).ok).toEqual({ need: true });
   for (let at = 0; at < file.length; at += 300_000) expect((await device.ask({ release: 'part' }, file.subarray(at, at + 300_000))).ok.had).toBe(Math.min(file.length, at + 300_000));
   void device.ask({ release: 'use' });

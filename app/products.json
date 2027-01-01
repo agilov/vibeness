@@ -1,5 +1,5 @@
 {
-  "desktop": ["desktop", "first", "sidebar", "feed", "composer", "changes", "voice", "choices", "profiles", "vibeness--vault", "import", "moves", "look", "manager", "search", "notes", "terminal", "vibeness--files", "vibeness--running", "vibeness--browser", "vibeness--pull-request", "vibeness--schedule", "vibeness--aside", "vibeness--delegate", "vibeness--notify", "hosts", "update", "claude", "codex", "antigravity", "agents"],
+  "desktop": ["desktop", "first", "sidebar", "feed", "composer", "changes", "voice", "choices", "profiles", "vibeness--vault", "import", "moves", "look", "manager", "search", "notes", "terminal", "vibeness--files", "vibeness--running", "vibeness--browser", "vibeness--pull-request", "vibeness--schedule", "vibeness--aside", "vibeness--delegate", "vibeness--models", "vibeness--notify", "hosts", "update", "claude", "codex", "antigravity", "agents"],
   "server": ["composer", "voice", "search", "terminal", "vibeness--files", "vibeness--running", "vibeness--pull-request", "vibeness--schedule", "vibeness--aside", "vibeness--delegate", "vibeness--vault", "claude", "codex", "antigravity", "agents"],
   "panel": ["panel", "deck", "feed", "composer", "changes", "voice", "choices", "page", "moves", "claude", "codex", "antigravity"]
 }

@@ -16,6 +16,7 @@ import type { HostInfo } from '../hosts/hosts.ts';
 import type { Cell, Readable } from '../kernel/cell.ts';
 import { point as made, type Choices, type Entry, type Point } from '../kernel/point.ts';
 import type { NewChip } from '../base/chats.ts';
+import type { ModelFacts, Offered } from './facts.ts';
 import type { Pane } from './pane.tsx';
 import * as trying from './preview.ts';
 import * as open from './window.tsx';
@@ -26,6 +27,8 @@ export { askedOf, type Asked, type Line } from '../base/asked.ts';
 export { hostOf } from '../hosts/ids.ts';
 export { CALLED, DRAWING_FAILED, Guard, OF, type Called, type DrawingFailed } from './draw.tsx';
 export { changeOf } from '../base/asked.ts';
+export { inWords, type ModelFacts, type Offered } from './facts.ts';
+export { modelsOf, tierOf, usualOf, type Model } from './models.ts';
 export { copyText } from './copy.ts';
 export { InPane, usePane, type Pane } from './pane.tsx';
 export { before, draftOfMessage, withChip } from './drafts.ts';
@@ -253,6 +256,8 @@ export interface FilesOfAnswer {
   /** Taken back together with the answer. */
   back: string[];
 }
+/** What is known of models beside what their agents say. Null for one that nobody knows. */
+export const FactsOfModels = made.one<(models: Offered[]) => Promise<Array<ModelFacts | null>>>('models.facts');
 /** Files go back together with the chat. Without it, they stay when messages are taken back. */
 export const FilesGoBack = made.one<{
   /** By the id of the answer, also of those that were taken back. */

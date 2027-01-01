@@ -93,6 +93,11 @@ test('a day with a remote host', async () => {
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   const card = page.getByRole('listitem', { name: 'box' });
   await card.getByText('Connected').waitFor();
+  // What it is for, as agents read it.
+  await card.getByLabel('What box is good for').fill('the one with the GPU');
+  await card.getByLabel('What box is good for').press('Enter');
+  await until('the note', async () => (await owner.states())['base.hosts'][0].note === 'the one with the GPU');
+  if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'hosts-note.png') });
   await page.keyboard.press('Escape');
 
   // Where the next chat starts, with a folder and files of there.
