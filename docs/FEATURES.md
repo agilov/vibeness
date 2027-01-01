@@ -79,6 +79,11 @@ written down before it is done. That is how a window catches up after a lost con
 **What was typed and not sent belongs to the window** (`v.app.draft`), for every chat and profile: the feature with the field may be
 replaced at any moment. Widths and the like a feature keeps with `v.kept`, under a name of its own.
 
+**The chats on screen are one value** (`app/src/window/panes.ts`): one or two places, and which one has the focus. `v.app.chat` is the chat of that one, as it always was, so features of
+the user need not know of two. Whoever sets it to the chat beside moves the focus there. What is drawn inside of a chat goes by its `chat` and by `usePane(v)` (its draft, its host, whether it has
+the focus) and not by `v.app`; a listener on the window does nothing in a pane without the focus. A window of its own is the same page with `?chat=`; the shell makes one when the page asks with
+`window.open` (`app/shell/src/main.rs`), and all of them go with the main window.
+
 **A right click on anything that a feature has put into the window offers to turn it off** (`features/desktop/off.tsx`), with an Undo. `All` marks what it draws with the id of the feature
 (`data-of-feature`), and whoever draws additions in another way, such as a list of buttons, does the same. What has a menu of its own keeps it, and so do fields, links and selected text.
 

@@ -5,8 +5,9 @@
 //! Chromium the page would read the same from `env(titlebar-area-*)`; WebKit has no such thing.
 
 use serde::Serialize;
+use std::collections::HashMap;
 use std::sync::Mutex;
-use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
+use tauri::{AppHandle, Manager, WebviewWindow};
 
 /// The buttons, in CSS pixels from the top left corner of the page.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -17,32 +18,33 @@ pub struct WindowControls {
     pub height: f64,
 }
 
-/// What the page was last told. None: no buttons over the page.
+/// What the page of each window was last told. None: no buttons over the page.
 #[derive(Default)]
-pub struct WindowControlsState(Mutex<Option<WindowControls>>);
+pub struct WindowControlsState(Mutex<HashMap<String, Option<WindowControls>>>);
 
-pub const EVENT: &str = "window-controls";
+/// A page that was loaded knows nothing yet.
+pub fn tell(window: &WebviewWindow) {
+    let now = window.state::<WindowControlsState>().0.lock().unwrap().get(window.label()).copied().flatten();
+    crate::show_controls(window, &serde_json::to_string(&now).unwrap_or("null".into()));
+}
 
-#[tauri::command]
-pub fn window_controls(state: tauri::State<'_, WindowControlsState>) -> Option<WindowControls> {
-    *state.0.lock().unwrap()
+pub fn forget(app: &AppHandle, label: &str) {
+    app.state::<WindowControlsState>().0.lock().unwrap().remove(label);
 }
 
 /// Measures the buttons again and tells the page if they are elsewhere now. On the main thread.
-pub fn update<R: Runtime>(window: &WebviewWindow<R>) {
+pub fn update(window: &WebviewWindow) {
     let now = measure(window);
-    let state = window.state::<WindowControlsState>();
-    let mut last = state.0.lock().unwrap();
-    if *last != now {
-        *last = now;
-        let _ = window.emit_to(window.label(), EVENT, now);
+    let before = window.state::<WindowControlsState>().0.lock().unwrap().insert(window.label().to_string(), now);
+    if before != Some(now) {
+        tell(window);
     }
 }
 
 /// From now on, each move of the buttons reaches the page. AppKit and Tauri move them without resizing
 /// the window: at its first drawing, on leaving full screen.
 #[cfg(target_os = "macos")]
-pub fn follow<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
+pub fn follow(app: &AppHandle, window: &WebviewWindow) {
     use block2::RcBlock;
     use objc2_app_kit::{NSViewFrameDidChangeNotification, NSWindowButton};
     use objc2_foundation::{NSNotification, NSNotificationCenter};
@@ -73,17 +75,17 @@ pub fn follow<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn follow<R: Runtime>(_app: &AppHandle<R>, _window: &WebviewWindow<R>) {}
+pub fn follow(_app: &AppHandle, _window: &WebviewWindow) {}
 
 #[cfg(target_os = "macos")]
-fn ns_window<R: Runtime>(window: &WebviewWindow<R>) -> Option<&objc2_app_kit::NSWindow> {
+fn ns_window(window: &WebviewWindow) -> Option<&objc2_app_kit::NSWindow> {
     let ptr = window.ns_window().ok()?;
     // Lives as long as the window, which outlives this call.
     unsafe { (ptr as *const objc2_app_kit::NSWindow).as_ref() }
 }
 
 #[cfg(target_os = "macos")]
-fn measure<R: Runtime>(window: &WebviewWindow<R>) -> Option<WindowControls> {
+fn measure(window: &WebviewWindow) -> Option<WindowControls> {
     use objc2_app_kit::{NSWindowButton, NSWindowStyleMask};
 
     let ns_window = ns_window(window)?;
@@ -110,6 +112,6 @@ fn measure<R: Runtime>(window: &WebviewWindow<R>) -> Option<WindowControls> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn measure<R: Runtime>(_window: &WebviewWindow<R>) -> Option<WindowControls> {
+fn measure(_window: &WebviewWindow) -> Option<WindowControls> {
     None
 }

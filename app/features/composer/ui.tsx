@@ -1,7 +1,7 @@
 import { Button } from '@vibeness/ui';
 import { ArrowUp, Paperclip, Pencil, Plus, SlashSquare, Square, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
-import { AboveComposer, AgentContext, AgentUsage, All, before, beginningOf, cell, CHIP, Composer, ComposerAction, ComposerCommand, ComposerFooter, ComposerMenu, ComposerPlace, draftOfMessage, feature, hostOf, isMac, isShortcut, keepInView, MentionSource, OF, RunInChat, SendMessage, Shell, shortcut, statusOf, useLive, usePopover, wordsOf, type AgentCommand, type Chat, type Draft, type Message, type NewChip } from '@vibeness/sdk/window/internal';
+import { AboveComposer, AgentContext, AgentUsage, All, before, beginningOf, cell, CHIP, Composer, ComposerAction, ComposerCommand, ComposerFooter, ComposerMenu, ComposerPlace, draftOfMessage, feature, hostOf, isMac, isShortcut, keepInView, MentionSource, OF, RunInChat, SendMessage, Shell, shortcut, statusOf, useLive, usePane, usePopover, wordsOf, type AgentCommand, type Chat, type Draft, type Message, type NewChip } from '@vibeness/sdk/window/internal';
 import { BeforeSend, Pasted } from '@vibeness/sdk/window/preview';
 import { Guess } from './context.tsx';
 import { Editor, type Word } from './editor.ts';
@@ -47,12 +47,11 @@ export default feature((v) => {
     const id = await v.base.call<string>('chats.create', { folder: v.app.folder.get(), title: beginningOf(title), ...(alsoIn.get().length > 0 && { folders: alsoIn.get() }), ...settings() });
     alsoIn.set([]);
     v.app.login.set(null);
-    if (v.app.chat.get() === null && v.app.profile.get() === profile) {
-      // What was typed in the meantime is for the chat that has just begun.
-      const typed = own.get();
+    if (v.app.profile.get() === profile && v.app.panes.all.get().some((p) => p.chat.get() === null)) {
+      // What was typed in the meantime is for the chat that has just begun. In this order, the field keeps it and its cursor.
+      v.app.draftOf(id).set(own.get());
+      v.app.panes.begun(id);
       own.set(NOTHING);
-      v.app.chat.set(id);
-      v.app.draft.set(typed);
     }
     return id;
   };
@@ -83,8 +82,8 @@ export default feature((v) => {
 
   // The answers may come from another computer, and only texts can be shown.
   const texts = (value: unknown) => (Array.isArray(value) ? value.filter((t): t is string => typeof t === 'string').slice(0, 500) : []);
-  const placeOf = (folder: string): Promise<Place> =>
-    v.call('branch', { folder }).then((said) => ({ branch: typeof said === 'string' ? said : null, gone: (said as { gone?: unknown } | null)?.gone === true }));
+  const placeOf = (folder: string, here: string | null): Promise<Place> =>
+    v.call('branch', { folder }, here).then((said) => ({ branch: typeof said === 'string' ? said : null, gone: (said as { gone?: unknown } | null)?.gone === true }));
   /** The folder may be deleted beside its chat, and nothing in the chat says so. */
   function useGoes(folder: string | null): number {
     const [times, setTimes] = useState(0);
@@ -93,7 +92,7 @@ export default feature((v) => {
       let was: unknown;
       const timer = setInterval(() => {
         if (document.hidden) return;
-        void v.call('there', { folder }).then((is) => is !== was && ((was = is), setTimes((n) => n + 1)), () => {});
+        void v.call('there', { folder }, null).then((is) => is !== was && ((was = is), setTimes((n) => n + 1)), () => {});
       }, 2_000);
       return () => clearInterval(timer);
     }, [folder]);
@@ -102,8 +101,8 @@ export default feature((v) => {
   /** A browser may show the page of a computer that is somewhere else, and there nobody would see its dialog. */
   const isApplication = '__TAURI_INTERNALS__' in globalThis;
   const pickFolder = (at: string) => v.base.call<string | null>('folders.pick', { at });
-  const listFolders = async (at: string): Promise<Listing> => {
-    const { folder, parent, folders } = await v.call<Listing>('folders', { at });
+  const listFolders = async (at: string, here: string | null): Promise<Listing> => {
+    const { folder, parent, folders } = await v.call<Listing>('folders', { at }, here);
     return { folder: String(folder), parent: parent && String(parent), folders: texts(folders) };
   };
 
@@ -129,10 +128,11 @@ export default feature((v) => {
   };
 
   function useCommands(chat: Chat | null): OwnCommand[] {
-    const agents = useLive(v.agents);
+    const pane = usePane(v);
+    const agents = useLive(pane.agents);
     const { agent } = useLive(v.app.start);
     // They are of this computer, and a host has none.
-    const here = useLive(v.app.here);
+    const here = useLive(pane.here);
     useLive(v.read(ComposerCommand));
     const theirs = chat && chat.commands.length > 0 ? chat.commands : ((agents.find((a) => a.id === (chat ? chat.agent : agent)) ?? agents[0])?.commands ?? []);
     // The same for every agent and at once. Some have one of their own, which would only be heard of after an answer.
@@ -145,7 +145,7 @@ export default feature((v) => {
     useEffect(() => {
       if (query === null) return;
       let late = false;
-      const timer = setTimeout(() => void v.call('files', { folder, others, query }).then((files) => late || setFound(texts(files)), () => late || setFound([])), 60);
+      const timer = setTimeout(() => void v.call('files', { folder, others, query }, here).then((files) => late || setFound(texts(files)), () => late || setFound([])), 60);
       return () => {
         late = true;
         clearTimeout(timer);
@@ -159,7 +159,7 @@ export default feature((v) => {
 
   /** After an answer that has failed: what may help. */
   function AfterError({ chat }: { chat: Chat }) {
-    const agents = useLive(v.agents);
+    const agents = useLive(usePane(v).agents);
     const commands = useCommands(chat);
     const [busy, setBusy] = useState(false);
     const error = statusOf(chat) === 'failed' ? chat.messages.at(-1)?.error : undefined;
@@ -257,6 +257,7 @@ export default feature((v) => {
   }
 
   function PlusMenu({ onFiles, onCommands }: MenuProps) {
+    const { isFocused } = usePane(v);
     const { ref, isOpen, setOpen, close } = usePopover();
     const more = [...useLive(v.read(ComposerMenu)).values()];
     const items = [
@@ -269,7 +270,7 @@ export default feature((v) => {
     useEffect(() => {
       const onKey = (e: globalThis.KeyboardEvent) => {
         // The settings are above it.
-        if (v.app.page.get() !== null) return;
+        if (v.app.page.get() !== null || !isFocused.get()) return;
         const item = all.current.find((i) => i.key && isShortcut(e, i.key));
         if (!item) return;
         e.preventDefault();
@@ -277,7 +278,7 @@ export default feature((v) => {
       };
       window.addEventListener('keydown', onKey);
       return () => window.removeEventListener('keydown', onKey);
-    }, []);
+    }, [isFocused]);
     return (
       <div className="dt-plus-wrap" ref={ref}>
         <button type="button" className="dt-plus-btn" data-open={isOpen} aria-label="Add to the message" aria-expanded={isOpen} onMouseDown={(e) => e.preventDefault()} onClick={() => setOpen(!isOpen)}><Plus size={15} /></button>
@@ -295,12 +296,14 @@ export default feature((v) => {
   }
 
   function View({ chat }: { chat: Chat | null }) {
+    const pane = usePane(v);
+    const isFocused = useLive(pane.isFocused);
     const above = useLive(v.read(AboveComposer));
     const actions = useLive(v.read(ComposerAction));
     const pasted = useLive(v.read(Pasted));
     const footer = useLive(v.read(ComposerFooter));
     const places = useLive(v.read(ComposerPlace));
-    const here = useLive(v.app.here);
+    const here = useLive(pane.here);
     const chats = useLive(v.chats.list);
     const kind = useLive(v.client).kind;
     const startFolder = useLive(v.app.folder);
@@ -313,7 +316,7 @@ export default feature((v) => {
       void v.base.call('chats.work', { chat: chat.id, folders }).catch((e: Error) => setError(e.message));
     };
     const commands = useCommands(chat);
-    const draftNow = useLive(v.app.draft);
+    const draftNow = useLive(pane.draft);
     const problemNow = useLive(problem);
     const error = problemNow?.chat === (chat?.id ?? null) ? problemNow.text : null;
     const setError = (text: string | null) => problem.set(text === null ? null : { chat: chat?.id ?? null, text });
@@ -335,7 +338,8 @@ export default feature((v) => {
     const works = chat !== null && ['working', 'asks'].includes(statusOf(chat));
 
     const goes = useGoes(isOwner && chat && here === null ? chat.folder : null);
-    const place = usePlace(isOwner ? folder : '', here, `${works} ${chat?.messages.length} ${goes}`, placeOf);
+    const placeHere = useCallback((at: string) => placeOf(at, here), [here]);
+    const place = usePlace(isOwner ? folder : '', here, `${works} ${chat?.messages.length} ${goes}`, placeHere);
     // While the agent is at it, there may be something to answer, or to stop.
     const isGone = chat !== null && !works && place?.gone === true;
 
@@ -356,11 +360,11 @@ export default feature((v) => {
     useEffect(() => {
       if (!field.current) return;
       // What this field has said itself does not come back to it.
-      let own = v.app.draft.get();
+      let own = pane.draft.get();
       const made = new Editor(field.current, {
         onChange: () => {
           own = made.read();
-          v.app.draft.set(own);
+          pane.draft.set(own);
           measure(own);
           setWord(made.word());
           setChosen(0);
@@ -372,21 +376,22 @@ export default feature((v) => {
       // Where the cursor was, for whoever comes back.
       const leave = () => {
         own = made.read();
-        v.app.draft.set(own);
+        pane.draft.set(own);
       };
       editor.current = made;
       made.write(own);
-      const stop = v.app.draft.subscribe(() => {
-        const next = v.app.draft.get();
+      const stop = pane.draft.subscribe(() => {
+        const next = pane.draft.get();
         if (next === own) return;
         made.write(next);
-        made.focus();
+        // What comes into the field of the other chat does not take the user there.
+        if (pane.isFocused.get()) made.focus();
       });
       return () => {
         stop();
         made.destroy();
       };
-    }, [broken, isGone, measure]);
+    }, [broken, isGone, measure, pane]);
     useEffect(() => {
       if (!picture) return;
       const onKey = (e: globalThis.KeyboardEvent) => {
@@ -402,16 +407,20 @@ export default feature((v) => {
     useEffect(() => {
       if (!works) return;
       const onKey = (e: globalThis.KeyboardEvent) => {
-        if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.repeat || v.app.page.get() !== null || v.app.subagent.get() !== null) return;
+        if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.repeat || v.app.page.get() !== null || v.app.subagent.get()?.chat === chat!.id || !pane.isFocused.get()) return;
         if (e.target instanceof Element && e.target.closest('.term, [role=dialog], [role=menu], input, textarea')) return;
         e.preventDefault();
         void v.base.call('chats.stop', { chat: chat!.id }).catch((error: Error) => problem.set({ chat: chat!.id, text: error.message }));
       };
       window.addEventListener('keydown', onKey);
       return () => window.removeEventListener('keydown', onKey);
-    }, [works, chat?.id]);
+    }, [works, chat?.id, pane]);
     // Whoever opens a chat wants to write in it.
-    useEffect(() => editor.current?.focus(), [chat?.id]);
+    useEffect(() => {
+      // Unless they have gone to something else in it, such as with the Tab key.
+      const now = document.activeElement;
+      if (isFocused && !(now && now !== document.body && field.current?.closest('[data-pane]')?.contains(now))) editor.current?.focus();
+    }, [chat?.id, isFocused]);
 
     const files = useFiles(folder, otherFolders, here, word?.sign === '@' ? word.text : null);
     const sources = useLive(v.read(MentionSource));
@@ -453,7 +462,7 @@ export default feature((v) => {
       const more = v.read(BeforeSend).get().map((b) => b.value().trim()).filter(Boolean).join(' ');
       const draft: Draft = { text: more && text.trim() ? `${text.trimEnd()} ${more}` : text + more, chips };
       if (isEmpty(draft)) return;
-      v.app.draft.set(NOTHING);
+      pane.draft.set(NOTHING);
       const [, name, rest = ''] = /^\s*\/(\S+)(?:\s+([\s\S]*))?$/.exec(draft.text) ?? [];
       const typed = mayRun && draft.chips.length === 0 ? commandsIn(draft.text) : null;
       if (typed) {
@@ -610,7 +619,7 @@ export default feature((v) => {
               <div className="vn-env-breadcrumb">
                 <All entries={places} props={{ chat }} />
                 {/* A page belongs to one project, and there is nothing to choose. */}
-                {isOwner && <><FolderPicker key={`folder ${here}`} folder={folder} recent={[...new Set([startFolder, ...chats.filter((c) => hostOf(c.id) === here).map((c) => c.folder)])].filter(Boolean).slice(0, 5)} onChoose={isWelcome ? (path) => v.app.folder.set(path) : null} others={otherFolders} onOthers={chat && works ? null : setFolders} list={listFolders} pick={here === null && isApplication ? pickFolder : null} />
+                {isOwner && <><FolderPicker key={`folder ${here}`} folder={folder} recent={[...new Set([startFolder, ...chats.filter((c) => hostOf(c.id) === here).map((c) => c.folder)])].filter(Boolean).slice(0, 5)} onChoose={isWelcome ? (path) => v.app.folder.set(path) : null} others={otherFolders} onOthers={chat && works ? null : setFolders} list={(at) => listFolders(at, here)} pick={here === null && isApplication ? pickFolder : null} />
                 {place?.branch && <Branch name={place.branch} />}</>}
               </div>
             </div>

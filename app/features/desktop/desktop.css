@@ -2,7 +2,7 @@
 .desk {
   --top: 36px;
   /* However wide it was made, something of the chat stays beside it. */
-  --panel: max(300px, min(var(--own-panel, clamp(320px, var(--room) * 0.34, 600px)), var(--room) - var(--side) - 320px));
+  --panel: max(300px, min(var(--own-panel, clamp(320px, var(--room) * 0.34, 600px)), var(--room) - var(--side) - var(--least, 320px)));
   position: relative;
   display: flex;
   flex-direction: column;
@@ -57,7 +57,7 @@
 :root[data-window-controls='left'] :is(.desk-side, .desk-top-left[data-open='true']) { min-width: calc(var(--window-controls-inset-left) + 200px); }
 .desk-top-actions { display: flex; flex: none; gap: 2px; margin-left: auto; }
 /* Centred by the box, the controls read a pixel high: the line under the bar weighs the bottom. */
-.desk-top-left > *, .desk-top-main > *, .desk-top-right > * { position: relative; top: 1px; }
+.desk-top-left > *, .desk-top-main:not([data-split='true']) > *, .desk-pane-title > *, .desk-top-right > * { position: relative; top: 1px; }
 
 .desk-icon {
   position: relative;
@@ -81,6 +81,13 @@
 .desk-top-main { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; height: 100%; padding: 0 16px; }
 .desk-title { overflow: hidden; color: var(--text-secondary); font-size: var(--font-size-md); line-height: var(--leading-md); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .desk-top-main em { flex: none; color: var(--text-muted); font-size: var(--font-size-sm); line-height: var(--leading-sm); font-style: normal; }
+
+.desk-top-main[data-split='true'] { gap: 0; padding: 0; }
+.desk-pane-title { display: flex; flex: 1; align-items: center; gap: 12px; box-sizing: border-box; min-width: 0; height: 100%; padding: 0 8px 0 16px; }
+.desk-pane-title:first-child { border-right: 1px solid var(--border); }
+.desk-pane-title > .desk-icon { margin-left: auto; }
+.desk-pane-title:not([data-focused='true']) > .desk-title { color: var(--text-muted); font-weight: 400; }
+.desk-pane-title[data-focused='true'] > .desk-title { color: var(--text-primary); }
 
 .desk-top-right { display: flex; flex: none; align-items: center; justify-content: space-between; height: 100%; padding: 0 10px; }
 .desk-top-right[data-open='true'] { width: var(--panel); border-left: 1px solid var(--border); background: var(--bg-sidebar); }
@@ -140,8 +147,8 @@
 
 /* ─── The chat ─── */
 .desk-main { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
-.desk-main[data-stage='welcome'] { background-image: radial-gradient(ellipse 68% 48% at 50% 45%, var(--stage-glow) 0%, transparent 74%); }
-.desk-main[data-stage='welcome']::before {
+.desk-pane[data-stage='welcome'] { background-image: radial-gradient(ellipse 68% 48% at 50% 45%, var(--stage-glow) 0%, transparent 74%); }
+.desk-pane[data-stage='welcome']::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -152,6 +159,10 @@
   -webkit-mask-image: radial-gradient(ellipse 66% 56% at 50% 45%, rgb(0 0 0 / 0.95) 0%, rgb(0 0 0 / 0.42) 48%, transparent 82%);
   mask-image: radial-gradient(ellipse 66% 56% at 50% 45%, rgb(0 0 0 / 0.95) 0%, rgb(0 0 0 / 0.42) 48%, transparent 82%);
 }
+.desk-panes { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; }
+.desk-pane { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.desk-panes[data-split='true'] > .desk-pane:first-child { flex: none; box-sizing: border-box; width: calc(100% * var(--split)); border-right: 1px solid var(--border); }
+.desk-edge[data-side='split'] { left: calc(100% * var(--split) - 4px); z-index: 12; }
 .desk-chat { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .desk-chat[data-empty='true'] { justify-content: center; }
 .desk-stage { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }

@@ -2,7 +2,7 @@ import { Button } from '@vibeness/ui';
 import { codeLines, CopyButton, languageOfFile, Markdown, Pdf } from '@vibeness/markdown';
 import { ArrowLeft, Clipboard, Code, Eye, File, FileText, Folder, FolderOpen, Link, MoreHorizontal, PanelRightOpen, Paperclip, Pencil, SquarePen } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { All, cell, ChatSection, copyText, feature, FileLinks, isMac, Panel, useDerived, useLive, withChip, type Chat } from '@vibeness/sdk/window/internal';
+import { All, cell, ChatSection, copyText, feature, FileLinks, hostOf, isMac, Panel, useDerived, useLive, withChip, type Chat } from '@vibeness/sdk/window/internal';
 import { OverWindow, type NamedFile } from '@vibeness/sdk/window/preview';
 import { CHANGED, type Known, type Shown } from './types.ts';
 import './files.css';
@@ -65,28 +65,32 @@ export default feature((v) => {
   const opened = cell<Opened | null>(null);
   const known = cell(0);
   const answers = new Map<string, { file: NamedFile | null; at: number }>();
-  const asked = new Map<string, Set<string>>();
+  const asked = new Map<string, { here: string | null; folder: string; names: Set<string> }>();
+  /** The same folder on another computer is another one. */
+  const placeOf = ({ id, folder }: Chat) => `${hostOf(id) ?? ''}\n${folder}`;
   let timer: ReturnType<typeof setTimeout> | undefined;
   v.onStop(() => clearTimeout(timer));
 
   /** Many words are asked about while one answer is drawn, so all of them go together. */
   const ask = () => {
     timer = undefined;
-    for (const [folder, names] of asked) {
+    for (const [place, { here, folder, names }] of asked) {
       const all = [...names];
       const keep = (found: Known) => {
-        for (const name of all) answers.set(`${folder}\n${name}`, { file: found?.[name] ?? null, at: Date.now() });
+        for (const name of all) answers.set(`${place}\n${name}`, { file: found?.[name] ?? null, at: Date.now() });
         if (all.some((name) => found?.[name])) known.set(known.get() + 1);
       };
-      void v.call<Known>('known', { folder, names: all }).then(keep, () => keep({}));
+      void v.call<Known>('known', { folder, names: all }, here).then(keep, () => keep({}));
     }
     asked.clear();
   };
   const fileOf = (chat: Chat, text: string): NamedFile | null => {
     if (!mayBeFile(text)) return null;
-    const answer = answers.get(`${chat.folder}\n${text}`);
+    const answer = answers.get(`${placeOf(chat)}\n${text}`);
     if (!answer || (!answer.file && Date.now() - answer.at > AGAIN_MS)) {
-      asked.set(chat.folder, (asked.get(chat.folder) ?? new Set()).add(text));
+      const place = placeOf(chat);
+      if (!asked.has(place)) asked.set(place, { here: hostOf(chat.id), folder: chat.folder, names: new Set() });
+      asked.get(place)!.names.add(text);
       timer ??= setTimeout(ask, 40);
     }
     return answer?.file ?? null;

@@ -22,7 +22,7 @@ export default feature((v) => {
       if (was === undefined || was === status) continue;
       const kind = status === 'asks' ? 'asks' : was === 'working' && status === 'idle' ? 'done' : was === 'working' && status === 'failed' ? 'failed' : null;
       if (!kind || (aside && kind !== 'asks')) continue;
-      const isSeen = document.hasFocus() && v.app.chat.get() === (aside ?? id) && v.app.page.get() === null;
+      const isSeen = document.hasFocus() && v.app.panes.all.get().some((p) => p.chat.get() === (aside ?? id)) && v.app.page.get() === null;
       // Without the core there is nobody to tell, and the chat itself says it anyway.
       void (isSeen ? v.call('seen', { chat: id, kind }) : tell(chat, kind)).catch(() => {});
     }

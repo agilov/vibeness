@@ -1,4 +1,4 @@
-import type { Cell } from '../kernel/cell.ts';
+import { cell, derived, type Cell, type Readable } from '../kernel/cell.ts';
 import { CHIP, type Draft } from '../sdk/window-internal.tsx';
 
 export const NO_DRAFT: Draft = { text: '', chips: [] };
@@ -7,46 +7,34 @@ const KEPT = 'vibeness:drafts';
 
 /**
  * What was typed and not sent, for every chat of every profile. It belongs to the window and not to the feature with the
- * field: another version of that may come at any moment. `draft` is that of the chat on screen.
+ * field: another version of that may come at any moment.
  */
-export function keepDrafts(profile: Cell<string>, chat: Cell<string | null>, draft: Cell<Draft>) {
-  const keyOf = (of: string | null) => `${profile.get()} ${of ?? ''}`;
-  let all = new Map<string, Draft>();
+export function keepDrafts(profile: Readable<string>) {
+  const all = new Map<string, Cell<Draft>>();
+  const of = (chat: string | null): Cell<Draft> => {
+    const key = `${profile.get()} ${chat ?? ''}`;
+    return all.get(key) ?? all.set(key, cell(NO_DRAFT)).get(key)!;
+  };
   try {
-    all = new Map(JSON.parse(sessionStorage.getItem(KEPT) ?? '[]'));
+    for (const [key, draft] of JSON.parse(sessionStorage.getItem(KEPT) ?? '[]') as Array<[string, Draft]>) all.set(key, cell(draft));
   } catch {
     // Nothing was kept.
   }
-  let current = keyOf(chat.get());
-  draft.set(all.get(current) ?? NO_DRAFT);
-
-  const put = (key: string, value: Draft) => void (isEmpty(value) ? all.delete(key) : all.set(key, value));
-  const turn = () => {
-    const next = keyOf(chat.get());
-    if (next === current) return;
-    put(current, draft.get());
-    current = next;
-    draft.set(all.get(current) ?? NO_DRAFT);
-  };
-  profile.subscribe(turn);
-  chat.subscribe(turn);
 
   window.addEventListener('pagehide', () => {
-    put(current, draft.get());
+    const kept = [...all].map(([key, draft]) => [key, draft.get()] as const).filter(([, draft]) => !isEmpty(draft));
     try {
-      sessionStorage.setItem(KEPT, JSON.stringify([...all]));
+      sessionStorage.setItem(KEPT, JSON.stringify(kept));
     } catch {
       // Pictures may be too large for it. The words are not.
-      sessionStorage.setItem(KEPT, JSON.stringify([...all].map(([key, { text }]) => [key, { text: text.replaceAll(CHIP, ''), chips: [] }])));
+      sessionStorage.setItem(KEPT, JSON.stringify(kept.map(([key, { text }]) => [key, { text: text.replaceAll(CHIP, ''), chips: [] }])));
     }
   });
 
-  /** Of any chat of this profile, or of the next new one. */
-  return (of: string | null): Pick<Cell<Draft>, 'get' | 'set'> => {
-    const key = keyOf(of);
-    return {
-      get: () => (key === current ? draft.get() : (all.get(key) ?? NO_DRAFT)),
-      set: (value) => (key === current ? draft.set(value) : put(key, value)),
-    };
+  return {
+    /** Of any chat of this profile, or of the next new one. */
+    of,
+    /** That of whichever chat this is at the moment. */
+    follow: (chat: Readable<string | null>): Cell<Draft> => ({ ...derived(() => of(chat.get()).get()), set: (next) => of(chat.get()).set(next) }),
   };
 }

@@ -49,6 +49,8 @@
   color: var(--text-primary);
 }
 
+/* On screen as well, and the keys go to the other one. */
+.vn-thread-item[data-beside='true'] { color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--border); }
 .vn-thread-item[data-active='true'] {
   background: var(--bg-selected);
   color: var(--text-primary);

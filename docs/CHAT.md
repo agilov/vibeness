@@ -53,11 +53,13 @@ Since Dec 31, 2026:
 - `Esc` stops the answer; `⌘.` lists the shortcuts; **notifications** of the system, with a sound to choose (feature `vibeness--notify`). In the
   application they come from it, and a click leads to the chat (`app/shell/src/notifications.rs`). Where it may not show any, `osascript` does, without a click.
 - **Delegation** (feature `vibeness--delegate`): an agent hands work to one of another maker, also on a host, and what they say is in a panel beside the chat.
+- **Two chats side by side**: *Open beside* in the menu of a chat, a click with `⌘` in the sidebar, or `⌘\` for a new one. Each has its messages and its field; panels, shortcuts
+  and `Esc` go by the one with the focus. Without room for two, only that one is shown. *Open in its own window* gives a chat a window without the sidebar.
 - **Archive** in the menu of a chat. Writing in it brings it back.
 
 ## What is left
 
-- [ ] Two chats side by side, and a chat in a window of its own (C, A). What is on screen is one state per window (`v.app.chat`), so this begins there
+Nothing of what was compared.
 
 What an agent has to offer differs, so whatever depends on it begins with a look at what comes through ACP
 from Claude Code, Codex and Antigravity. Where one cannot do it, the button is not there. All three can copy a conversation (`session/fork`): `bun test/real-fork.ts <agent>` in

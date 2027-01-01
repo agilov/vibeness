@@ -1,6 +1,6 @@
 import { Mic, MicOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { ComposerAction, feature, IconButton, useLive, type Chat } from '@vibeness/sdk/window/internal';
+import { ComposerAction, feature, IconButton, useLive, usePane, type Chat } from '@vibeness/sdk/window/internal';
 import { BeforeSend } from '@vibeness/sdk/window/preview';
 import { languageNow, REASONS, IS_OFF, type Known, type Recognition } from './recognition.ts';
 import { talking } from './talk.tsx';
@@ -24,13 +24,14 @@ export default feature((v) => {
     const isStopped = useRef(false);
     const profile = useLive(v.app.profile);
     const id = chat?.id ?? null;
+    const isFocused = useLive(usePane(v).isFocused);
     // What is said belongs to the chat it was begun in.
     useEffect(() => () => {
       const last = running.current;
       running.current = null;
       last?.abort();
       setHeard(null);
-    }, [id, profile]);
+    }, [id, profile, isFocused]);
 
     const start = () => {
       const draft = v.app.draftOf(id);

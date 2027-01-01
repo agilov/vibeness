@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronRight, FolderPlus, MoreHorizontal, Trash2 } from 'lucide-react';
 import { Fragment, useCallback, useMemo, useRef, useState, type ComponentProps, type ComponentType, type KeyboardEvent, type MouseEvent } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { All, type AgentInfo, type ChatSummary, type Entry } from '@vibeness/sdk/window/internal';
+import { All, isMac, type AgentInfo, type ChatSummary, type Entry } from '@vibeness/sdk/window/internal';
 import { INDENT, useDrag } from './drag.ts';
 import type { Row } from './drop.ts';
 import { addGroup, chatsIn, editGroup, find, move, step, type GroupItem, type Place, type SidebarItem, type SidebarLayout } from './layout.ts';
@@ -28,15 +28,18 @@ interface Props {
   change: Change;
   /** What is on screen; null while that is a page. */
   chat: string | null;
+  /** All that are on screen: with two side by side, `chat` is the one with the focus. */
+  shown: string[];
   subagent: string | null;
   onOpen(chat: string, subagent?: string): void;
+  onOpenBeside(chat: string): void;
   onRename(chat: string, title: string): void;
   more: ComponentProps<typeof Menu>['more'];
   onRemove(chat: string): void;
   onArchive(chat: string): void;
 }
 
-export function Threads({ chats, agents, marks, layout, change, chat: active, subagent, onOpen, onRename, onRemove, onArchive, more }: Props) {
+export function Threads({ chats, agents, marks, layout, change, chat: active, shown, subagent, onOpen, onOpenBeside, onRename, onRemove, onArchive, more }: Props) {
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; draft: string } | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -48,7 +51,7 @@ export function Threads({ chats, agents, marks, layout, change, chat: active, su
   const closeMenu = useCallback(() => setMenu(null), []);
   const { drag, areas, start } = useDrag({ layout, known, list, change, onStart: closeMenu });
 
-  const unread = useUnread(chats, active);
+  const unread = useUnread(chats, shown);
   const markOf = (c: ChatSummary) => SAYS[c.status] ?? (unread.has(c.id) ? 'unread' : null);
   const markOfGroup = (items: SidebarItem[]): Mark | null => {
     const marks = new Set(
@@ -168,6 +171,7 @@ export function Threads({ chats, agents, marks, layout, change, chat: active, su
         aria-label={mark ? `${title}, ${MARKS[mark].title.toLowerCase()}` : title}
         tabIndex={row.id === tabStop ? 0 : -1}
         data-active={isActive}
+        data-beside={(!isActive && shown.includes(row.id)) || undefined}
         data-holds-active={(group && !row.open && active && chatsIn(group.items).includes(active)) || undefined}
         data-menu-open={menu?.id === row.id}
         data-dragged={drag?.id === row.id || undefined}
@@ -177,9 +181,10 @@ export function Threads({ chats, agents, marks, layout, change, chat: active, su
         onFocus={(e) => e.target === e.currentTarget && setCursor(row.id)}
         onKeyDown={(e) => onRowKey(e, row)}
         onPointerDown={(e) => !isRenaming && start(e, row.id, title)}
-        onClick={() => {
+        onClick={(e) => {
           if (isRenaming) return;
-          if (chat) onOpen(chat.id);
+          if (chat && (isMac ? e.metaKey : e.ctrlKey)) onOpenBeside(chat.id);
+          else if (chat) onOpen(chat.id);
           else change((now) => editGroup(now, row.id, { folded: row.open }));
         }}
         onContextMenu={(e) => {

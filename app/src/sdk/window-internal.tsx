@@ -16,6 +16,7 @@ import type { HostInfo } from '../hosts/hosts.ts';
 import type { Cell, Readable } from '../kernel/cell.ts';
 import { point as made, type Choices, type Entry, type Point } from '../kernel/point.ts';
 import type { NewChip } from '../base/chats.ts';
+import type { Pane } from './pane.tsx';
 import * as trying from './preview.ts';
 import * as open from './window.tsx';
 
@@ -26,6 +27,7 @@ export { hostOf } from '../hosts/ids.ts';
 export { CALLED, DRAWING_FAILED, Guard, OF, type Called, type DrawingFailed } from './draw.tsx';
 export { changeOf } from '../base/asked.ts';
 export { copyText } from './copy.ts';
+export { InPane, usePane, type Pane } from './pane.tsx';
 export { before, draftOfMessage, withChip } from './drafts.ts';
 export { isMac } from './keys.ts';
 export { FolderField } from './folder.tsx';
@@ -114,7 +116,26 @@ export interface WindowApi extends Omit<open.WindowApi, 'call' | 'chats' | 'app'
     /** A message that the user wants to see, counted from 1. Whoever draws the chat goes there and empties it. */
     found: Cell<{ chat: string; message: number } | null>;
     /** The draft of any chat of this profile; null for the next new one. */
-    draftOf(chat: string | null): Pick<Cell<open.Draft>, 'get' | 'set'>;
+    draftOf(chat: string | null): Cell<open.Draft>;
+    /** The chats on screen: one, or two side by side. `chat` is that of the one with the focus. */
+    panes: {
+      /** From left to right. */
+      all: Readable<Pane[]>;
+      focus(pane: Pane): void;
+      /** Of two. */
+      close(pane: Pane): void;
+      /** Beside the chat with the focus, in place of what was there. Null for the next new one. */
+      openBeside(chat: string | null): void;
+      /** It was removed or put away, so it goes from the screen. */
+      leave(chat: string): void;
+      /** What was the next new chat is this one from now on. */
+      begun(chat: string): void;
+    };
+    /** The window as if it had one pane, always that with the focus. */
+    pane: Pane;
+    /** The window was opened for one chat (`ownWindow`). */
+    isAlone: boolean;
+    ownWindow(chat: string): void;
     /** The message that this window has sent last. */
     sent: Cell<string | null>;
     /** What else new chats start with. In the window of the owner it is kept in the profile. */

@@ -2,7 +2,7 @@ import { MarkdownFor, type MarkdownActions, type RunState } from '@vibeness/mark
 import { ArrowDown, ArrowLeft, Check, Copy, MoreHorizontal, Search } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@vibeness/ui';
-import { AboveComposer, All, before as goesBefore, cell, Command, copyText, draftOfMessage, feature, Feed, FileLinks, FilesGoBack, isActive, isMac, isShortcut, keepInView, MessageFooter, PlanReview, RunInChat, Shell, shortcut, statusOf, TitleAction, ToolLook, useLive, usePopover, withChip, wordsOf, type Ask, type Chat, type FilesOfAnswer, type Message, type Subagent, type ToolCall } from '@vibeness/sdk/window/internal';
+import { AboveComposer, All, before as goesBefore, cell, Command, copyText, draftOfMessage, feature, Feed, FileLinks, FilesGoBack, isActive, isMac, isShortcut, keepInView, MessageFooter, PlanReview, RunInChat, Shell, shortcut, statusOf, TitleAction, ToolLook, useLive, usePane, usePopover, withChip, wordsOf, type Ask, type Chat, type FilesOfAnswer, type Message, type Subagent, type ToolCall } from '@vibeness/sdk/window/internal';
 import { OverPanel, OverWindow } from '@vibeness/sdk/window/preview';
 import type { WhichFiles } from './actions.tsx';
 import { AskCard, AskFrame } from './asks.tsx';
@@ -31,10 +31,13 @@ const VIEWS: Array<{ id: Shows; title: string }> = [
 
 export default feature((v) => {
   const shows = v.kept<Shows>('view', 'folded');
-  /** Changes with every wish to find something; 0 while nobody does. */
-  const finding = cell(0);
-  const find = () => v.app.chat.get() !== null && finding.set(finding.get() + 1);
-  v.onStop(v.app.chat.subscribe(() => finding.set(0)));
+  /** In which chat somebody wants to find something. `times` changes with every wish. */
+  const finding = cell<{ chat: string; times: number } | null>(null);
+  const find = () => {
+    const chat = v.app.chat.get();
+    if (chat !== null) finding.set({ chat, times: (finding.get()?.times ?? 0) + 1 });
+  };
+  v.onStop(v.app.panes.all.subscribe(() => !v.app.panes.all.get().some((p) => p.chat.get() === finding.get()?.chat) && finding.set(null)));
 
   const addTo = (chat: string | null, chip: Parameters<typeof withChip>[1]) => {
     // A question on the side has no message of this kind; that of its chat is on the screen.
@@ -192,13 +195,18 @@ export default feature((v) => {
 
   function Messages({ chat, messages, going, asks, isMain, children }: { chat: Chat; messages: Message[]; going: Message | undefined; asks: boolean; /** Not one of a subagent. */ isMain?: boolean; children?: React.ReactNode }) {
     const view = useLive(shows);
-    const wish = useLive(finding);
+    const asksFor = useLive(finding);
     const client = useLive(v.client);
     const actions = useActions(chat);
     const footers = useLive(v.read(MessageFooter));
     const looks = useLooks();
     const { id } = chat;
-    const { viewport, away, follows, toEnd } = useEnd(messages, useLive(v.app.sent));
+    const wish = asksFor?.chat === id ? asksFor.times : 0;
+    // What was sent in the chat beside this one moves nothing here.
+    const sent = useLive(v.app.sent);
+    const own = useRef(sent);
+    if (chat.messages.some((m) => m.id === sent)) own.current = sent;
+    const { viewport, away, follows, toEnd } = useEnd(messages, own.current);
     const [most, setMost] = useState(STEP);
     // What somebody is reading does not go because there is something new.
     const count = useRef(messages.length);
@@ -275,7 +283,7 @@ export default feature((v) => {
     const close = useCallback(() => setPicture(null), []);
     return (
       <MarkdownFor actions={actions}>
-        {wish > 0 && isMain && chat.aside === null && <Find messages={messages} viewport={viewport} onShow={need} drawn={`${hidden} ${messages.length}`} wish={wish} onClose={() => finding.set(0)} />}
+        {wish > 0 && isMain && chat.aside === null && <Find messages={messages} viewport={viewport} onShow={need} drawn={`${hidden} ${messages.length}`} wish={wish} onClose={() => finding.set(null)} />}
         {chat.aside === null && <Questions messages={messages} viewport={viewport} onShow={goTo} />}
         <div ref={viewport} className="dt-viewport" role="log" aria-label="Messages" data-quote>
           {hidden > 0 && (
@@ -302,18 +310,19 @@ export default feature((v) => {
 
   /** The composer below stays: what is written there goes to the agent of the chat. */
   function SubagentView({ chat, agent }: { chat: Chat; agent: Subagent }) {
+    const { isFocused } = usePane(v);
     const back = agent.parent;
     const from = chat.subagents.find((a) => a.id === back);
     const goBack = useCallback(() => v.app.subagent.set(back === null ? null : { chat: chat.id, id: back }), [back, chat.id]);
     useEffect(() => {
       const onKey = (e: KeyboardEvent) => {
-        if (e.key !== 'Escape' || e.defaultPrevented) return;
+        if (e.key !== 'Escape' || e.defaultPrevented || !isFocused.get()) return;
         e.preventDefault();
         goBack();
       };
       window.addEventListener('keydown', onKey);
       return () => window.removeEventListener('keydown', onKey);
-    }, [goBack]);
+    }, [goBack, isFocused]);
     const last = agent.messages.at(-1);
     const asks = chat.asks.some((a) => a.of === agent.id);
     return (

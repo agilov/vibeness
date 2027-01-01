@@ -1,6 +1,6 @@
 import { Check, ChevronDown, ChevronRight, ChevronUp, Loader2, RotateCw } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { AgentMark, ComposerFooter, feature, keepInView, statusOf, useLive, usePopover, type Account, type AgentInfo, type Chat, type Option } from '@vibeness/sdk/window/internal';
+import { AgentMark, ComposerFooter, feature, keepInView, statusOf, useLive, usePane, usePopover, type Account, type AgentInfo, type Chat, type Option } from '@vibeness/sdk/window/internal';
 import { modelsOf, tierOf, usualOf, type Model } from './models.ts';
 import './choices.css';
 
@@ -10,7 +10,7 @@ export default feature((v) => {
 
   /** What there is to choose, and what is chosen, for this chat or the next one. */
   function useChoices(chat: Chat | null) {
-    const agents = useLive(v.agents);
+    const agents = useLive(usePane(v).agents);
     const client = useLive(v.client);
     const start = useLive(v.app.start);
     const profile = useLive(v.app.profile);
@@ -35,7 +35,7 @@ export default feature((v) => {
     const known = useLive(v.base.logins);
     const at = useLive(v.app.profile);
     // Those of a host are not known here.
-    const isHere = useLive(v.app.here) === null;
+    const isHere = useLive(usePane(v).here) === null;
     return (agent: string) => {
       const uses = isHere ? known?.uses[at]?.[agent.split('.')[0]!] : undefined;
       if (!known || !uses || uses.all.length < 2) return [];

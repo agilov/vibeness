@@ -2,12 +2,6 @@
 
 ## Next
 
-What the site was meant to say on Dec 29, 2026, and Vibeness cannot do yet. When one of these is there, the words on vibeness.app change with it.
-
-- **The chat as good as those of Claude and Antigravity.** What they have and Vibeness lacks, in order: [docs/CHAT.md](docs/CHAT.md).
-
-Smaller:
-
 - Dictation: record sound where nothing writes it down.
 - Web DevTools: tools that import code and packages of the project; a command to install an agent, and not only a link; the proxy under Bun on Linux,
   see "Not solved" in [docs/FEATURES.md](docs/FEATURES.md).

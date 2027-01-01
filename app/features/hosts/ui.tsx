@@ -1,7 +1,7 @@
 import { Badge, Button, Input, Progress, Select } from '@vibeness/ui';
 import { Laptop, Pencil, Plus, RefreshCw, Server, Trash2, Waypoints } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
-import { AboveComposer, AgentMark, ChatMark, ComposerCommand, ComposerPlace, feature, hostOf, Menu, Page, Shell, useLive, type Account, type AgentInfo, type Chat, type ChatSummary, type HostInfo, type LoginThere, type MenuItem, type Profile } from '@vibeness/sdk/window/internal';
+import { AboveComposer, AgentMark, ChatMark, ComposerCommand, ComposerPlace, feature, hostOf, Menu, Page, Shell, useLive, usePane, type Account, type AgentInfo, type Chat, type ChatSummary, type HostInfo, type LoginThere, type MenuItem, type Profile } from '@vibeness/sdk/window/internal';
 import './hosts.css';
 
 const PAGE = 'hosts.page';
@@ -32,7 +32,7 @@ export default feature((v) => {
 
   function Place({ chat }: { chat: Chat | null }) {
     const hosts = useLive(v.base.hosts);
-    const here = useLive(v.app.here);
+    const here = useLive(usePane(v).here);
     const own = hosts.find((h) => h.id === here);
     const name = here === null ? 'Local' : (own?.name ?? 'Remote host');
     const isAway = here !== null && own?.state !== 'online';
@@ -50,7 +50,7 @@ export default feature((v) => {
 
   /** Before the chat looks as if nothing had been said in it. */
   function Away() {
-    const id = useLive(v.app.here);
+    const id = useLive(usePane(v).here);
     const host = useHost(id);
     // A change of its version takes a moment, and that is nothing to be told of.
     const [isLate, setLate] = useState(false);

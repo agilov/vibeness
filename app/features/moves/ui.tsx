@@ -1,6 +1,6 @@
 import { Button } from '@vibeness/ui';
 import { ArrowRightLeft, CircleAlert, ShieldCheck } from 'lucide-react';
-import { AboveComposer, cell, ChatAction, ComposerMenu, feature, hostOf, useLive, type Chat, type ChatSummary } from '@vibeness/sdk/window/internal';
+import { AboveComposer, cell, ChatAction, ComposerMenu, feature, hostOf, useLive, usePane, type Chat, type ChatSummary } from '@vibeness/sdk/window/internal';
 import { Pasted } from '@vibeness/sdk/window/preview';
 import './moves.css';
 
@@ -81,7 +81,8 @@ export default feature((v) => {
     const isOffered = useLive(v.base.offered).includes(chat?.id ?? '');
     const now = useLive(said);
     const isOwner = useLive(v.client).kind === 'owner';
-    const news = now && (now.chat === null || now.chat === chat?.id) ? now : null;
+    const isFocused = useLive(usePane(v).isFocused);
+    const news = now && ((now.chat === null && isFocused) || now.chat === chat?.id) ? now : null;
     return (
       <>
         {news && (

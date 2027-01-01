@@ -1,6 +1,6 @@
-import { PanelLeft, PanelRight, Plus, Settings, Sparkles, X } from 'lucide-react';
-import { useEffect, useRef, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
-import { All, Banner, cell, Command, Composer, derived, feature, Feed, isShortcut, NO_CHAT, OF, One, Page, Panel, shortcut, TitleAction, TopAction, useDerived, useLive, usePopover } from '@vibeness/sdk/window/internal';
+import { AppWindow, Columns2, PanelLeft, PanelRight, Plus, Settings, Sparkles, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { All, Banner, cell, ChatAction, Command, Composer, derived, feature, Feed, InPane, isShortcut, NO_CHAT, OF, One, Page, Panel, shortcut, TitleAction, TopAction, useDerived, useLive, usePopover, type Pane } from '@vibeness/sdk/window/internal';
 import { First, OverWindow, Root, Sidebar, Top } from '@vibeness/sdk/window/preview';
 import { FeatureMenu } from './off.tsx';
 import './desktop.css';
@@ -11,14 +11,16 @@ const MENU = 'menu';
 const VIBE = '/vibe make new tool for me: ';
 /** The same numbers are in desktop.css. */
 const [LEAST_PANEL, LEAST_CHAT] = [300, 320];
+/** Two chats need this much together, or only the one with the focus is there. */
+const LEAST_TWO = 2 * 300;
 
 export default feature((v) => {
   const none = cell(NO_CHAT);
   const showsKeys = cell(false);
-  const { page, panel, chat: chosen } = v.app;
+  const { page, panel, panes, chat: chosen } = v.app;
 
   /** 0 when it is folded away. */
-  const width = v.kept('width', 270);
+  const width = v.app.isAlone ? cell(0) : v.kept('width', 270);
   let wide = width.get() || 270;
   /** Where the window is drawn. Web DevTools may stand beside it, so that is not all of the browser. */
   const edges = () => document.body.getBoundingClientRect();
@@ -26,7 +28,7 @@ export default feature((v) => {
   /** Not enough for three, however narrow they are. */
   const isTight = derived(() => room.get() <= 960);
   /** There is no room for the sidebar, the chat and a panel. */
-  const isNarrow = derived(() => isTight.get() || room.get() < (width.get() || wide) + LEAST_PANEL + LEAST_CHAT);
+  const isNarrow = derived(() => isTight.get() || room.get() < (width.get() || wide) + LEAST_PANEL + LEAST_CHAT * panes.all.get().length);
   const sizes = new ResizeObserver(() => room.set(Math.round(edges().width)));
   sizes.observe(document.body);
   v.onStop(() => sizes.disconnect());
@@ -41,6 +43,24 @@ export default feature((v) => {
   /** 0 until the user has moved its edge: then the window decides. */
   const panelWidth = v.kept('panel-width', 0);
   const setPanelWidth = (next: number) => panelWidth.set(Math.round(Math.min(room.get() * 0.7, Math.max(300, next))));
+
+  /** How wide all chats are together. */
+  const stage = cell(Infinity);
+  const isSplit = derived(() => panes.all.get().length > 1 && stage.get() >= LEAST_TWO);
+  /** The part of the first one. */
+  const split = v.kept('split', 0.5);
+  const setSplit = (px: number) => split.set(Math.min(1 - 300 / stage.get(), Math.max(300 / stage.get(), px / stage.get())));
+  const openBeside = (chat: string | null) => {
+    page.set(null);
+    // What was opened last is what the user wants to see, so the others make room.
+    const left = () => room.get() - (givesWay() ? 0 : width.get()) - (panel.get() === null ? 0 : LEAST_PANEL);
+    if (left() < LEAST_TWO) width.set(0);
+    if (left() < LEAST_TWO) panel.set(null);
+    panes.openBeside(chat);
+  };
+  const isShown = (chat: string) => panes.all.get().some((p) => p.chat.get() === chat);
+  v.add(ChatAction, { title: 'Open beside', icon: Columns2, isFor: ({ id }) => !isShown(id), run: openBeside }, { name: 'beside', order: -20 });
+  v.add(ChatAction, { title: 'Open in its own window', icon: AppWindow, isFor: () => true, run: v.app.ownWindow }, { name: 'window', order: -19 });
 
   const newChat = () => {
     // Whoever asks for a chat has had enough of the first steps.
@@ -81,11 +101,12 @@ export default feature((v) => {
   }));
 
   v.add(Command, { title: 'New chat', keys: shortcut('n'), run: newChat }, { name: 'new' });
+  v.add(Command, { title: 'New chat beside', keys: shortcut('\\'), run: () => openBeside(null) }, { name: 'beside' });
   v.add(Command, { title: 'Fold the sidebar', keys: shortcut('b'), run: fold }, { name: 'fold' });
   v.add(Command, { title: 'Settings', keys: shortcut(','), run: openSettings }, { name: 'settings' });
   v.add(Command, { title: 'Keyboard shortcuts', keys: shortcut('.'), run: () => showsKeys.set(true) }, { name: 'keys' });
   const onKey = (e: globalThis.KeyboardEvent) => {
-    const run = isShortcut(e, 'n') ? newChat : isShortcut(e, 'b') ? fold : isShortcut(e, ',') ? openSettings : isShortcut(e, '.') ? () => showsKeys.set(!showsKeys.get()) : null;
+    const run = isShortcut(e, 'n') ? newChat : isShortcut(e, '\\') ? () => openBeside(null) : isShortcut(e, 'b') ? fold : isShortcut(e, ',') ? openSettings : isShortcut(e, '.') ? () => showsKeys.set(!showsKeys.get()) : null;
     // What is open above the settings closes first, and has taken the key then.
     if (e.key === 'Escape' && !e.defaultPrevented && page.get() !== null) {
       e.preventDefault();
@@ -99,8 +120,8 @@ export default feature((v) => {
   v.onStop(() => window.removeEventListener('keydown', onKey));
 
   /** A line that can be dragged, or moved with the arrow keys. */
-  function Edge({ side, label, now, set, onDoubleClick }: { side: 'left' | 'right'; label: string; now: number; set(width: number): void; onDoubleClick(): void }) {
-    const at = (e: PointerEvent) => (side === 'left' ? e.clientX - edges().left : edges().right - e.clientX);
+  function Edge({ side, label, now, set, onDoubleClick }: { side: 'left' | 'right' | 'split'; label: string; now: number; set(width: number): void; onDoubleClick(): void }) {
+    const at = (e: PointerEvent) => (side === 'split' ? e.clientX - e.currentTarget.parentElement!.getBoundingClientRect().left : side === 'left' ? e.clientX - edges().left : edges().right - e.clientX);
     const drop = (e: PointerEvent<HTMLDivElement>) => delete e.currentTarget.dataset.dragging;
     return (
       <div
@@ -114,7 +135,7 @@ export default feature((v) => {
           if (!step) return;
           e.preventDefault();
           // It may be narrower than it was made.
-          set(e.currentTarget.parentElement!.offsetWidth + (side === 'left' ? step : -step));
+          set((side === 'split' ? now : e.currentTarget.parentElement!.offsetWidth) + (side === 'right' ? -step : step));
         }}
       />
     );
@@ -147,20 +168,44 @@ export default feature((v) => {
     );
   }
 
-  /** What can be done in the chat that is open. */
-  function OfTitle() {
-    const id = useLive(chosen);
+  /** What can be done in a chat that is open. */
+  function OfTitle({ pane }: { pane: Pane }) {
+    const id = useLive(pane.chat);
     const known = useLive(v.chats.list).some((c) => c.id === id);
     const chat = useLive(id && known ? v.chats.live(id) : none);
     const entries = useLive(v.read(TitleAction));
-    return chat.id ? <All entries={entries} props={{ chat }} /> : null;
+    return chat.id ? <InPane value={pane}><All entries={entries} props={{ chat }} /></InPane> : null;
+  }
+  function useTitle(pane: Pane): string {
+    const id = useLive(pane.chat);
+    return useLive(v.chats.list).find((c) => c.id === id)?.title ?? 'New chat';
+  }
+
+  /** Above each of two chats. */
+  function PaneTitle({ pane, width: own }: { pane: Pane; width?: number }) {
+    const title = useTitle(pane);
+    const isFocused = useLive(pane.isFocused);
+    return (
+      <div className="desk-pane-title" data-focused={isFocused} style={own === undefined ? undefined : { flex: 'none', width: own }} data-tauri-drag-region onPointerDown={() => panes.focus(pane)}>
+        <span className="desk-title" title={title} data-tauri-drag-region>{title}</span>
+        <OfTitle pane={pane} />
+        <button type="button" className="desk-icon" aria-label={`Close ${title}`} title="Close this side. The chat stays" onClick={() => panes.close(pane)}><X size={14} /></button>
+      </div>
+    );
   }
 
   function TopBar({ side, hasTitle, isCovered }: { side: number; hasTitle: boolean; isCovered: boolean }) {
     const top = useLive(v.read(Top));
     const actions = [...useLive(v.read(TopAction)).values()];
-    const chatId = useLive(chosen);
-    const title = useLive(v.chats.list).find((c) => c.id === chatId)?.title;
+    const title = useTitle(v.app.pane);
+    const all = useLive(panes.all);
+    const isTwo = useLive(isSplit);
+    const part = useLive(split);
+    const wide = useLive(stage);
+    const main = useRef<HTMLDivElement>(null);
+    const [from, setFrom] = useState(0);
+    // What is at the left of it has the width it needs, and each title stands above its chat all the same.
+    useLayoutEffect(() => setFrom(main.current!.offsetLeft));
     const connected = useLive(v.connected);
     const safe = useLive(v.base.safe);
     const open = useLive(panel);
@@ -178,9 +223,10 @@ export default feature((v) => {
             <button type="button" className="desk-icon" aria-label="New chat" title={`New chat (${shortcut('n')})`} onClick={newChat}><Plus size={15} /></button>
           </div>
         </div>
-        <div className="desk-top-main" inert={isCovered} data-tauri-drag-region>
-          {hasTitle && <span className="desk-title" data-tauri-drag-region>{title ?? 'New chat'}</span>}
-          {hasTitle && <OfTitle />}
+        <div ref={main} className="desk-top-main" data-split={isTwo} inert={isCovered} data-tauri-drag-region>
+          {isTwo && all.map((pane, i) => <PaneTitle key={pane.id} pane={pane} width={i === 0 ? Math.max(90, side + part * wide - from) : undefined} />)}
+          {hasTitle && !isTwo && <span className="desk-title" data-tauri-drag-region>{title}</span>}
+          {hasTitle && !isTwo && <OfTitle pane={v.app.pane} />}
           {safe && <em role="status">Safe mode: your features do not run</em>}
           {!connected && <em>Connecting…</em>}
         </div>
@@ -251,8 +297,8 @@ export default feature((v) => {
     );
   }
 
-  function ChatView() {
-    const id = useLive(chosen);
+  function ChatView({ pane, isTwo }: { pane: Pane; isTwo: boolean }) {
+    const id = useLive(pane.chat);
     const known = useLive(v.chats.list).some((c) => c.id === id);
     const chat = useLive(id && known ? v.chats.live(id) : none);
     const feed = useLive(v.read(Feed));
@@ -261,7 +307,7 @@ export default feature((v) => {
     const shown = chat.id ? chat : null;
     const firsts = useLive(v.read(First));
     const at = useDerived(() => v.read(First).get().findIndex((f) => f.value.isNeeded.get()), []);
-    if (!shown && firsts[at]) return <One entry={{ ...firsts[at], value: firsts[at].value.render }} props={{}} />;
+    if (!shown && !isTwo && firsts[at]) return <One entry={{ ...firsts[at], value: firsts[at].value.render }} props={{}} />;
     return (
       <section className="desk-chat" data-empty={!shown}>
         {shown && <All entries={banners} props={{ chat: shown }} />}
@@ -270,6 +316,38 @@ export default feature((v) => {
           <One entry={composer} props={{ chat: shown }} />
         </div>
       </section>
+    );
+  }
+
+  /** The side stays the same while the focus moves, so what is in it goes on: where it was scrolled, and what is open. */
+  function Stage() {
+    const all = useLive(panes.all);
+    const isTwo = useLive(isSplit);
+    const focused = useLive(chosen);
+    const part = useLive(split);
+    const wide = useLive(stage);
+    const at = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+      const observer = new ResizeObserver(() => stage.set(at.current!.offsetWidth));
+      observer.observe(at.current!);
+      return () => observer.disconnect();
+    }, []);
+    return (
+      <div ref={at} className="desk-panes" data-split={isTwo} data-focused={focused ?? ''}>
+        {all.filter((p) => isTwo || p.isFocused.get()).map((pane) => <OnePane key={pane.id} pane={pane} isTwo={isTwo} />)}
+        {isTwo && <Edge side="split" label="Width of the left chat" now={part * wide} set={setSplit} onDoubleClick={() => split.set(0.5)} />}
+      </div>
+    );
+  }
+  function OnePane({ pane, isTwo }: { pane: Pane; isTwo: boolean }) {
+    const title = useTitle(pane);
+    const isFocused = useLive(pane.isFocused);
+    const isEmpty = useLive(pane.chat) === null;
+    const focus = () => panes.focus(pane);
+    return (
+      <div className="desk-pane" data-pane={pane.id} data-focused={isFocused} data-stage={isEmpty ? 'welcome' : 'chat'} {...(isTwo && { role: 'group', 'aria-label': title })} onPointerDownCapture={focus} onFocusCapture={focus}>
+        <InPane value={pane}><ChatView pane={pane} isTwo={isTwo} /></InPane>
+      </div>
     );
   }
 
@@ -305,14 +383,16 @@ export default feature((v) => {
     const narrow = useLive(isNarrow);
     const tight = useLive(isTight);
     const all = useLive(room);
+    const isTwo = useLive(panes.all).length > 1;
+    const part = useLive(split);
     const side = folded || (narrow && open !== null) ? 0 : width.get() || wide;
     return (
-      <div className="desk" data-tight={tight} style={{ '--room': `${all}px`, '--side': `${side}px`, ...(ownWidth > 0 && { '--own-panel': `${ownWidth}px` }) } as CSSProperties}>
+      <div className="desk" data-tight={tight} style={{ '--room': `${all}px`, '--least': `${isTwo ? LEAST_TWO : LEAST_CHAT}px`, '--split': part, '--side': `${side}px`, ...(ownWidth > 0 && { '--own-panel': `${ownWidth}px` }) } as CSSProperties}>
         <TopBar side={side} hasTitle={chatId !== null} isCovered={isCovered} />
         <div className="desk-body">
           <Side width={side} isCovered={isCovered} />
-          <main className="desk-main" inert={isCovered} data-stage={chatId ? 'chat' : 'welcome'}>
-            <ChatView />
+          <main className="desk-main" inert={isCovered}>
+            <Stage />
           </main>
           {open !== null && <OpenPanel name={open} />}
         </div>
@@ -368,6 +448,12 @@ export default feature((v) => {
       </div>
     );
   }
+  // The system lists its windows by their titles.
+  if (v.app.isAlone) v.add(OverWindow, () => {
+    const title = useTitle(v.app.pane);
+    useEffect(() => void (document.title = title), [title]);
+    return null;
+  }, { name: 'title' });
   v.add(OverWindow, Shortcuts);
   v.add(Root, Window);
 });

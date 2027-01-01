@@ -4,7 +4,8 @@
 
 use tauri::ipc::CapabilityBuilder;
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
-use tauri::{AppHandle, Listener, Manager, Url, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::utils::config::WindowConfig;
+use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 mod links;
 mod notifications;
@@ -12,6 +13,8 @@ mod program;
 mod window_controls;
 
 const WINDOW: &str = "main";
+/// Windows of single chats have this before the name of theirs.
+const CHAT: &str = "chat-";
 
 #[tauri::command]
 fn failure(app: AppHandle) -> Option<String> {
@@ -29,6 +32,7 @@ pub fn open(app: &AppHandle, url: Url) {
         .local(false)
         .remote(url.origin().ascii_serialization())
         .window(WINDOW)
+        .window(format!("{CHAT}*"))
         .permission("core:window:allow-start-dragging")
         .permission("core:window:allow-internal-toggle-maximize")
         .permission("allow-notify");
@@ -42,6 +46,9 @@ pub fn open(app: &AppHandle, url: Url) {
 
 /// The page of the shell itself, which says why there is no other.
 pub fn open_start(app: &AppHandle) {
+    for window in chat_windows(app) {
+        let _ = window.destroy();
+    }
     let address = if cfg!(windows) { "http://tauri.localhost" } else { "tauri://localhost" };
     if let (Some(window), Ok(url)) = (app.get_webview_window(WINDOW), Url::parse(address)) {
         let _ = window.navigate(url);
@@ -59,8 +66,80 @@ fn is_here(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https") && (name == "localhost" || name.ends_with(".localhost") || name == "[::1]" || name.parse::<std::net::Ipv4Addr>().is_ok_and(|ip| ip.is_loopback()))
 }
 
+fn chat_windows(app: &AppHandle) -> Vec<WebviewWindow> {
+    app.webview_windows().into_values().filter(|window| window.label().starts_with(CHAT)).collect()
+}
+
+/// The name of the window for the chat in this address. Only some signs may be in it.
+fn label_of(url: &Url) -> Option<String> {
+    let (_, chat) = url.query_pairs().find(|(name, _)| name == "chat")?;
+    Some(format!("{CHAT}{}", chat.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect::<String>()))
+}
+
+/// The page asks for a window of a chat as any page does, with `window.open`. One that is there already comes to the front.
+fn open_chat(app: &AppHandle, url: Url) {
+    let Some(label) = label_of(&url) else { return };
+    if let Some(window) = app.get_webview_window(&label) {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+        return;
+    }
+    let mut config = app.config().app.windows.first().expect("a window in tauri.conf.json").clone();
+    config.label = label;
+    config.url = WebviewUrl::External(url);
+    (config.width, config.height, config.min_width) = (760.0, 820.0, Some(420.0));
+    let count = chat_windows(app).len() as f64;
+    let beside = app.get_webview_window(WINDOW).and_then(|main| Some(main.outer_position().ok()?.to_logical::<f64>(main.scale_factor().ok()?)));
+    if let Some(at) = beside {
+        // Not exactly above each other, or one would hide the other.
+        (config.x, config.y) = (Some(at.x + 40.0 * (count + 1.0)), Some(at.y + 40.0 * (count + 1.0)));
+    }
+    match build(app, &config) {
+        Ok(window) => {
+            let _ = window.set_focus();
+        }
+        Err(error) => eprintln!("The window of the chat cannot be opened: {error}"),
+    }
+}
+
+/// Every window of ours: it shows the page of the program and nothing else, and links leave it.
+fn build(app: &AppHandle, config: &WindowConfig) -> tauri::Result<WebviewWindow> {
+    let (handle, to_open) = (app.clone(), app.clone());
+    let window = WebviewWindowBuilder::from_config(app, config)?
+        .initialization_script_for_all_frames(links::SCRIPT)
+        .on_new_window(move |url, _features| {
+            if program::is_own(&to_open, &url) {
+                // Not while the web view waits for the answer.
+                let app = to_open.clone();
+                std::thread::spawn(move || {
+                    let to_open = app.clone();
+                    let _ = app.run_on_main_thread(move || open_chat(&to_open, url));
+                });
+            } else {
+                links::open_outside(&url);
+            }
+            NewWindowResponse::Deny
+        })
+        .on_navigation(move |url| is_start(url) || url.scheme() == "about" || program::is_own(&handle, url) || is_here(url))
+        .on_document_title_changed(|window, title| {
+            // The system lists its windows by their names.
+            if window.label().starts_with(CHAT) {
+                let _ = window.set_title(&title);
+            }
+        })
+        .on_page_load(|window, load| {
+            if load.event() == PageLoadEvent::Finished && window.label() == WINDOW {
+                notifications::tell(window.app_handle());
+            }
+            window_controls::tell(&window);
+        })
+        .build()?;
+    window_controls::follow(app, &window);
+    Ok(window)
+}
+
 /// `controls`: as JSON, the place of the window's own buttons or null.
-fn show_controls(window: &WebviewWindow, controls: &str) {
+pub fn show_controls(window: &WebviewWindow, controls: &str) {
     let _ = window.eval(format!("{}({controls})", include_str!("controls.js").trim_end()));
 }
 
@@ -94,39 +173,28 @@ fn main() {
     keep_text_as_typed();
 
     tauri::Builder::default()
-        // The window opens at the size and place it was left in.
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        // The window opens at the size and place it was left in. Those of chats come and go.
+        .plugin(tauri_plugin_window_state::Builder::default().with_filter(|label| label == WINDOW).build())
         .manage(program::Program::default())
         .manage(notifications::Clicked::default())
         .manage(window_controls::WindowControlsState::default())
         .setup(|app| {
             let config = app.config().app.windows.first().expect("a window in tauri.conf.json").clone();
-            let handle = app.handle().clone();
             // The page of the shell itself.
             app.add_capability(CapabilityBuilder::new("start").window(WINDOW).permission("allow-failure").permission("allow-start-again"))?;
             notifications::follow(app.handle());
-            let window = WebviewWindowBuilder::from_config(app.handle(), &config)?
-                .initialization_script_for_all_frames(links::SCRIPT)
-                .on_new_window(|url, _features| {
-                    links::open_outside(&url);
-                    NewWindowResponse::Deny
-                })
-                .on_navigation(move |url| is_start(url) || url.scheme() == "about" || program::is_own(&handle, url) || is_here(url))
-                .on_page_load(|window, load| {
-                    if load.event() == PageLoadEvent::Finished {
-                        notifications::tell(window.app_handle());
-                    }
-                    let controls = window_controls::window_controls(window.state());
-                    show_controls(&window, &serde_json::to_string(&controls).unwrap_or("null".into()));
-                })
-                .build()?;
-            let to_tell = window.clone();
-            app.listen_any(window_controls::EVENT, move |event| show_controls(&to_tell, event.payload()));
-            window_controls::follow(app.handle(), &window);
+            build(app.handle(), &config)?;
             program::start(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
+            if matches!(event, WindowEvent::Destroyed) {
+                window_controls::forget(window.app_handle(), window.label());
+                // As ever, closing the window ends Vibeness, whatever was opened from it.
+                if window.label() == WINDOW {
+                    window.app_handle().exit(0);
+                }
+            }
             // Full screen comes and goes with a resize; another screen may have another scale.
             if matches!(event, WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }) {
                 if let Some(window) = window.app_handle().get_webview_window(window.label()) {
@@ -147,6 +215,13 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_chat_has_one_window() {
+        let label = |url: &str| label_of(&Url::parse(url).unwrap());
+        assert_eq!(label("http://127.0.0.1:4100/?chat=box~a-1%2F&profile=default#key").as_deref(), Some("chat-box_a-1_"));
+        assert_eq!(label("http://127.0.0.1:4100/#key"), None);
+    }
 
     #[test]
     fn frames_show_only_this_computer() {

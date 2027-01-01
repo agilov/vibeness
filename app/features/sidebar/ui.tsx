@@ -13,9 +13,10 @@ export default feature((v) => {
   const failed = (error: Error) => question.set({ answer: { verdict: 'deny', reasons: [error.message] } });
   const order = orderOf(v, (error) => failed(new Error(`The order was not kept: ${error.message}`)));
 
-  const open = (chat: string | null, subagent?: string) => {
+  const open = (chat: string | null, subagent?: string, isBeside = false) => {
     v.app.page.set(null);
-    v.app.chat.set(chat);
+    if (isBeside) v.app.panes.openBeside(chat);
+    else v.app.chat.set(chat);
     v.app.subagent.set(chat && subagent ? { chat, id: subagent } : null);
   };
   const rename = (chat: string, title: string) => void v.base.call('chats.rename', { chat, title }).catch(failed);
@@ -35,7 +36,7 @@ export default feature((v) => {
       const answer = await v.base.call<Verdict & { removed: boolean }>('chats.remove', { chat, sure });
       question.set(answer.removed ? null : { chat, answer });
       if (!answer.removed) return;
-      if (v.app.chat.get() === chat) v.app.chat.set(null);
+      v.app.panes.leave(chat);
       gone.set({ chat, title: title ?? 'The chat' });
       clearTimeout(timer);
       timer = setTimeout(() => gone.set(null), 12_000);
@@ -69,7 +70,7 @@ export default feature((v) => {
 
   const archive = (chat: string, on: boolean) =>
     void v.base.call('chats.archive', { chat, on }).then(() => {
-      if (on && v.app.chat.get() === chat) v.app.chat.set(null);
+      if (on) v.app.panes.leave(chat);
     }, failed);
 
   /** What was put away, below everything else. */
@@ -98,6 +99,7 @@ export default feature((v) => {
     const page = useLive(v.app.page);
     const chat = useLive(v.app.chat);
     const subagent = useLive(v.app.subagent);
+    const panes = useLive(v.app.panes.all);
     const top = useLive(v.read(SidebarTop));
     const marks = useLive(v.read(ChatMark));
     const actions = [...useLive(v.read(ChatAction)).values()];
@@ -121,8 +123,10 @@ export default feature((v) => {
             layout={layout}
             change={order.change}
             chat={page ? null : chat}
+            shown={page ? [] : panes.flatMap((p) => p.chat.get() ?? [])}
             subagent={!page && subagent?.chat === chat ? (subagent?.id ?? null) : null}
             onOpen={open}
+            onOpenBeside={(id) => open(id, undefined, true)}
             onRename={rename}
             onRemove={(id) => void remove(id)}
             more={(id) => { const one = chats.find((c) => c.id === id); return one ? actions.filter(({ value }) => value.isFor(one)).map(({ key, value }) => ({ ...value, key })) : []; }}

@@ -1,5 +1,5 @@
 import { AudioLines, Mic, X } from 'lucide-react';
-import { AboveComposer, cell, Command, ComposerAction, IconButton, SendMessage, statusOf, useLive, type Chat, type WindowApi } from '@vibeness/sdk/window/internal';
+import { AboveComposer, cell, Command, ComposerAction, IconButton, SendMessage, statusOf, useLive, usePane, type Chat, type WindowApi } from '@vibeness/sdk/window/internal';
 import { IS_OFF, languageNow, REASONS, type Recognition } from './recognition.ts';
 import { languageOfText, sentencesOf } from './speak.ts';
 
@@ -197,7 +197,9 @@ export function talking(v: WindowApi, Recognizer: new () => Recognition): void {
   v.onStop(() => window.removeEventListener('keydown', onKey, true));
 
   v.add(ComposerAction, () => {
-    const now = useLive(talk);
+    const isFocused = useLive(usePane(v).isFocused);
+    const all = useLive(talk);
+    const now = isFocused ? all : null;
     const isOwner = useLive(v.client).kind === 'owner';
     return isOwner ? <span className="talk-begin"><IconButton icon={AudioLines} label={now ? 'End the conversation' : 'Talk with the agent'} isOn={now !== null} onClick={() => (now ? end() : start())} /></span> : null;
   }, { name: 'talk', order: 10 });
@@ -205,6 +207,8 @@ export function talking(v: WindowApi, Recognizer: new () => Recognition): void {
   v.add(AboveComposer, ({ chat }: { chat: Chat | null }) => {
     const now = useLive(talk);
     const error = useLive(trouble);
+    const isFocused = useLive(usePane(v).isFocused);
+    if (!isFocused) return null;
     if (error && !now) return <p role="alert" className="talk-error">{error}</p>;
     if (!now || (now.chat !== null && chat !== null && now.chat !== chat.id)) return null;
     return (

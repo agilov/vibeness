@@ -1,12 +1,12 @@
 import { useSyncExternalStore, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { FeatureInfo } from '../base/features.ts';
-import { cell, derived, type Cell } from '../kernel/cell.ts';
+import { cell, derived, type Cell, type Readable } from '../kernel/cell.ts';
 import { Loader, type Wanted } from '../kernel/loader.ts';
 import { Points, type Choices, type Entry, type Point } from '../kernel/point.ts';
 import type { Scope } from '../kernel/scope.ts';
 import { Root } from '../sdk/preview.ts';
-import { type LoginsInfo, type VaultsInfo, CALLED, DRAWING_FAILED, Guard, One, type Called, type Draft, type DrawingFailed, type WindowApi } from '../sdk/window-internal.tsx';
+import { type LoginsInfo, type VaultsInfo, CALLED, DRAWING_FAILED, Guard, One, type Called, type DrawingFailed, type Pane, type WindowApi } from '../sdk/window-internal.tsx';
 import { startAppearance } from '@vibeness/ui';
 import type { Profile, Settings } from '../base/profiles.ts';
 import type { RelayState } from '../hosts/own-relay.ts';
@@ -14,12 +14,15 @@ import type { HostInfo } from '../hosts/hosts.ts';
 import { hostOf } from '../hosts/ids.ts';
 import { named } from '../sdk/shown.ts';
 import { Connection } from './connection.ts';
-import { keepDrafts, NO_DRAFT } from './drafts.ts';
+import { keepDrafts } from './drafts.ts';
 import { openly } from './openly.tsx';
+import { panes, readPlaces } from './panes.ts';
 import { keepProfile } from './profile.ts';
 
 /** Set by whoever serves the page; the desktop puts the token into the address. */
 const given = (window as { __VIBENESS__?: { base: string; token: string; folder?: string } }).__VIBENESS__;
+/** What a window of its own was opened for (`ownWindow`). */
+const asked = new URLSearchParams(given ? '' : location.search);
 const token = given?.token ?? (location.hash.slice(1) || sessionStorage.getItem('token') || '');
 if (!given) {
   sessionStorage.setItem('token', token);
@@ -68,12 +71,27 @@ const remembered = (name: string, forAll = true) => {
   });
   return value;
 };
+if (asked.has('chat')) {
+  // The browser gives a window that was opened from another one a copy of what that one remembered.
+  for (const name of ['page', 'panel', 'host', 'panes']) sessionStorage.removeItem(`vibeness:${name}`);
+  sessionStorage.setItem('vibeness:alone', 'true');
+  sessionStorage.setItem('vibeness:chat', asked.get('chat')!);
+  if (asked.has('profile')) sessionStorage.setItem('vibeness:profile', asked.get('profile')!);
+}
+/** It was opened for one chat, and where the next window begins is not up to it. */
+const isAlone = sessionStorage.getItem('vibeness:alone') === 'true';
 const folder = cell(given?.folder ?? '');
 const start = cell<ReturnType<WindowApi['app']['start']['get']>>({ wants: {} });
-const chat = remembered('chat');
-const draft = cell<Draft>(NO_DRAFT);
+const lastChat = remembered('chat', !isAlone);
+const lastPanes = remembered('panes', false);
+const shown = panes(readPlaces(lastPanes.get()) ?? { all: [{ id: 'a', chat: lastChat.get() }], at: 'a' });
+const { chat, places } = shown;
+places.subscribe(() => {
+  lastChat.set(chat.get());
+  lastPanes.set(places.get().all.length > 1 ? JSON.stringify(places.get()) : null);
+});
 const subagent = cell<{ chat: string; id: string } | null>(null);
-chat.subscribe(() => subagent.get()?.chat !== chat.get() && subagent.set(null));
+places.subscribe(() => !places.get().all.some((p) => p.chat === subagent.get()?.chat) && subagent.set(null));
 const page = remembered('page', false);
 const allHosts = connection.state<HostInfo[]>('base.hosts');
 const hosts = derived(() => (allHosts.get() ?? []).filter((h) => h.profiles.includes(connection.profile.get())));
@@ -84,7 +102,6 @@ const host = remembered('host', false);
 // The settings are about this computer.
 const here = derived(() => (page.get() !== null ? null : chat.get() !== null ? hostOf(chat.get()) : host.get()));
 connection.here = here;
-const app: WindowApi['app'] = { profile: connection.profile, chat, host, here, subagent, found: cell<{ chat: string; message: number } | null>(null), page, panel: remembered('panel', false), draft, draftOf: (of) => draftOf(of), sent: cell<string | null>(null), folder, start, login: cell<string | null>(null) };
 
 const profiles = derived(() => connection.state<Profile[]>('base.profiles').get() ?? []);
 const allChats = connection.state<ReturnType<WindowApi['chats']['list']['get']>>('base.chats');
@@ -109,11 +126,42 @@ const offered = connection.state<string[]>('base.offered');
 const ownSettings = connection.own<Record<string, Settings>>('base.settings');
 const settings = derived(() => ownSettings.get() ?? {});
 const NONE: Settings = {};
-keepProfile({ connection, profiles, host, folder, start, login: app.login, chat, remembered: remembered(given ? 'panel-profile' : 'profile') });
+const login = cell<string | null>(null);
+keepProfile({ connection, profiles, host, folder, start, login, chat, remembered: remembered(given ? 'panel-profile' : 'profile', !isAlone) });
+// The chats of the profile before go together, or the one beside would be in the wrong one.
+connection.profile.subscribe(() => shown.only(null));
 // A host that was removed, or is not for this profile. Until the list is there, nobody knows.
 hosts.subscribe(() => allHosts.get() && host.get() !== null && !hosts.get().some((h) => h.id === host.get()) && host.set(null));
 // After the profile is known, and before anything is drawn.
-const draftOf = keepDrafts(connection.profile, chat, draft);
+const drafts = keepDrafts(connection.profile);
+const draft = drafts.follow(chat);
+const paneFor = (id: string, of: Readable<string | null>, isFocused: Readable<boolean>): Pane => {
+  const at = derived(() => (of.get() !== null ? hostOf(of.get()!) : host.get()));
+  return { id, chat: of, draft: drafts.follow(of), here: at, agents: derived(() => agentsAt(at.get()).get()), isFocused };
+};
+const pane = paneFor('window', chat, cell(true));
+const own = new Map((['a', 'b'] as const).map((id) => [id, paneFor(id, derived(() => places.get().all.find((p) => p.id === id)?.chat ?? null), derived(() => places.get().at === id))]));
+const app: WindowApi['app'] = {
+  profile: connection.profile, chat, host, here, subagent, found: cell<{ chat: string; message: number } | null>(null), page, panel: remembered('panel', false), draft, draftOf: drafts.of,
+  sent: cell<string | null>(null), folder, start, login, pane, isAlone,
+  panes: {
+    all: derived(() => places.get().all.map((p) => own.get(p.id)!)),
+    focus: ({ id }) => shown.focus(id as 'a'),
+    close: ({ id }) => shown.close(id as 'a'),
+    openBeside: shown.openBeside,
+    leave: shown.leave,
+    begun: shown.begun,
+  },
+  ownWindow: (id) => void window.open(`${location.pathname}?${new URLSearchParams({ chat: id, profile: connection.profile.get() })}#${token}`, `vibeness ${id}`, 'popup,width=760,height=820'),
+};
+// One of two that another window has removed. Alone, its place becomes that of the next new chat.
+let listed = new Set<string>();
+chats.subscribe(() => {
+  const next = new Set(chats.get().map((c) => c.id));
+  const gone = places.get().all.filter((p) => p.chat !== null && listed.has(p.chat) && !next.has(p.chat));
+  listed = next;
+  if (places.get().all.length > 1) for (const p of gone) shown.leave(p.chat!);
+});
 const features = derived(() => infos.get() ?? []);
 /** Errors while drawing, each with the version of the feature: another one begins without them. */
 const undrawn = cell<Record<string, { hash: string; error: string }>>({});

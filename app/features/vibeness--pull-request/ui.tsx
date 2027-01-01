@@ -23,26 +23,27 @@ function inWords({ state, checks, review, hasConflicts }: Pull): string {
 }
 
 export default feature((v) => {
-  const known = cell<{ chat: string; pull: Pull | null }>({ chat: '', pull: null });
+  const known = cell<Record<string, Pull | null>>({});
+  const isShown = (chat: string) => v.app.panes.all.get().some((p) => p.chat.get() === chat);
   /** One question at a time, as GitHub may take long to answer, and a browser has only a few connections. */
   let going = false;
-  let next: string | null = null;
+  const next = new Set<string>();
   const look = async (chat: string) => {
-    if (going) return void (next = chat);
+    if (going) return void next.add(chat);
     going = true;
     await v.call<Pull | null>('look', { chat }).then((pull) => {
-      if (v.app.chat.get() === chat) known.set({ chat, pull });
+      if (isShown(chat)) known.set({ ...Object.fromEntries(Object.entries(known.get()).filter(([id]) => isShown(id))), [chat]: pull });
     }, () => {});
     going = false;
-    const waits = next;
-    next = null;
-    if (waits !== null && waits === v.app.chat.get()) void look(waits);
+    const waits = [...next].find(isShown);
+    if (waits === undefined) return next.clear();
+    next.delete(waits);
+    void look(waits);
   };
 
   /** Asks when the chat is opened, after each answer, and more often as long as checks run. */
   function useWatch(chat: Chat): Pull | null {
-    const now = useLive(known);
-    const pull = now.chat === chat.id ? now.pull : null;
+    const pull = useLive(known)[chat.id] ?? null;
     const works = Boolean(chat.run?.working);
     const isRunning = pull !== null && together(pull.checks) === 'running';
     useEffect(() => {
@@ -74,8 +75,7 @@ export default feature((v) => {
   };
 
   function Section({ chat }: { chat: Chat }) {
-    const now = useLive(known);
-    const pull = now.chat === chat.id ? now.pull : null;
+    const pull = useLive(known)[chat.id] ?? null;
     if (!pull) return null;
     const Sign = SIGN[pull.state];
     const isOpen = pull.state === 'open' || pull.state === 'draft';

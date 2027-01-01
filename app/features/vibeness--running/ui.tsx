@@ -1,6 +1,6 @@
 import { Globe, Square } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { AboveComposer, cell, ChatSection, derived, feature, IconButton, LocalServers, ShowAddress, useLive, type Chat } from '@vibeness/sdk/window/internal';
+import { AboveComposer, cell, ChatSection, derived, feature, hostOf, IconButton, LocalServers, ShowAddress, useLive, usePane, type Chat } from '@vibeness/sdk/window/internal';
 import type { Running } from './types.ts';
 import './running.css';
 
@@ -8,8 +8,9 @@ const AGAIN_MS = 3_000;
 const timeOf = (seconds: number) => (seconds < 60 ? `${seconds} s` : seconds < 3_600 ? `${Math.floor(seconds / 60)} min` : `${Math.floor(seconds / 3_600)} h ${Math.floor((seconds % 3_600) / 60)} min`);
 
 export default feature((v) => {
-  /** Of the chat on screen. */
-  const running = cell<{ chat: string; all: Running[] }>({ chat: '', all: [] });
+  /** Of the chats on screen. */
+  const running = cell<Record<string, Running[]>>({});
+  const onScreen = () => v.app.panes.all.get().flatMap((p) => p.chat.get() ?? []);
   const stopping = cell<number[]>([]);
   /** A browser has only a few connections, and a message must not wait behind questions that a busy computer answers late. */
   let going: Promise<void> | null = null;
@@ -28,14 +29,14 @@ export default feature((v) => {
     return going;
   };
   const ask = async () => {
-    const chat = v.app.chat.get();
-    if (!chat || document.hidden) return;
-    const all = await v.call<Running[]>('list', { chat }).catch(() => null);
-    if (!all || v.app.chat.get() !== chat) return;
-    if (running.get().chat === chat && JSON.stringify(running.get().all) === JSON.stringify(all)) return;
-    running.set({ chat, all });
+    if (document.hidden) return;
+    const found: Record<string, Running[]> = {};
+    for (const chat of onScreen()) found[chat] = (await v.call<Running[]>('list', { chat }).catch(() => null)) ?? running.get()[chat] ?? [];
+    const now = onScreen();
+    const next = Object.fromEntries(Object.entries(found).filter(([chat]) => now.includes(chat)));
+    if (JSON.stringify(running.get()) !== JSON.stringify(next)) running.set(next);
   };
-  v.onStop(v.app.chat.subscribe(() => void look()));
+  v.onStop(v.app.panes.all.subscribe(() => void look()));
   const timer = setInterval(() => going ?? void look(), AGAIN_MS);
   v.onStop(() => clearInterval(timer));
   void look();
@@ -56,19 +57,15 @@ export default feature((v) => {
   };
 
   /** Only at this computer: that of another one means something else here. */
-  const isHere = derived(() => v.app.here.get() === null);
   const Address = ({ port }: { port: number }) => {
-    const mayOpen = useLive(isHere);
+    const mayOpen = useLive(usePane(v).here) === null;
     return mayOpen ? <button type="button" className="run-address" title={`Show ${addressOf(port)}`} onClick={() => show(addressOf(port))}><Globe size={12} />localhost:{port}</button> : <code>:{port}</code>;
   };
   const Stop = ({ chat, of }: { chat: string; of: Running }) => {
     const isStopping = useLive(stopping).includes(of.pid);
     return <IconButton icon={Square} label={isStopping ? 'It is being stopped' : `Stop ${of.command.slice(0, 80)}`} disabled={isStopping} onClick={() => void stop(chat, of.pid)} />;
   };
-  const useRunning = (chat: string) => {
-    const now = useLive(running);
-    return now.chat === chat ? now.all : [];
-  };
+  const useRunning = (chat: string) => useLive(running)[chat] ?? [];
 
   function Output({ chat, pid }: { chat: string; pid: number }) {
     const [text, setText] = useState<string | null | undefined>(undefined);
@@ -125,5 +122,5 @@ export default feature((v) => {
 
   v.add(ChatSection, Section, { order: -10 });
   v.add(AboveComposer, Line, { order: 4 });
-  v.add(LocalServers, derived(() => (isHere.get() ? running.get().all.flatMap((r) => r.ports.map((port) => ({ chat: running.get().chat, url: addressOf(port), title: r.command }))) : [])));
+  v.add(LocalServers, derived(() => Object.entries(running.get()).flatMap(([chat, all]) => (hostOf(chat) !== null ? [] : all.flatMap((r) => r.ports.map((port) => ({ chat, url: addressOf(port), title: r.command })))))));
 });
